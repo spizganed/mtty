@@ -462,8 +462,9 @@ func (h *Hub) sessionEnv(name, statusFile string) []string {
 		env = append(env, "IS_SANDBOX=1")
 	}
 	path := strings.Join([]string{filepath.Join(h.home, ".opencode/bin"), filepath.Join(h.home, ".local/bin"), os.Getenv("PATH"), filepath.Join(h.home, ".local/share/mtty/lfm3/node/bin")}, ":")
+	env = append(env, keyEnv(h.configDir, env)...)
 	return append(env, "PATH="+path, "SHELL=/bin/bash", "UV_LINK_MODE=copy", "pnpm_config_package_import_method=copy",
-		"MTTY_STATUS="+statusFile, "MTTY_SESSION="+name, "TERM=xterm-256color", "COLORTERM=truecolor", "SSH_AUTH_SOCK="+sshAgentSocket(h.configDir))
+		"MTTY_STATUS="+statusFile, "MTTY_SESSION="+name, "TERM=xterm-256color", "COLORTERM=truecolor")
 }
 
 // sessionBaseName is a safe name for a session: it becomes a part of file names. No leading "_": a hidden window.

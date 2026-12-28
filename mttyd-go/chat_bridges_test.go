@@ -292,6 +292,37 @@ func TestChatTailOfABigFile(t *testing.T) {
 	chatWrite(t, path, chatUser("new", "next"))
 	items, _ = readNewChatItems(st)
 	same(t, "the line after it", chatTexts(items), "next")
+
+	// Three pictures at once are more than the first read, and no reason to start again at the end of the file.
+	chatWrite(t, path, chatUser("a", strings.Repeat("p", 2<<20)), chatUser("b", strings.Repeat("p", 2<<20)))
+	items, reset = readNewChatItems(st)
+	same(t, "a big step", []any{len(items), reset, len(st.items)}, []any{2, false, chatResetItems + 3})
+}
+
+// A subagent that works on is in the chat also when its call is older than the items that a link gets.
+func TestLostSubagents(t *testing.T) {
+	h := chatHub(t)
+	ps := &ptySession{name: "s", gen: 1, window: "claude"}
+	h.pty.sessions["s"] = ps
+	feedAll(&ps.stream, `{"type":"system","subtype":"task_started","task_id":"a","tool_use_id":"old","description":"Old one","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_started","task_id":"b","tool_use_id":"here","description":"In the chat","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_started","task_id":"c","tool_use_id":"first","description":"Woken","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_notification","task_id":"c"}`,
+		`{"type":"system","subtype":"task_started","task_id":"c","tool_use_id":"second","description":"Woken","task_type":"local_agent"}`)
+	st := newSessionTail(SessionInfo{Name: "s"})
+	st.name = "s"
+	st.items = []Msg{{"kind": "tool", "id": "here"}}
+	ids := func() (out []string) {
+		for _, it := range h.chat.lostSubagents(st) {
+			if it["kind"] == "tool" {
+				out = append(out, jstr(it["id"])+" "+it["input"].(Msg).Str("description"))
+			}
+		}
+		return out
+	}
+	same(t, "cards", ids(), []string{"old Old one", "second Woken"})
+	feedAll(&ps.stream, `{"type":"system","subtype":"task_notification","task_id":"a"}`)
+	same(t, "one ended", ids(), []string{"second Woken"})
 }
 
 func TestChatFollow(t *testing.T) {

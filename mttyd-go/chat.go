@@ -373,6 +373,29 @@ func (cm *ChatManager) transcripts(s SessionInfo) []string {
 	return []string{s.JSONLFile}
 }
 
+// lostSubagents gives the cards of the subagents that work now and started before the items that were read: a long chat opens
+// at its end, and the app takes its list of subagents from the items.
+func (cm *ChatManager) lostSubagents(st *sessionTail) (cards []Msg) {
+	ps := cm.h.pty.get(st.name)
+	if ps == nil {
+		return nil
+	}
+	has := map[string]bool{}
+	for _, it := range st.items {
+		has[jstr(it["id"])] = true
+	}
+	ps.stream.mu.Lock()
+	defer ps.stream.mu.Unlock()
+	jobs := &ps.stream.jobs
+	for _, task := range slices.Sorted(maps.Keys(jobs.agents)) {
+		if tool := jobs.starts[task]; tool != "" && !has[tool] {
+			cards = append(cards, Msg{"kind": "tool", "id": tool, "name": "Agent", "input": Msg{"description": jobs.agents[task]}, "subagent": true},
+				Msg{"kind": "result", "tool": tool, "error": false, "text": "", "running": true})
+		}
+	}
+	return cards
+}
+
 // sync reads what the transcript added and sends it to the links. A joiner gets the whole chat as a reset, the other links
 // only the new items: the read of a joiner must not swallow lines that they did not see.
 func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) bool {
@@ -404,6 +427,9 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 			fresh = cm.withPictures(st, items, reset)
 			st.mu.Lock()
 			st.items = slices.Concat(st.items[:max(len(st.items)-len(items), 0)], fresh)
+		}
+		if joiner != nil || reset {
+			st.items = append(cm.lostSubagents(st), st.items...)
 		}
 		// A helper writes its own transcript after the call: its card comes again with what it really runs on.
 		if base, ok := strings.CutSuffix(sess.JSONLFile, ".jsonl"); ok && (isClaudeHarness(sess.Window) || sess.Window == "opencode") {
@@ -711,7 +737,7 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
 			ino = sys.Ino
 		}
-		whole = whole || sizes[i] < f.offset || (f.ino != 0 && ino != f.ino) || sizes[i]-f.offset > chatTailBytes
+		whole = whole || sizes[i] < f.offset || (f.ino != 0 && ino != f.ino) || sizes[i]-f.offset > chatTailMax // not for a few pictures: a new start drops the older items
 		f.ino = ino
 	}
 	if whole {

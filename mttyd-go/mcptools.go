@@ -71,10 +71,11 @@ var agentTools = []agentTool{
 		})},
 	{"app", "Drive an Android app with pp (agentADB). Stops at the first step that fails and shows the screen. Guide: help android.",
 		toolSchema([]string{"steps"}, Msg{"steps": prop("string", "One per line: use <app id>, display hidden --open, texts, ui, tap \"label\", type \"text\", wait \"text\", key back, shot; at the end display off")})},
-	{"key", "The API keys that the user keeps in mtty. use gives the path of a file: put $(cat <path>) in a command, never print it. SSH keys work by themselves in ssh and git.",
-		toolSchema([]string{"action"}, Msg{"action": oneOf("list", "use"), "name": prop("string", "For use")})},
-	{"ask_secret", "Ask the user for a key or password, never in the chat. Gives the path of a file, as key use.",
-		toolSchema([]string{"name", "why"}, Msg{"name": prop("string", "Short, like OPENAI_API_KEY"), "why": prop("string", "")})},
+	{"key", "List the keys that the user keeps in mtty: names and variables. You use a key without reading it: `mtty-key run NAME -- <command>` in the shell sets its variables and hides them in the output. [key NAME] in a message is such a key. ssh and git find theirs by themselves.",
+		toolSchema(nil, nil)},
+	{"ask_secret", "Ask the user for a key, a password or a login, never in the chat. You get its name, for mtty-key run.",
+		toolSchema([]string{"name", "why"}, Msg{"name": prop("string", "Short, like OPENAI_API_KEY"), "why": prop("string", ""),
+			"fields": Msg{"type": "array", "items": prop("string", ""), "description": "Labels when it has several parts, or one service, like AWS"}})},
 	{"service", "Control the servers and scripts that mtty keeps running. To add one: help services.",
 		toolSchema([]string{"action"}, Msg{"action": oneOf("list", "status", "start", "stop", "restart", "logs"), "id": prop("string", "All but list")})},
 }
@@ -176,7 +177,7 @@ func commandGroup(name string, args []string) string {
 		return "agents"
 	case "svc":
 		return "servers"
-	case "key":
+	case "key", "git-credential":
 		return "keys"
 	case "pp":
 		return "apps"
@@ -354,9 +355,16 @@ func (h *Hub) callTool(ctx context.Context, name, session string, a Msg) Msg {
 	case "delegate":
 		return h.delegateTool(ctx, session, a)
 	case "key":
-		return h.keyCall(ctx, argStr(a, "action"), argStr(a, "name"), "", mcpAgent(session), session)
+		if action := argStr(a, "action"); action != "" && action != "list" {
+			return toolFail(keyRunHint) // `use` of an older chat
+		}
+		return h.keyCall(ctx, Msg{"what": "list", "from": mcpAgent(session), "session": session})
 	case "ask_secret":
-		return h.keyCall(ctx, "ask", argStr(a, "name"), argStr(a, "why"), mcpAgent(session), session)
+		fields := a["fields"]
+		if s, ok := fields.(string); ok {
+			fields = []any{s}
+		}
+		return h.keyCall(ctx, Msg{"what": "ask", "name": argStr(a, "name"), "why": argStr(a, "why"), "fields": fields, "from": mcpAgent(session), "session": session})
 	case "app":
 		return h.appTool(ctx, session, argStr(a, "steps"))
 	}

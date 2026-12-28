@@ -23,6 +23,7 @@ type streamJobs struct {
 	crons  []cronJob
 	agents map[string]string // task -> what a running subagent does
 	calls  map[string]string // the tool call of a subagent -> its task
+	starts map[string]string // task -> the last call that started or woke it
 }
 
 type bgShell struct{ task, tool string }
@@ -79,9 +80,9 @@ func (j *streamJobs) feed(e map[string]any) bool {
 			}
 		case sub == "task_started" && task != "" && e["task_type"] == "local_agent":
 			if j.agents == nil {
-				j.agents, j.calls = map[string]string{}, map[string]string{}
+				j.agents, j.calls, j.starts = map[string]string{}, map[string]string{}, map[string]string{}
 			}
-			j.calls[tool] = task
+			j.calls[tool], j.starts[task] = task, tool
 			j.agents[task] = cmp.Or(strings.TrimSpace(jstr(e["description"])), strings.TrimSpace(jstr(e["subagent_type"])), "subagent")
 		case sub == "task_notification":
 			delete(j.agents, task)

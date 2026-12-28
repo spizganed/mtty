@@ -49,7 +49,7 @@ const (
 // can names what mtty does, for the groups of tools that are on.
 var can = [][2]string{
 	{"alerts", "notify and ask the user"}, {"clipboard", "use the clipboard"}, {"share", "open links, share files, speak"}, {"device", "read battery and network"},
-	{"location", "read the location"}, {"apps", "drive Android apps"}, {"servers", "keep servers running"}, {"browser", "read web pages that need scripts"}, {"keys", "give you API keys"},
+	{"location", "read the location"}, {"apps", "drive Android apps"}, {"servers", "keep servers running"}, {"browser", "read web pages that need scripts"}, {"keys", "let you use keys that you cannot read"},
 }
 
 // envNotes is the text for an agent of this kind: claude, pi, codex, opencode, hermes or antigravity. It costs tokens in each

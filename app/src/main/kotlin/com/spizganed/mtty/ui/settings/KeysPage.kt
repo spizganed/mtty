@@ -5,175 +5,282 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.spizganed.mtty.App
-import com.spizganed.mtty.daemon.LinuxSshKey
+import com.spizganed.mtty.Motion
+import com.spizganed.mtty.daemon.LinuxKey
 import com.spizganed.mtty.daemon.Mttyd
+import com.spizganed.mtty.keys.KeyContents
+import com.spizganed.mtty.keys.KeyDesk
+import com.spizganed.mtty.keys.KeyDraft
 import com.spizganed.mtty.keys.KeyError
+import com.spizganed.mtty.keys.KeyField
+import com.spizganed.mtty.keys.KeyKind
+import com.spizganed.mtty.keys.KeyKinds
+import com.spizganed.mtty.keys.KeyReader
 import com.spizganed.mtty.keys.KeyVault
 import com.spizganed.mtty.keys.SshKeys
 import com.spizganed.mtty.keys.StoredKey
+import com.spizganed.mtty.keys.variableOf
+import com.spizganed.mtty.keys.variableProblem
 import com.spizganed.mtty.ui.kit.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val HONEST = "Keeps keys out of chats and logs. It does not stop a malicious program: everything in Linux has the rights of mtty. " +
-    "An agent that uses an API key can read it. SSH keys stay in the app: agents get signatures only. Use keys with few rights."
+private const val HONEST = "Agents use your keys without seeing them: mtty puts a key into the command and hides it in the output. " +
+    "A malicious program could still get it out. SSH keys never leave the app."
 
-private enum class NewKey(val title: String) { Api("Add API Key"), Ssh("Add SSH Key"), Make("Create SSH Key") }
+/** The pages of Keys. [depth]: a deeper one slides in from the right. */
+private enum class KeysAt(val depth: Int) { List(0), Kinds(1), Entry(1), Form(2) }
 
-/** Settings, Keys: the keys in mtty, the keys that lie in Linux, and the open questions of agents. It draws its own frame, for its sheet. */
+/** Settings, Keys: the entries in mtty, what lies in Linux, the open questions of agents, and the pages under them. It draws its own frames. */
 @Composable
 internal fun KeysPage(mttyd: Mttyd, scroll: ScrollState, onBack: () -> Unit) {
     val desk = (LocalContext.current.applicationContext as App).keys
-    val keys by desk.vault.keys.collectAsState()
-    val linux by mttyd.keys.inLinux.collectAsState()
-    var adding by remember { mutableStateOf<NewKey?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
-    /** The key of the sheet: it stays while the sheet slides out. */
-    var open by remember { mutableStateOf(false) }
-    var shown by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { mttyd.keys.scan() }
-    fun run(work: () -> Unit) { note = null; scope.launch { note = tryKey(work) } }
-    @Composable fun KeyRow(k: StoredKey) = UiRow(k.name, icon = Icons.Rounded.Key, copy = false, value = "Asks".takeIf { k.ask }, detail = k.public.substringBefore(' ').ifEmpty { null }, detailLines = 1, chevron = true) { shown = k.added; open = true }
-    Box {
-        ScreenFrame("Keys", onBack) {
-            Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(scroll).padding(bottom = Space.xxl)) {
-                Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { KeyCards(null) }
-                UiGroup(header = "API keys") {
-                    keys.filter { !it.ssh }.forEach { k -> row { KeyRow(k) } }
-                    row { UiActionRow(NewKey.Api.title, icon = Icons.Rounded.Add) { adding = NewKey.Api } }
-                }
-                UiGroup(header = "SSH keys") {
-                    keys.filter { it.ssh }.forEach { k -> row { KeyRow(k) } }
-                    row { UiActionRow(NewKey.Ssh.title, icon = Icons.Rounded.Add) { adding = NewKey.Ssh } }
-                    row { UiActionRow(NewKey.Make.title, icon = Icons.Rounded.Key) { adding = NewKey.Make } }
-                }
-                note?.let { UiNote(it, error = true) }
-                linux?.takeIf { it.ssh.size + it.gpg.size + it.keystores.size > 0 }?.let { l ->
-                    UiGroup(header = "In Linux") {
-                        l.ssh.forEach { s -> row { LinuxRow(s, here = keys.any { it.fingerprint == s.fingerprint && it.ssh }) { run { desk.copyIn(s.path, s.comment) } } } }
-                        l.gpg.forEach { g -> row { UiRow(g, "GPG", icon = Icons.Rounded.Key, copy = false) } }
-                        l.keystores.forEach { f -> row { UiRow(f.substringAfterLast('/'), f, icon = Icons.Rounded.Key, copy = false, detailLines = 1) } }
-                    }
-                }
-                UiNote(HONEST)
-            }
-        }
-        UiSheet(open && keys.any { it.added == shown }, onDismiss = { open = false }) { _ ->
-            keys.firstOrNull { it.added == shown }?.let { k -> key(k.added) { KeySheet(k, desk.vault) { open = false } } }
+    var at by remember { mutableStateOf(KeysAt.List) }
+    var shown by remember { mutableStateOf(0L) }
+    var form by remember { mutableStateOf<KeyForm?>(null) }
+    /** The list of kinds gives a new one to the open form. */
+    var choosing by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    fun edit(f: KeyForm) { form = f; choosing = false; at = KeysAt.Form }
+    fun back() { at = when (at) { KeysAt.Kinds -> if (choosing) KeysAt.Form else KeysAt.List; KeysAt.Form -> if (form?.added != null) KeysAt.Entry else KeysAt.List; else -> KeysAt.List } }
+    /** One entry opens as a form. More of them are kept as they are. */
+    fun take(read: () -> List<KeyDraft>) {
+        note = null
+        scope.launch {
+            var got = emptyList<KeyDraft>()
+            val error = tryKey { got = read(); if (got.size > 1) got.forEach { desk.vault.put(it) } }
+            note = when { error != null -> error to true; got.size > 1 -> "Added ${got.size} keys." to false; else -> null }
+            if (error == null && got.size == 1) edit(KeyForm(got[0]).apply { changed = true }) else at = KeysAt.List
         }
     }
-    adding?.let { AddKeyDialog(it, desk.vault) { adding = null } }
+    BackHandler(at != KeysAt.List) { back() }
+    val reduced = Motion.reduced()
+    AnimatedContent(at, transitionSpec = { UiMotion.push(targetState.depth >= initialState.depth, reduced) }, label = "keys") { place ->
+        when (place) {
+            KeysAt.List -> KeyList(mttyd, desk, scroll, note, onBack, onAdd = { note = null; choosing = false; at = KeysAt.Kinds }, onOpen = { shown = it; at = KeysAt.Entry }) { l -> take { desk.readLinux(l.path, l.names) } }
+            KeysAt.Kinds -> KindList(choosing, ::back, onRead = ::take) { k ->
+                if (choosing) { form?.service = k.id; form?.changed = true; back() } else edit(KeyForm(KeyReader.form(k)))
+            }
+            KeysAt.Entry -> EntryPage(desk.vault, shown, ::back) { edit(it) }
+            KeysAt.Form -> form?.let { f -> FormPage(f, desk.vault, ::back, onKind = { choosing = true; at = KeysAt.Kinds }) { note = null; at = if (f.added != null) KeysAt.Entry else KeysAt.List } }
+        }
+    }
 }
 
 @Composable
-private fun LinuxRow(s: LinuxSshKey, here: Boolean, onCopy: () -> Unit) = UiRow(
-    s.path.substringAfterLast('/'), s.comment.ifBlank { s.path }, icon = Icons.Rounded.Key, copy = false, detailLines = 1, value = "In mtty".takeIf { here },
-    trailing = if (here) null else ({ UiButton("Copy into mtty", small = true, onClick = onCopy) }),
+private fun Page(title: String, onBack: () -> Unit, scroll: ScrollState = rememberScrollState(), copy: Boolean = true, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) =
+    ScreenFrame(title, onBack, action = action, copy = copy) { Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(scroll).padding(bottom = Space.xxl)) { content() } }
+
+/** What an entry has, in one or two words. */
+private fun shortWord(k: StoredKey) = when {
+    k.fields.size > 1 -> "${k.fields.size} fields"
+    k.ssh -> "SSH key"
+    k.fields[0].file != null -> "File"
+    else -> k.fields[0].label
+}
+
+private const val SEARCH_FROM = 8
+
+@Composable
+private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair<String, Boolean>?, onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> Unit, onCopy: (LinuxKey) -> Unit) {
+    val keys by desk.vault.keys.collectAsState()
+    val linux by mttyd.keys.inLinux.collectAsState()
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { mttyd.keys.scan() }
+    Page("Keys", onBack, scroll, action = { UiIconButton(Icons.Rounded.Add, "Add", onAdd) }) {
+        Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { KeyCards(null) }
+        if (keys.size >= SEARCH_FROM) UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search keys")
+        val found = keys.sortedBy { it.name.lowercase() }.filter { k -> keys.size < SEARCH_FROM || (listOf(k.name, KeyKinds.of(k.service).title) + k.fields.map { it.variable }).any { it.contains(query.trim(), ignoreCase = true) } }
+        UiGroup {
+            found.forEach { k -> row { UiRow(k.name, shortWord(k), copy = false, leading = { KeyMark(k.service) }, value = if (k.until != null) "Only now" else "Asks".takeIf { k.ask }, detailLines = 1, chevron = true) { onOpen(k.added) } } }
+            if (keys.isEmpty()) row { UiActionRow("Add", icon = Icons.Rounded.Add, onClick = onAdd) }
+        }
+        if (keys.isNotEmpty() && found.isEmpty()) UiNote("No matches.")
+        note?.let { UiNote(it.first, error = it.second) }
+        linux?.takeIf { it.isNotEmpty() }?.let { all ->
+            UiGroup(header = "In Linux") {
+                all.forEach { l -> row {
+                    // A key ring of GPG is a folder: only its names are here.
+                    val file = l.path.isNotEmpty() && l.service != "gpg"
+                    val here = keys.any { it.ssh && it.fingerprint in l.names }
+                    UiRow(if (l.path.isEmpty()) l.what else l.path.trimEnd('/').split('/').takeLast(2).joinToString("/"), (listOf(l.what).filter { l.path.isNotEmpty() } + l.names).joinToString(" · "), copy = false, detailLines = 2, leading = { KeyMark(l.service) }, value = "In mtty".takeIf { here },
+                        trailing = if (file && !here) ({ UiButton("Copy into mtty", small = true) { onCopy(l) } }) else null)
+                } }
+            }
+        }
+        UiNote(HONEST)
+    }
+}
+
+/** What a new entry can be. [choosing]: only the service of the open form. */
+@Composable
+private fun KindList(choosing: Boolean, onBack: () -> Unit, onRead: (() -> List<KeyDraft>) -> Unit, onPick: (KeyKind) -> Unit) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val file = rememberKeyFile { name, data -> onRead { KeyReader.file(data, name) } }
+    Page(if (choosing) "Service" else "Add", onBack) {
+        UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search services")
+        val words = query.trim()
+        if (words.isEmpty()) UiGroup {
+            if (!choosing) {
+                row { UiActionRow("Paste", icon = Icons.Rounded.ContentPaste) {
+                    val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    onRead { if (text.isBlank()) throw KeyError("The clipboard is empty."); listOf(KeyReader.paste(text) ?: KeyReader.form(KeyKinds.other, mapOf(KeyKinds.other.fields[0].variable to text.trim()))) }
+                } }
+                row { UiActionRow("Choose a File", icon = Icons.Rounded.Description, onClick = file) }
+            }
+            row { UiRow("Other", leading = { KeyMark(KeyKinds.OTHER) }, chevron = true) { onPick(KeyKinds.other) } }
+        }
+        val found = KeyKinds.all.filter { k -> k.id != KeyKinds.OTHER && (words.isEmpty() || (listOf(k.title, k.words) + k.fields.map { it.variable }).any { it.contains(words, ignoreCase = true) }) }
+        UiGroup {
+            found.forEach { k -> row { UiRow(k.title, copy = false, leading = { KeyMark(k.id) }, chevron = true) { onPick(k) } } }
+            if (found.isEmpty()) row { UiRow("Other", leading = { KeyMark(KeyKinds.OTHER) }, chevron = true) { onPick(KeyKinds.other) } }
+        }
+    }
+}
+
+@Composable
+private fun FormPage(form: KeyForm, vault: KeyVault, onBack: () -> Unit, onKind: () -> Unit, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf<FormField?>(null) }
+    val leave = discardGuard(form.changed, onBack)
+    fun touch() { form.changed = true; error = null }
+    Page(if (form.added == null) "Add" else "Edit", leave) {
+        UiGroup {
+            row { Column(Modifier.padding(UiTokens.gap)) { PlainField(form.name, "Name") { form.name = it; touch() } } }
+            row { UiRow("Service", leading = { KeyMark(form.service) }, value = KeyKinds.of(form.service).title, chevron = true, onClick = onKind) }
+        }
+        form.fields.toList().forEach { f ->
+            UiGroup {
+                row { Column(Modifier.padding(UiTokens.gap)) { KeyFieldInput(f, { form.type(f, it); touch() }) { name, data -> form.pick(f, name, data); touch() } } }
+                if (f.ssh) {
+                    row { UiActionRow("Create New", icon = Icons.Rounded.Key) { f.text = SshKeys.create(form.name.trim()); touch() } }
+                    row { val file = rememberKeyFile { name, data -> form.pick(f, name, data); touch() }; UiActionRow("Choose a File", icon = Icons.Rounded.Description, onClick = file) }
+                } else row {
+                    UiExpandRow(f.variable, null, open === f, { open = if (open === f) null else f }) {
+                        Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                            PlainField(f.label, "Label") { f.label = it; touch() }
+                            val problem = variableProblem(f.variable)
+                            PlainField(f.variable, "Variable", problem) { f.variable = it.uppercase().replace(' ', '_'); touch() }
+                            UiToggleRow("Secret", null, f.secret) { f.secret = it; touch() }
+                            UiToggleRow("File", null, f.file != null) { f.asFile(it); touch() }
+                            if (form.fields.size > 1) UiActionRow("Remove Field", icon = Icons.Rounded.Delete, destructive = true) { form.fields.remove(f); touch() }
+                        }
+                    }
+                }
+            }
+        }
+        UiGroup { row { UiActionRow("Add Field", icon = Icons.Rounded.Add) { form.fields += FormField(KeyField("Value", variableOf("VALUE", form.fields.map { it.variable })), ByteArray(0)).also { open = it }; touch() } } }
+        UiGroup {
+            row { Column(Modifier.padding(UiTokens.gap)) { PlainField(form.note, "Note", lines = true) { form.note = it; touch() } } }
+            row { UiToggleRow("Ask each time", null, form.ask, icon = UiIcons.Ask) { form.ask = it; touch() } }
+        }
+        error?.let { UiNote(it, error = true) }
+        UiButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = form.name.isNotBlank() && form.fields.any { it.full }) {
+            scope.launch {
+                val d = form.draft()
+                error = tryKey { if (form.added == null) vault.put(d) else vault.replace(form.added, d) }
+                if (error == null) { form.changed = false; onSaved() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlainField(value: String, label: String, problem: String? = null, lines: Boolean = false, onChange: (String) -> Unit) = UiField(
+    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !lines, isError = problem != null, supportingText = problem?.let { { Text(it) } },
+    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = if (lines) KeyboardCapitalization.Sentences else KeyboardCapitalization.None),
 )
+
+private const val DOTS = "••••••••"
+/** `mtty-key run` hides no shorter value: it would hide normal words too. */
+private const val HIDDEN_FROM = 6
+private const val VALUE_LINES = 12
+
+@Composable
+private fun EntryPage(vault: KeyVault, added: Long, onBack: () -> Unit, onEdit: (KeyForm) -> Unit) {
+    val keys by vault.keys.collectAsState()
+    val k = keys.firstOrNull { it.added == added }
+    // Removed, or its hour is over.
+    LaunchedEffect(k == null) { if (k == null) onBack() }
+    if (k == null) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unlock = rememberScreenLock()
+    var contents by remember { mutableStateOf<KeyContents?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    LaunchedEffect(k) { error = tryKey { contents = vault.open(k.name) } }
+    // The next look needs the screen lock again. The lock screen itself pauses this page, and its answer comes after that.
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { visible = false } }
+    if (visible) SecureWindow()
+    val c = contents?.takeIf { it.values.size == k.fields.size }
+    fun text(i: Int): String? = c?.values?.get(i)?.let { if (k.fields[i].file != null) "${k.fields[i].file} · ${it.size} bytes" else String(it) }
+    fun show(go: () -> Unit) { if (visible) go() else unlock("Show ${k.name}") { visible = true; go() } }
+    Page(k.name, onBack, copy = false) {
+        UiGroup(header = KeyKinds.of(k.service).title, footer = k.fingerprint.ifEmpty { null }) {
+            k.fields.forEachIndexed { i, f -> row {
+                val open = !f.secret || visible || f.file != null
+                UiRow(f.label, if (open) text(i) else DOTS, copy = false, detailLines = VALUE_LINES, onClick = if (open) null else ({ show {} }),
+                    trailing = if (f.file != null) null else ({ UiIconButton(Icons.Rounded.ContentCopy, "Copy ${f.label}", {
+                        if (f.secret) show { text(i)?.let { copyKey(context, it, sensitive = true) } } else text(i)?.let { copyKey(context, it, sensitive = false) }
+                    }) }))
+            } }
+            if (k.ssh) row { UiActionRow("Copy Public Key", icon = Icons.Rounded.ContentCopy) { copyKey(context, k.public, sensitive = false) } }
+        }
+        val short = k.fields.filterIndexed { i, f -> f.secret && f.file == null && !f.ssh && (c?.values?.get(i)?.let { String(it).length } ?: HIDDEN_FROM) < HIDDEN_FROM }
+        if (short.isNotEmpty()) UiNote("Too short to hide in the output of a command: ${short.joinToString { it.label }}.")
+        c?.note?.takeIf { it.isNotEmpty() }?.let { UiGroup { row { UiRow("Note", it, detailLines = VALUE_LINES) } } }
+        error?.let { UiNote(it, error = true) }
+        UiGroup {
+            row { UiToggleRow("Ask each time", null, k.ask, icon = UiIcons.Ask) { on -> scope.launch { error = tryKey { vault.setAsk(k.added, on) } } } }
+            if (c != null) row { UiActionRow("Edit", icon = UiIcons.Pen) { show { onEdit(KeyForm(KeyDraft(k.name, k.service, k.fields.zip(c.values), c.note, k.ask), k.added)) } } }
+            row { UiActionRow("Remove", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
+        }
+    }
+    if (removing) UiAlert(
+        { removing = false }, { Text("Remove ${k.name}?") }, { Text("mtty cannot bring it back.") },
+        { UiAlertButton("Remove", destructive = true) { removing = false; scope.launch { error = tryKey { vault.remove(k.added) } } } }, { UiAlertButton("Cancel") { removing = false } },
+    )
+}
 
 /** Runs [work] off the main thread. Gives the text of what went wrong, or null. */
 private suspend fun tryKey(work: () -> Unit): String? = withContext(Dispatchers.IO) {
     try { work(); null } catch (e: KeyError) { e.message } catch (_: java.io.IOException) { "The key could not be saved. Is the phone full?" }
-}
-
-@Composable
-private fun AddKeyDialog(what: NewKey, vault: KeyVault, onClose: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var secret by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(what.title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                NameField(name) { name = it; error = null }
-                if (what != NewKey.Make) SecretField(secret, if (what == NewKey.Ssh) "Private key" else "Key", lines = what == NewKey.Ssh) { secret = it; error = null }
-                error?.let { UiNote(it, error = true) }
-            }
-        },
-        confirmButton = {
-            UiAlertButton(if (what == NewKey.Make) "Create" else "Add", main = true, enabled = name.isNotBlank() && (what == NewKey.Make || secret.isNotBlank())) {
-                scope.launch {
-                    error = tryKey { vault.add(name, what != NewKey.Api, if (what == NewKey.Make) SshKeys.create(name.trim()) else secret.trim()) }
-                    if (error == null) onClose()
-                }
-            }
-        },
-        dismissButton = { UiAlertButton("Cancel", onClick = onClose) },
-    )
-}
-
-@Composable
-private fun NameField(value: String, onChange: (String) -> Unit) =
-    UiField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text("Name") }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
-
-@Composable
-private fun KeySheet(k: StoredKey, vault: KeyVault, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val unlock = rememberScreenLock()
-    var name by remember { mutableStateOf(k.name) }
-    var secret by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var removing by remember { mutableStateOf(false) }
-    fun run(work: () -> Unit) { error = null; scope.launch { error = tryKey(work) } }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.sm).padding(bottom = UiTokens.margin)) {
-        UiGroup {
-            row { Box(Modifier.padding(UiTokens.gap)) { NameField(name) { name = it } } }
-            if (name.trim() != k.name && name.isNotBlank()) row { UiActionRow("Rename", icon = UiIcons.Pen) { val to = name.trim(); run { vault.rename(k.name, to) } } }
-            row { UiToggleRow("Ask each time", null, k.ask, icon = UiIcons.Ask) { on -> run { vault.setAsk(k.name, on) } } }
-        }
-        UiGroup(footer = k.fingerprint.ifEmpty { null }) {
-            if (k.ssh) row { UiActionRow("Copy Public Key", icon = Icons.Rounded.ContentCopy) { copyKey(context, k.public, sensitive = false) } }
-            if (secret == null) row { UiActionRow("Show", icon = Icons.Rounded.Visibility) { unlock("Show ${k.name}") { scope.launch { error = tryKey { secret = vault.secret(k.name) } } } } }
-        }
-        secret?.let { s ->
-            SecureWindow()
-            UiGroup {
-                row { Box(Modifier.heightIn(max = UiTokens.voiceWave).verticalScroll(rememberScrollState())) { Text(s, Modifier.padding(UiTokens.margin), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = uiPaletteOf().label) } }
-                row { UiActionRow("Copy", icon = Icons.Rounded.ContentCopy) { copyKey(context, s, sensitive = true) } }
-            }
-        }
-        error?.let { UiNote(it, error = true) }
-        UiGroup { row { UiActionRow("Remove", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
-    }
-    if (removing) UiAlert(
-        { removing = false }, { Text("Remove ${k.name}?") }, { Text("mtty cannot bring it back.") },
-        { UiAlertButton("Remove", destructive = true) { removing = false; onClose(); run { vault.remove(k.name) } } }, { UiAlertButton("Cancel") { removing = false } },
-    )
 }
 
 /** [sensitive]: the preview of the clipboard shows dots. */

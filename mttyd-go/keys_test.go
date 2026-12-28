@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -195,36 +197,92 @@ func TestSSHAgentRelay(t *testing.T) {
 	}
 }
 
+// putKeyFile writes what the app writes for a run or for git, and gives its path.
+func putKeyFile(t *testing.T, v any) string {
+	b, _ := encodeJSON(v)
+	path := filepath.Join(keyFilesDir(), newUUID())
+	writeFile(t, path, string(b), 0o600)
+	return path
+}
+
+// mttyLink is this binary under the name of a command of mtty, with its folder first in PATH.
+func mttyLink(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	exe, _ := os.Executable()
+	if err := os.Symlink(exe, filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("MTTY_CLI_TEST", "1")
+	return filepath.Join(dir, name)
+}
+
 func TestKeyCalls(t *testing.T) {
 	h := keyHub(t)
-	const secretPath = "/root/.cache/mtty/keys/f00d"
+	const value = "a-value-of-a-key"
+	var mu sync.Mutex
+	var asked Msg
 	closeApp := keyApp(t, h, "okhttp/5.0", func(m Msg) Msg {
-		switch m.Str("what") + " " + m.Str("name") {
-		case "list ":
-			return Msg{"ok": true, "keys": []Msg{{"name": "OPENAI", "kind": "api", "ask": true}, {"name": "git", "kind": "ssh", "fingerprint": "SHA256:x"}}}
-		case "use OPENAI", "ask NEW":
-			return Msg{"ok": true, "path": secretPath}
-		case "use slow":
-			return nil
+		mu.Lock()
+		asked = m
+		mu.Unlock()
+		switch m.Str("what") {
+		case "list":
+			return Msg{"ok": true, "keys": []Msg{
+				{"name": "OPENAI", "service": "openai", "ask": true, "fields": []Msg{{"label": "Key", "var": "OPENAI_API_KEY", "secret": true}}},
+				{"name": "App", "fields": []Msg{{"label": "Keystore", "var": "STORE", "file": true}, {"label": "PASS", "var": "PASS"}}}, {"name": "git", "ssh": true}}}
+		case "ask":
+			return Msg{"ok": true, "name": "My key"}
+		case "run":
+			if names := strList(m["names"]); names[0] == "slow" {
+				return nil
+			} else if names[0] != "OPENAI" {
+				return Msg{"ok": false, "error": "There is no key with this name."}
+			}
+			return Msg{"ok": true, "path": putKeyFile(t, Msg{"keys": []Msg{{"name": "OPENAI", "fields": []Msg{{"var": "K", "value": value, "secret": true}}}}})}
 		}
-		return Msg{"ok": false, "error": "There is no key with this name."}
+		return Msg{"ok": false, "error": "?"}
 	})
 	call := func(name string, a Msg) string {
 		r := h.callTool(context.Background(), name, "s1", a)
 		return ssJStr(r["text"]) + ssJStr(r["error"])
 	}
-	same(t, "list", call("key", Msg{"action": "list"}), "OPENAI  api  (asks the user each time)\ngit  ssh  SHA256:x")
-	same(t, "use", call("key", Msg{"action": "use", "name": "OPENAI"}), secretPath+"\n"+keyHint)
-	same(t, "ask", call("ask_secret", Msg{"name": "NEW", "why": "to test"}), secretPath+"\n"+keyHint)
-	same(t, "none", call("key", Msg{"action": "use", "name": "x"}), "There is no key with this name.")
-	same(t, "no name", call("key", Msg{"action": "use"}), "Give the name of the key")
+	list := "OPENAI - openai - Key (OPENAI_API_KEY) - asks the user each time\nApp - Keystore (STORE) [file], PASS\ngit - SSH key: ssh and git use it by themselves\n" + keyRunHint
+	same(t, "list", call("key", Msg{}), list)
+	same(t, "the older use", call("key", Msg{"action": "use", "name": "OPENAI"}), keyRunHint)
+	same(t, "no way to a path", call("key", Msg{"action": "run", "names": []any{"OPENAI"}}), keyRunHint)
+	same(t, "ask", call("ask_secret", Msg{"name": "NEW", "why": "to test", "fields": []any{"User", " Password "}}), "Saved as My key. Use it: mtty-key run 'My key' -- <command>")
+	mu.Lock()
+	same(t, "the question", []any{asked["name"], asked["why"], asked["fields"]}, []any{"NEW", "to test", []any{"User", "Password"}})
+	mu.Unlock()
+	_ = call("ask_secret", Msg{"name": "NEW", "fields": "AWS"})
+	mu.Lock()
+	same(t, "a service as a text", asked["fields"], []any{"AWS"})
+	mu.Unlock()
 
-	code, out, errOut := cli(t, "key", "use", "OPENAI")
-	same(t, "mtty-key use", []any{code, out, errOut}, []any{0, secretPath + "\n", keyHint + "\n"})
-	code, _, errOut = cli(t, "key", "use", "x")
-	same(t, "mtty-key none", []any{code, errOut}, []any{1, "mtty-key: There is no key with this name.\n"})
-	code, _, _ = cli(t, "key", "use")
-	same(t, "usage", code, 2)
+	code, out, _ := cli(t, "key", "list")
+	same(t, "mtty-key list", []any{code, out}, []any{0, list + "\n"})
+	code, out, errOut := cli(t, "key", "run", "OPENAI", "--", "sh", "-c", `echo "$K"; echo "$K" >&2; exit 3`)
+	same(t, "mtty-key run", []any{code, out, errOut}, []any{3, "[key OPENAI]\n", "[key OPENAI]\n"})
+	mu.Lock()
+	same(t, "the command for the card", asked["command"], `sh -c 'echo "$K"; echo "$K" >&2; exit 3'`)
+	mu.Unlock()
+	code, _, errOut = cli(t, "key", "run", "x", "--", "true")
+	same(t, "none", []any{code, errOut}, []any{1, "mtty-key: There is no key with this name.\n"})
+	code, _, errOut = cli(t, "key", "run", "OPENAI", "--", "no-such-program")
+	same(t, "no program", []any{code, errOut}, []any{127, "mtty-key: no-such-program: not found\n"})
+	for _, args := range [][]string{{"run", "OPENAI"}, {"run", "OPENAI", "--"}, {"run", "--", "true"}, {"ask"}, {}} {
+		code, _, _ = cli(t, append([]string{"key"}, args...)...)
+		same(t, strings.Join(args, " "), code, 2)
+	}
+	code, out, errOut = cli(t, "key", "use", "OPENAI")
+	same(t, "use", []any{code, out, errOut}, []any{2, "", "mtty-key: " + keyRunHint + "\n"})
+	code, out, _ = cli(t, "key", "ask", "NEW", "to", "test", "--field", "User", "--field=Password")
+	same(t, "mtty-key ask", []any{code, out}, []any{0, "Saved as My key. Use it: mtty-key run 'My key' -- <command>\n"})
+	left, _ := os.ReadDir(keyFilesDir())
+	same(t, "no file stays", len(left), 0)
+
 	if err := h.setAgentTool("keys", false); err != nil {
 		t.Fatal(err)
 	}
@@ -240,15 +298,17 @@ func TestKeyCalls(t *testing.T) {
 	old := keyUserWait
 	keyUserWait = 300 * time.Millisecond
 	defer func() { keyUserWait = old }()
-	same(t, "slow", h.keyCall(t.Context(), "use", "slow", "", "", "")["error"], apiNoAnswer)
+	same(t, "slow", h.keyCall(t.Context(), Msg{"what": "run", "names": []any{"slow"}})["error"], apiNoAnswer)
 	keyUserWait = time.Minute
 	results := make(chan any, keyAsksMax)
 	for range keyAsksMax {
-		go func() { results <- h.keyCall(context.Background(), "use", "slow", "", "", "")["error"] }()
+		go func() {
+			results <- h.keyCall(context.Background(), Msg{"what": "run", "names": []any{"slow"}})["error"]
+		}()
 	}
 	waiting := func() int { keyMu.Lock(); defer keyMu.Unlock(); return len(keyWaiters) }
 	coreWait(t, "the requests", func() bool { return waiting() == keyAsksMax })
-	same(t, "too many", h.keyCall(t.Context(), "list", "", "", "", "")["error"], "Too many requests for keys wait.")
+	same(t, "too many", h.keyCall(t.Context(), Msg{"what": "list", "name": ""})["error"], "Too many requests for keys wait.")
 	keyMu.Lock()
 	last := keySeq
 	keyMu.Unlock()
@@ -259,78 +319,15 @@ func TestKeyCalls(t *testing.T) {
 		same(t, "gone", <-results, apiNoAnswer)
 	}
 	b, _ := os.ReadFile(filepath.Join(h.configDir, "errors.log"))
-	if strings.Contains(string(b), secretPath) || strings.Contains(string(b), "OPENAI") {
+	if strings.Contains(string(b), value) || strings.Contains(string(b), "OPENAI") || strings.Contains(string(b), ".cache/mtty/keys") {
 		t.Errorf("the log has a key: %s", b)
-	}
-}
-
-func TestKeysScan(t *testing.T) {
-	h := chatHub(t)
-	gen := func(path string, more ...string) {
-		_ = os.MkdirAll(filepath.Dir(path), 0o700)
-		if b, err := exec.Command("ssh-keygen", append([]string{"-q", "-f", path}, more...)...).CombinedOutput(); err != nil {
-			t.Fatal(string(b))
-		}
-	}
-	ssh := filepath.Join(h.home, ".ssh")
-	gen(filepath.Join(ssh, "id_a"), "-t", "ed25519", "-N", "", "-C", "me@pc")
-	gen(filepath.Join(ssh, "locked"), "-t", "ecdsa", "-N", "secret", "-C", "x")
-	_ = os.Remove(filepath.Join(ssh, "locked.pub"))
-	writeFile(t, filepath.Join(ssh, "known_hosts"), "x", 0o600)
-	for _, f := range []string{"projects/app/a.jks", "projects/a/b/c/d/deep.jks", ".android/debug.keystore", "projects/app/node_modules/n.jks"} {
-		writeFile(t, filepath.Join(h.home, f), "x", 0o600)
-	}
-	// The login folders of the agents: nothing of them comes, also not through a link.
-	for _, d := range append([]string{".claude", ".claude-work"}, keySkip...) {
-		writeFile(t, filepath.Join(h.home, d, "x.jks"), "x", 0o600)
-	}
-	gen(filepath.Join(h.home, ".codex/key"), "-t", "ed25519", "-N", "")
-	_ = os.Symlink(filepath.Join(h.home, ".codex/key"), filepath.Join(ssh, "linked"))
-
-	r := h.scanKeys()
-	list := r["ssh"].([]Msg)
-	if len(list) != 2 {
-		t.Fatalf("%v", list)
-	}
-	out, _ := exec.Command("ssh-keygen", "-lf", filepath.Join(ssh, "id_a.pub")).Output()
-	same(t, "ssh", list[0], Msg{"path": filepath.Join(ssh, "id_a"), "type": "ssh-ed25519", "fingerprint": strings.Fields(string(out))[1], "comment": "me@pc"})
-	same(t, "with a passphrase and no .pub", []any{list[1]["type"], strings.HasPrefix(list[1].Str("fingerprint"), "SHA256:")}, []any{"ecdsa-sha2-nistp256", true})
-	got := []string{}
-	for _, k := range r["keystores"].([]Msg) {
-		rel, _ := filepath.Rel(h.home, k.Str("path"))
-		got = append(got, rel)
-	}
-	same(t, "keystores", got, []string{".android/debug.keystore", "projects/app/a.jks"})
-	same(t, "no gpg", r["gpg"], []Msg{})
-	if b, _ := encodeJSON(r); strings.Contains(string(b), "PRIVATE") {
-		t.Error("a secret goes out")
-	}
-}
-
-func TestKeysScanGPG(t *testing.T) {
-	h := chatHub(t)
-	short, err := os.MkdirTemp("/tmp", "g") // the socket of gpg-agent
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(short)
-	if b, err := exec.Command("gpg", "--homedir", short, "--batch", "--passphrase", "", "--quick-gen-key", "Me: X <me@x>", "ed25519", "sign").CombinedOutput(); err != nil {
-		t.Skipf("gpg does not run here: %s", b)
-	}
-	_ = exec.Command("gpgconf", "--homedir", short, "--kill", "all").Run()
-	if b, err := exec.Command("cp", "-r", short, filepath.Join(h.home, ".gnupg")).CombinedOutput(); err != nil {
-		t.Log(string(b))
-	}
-	list := h.scanGPGKeys()
-	if len(list) != 1 || list[0]["name"] != "Me: X <me@x>" || len(list[0].Str("id")) != 16 {
-		t.Errorf("%v", list)
 	}
 }
 
 func TestAgentEnvIsSet(t *testing.T) {
 	h := chatHub(t)
 	has(t, "a session", strings.Join(h.sessionEnv("s", "/f"), "\n"), "SSH_AUTH_SOCK="+sshAgentSocket(h.configDir))
-	has(t, "a helper", strings.Join(h.chatEnv(""), "\n"), "SSH_AUTH_SOCK=")
+	has(t, "a helper", strings.Join(h.chatEnv(""), "\n"), "GIT_CONFIG_VALUE_0=mtty")
 	c, err := dlgCommand(&dlgOpts{harness: "claude", prompt: "x"}, t.TempDir(), map[string]string{"SSH_AUTH_SOCK": "/s"})
 	if err != nil {
 		t.Fatal(err)
@@ -338,4 +335,148 @@ func TestAgentEnvIsSet(t *testing.T) {
 	same(t, "the agent of a helper", []any{c.env["MTTY_AGENT"], c.env["SSH_AUTH_SOCK"]}, []any{"claude", "/s"})
 	cmd, _ := h.harnessCommand("claude", newOpts{})
 	has(t, "the shell after an agent is the one of the user", cmd, "; unset MTTY_AGENT; ")
+}
+
+func TestGitConfigEnv(t *testing.T) {
+	same(t, "the user has one", keyEnv("/c", []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=x"})[1:], []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=mtty"})
+	same(t, "ours is there", len(keyEnv("/c", keyEnv("/c", nil))), 1)
+	same(t, "a broken count stays", len(keyEnv("/c", []string{"GIT_CONFIG_COUNT=x"})), 1)
+	t.Setenv("SSH_AUTH_SOCK", "/x")
+	for k, v := range map[string]string{"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "x", "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": "mtty"} {
+		t.Setenv(k, v)
+	}
+	dropKeyEnv()
+	same(t, "mttyd itself", []string{os.Getenv("GIT_CONFIG_COUNT"), os.Getenv("SSH_AUTH_SOCK")}, []string{"1", ""})
+}
+
+func TestGitCredential(t *testing.T) {
+	h := keyHub(t)
+	home := os.Getenv("HOME")
+	password := "pass" + "word-of-the-entry"
+	var mu sync.Mutex
+	logins, asked := []string{}, []string{}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+			w.WriteHeader(401)
+			return
+		}
+		mu.Lock()
+		logins = append(logins, user+":"+pass)
+		mu.Unlock()
+		w.WriteHeader(404)
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	mine := filepath.Join(home, "mine")
+	writeFile(t, mine, `{"user":"a","password":"b"}`, 0o600)
+	mode := "found"
+	closeApp := keyApp(t, h, "okhttp/5.0", func(m Msg) Msg {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, m.Str("what")+" "+m.Str("host"))
+		switch mode {
+		case "slow":
+			time.Sleep(500 * time.Millisecond) // the user reads the card
+		case "none":
+			return Msg{"ok": false, "error": "There is no login for this host."}
+		case "refused":
+			return Msg{"ok": false, "error": "The user said no."}
+		case "elsewhere":
+			return Msg{"ok": true, "path": mine}
+		}
+		return Msg{"ok": true, "path": putKeyFile(t, Msg{"user": "bob", "password": password})}
+	})
+	mttyLink(t, "git-credential-mtty")
+	git := func(stdin string, more []string, args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = home
+		for _, kv := range h.sessionEnv("s1", "/f") {
+			if !strings.HasPrefix(kv, "GIT_ASKPASS=") && !strings.HasPrefix(kv, "SSH_ASKPASS=") {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
+		cmd.Env = append(append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_SSL_NO_VERIFY=1"), more...)
+		cmd.Stdin = strings.NewReader(stdin)
+		b, _ := cmd.CombinedOutput()
+		return string(b)
+	}
+	// try runs git against the server: its output, the logins that the server got, and the questions for the app.
+	try := func(want string, more ...string) (string, []string, []string) {
+		mu.Lock()
+		mode, logins, asked = want, nil, nil
+		mu.Unlock()
+		out := git("", more, "ls-remote", srv.URL+"/x")
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(out, password) {
+			t.Errorf("git shows the password: %s", out)
+		}
+		return out, logins, asked
+	}
+	host := strings.TrimPrefix(srv.URL, "https://")
+	_, got, ask := try("found")
+	if len(got) == 0 || got[0] != "bob:"+password || ask[0] != "git "+host {
+		t.Fatalf("found: %v %v", got, ask)
+	}
+	left, _ := os.ReadDir(keyFilesDir())
+	same(t, "no file stays", len(left), 0)
+	if _, got, _ = try("slow"); len(got) == 0 {
+		t.Error("slow")
+	}
+	for want, text := range map[string]string{"none": "mtty: There is no login for this host.", "refused": "mtty: The user said no.", "elsewhere": "mtty: the login could not be read"} {
+		out, got, _ := try(want)
+		has(t, want, out, text)
+		same(t, want, len(got), 0)
+	}
+	same(t, "a file of elsewhere stays", pathExists(mine), true)
+	for _, off := range []string{"0", "", "00"} {
+		if out, got, _ := try("found", "GIT_TRACE_REDACT="+off, "GIT_TRACE_CURL=1"); len(got) != 0 {
+			t.Errorf("a trace with the login: %s", out)
+		}
+	}
+
+	// Not to one who asks to see it.
+	mu.Lock()
+	mode, asked = "found", nil
+	mu.Unlock()
+	in := "protocol=https\nhost=" + host + "\n\n"
+	for _, args := range [][]string{{"credential", "fill"}, {"credential-mtty", "get"}, {"-c", "alias.x=!git credential fill", "x"}} {
+		if out := git(in, nil, args...); strings.Contains(out, "password=") || !strings.Contains(out, "only to git itself") {
+			t.Errorf("%v: %s", args, out)
+		}
+	}
+	mu.Lock()
+	same(t, "no question", len(asked), 0)
+	mu.Unlock()
+
+	// The helper of the user goes first, and ours is not asked then.
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[credential]\n\thelper = \"!f() { test $1 = get && echo username=own && echo password=mine; }; f\"\n", 0o600)
+	_, got, ask = try("found")
+	if len(got) == 0 || got[0] != "own:mine" || len(ask) != 0 {
+		t.Errorf("the own helper: %v %v", got, ask)
+	}
+	_ = os.Remove(filepath.Join(home, ".gitconfig"))
+
+	if err := h.setAgentTool("keys", false); err != nil {
+		t.Fatal(err)
+	}
+	out, got, _ := try("found", "MTTY_AGENT=claude")
+	has(t, "off for an agent", out, toolOffText)
+	same(t, "off for an agent", len(got), 0)
+	if _, got, _ = try("found"); len(got) == 0 {
+		t.Error("the user")
+	}
+	closeApp()
+	coreWait(t, "the end of the app", func() bool { return len(h.clientList(func(c *Client) bool { return c.isApp })) == 0 })
+	out, _, _ = try("found")
+	has(t, "no app", out, "mtty: "+apiNoAnswer)
+	b, _ := os.ReadFile(filepath.Join(h.configDir, "errors.log"))
+	if strings.Contains(string(b), password) || strings.Contains(string(b), host) {
+		t.Errorf("the log: %s", b)
+	}
+	code, text, _ := capture(t, in, func() int { _, c := runCLI([]string{"git-credential-mtty", "store"}); return c })
+	same(t, "store", []any{code, text}, []any{0, ""})
 }

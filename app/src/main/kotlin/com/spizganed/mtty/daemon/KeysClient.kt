@@ -4,13 +4,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The keys that mttyd found in Linux: names and places only. */
-data class LinuxKeys(val ssh: List<LinuxSshKey>, val gpg: List<String>, val keystores: List<String>)
-data class LinuxSshKey(val path: String, val type: String, val fingerprint: String, val comment: String)
+/** A file of Linux that holds keys: names and places only. [service]: a kind of key when mttyd knows it. [what]: what it is, in words. [names]: the variables, hosts or profiles in it. */
+data class LinuxKey(val path: String, val service: String, val what: String, val names: List<String>)
 
 class KeysClient(private val mttyd: Mttyd) {
     /** Null until mttyd answers. */
-    val inLinux = MutableStateFlow<LinuxKeys?>(null)
+    val inLinux = MutableStateFlow<List<LinuxKey>?>(null)
 
     /** A `key-ask` of mttyd. Set on the main link only: a bubble link stays silent. */
     var onAsk: ((JSONObject) -> Unit)? = null
@@ -21,12 +20,12 @@ class KeysClient(private val mttyd: Mttyd) {
         when (type) {
             "key-ask" -> onAsk?.invoke(m)
             "keys-scan" -> {
-                fun <T> list(key: String, read: (JSONObject) -> T) = (m.optJSONArray(key) ?: JSONArray()).let { a -> List(a.length()) { read(a.getJSONObject(it)) } }
-                inLinux.value = LinuxKeys(
-                    list("ssh") { LinuxSshKey(it.getString("path"), it.optString("type"), it.optString("fingerprint"), it.optString("comment")) },
-                    list("gpg") { it.optString("name").ifBlank { it.optString("id") } },
-                    list("keystores") { it.getString("path") },
-                )
+                val found = m.optJSONArray("found") ?: JSONArray()
+                inLinux.value = List(found.length()) { i ->
+                    val o = found.getJSONObject(i)
+                    val names = o.optJSONArray("names") ?: JSONArray()
+                    LinuxKey(o.optString("path"), o.optString("service"), o.optString("what"), List(names.length()) { names.getString(it) })
+                }
             }
             else -> return false
         }

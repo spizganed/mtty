@@ -103,7 +103,7 @@ func TestToolSwitches(t *testing.T) {
 	}
 	same(t, "all", names(), "help notify ask_user clipboard device open speak delegate app key ask_secret service")
 	all, _ := json.Marshal(Msg{"tools": toolList(nil)})
-	if len(all) >= 4500 {
+	if len(all) >= 4600 {
 		t.Errorf("tools/list has %d bytes", len(all))
 	}
 

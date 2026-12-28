@@ -1,21 +1,19 @@
 package main
 
 import (
-	"bytes"
+	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/pem"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +32,8 @@ const (
 	sshAgentMax   = 256 << 10 // the limit of OpenSSH for one message
 	sshAgentConns = 32
 	sshAgentIdle  = 10 * time.Minute
-	keyHint       = "Use it inside a command, for example $(cat <path>). Never print it. It is gone in an hour: call use again."
+	keyWordsMax   = 12
+	keyRunHint    = "Keys are used without reading them: mtty-key run <name> -- <command>. The command gets the variables of the key."
 )
 
 // A list asks nobody. All else can wait for the user, who has 5 minutes.
@@ -124,38 +123,104 @@ func dropKeyAsks(c *Client) {
 	}
 }
 
-// keyCall runs list, use or ask for an agent or for mtty-key: {ok, text?, path?, error?}.
-func (h *Hub) keyCall(ctx context.Context, what, name, why, from, session string) Msg {
+// keyCall runs list, ask, run or git: {ok, text?, path?, error?}. ask has what, name, names, command, why, fields, host, from and
+// session. path (run, git) is the file with the values: only mtty-key and the helper of git get it, never a tool of an agent.
+func (h *Hub) keyCall(ctx context.Context, ask Msg) Msg {
+	what, name := ask.Str("what"), strings.TrimSpace(ask.Str("name"))
+	out := Msg{"what": what, "from": ssHead(ask.Str("from"), 40), "session": ask.Str("session")}
+	switch what {
+	case "list":
+	case "ask":
+		if name == "" {
+			return toolFail("Give a name for the key")
+		}
+		out["name"], out["why"], out["fields"] = ssHead(name, 100), ssHead(ask.Str("why"), 300), keyWords(ask["fields"], 60)
+	case "run":
+		names := keyWords(ask["names"], 100)
+		if len(names) == 0 {
+			return toolFail("Give the name of a key")
+		}
+		out["names"], out["command"] = names, keyCommand(ask.Str("command"))
+	case "git":
+		if !keyHostRe.MatchString(ask.Str("host")) {
+			return toolFail("Not the name of a host")
+		}
+		out["host"] = strings.ToLower(ask.Str("host"))
+	default:
+		return toolFail(keyRunHint)
+	}
+	r := h.askKey(ctx, out)
 	switch {
-	case !slices.Contains([]string{"list", "use", "ask"}, what):
-		return toolFail("action is list or use")
-	case what != "list" && strings.TrimSpace(name) == "":
-		return toolFail("Give the name of the key")
-	}
-	r := h.askKey(ctx, Msg{"what": what, "name": ssHead(name, 100), "why": ssHead(why, 300), "from": ssHead(from, 40), "session": session})
-	if !isTruthy(r["ok"]) {
+	case !isTruthy(r["ok"]):
 		return toolFail(cmp.Or(ssJStr(r["error"]), "The key could not be used."))
+	case what == "list":
+		return Msg{"ok": true, "text": keyLines(listOf(r["keys"]))}
+	case what == "ask":
+		saved := cmp.Or(r.Str("name"), name)
+		word := saved
+		if !shPlainRe.MatchString(word) {
+			word = shellQuote(word)
+		}
+		return Msg{"ok": true, "text": "Saved as " + saved + ". Use it: mtty-key run " + word + " -- <command>"}
 	}
-	if what != "list" {
-		path := r.Str("path")
-		return Msg{"ok": true, "path": path, "text": path + "\n" + keyHint}
+	return Msg{"ok": true, "path": r.Str("path")}
+}
+
+// keyWords cleans a list of names or labels.
+func keyWords(v any, most int) []string {
+	out := []string{}
+	for _, w := range strList(v) {
+		if w = strings.TrimSpace(w); w != "" && len(out) < keyWordsMax {
+			out = append(out, ssHead(w, most))
+		}
 	}
+	return out
+}
+
+// keyCommand cuts a command for the card, and shows the cut.
+func keyCommand(s string) string {
+	if r := []rune(s); len(r) > 500 {
+		return string(r[:499]) + "…"
+	}
+	return s
+}
+
+// keyLines is the list for an agent: names, services and fields.
+func keyLines(keys []any) string {
 	lines := []string{}
-	for _, x := range listOf(r["keys"]) {
+	for _, x := range keys {
 		k := Msg(mapOf(x))
-		line := k.Str("name") + "  " + k.Str("kind")
-		if f := k.Str("fingerprint"); f != "" {
-			line += "  " + f
+		parts := []string{k.Str("name")}
+		if s := k.Str("service"); s != "" {
+			parts = append(parts, s)
+		}
+		if isTruthy(k["ssh"]) {
+			parts = append(parts, "SSH key: ssh and git use it by themselves")
+		}
+		fields := []string{}
+		for _, y := range listOf(k["fields"]) {
+			f := Msg(mapOf(y))
+			text := f.Str("label")
+			if v := f.Str("var"); v != "" && v != text {
+				text = strings.TrimSpace(text + " (" + v + ")")
+			}
+			if isTruthy(f["file"]) {
+				text += " [file]"
+			}
+			fields = append(fields, text)
+		}
+		if len(fields) > 0 {
+			parts = append(parts, strings.Join(fields, ", "))
 		}
 		if isTruthy(k["ask"]) {
-			line += "  (asks the user each time)"
+			parts = append(parts, "asks the user each time")
 		}
-		lines = append(lines, line)
+		lines = append(lines, strings.Join(parts, " - "))
 	}
 	if len(lines) == 0 {
-		lines = []string{"No keys. Ask for one with ask_secret (mtty-key ask)."}
+		return "No keys. Ask for one with ask_secret (mtty-key ask <name> <why>)."
 	}
-	return Msg{"ok": true, "text": strings.Join(lines, "\n")}
+	return strings.Join(append(lines, keyRunHint), "\n")
 }
 
 // handleKeysMsg handles `key` (mtty-key), `key-answer` (the app) and `keys-scan`.
@@ -170,6 +235,7 @@ func (h *Hub) handleKeysMsg(c *Client, t string, m Msg) {
 		if !safeSessionName(session) {
 			session = ""
 		}
+		m["session"] = session
 		h.spawn("key", func() {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -179,41 +245,222 @@ func (h *Hub) handleKeysMsg(c *Client, t string, m Msg) {
 				}
 				cancel()
 			}()
-			_ = c.SendJSON(ssRetype(h.keyCall(ctx, m.Str("what"), m.Str("name"), m.Str("why"), m.Str("from"), session), "key-res"))
+			_ = c.SendJSON(ssRetype(h.keyCall(ctx, m), "key-res"))
 		})
 	}
 }
 
-// runKey is mtty-key. The path goes to stdout alone: $(cat "$(mtty-key use NAME)") works.
-func runKey(args []string) int {
-	args = append(slices.Clone(args), "", "")
-	what, name := args[0], args[1]
-	if !slices.Contains([]string{"list", "use", "ask"}, what) || what != "list" && name == "" {
-		fmt.Fprintln(os.Stderr, "usage: mtty-key list | use <name> | ask <name> [why]")
-		return 2
-	}
-	conn, code := dialLocalMttyd("mtty-key")
+// askDaemon sends a `key` of a command to mttyd. The code is 0 for a good answer; why has the text of an error.
+func askDaemon(tool string, m Msg) (r Msg, why string, code int) {
+	conn, code := dialLocalMttyd(tool)
 	if conn == nil {
-		return code
+		return nil, "", code // it said why
 	}
 	defer closeLink(conn)
-	_ = conn.WriteJSON(Msg{"t": "key", "what": what, "name": name, "why": strings.TrimSpace(strings.Join(args[2:], " ")), "from": os.Getenv(pp.AgentEnv), "session": os.Getenv("MTTY_SESSION")})
-	r, ok := wsWaitFor(conn, "key-res", keyUserWait+10*time.Second)
-	if !ok {
-		fmt.Fprintln(os.Stderr, "mtty-key: mttyd did not answer")
-		return 3
+	m["t"], m["from"], m["session"] = "key", os.Getenv(pp.AgentEnv), os.Getenv("MTTY_SESSION")
+	_ = conn.WriteJSON(m)
+	a, ok := wsWaitFor(conn, "key-res", keyUserWait+10*time.Second)
+	switch {
+	case !ok:
+		return nil, "mttyd did not answer", 3
+	case !truthyVal(a.Msg["ok"]):
+		return nil, jsField(a.Msg, "error"), 1
 	}
-	if !truthyVal(r.Msg["ok"]) {
-		fmt.Fprintf(os.Stderr, "mtty-key: %s\n", jsField(r.Msg, "error"))
+	return a.Msg, "", 0
+}
+
+const keyUsage = "usage: mtty-key list | run <name>... -- <command> [args] | ask <name> [why] [--field <label>]..."
+
+// runKey is mtty-key. It prints no value and no path of one.
+func runKey(args []string) int {
+	what := ""
+	if len(args) > 0 {
+		what, args = args[0], args[1:]
+	}
+	ask := Msg{"what": what}
+	switch what {
+	case "list":
+	case "run":
+		at := slices.Index(args, "--")
+		if at < 1 || at == len(args)-1 {
+			fmt.Fprintln(os.Stderr, keyUsage)
+			return 2
+		}
+		return keyRun(args[:at], args[at+1:])
+	case "ask":
+		var words, fields []string
+		for i := 0; i < len(args); i++ {
+			if f, ok := strings.CutPrefix(args[i], "--field="); ok {
+				fields = append(fields, f)
+			} else if args[i] == "--field" && i+1 < len(args) {
+				i++
+				fields = append(fields, args[i])
+			} else {
+				words = append(words, args[i])
+			}
+		}
+		if len(words) == 0 {
+			fmt.Fprintln(os.Stderr, keyUsage)
+			return 2
+		}
+		ask["name"], ask["why"], ask["fields"] = words[0], strings.Join(words[1:], " "), fields
+	case "use":
+		fmt.Fprintln(os.Stderr, "mtty-key: "+keyRunHint)
+		return 2
+	default:
+		fmt.Fprintln(os.Stderr, keyUsage)
+		return 2
+	}
+	r, why, code := askDaemon("mtty-key", ask)
+	if code != 0 {
+		if why != "" {
+			fmt.Fprintln(os.Stderr, "mtty-key: "+why)
+		}
+		return code
+	}
+	fmt.Println(r.Str("text"))
+	return 0
+}
+
+// ---- git over https: git-credential-mtty
+
+const gitHelper = "mtty" // git runs git-credential-mtty
+
+var keyHostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?$`)
+
+// keyEnv is what the programs of a chat or a terminal get: the SSH agent, and the helper for git after all helpers in the files of
+// the user. have is the environment before it: a GIT_CONFIG_COUNT of the user stays, ours comes behind it.
+func keyEnv(configDir string, have []string) []string {
+	env := []string{"SSH_AUTH_SOCK=" + sshAgentSocket(configDir)}
+	vars := map[string]string{}
+	for _, kv := range have {
+		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "GIT_CONFIG_") {
+			vars[k] = v
+		}
+	}
+	n, err := strconv.Atoi(cmp.Or(vars["GIT_CONFIG_COUNT"], "0"))
+	if err != nil || n < 0 {
+		return env // git stops on it anyway: it is not ours to repair
+	}
+	if last := strconv.Itoa(n - 1); n > 0 && vars["GIT_CONFIG_KEY_"+last] == "credential.helper" && vars["GIT_CONFIG_VALUE_"+last] == gitHelper {
+		return env
+	}
+	at := strconv.Itoa(n)
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n+1), "GIT_CONFIG_KEY_"+at+"=credential.helper", "GIT_CONFIG_VALUE_"+at+"="+gitHelper)
+}
+
+// dropKeyEnv takes keyEnv out of mttyd itself, which has it when a shell of mtty started it: git in the background never asks the
+// user for a key.
+func dropKeyEnv() {
+	_ = os.Unsetenv("SSH_AUTH_SOCK")
+	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	last := strconv.Itoa(n - 1)
+	if n > 0 && os.Getenv("GIT_CONFIG_KEY_"+last) == "credential.helper" && os.Getenv("GIT_CONFIG_VALUE_"+last) == gitHelper {
+		_ = os.Setenv("GIT_CONFIG_COUNT", last)
+	}
+}
+
+// runGitCredential answers `get` for https. It says on stderr why there is no answer, and git goes on.
+func runGitCredential(args []string) int {
+	if len(args) == 0 || args[0] != "get" {
+		return 0 // store and erase: the app keeps the keys
+	}
+	if commandOff("git-credential", args) {
+		return toolOffCode
+	}
+	want := map[string]string{}
+	in := bufio.NewScanner(io.LimitReader(os.Stdin, 64<<10))
+	for in.Scan() && in.Text() != "" {
+		k, v, _ := strings.Cut(in.Text(), "=")
+		want[k] = v
+	}
+	if want["protocol"] != "https" || !keyHostRe.MatchString(want["host"]) {
+		return 0
+	}
+	if !gitAsksForNetwork(os.Getppid()) || !gitRedacts() {
+		fmt.Fprintln(os.Stderr, "mtty: the login goes only to git itself, in a fetch, a push or a clone")
 		return 1
 	}
-	if path := r.Str("path"); path != "" {
-		fmt.Println(path)
-		fmt.Fprintln(os.Stderr, keyHint)
-	} else {
-		fmt.Println(r.Str("text"))
+	r, why, code := askDaemon("git-credential-mtty", Msg{"what": "git", "host": want["host"]})
+	if code != 0 {
+		if why != "" {
+			fmt.Fprintln(os.Stderr, "mtty: "+why)
+		}
+		return code
 	}
+	var login struct{ User, Password string }
+	if takeKeyFile(r.Str("path"), &login) != nil || login.Password == "" || strings.ContainsAny(login.User+login.Password, "\r\n\x00") {
+		fmt.Fprintln(os.Stderr, "mtty: the login could not be read")
+		return 1
+	}
+	if login.User != "" && want["username"] == "" {
+		fmt.Println("username=" + login.User)
+	}
+	fmt.Println("password=" + login.Password)
 	return 0
+}
+
+// gitRedacts is false when a trace of git could show the password. Git also takes "", "00" and "0x0" for no: only a clear yes counts.
+func gitRedacts() bool {
+	v, set := os.LookupEnv("GIT_TRACE_REDACT")
+	return !set || slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(v))
+}
+
+// gitAsksForNetwork is true when the program that asks is the transport of git over https (fetch, push, clone, pull, ls-remote,
+// submodule), or Git LFS. `git credential fill`, or a call by hand, would print the password.
+func gitAsksForNetwork(pid int) bool {
+	for range 8 {
+		dir := "/proc/" + strconv.Itoa(pid)
+		exe, err := os.Readlink(dir + "/exe")
+		if err != nil {
+			return false
+		}
+		line, _ := os.ReadFile(dir + "/cmdline")
+		words := strings.Split(string(line), "\x00")
+		switch base := filepath.Base(exe); {
+		case base == "git-remote-http" || base == "git-remote-https" || base == "git-lfs":
+			return true
+		case base == "git" && slices.Contains(words, "credential-mtty"): // git runs the helper as a command of its own
+		case base == "git" && slices.Contains(words, "credential") && slices.Contains(words, "fill"): // right only for Git LFS
+		case strings.Contains(string(line), "credential-mtty"): // the shell between them
+		default:
+			return false
+		}
+		st, _ := os.ReadFile(dir + "/stat")
+		_, rest, _ := strings.Cut(string(st), ") ") // the name can hold a space
+		f := strings.Fields(rest)
+		if len(f) < 2 {
+			return false
+		}
+		pid, _ = strconv.Atoi(f[1])
+	}
+	return false
+}
+
+func keyFilesDir() string { return filepath.Join(userHome(), ".cache", "mtty", "keys") }
+
+// takeKeyFile reads a file of the app once, and deletes it. It touches only the folder of the key files. The error names nothing.
+func takeKeyFile(path string, v any) error {
+	bad := errors.New("The key could not be read.")
+	base := keyFilesDir()
+	rel, err := filepath.Rel(base, path)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return bad
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return bad
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 32<<20))
+	_ = os.Remove(path)
+	if dir := filepath.Dir(path); dir != base {
+		_ = os.Remove(dir) // only when it is empty
+	}
+	if err != nil || json.Unmarshal(b, v) != nil {
+		return bad
+	}
+	return nil
 }
 
 // ---- the SSH agent: list and sign, by the app
@@ -397,151 +644,4 @@ func sshCut(b []byte) (s, rest []byte, ok bool) {
 		return nil, nil, false
 	}
 	return b[4 : 4+n], b[4+n:], true
-}
-
-// ---- the keys that lie in Linux: names only
-
-const (
-	keyFileMax   = 64 << 10
-	keyWalkDepth = 4
-	keyWalkMax   = 50000
-)
-
-// keySkip are the folders in the home folder that no scan enters: the agents keep their logins there.
-var keySkip = []string{".codex", ".gemini", ".hermes", ".cursor", ".grok", ".dsh", ".pi", ".omp", ".opencode",
-	".config/mtty", ".config/opencode", ".config/cursor", ".config/gh", ".local/share/opencode", ".local/share/cursor-agent", ".local/share/mtty", ".cache"}
-
-// keySkipped also holds for the other accounts of Claude Code (.claude-<name>).
-func keySkipped(home, path string) bool {
-	rel, err := filepath.Rel(home, path)
-	if err != nil {
-		return false
-	}
-	return strings.HasPrefix(rel, ".claude") || slices.ContainsFunc(keySkip, func(s string) bool { return rel == s || strings.HasPrefix(rel, s+"/") })
-}
-
-func (h *Hub) scanKeys() Msg {
-	return Msg{"t": "keys-scan", "ssh": h.scanSSHKeys(), "gpg": h.scanGPGKeys(), "keystores": h.scanKeystores()}
-}
-
-func (h *Hub) scanSSHKeys() []Msg {
-	out := []Msg{}
-	dir := filepath.Join(h.home, ".ssh")
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		path := filepath.Join(dir, e.Name())
-		real, err := filepath.EvalSymlinks(path)
-		if err != nil || keySkipped(h.home, real) {
-			continue
-		}
-		st, err := os.Stat(real)
-		if err != nil || !st.Mode().IsRegular() || st.Size() > keyFileMax {
-			continue
-		}
-		b, _ := os.ReadFile(real)
-		block, _ := pem.Decode(b)
-		if block == nil || !strings.HasSuffix(block.Type, "PRIVATE KEY") {
-			continue
-		}
-		kind, comment := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(block.Type, "PRIVATE KEY"))), ""
-		blob := openSSHPublic(block.Bytes)
-		pub, _ := os.ReadFile(path + ".pub")
-		if f := strings.SplitN(strings.TrimSpace(string(pub)), " ", 3); len(f) > 1 {
-			if own, err := base64.StdEncoding.DecodeString(f[1]); err == nil && (blob == nil || bytes.Equal(own, blob)) {
-				blob = own
-				if len(f) > 2 {
-					comment = f[2]
-				}
-			}
-		}
-		fingerprint := ""
-		if name, _, ok := sshCut(blob); ok {
-			sum := sha256.Sum256(blob)
-			kind, fingerprint = string(name), "SHA256:"+base64.RawStdEncoding.EncodeToString(sum[:])
-		}
-		out = append(out, Msg{"path": path, "type": kind, "fingerprint": fingerprint, "comment": comment})
-	}
-	return out
-}
-
-// openSSHPublic is the public key in a private key file of OpenSSH. It is in clear there, also with a passphrase.
-func openSSHPublic(b []byte) []byte {
-	b, ok := bytes.CutPrefix(b, []byte("openssh-key-v1\x00"))
-	for range 3 { // the cipher, the key derivation and its options
-		if ok {
-			_, b, ok = sshCut(b)
-		}
-	}
-	if !ok || len(b) < 4 {
-		return nil
-	}
-	blob, _, _ := sshCut(b[4:]) // after the count of keys
-	return blob
-}
-
-// scanGPGKeys lists the public keys whose secret part is there. `gpg --list-secret-keys` would leave a gpg-agent running.
-func (h *Hub) scanGPGKeys() []Msg {
-	out := []Msg{}
-	files, _ := filepath.Glob(filepath.Join(h.home, ".gnupg/private-keys-v1.d/*.key"))
-	if len(files) == 0 {
-		return out
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gpg", "--homedir", filepath.Join(h.home, ".gnupg"), "--batch", "--no-autostart", "--no-auto-check-trustdb", "--with-colons", "--with-keygrip", "--list-keys")
-	text, _ := cmd.Output()
-	var key Msg
-	has := false
-	end := func() {
-		if key != nil && has {
-			out = append(out, key)
-		}
-	}
-	for l := range strings.Lines(string(text)) {
-		f := strings.Split(strings.TrimSpace(l), ":")
-		if len(f) < 10 {
-			continue
-		}
-		switch f[0] {
-		case "pub":
-			end()
-			key, has = Msg{"id": f[4], "name": ""}, false
-		case "grp":
-			has = has || slices.Contains(files, filepath.Join(h.home, ".gnupg/private-keys-v1.d", f[9]+".key"))
-		case "uid":
-			if key != nil && key["name"] == "" {
-				key["name"] = strings.ReplaceAll(f[9], `\x3a`, ":")
-			}
-		}
-	}
-	end()
-	return out
-}
-
-func (h *Hub) scanKeystores() []Msg {
-	out, seen, left := []Msg{}, map[string]bool{}, keyWalkMax
-	for _, root := range []string{h.home, filepath.Join(h.home, "projects")} {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if left--; left < 0 {
-				return fs.SkipAll
-			}
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				rel, _ := filepath.Rel(root, path)
-				if path != root && (keySkipped(h.home, path) || iconSkipDirs[d.Name()] && d.Name() != "local" || d.Name() == ".git" || strings.Count(rel, "/") >= keyWalkDepth-1) {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			ext := strings.ToLower(filepath.Ext(path))
-			if d.Type().IsRegular() && (ext == ".jks" || ext == ".keystore") && !keySkipped(h.home, path) && !seen[path] {
-				seen[path] = true
-				out = append(out, Msg{"path": path})
-			}
-			return nil
-		})
-	}
-	return out
 }

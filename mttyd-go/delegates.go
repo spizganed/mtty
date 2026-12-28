@@ -367,9 +367,9 @@ func delegateArgv(args Msg, cwd string) []string {
 	return append(argv, "--", args.Str("prompt"))
 }
 
-// chatEnv is what a command of an agent gets when mttyd starts it: the SSH agent, and the name and the guard of its chat.
+// chatEnv is what a command of an agent gets when mttyd starts it: the keys, and the name and the guard of its chat.
 func (h *Hub) chatEnv(session string) []string {
-	env := []string{"SSH_AUTH_SOCK=" + sshAgentSocket(h.configDir)}
+	env := keyEnv(h.configDir, os.Environ())
 	if session == "" {
 		return env
 	}

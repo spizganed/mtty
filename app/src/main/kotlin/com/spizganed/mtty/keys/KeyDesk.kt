@@ -14,17 +14,21 @@ import java.io.File
 import java.util.Base64
 
 /**
- * One question for the user, for a card. [secret]: the agent asks for a key to type; else it wants to use the key [name] of the vault
- * ([sign]: for a signature). [from] and [why] are the words of the program: nobody proves them.
+ * One question for the user, for a card. [form]: the agent asks for a key to type, with these fields; else (null) it wants to use the keys
+ * [name] of the vault: for [command], or for a signature ([sign]). [from], [why] and the labels are the words of the program: nobody proves them.
  */
-class KeyAsk internal constructor(val req: Int, val secret: Boolean, val sign: Boolean, val name: String, val why: String, val from: String, val session: String, internal val work: () -> JSONObject) {
+class KeyAsk internal constructor(
+    val req: Int, val name: String, val why: String, val from: String, val session: String,
+    val form: KeyDraft? = null, val sign: Boolean = false, val command: String? = null, internal val work: () -> JSONObject,
+) {
     /** Its card was on screen: it needs no alert. */
     @Volatile var seen = false
 }
 
 /**
  * Answers the `key-ask` messages of mttyd. A key with "Ask each time" and a new key wait in [asks] for the user.
- * [answer] sends a `key-answer`. A secret never goes into it: an agent gets the path of a file, SSH gets a signature.
+ * [answer] sends a `key-answer`. A secret never goes into it: SSH gets a signature, and `mtty-key run` and the credential helper of git get
+ * the path of a file that they delete as they read it. mttyd never tells an agent that path.
  */
 class KeyDesk(
     val vault: KeyVault, private val files: KeyFiles, private val root: () -> File?, private val scope: CoroutineScope,
@@ -48,19 +52,32 @@ class KeyDesk(
     private fun ok() = JSONObject().put("ok", true)
 
     private fun start(m: JSONObject): JSONObject? {
-        val name = m.optString("name")
-        fun card(key: StoredKey?, work: () -> JSONObject) = wait(KeyAsk(
-            m.optInt("req", -1), key == null, key?.ssh == true, key?.name ?: keyName(name) ?: "key", plainWords(m.optString("why"), WHY_MAX), plainWords(m.optString("from"), FROM_MAX), m.optString("session"), work,
-        ))
+        vault.sweep()
+        fun ask(name: String, why: String = m.optString("why"), form: KeyDraft? = null, sign: Boolean = false, command: String? = null, work: () -> JSONObject) =
+            wait(KeyAsk(m.optInt("req", -1), name, plainWords(why, WHY_MAX), plainWords(m.optString("from"), FROM_MAX), m.optString("session"), form, sign, command, work))
         return when (m.optString("what")) {
-            "list" -> ok().put("keys", JSONArray(vault.keys.value.map { JSONObject().put("name", it.name).put("kind", it.kind).put("fingerprint", it.fingerprint).put("ask", it.ask) }))
-            "use" -> {
-                val key = vault.find(name) ?: throw KeyError("There is no key with this name. Ask for it, or list the names.")
-                if (key.ssh) throw KeyError("An SSH key gives signatures only. Run ssh or git: they find it by themselves.")
-                val work = { file(vault.secret(key.name)) }
-                if (key.ask) card(key, work) else work()
+            "list" -> ok().put("keys", JSONArray(vault.keys.value.map { k ->
+                JSONObject().put("name", k.name).put("service", k.service).put("ask", k.ask).put("ssh", k.ssh).put("fields", JSONArray(k.fields.filter { !it.ssh }.map {
+                    JSONObject().put("label", it.label).put("var", it.variable).put("secret", it.secret).put("file", it.file != null)
+                }))
+            }))
+            "run" -> {
+                val names = words(m.opt("names")).distinct().ifEmpty { throw KeyError("Name a key first.") }
+                val keys = names.map { n -> vault.find(n) ?: throw KeyError("There is no key with the name ${plainWords(n, FROM_MAX)}. List the names, or ask for it.") }
+                keys.firstOrNull { k -> k.fields.all { it.ssh } }?.let { throw KeyError("${it.name} is an SSH key: it gives signatures only. Run ssh or git, they find it by themselves.") }
+                val work = { ok().put("path", path(values(keys))) }
+                if (keys.any { it.ask }) ask(keys.joinToString { it.name }, command = commandWords(m.optString("command")), work = work) else work()
             }
-            "ask" -> card(null) { throw KeyError(NO) }
+            "git" -> {
+                val host = m.optString("host").lowercase()
+                val (key, login) = gitLogin(host) ?: throw KeyError("There is no key for this host.")
+                val work = { ok().put("path", path(JSONObject().put("user", login.first).put("password", login.second))) }
+                if (key.ask) ask(key.name, why = "git signs in to $host.", work = work) else work()
+            }
+            "ask" -> {
+                val name = keyName(m.optString("name")) ?: "key"
+                ask(name, form = formOf(name, words(m.opt("fields")))) { throw KeyError(NO) }
+            }
             "ssh-list" -> ok().put("blobs", JSONArray(vault.keys.value.filter { it.ssh }.map { JSONObject().put("blob", blob(it)).put("comment", it.name) }))
             "ssh-sign" -> {
                 val key = vault.keys.value.firstOrNull { it.ssh && blob(it) == m.optString("blob") } ?: throw KeyError("mtty does not have this key.")
@@ -68,11 +85,46 @@ class KeyDesk(
                 if (data.length > DATA_MAX) throw KeyError("The request is too long.")
                 val bytes = Base64.getDecoder().decode(data)
                 val flags = m.optInt("flags")
-                val work = { ok().put("signature", Base64.getEncoder().encodeToString(SshKeys.parse(vault.secret(key.name)).sign(bytes, flags))) }
-                if (key.ask) card(key, work) else work()
+                val work = { ok().put("signature", Base64.getEncoder().encodeToString(vault.sshKey(key).sign(bytes, flags))) }
+                if (key.ask) ask(key.name, sign = true, work = work) else work()
             }
             else -> throw KeyError("mtty does not know this request.")
         }
+    }
+
+    /** A list of texts, or one text. */
+    private fun words(o: Any?): List<String> = when (o) { is JSONArray -> List(o.length()) { o.optString(it) }; is String -> listOf(o); else -> emptyList() }.filter { it.isNotBlank() }
+
+    /** What `mtty-key run` reads: {keys: [{name, fields: [{var, secret, value} or {var, secret, file, data}]}]}, `data` in base64. */
+    private fun values(keys: List<StoredKey>) = JSONObject().put("keys", JSONArray(keys.map { k ->
+        val c = vault.open(k.name)
+        JSONObject().put("name", k.name).put("fields", JSONArray(k.fields.indices.filter { !k.fields[it].ssh }.map { i ->
+            val f = k.fields[i]
+            JSONObject().put("var", f.variable).put("secret", f.secret).apply { if (f.file != null) put("file", f.file).put("data", Base64.getEncoder().encodeToString(c.values[i])) else put("value", String(c.values[i])) }
+        }))
+    }))
+
+    /** The form that an agent asks for: the labels it names, the fields of a service it names, or one field. */
+    private fun formOf(name: String, labels: List<String>): KeyDraft {
+        val kind = labels.singleOrNull()?.let(KeyKinds::named) ?: if (labels.isEmpty()) KeyKinds.by(listOf(variableOf(name))) ?: KeyKinds.named(name) else null
+        if (kind != null && kind.id != KeyKinds.OTHER) return KeyDraft(name, kind.id, KeyReader.form(kind).fields)
+        val used = ArrayList<String>()
+        val fields = labels.take(ASK_FIELDS).map { l -> KeyField(plainWords(l, LABEL_MAX).ifEmpty { "Key" }, variableOf(l, used).also(used::add)) }.ifEmpty { listOf(KeyField("Key", variableOf(name))) }
+        return KeyDraft(name, (KeyKinds.by(fields.map { it.variable }) ?: KeyKinds.other).id, fields.map { it to ByteArray(0) })
+    }
+
+    /** The entry for git at [host] with its user and password. Only the kinds that are a login for git; an address in the entry names its one host. */
+    private fun gitLogin(host: String): Pair<StoredKey, Pair<String, String>>? = vault.keys.value.filter { it.service in GIT }.sortedBy { it.name.lowercase() }.firstNotNullOfOrNull { k ->
+        val usual = GIT.getValue(k.service)
+        // An entry with a fixed host is opened only for it.
+        if (k.fields.none { f -> ADDRESS.any { f.variable.endsWith(it) } } && usual?.first != host) return@firstNotNullOfOrNull null
+        val c = try { vault.open(k.name) } catch (_: KeyError) { return@firstNotNullOfOrNull null }
+        fun value(which: (KeyField) -> Boolean) = k.fields.indexOfFirst { it.file == null && which(it) }.takeIf { it >= 0 }?.let { String(c.values[it]) }
+        val own = value { f -> !f.secret && ADDRESS.any { f.variable.endsWith(it) } }?.let(::hostOf)
+        if ((own ?: usual?.first) != host) return@firstNotNullOfOrNull null
+        val password = value { it.secret } ?: return@firstNotNullOfOrNull null
+        val user = value { !it.secret && it.variable.endsWith("USER") } ?: usual?.second ?: return@firstNotNullOfOrNull null
+        if ((user + password).any { it < ' ' }) null else k to (user to password)
     }
 
     /** The public key in base64, from its line. */
@@ -94,36 +146,38 @@ class KeyDesk(
     }
 
     /** The user allows the use of a kept key. */
-    fun allow(a: KeyAsk) { if (!a.secret) scope.launch(io) { end(a, a.work) } }
+    fun allow(a: KeyAsk) { if (a.form == null) scope.launch(io) { end(a, a.work) } }
 
     fun refuse(a: KeyAsk) { scope.launch(io) { end(a) { throw KeyError(NO) } } }
 
-    /** The user typed the key that [a] asks for. */
-    fun give(a: KeyAsk, secret: String, keep: Boolean) {
-        scope.launch(io) { end(a) { if (keep) vault.add(a.name, ssh = false, secret); file(secret) } }
+    /** The user typed the key that [a] asks for: [d] is its form with the values. The agent gets only the name. */
+    fun give(a: KeyAsk, d: KeyDraft, keep: Boolean) {
+        scope.launch(io) { end(a) { ok().put("name", put(d, keep)) } }
     }
 
-    private fun file(secret: String) = ok().put("path", path(secret))
+    /** Keeps [d], or with no [keep] holds it in memory for an hour. */
+    private fun put(d: KeyDraft, keep: Boolean) = vault.put(d, onlyNow = !keep).also { if (!keep) later(KeyVault.ONLY_NOW_MS) { vault.sweep() } }
 
-    /** A key file for an hour. It goes also when no other file is written after it. */
-    private fun path(secret: String): String = files.write(secret).also { scope.launch(io) { delay(KeyFiles.LIFE_MS); files.sweep() } }
+    private fun path(o: JSONObject): String = files.write(o.toString()).also { later(KeyFiles.LIFE_MS) { files.sweep() } }
+
+    private fun later(ms: Long, work: () -> Unit) { scope.launch(io) { delay(ms + 1); work() } }
 
     fun sweep() = files.sweep()
 
     /** The link went down: mttyd forgot its questions, and a new one counts from 1 again. */
     fun drop() { synchronized(asks) { asks.value = emptyList() } }
 
-    /** Puts each of [keys] into a file, or with [keep] into the vault. Gives the words that take the place of each secret in a message. Call it off the main thread. */
+    /** Keeps each of [keys], or with no [keep] holds it for an hour. Gives the words that take the place of each secret in a message. Call it off the main thread. */
     fun takeOut(keys: List<PastedKey>, keep: Boolean): List<Pair<String, String>> = keys.map { k ->
-        val name = if (keep) vault.add(k.name, k.ssh, k.secret) else k.name
-        k.secret to if (keep && k.ssh) "[SSH key $name: in mtty, ssh and git find it]" else "[key $name: ${path(k.secret)}]"
-    }
+        k.secret to "[key ${vault.add(k.name, k.ssh, k.secret, onlyNow = !keep)}]"
+    }.also { if (!keep) later(KeyVault.ONLY_NOW_MS) { vault.sweep() } }
 
-    /** Copies the SSH key at [path] of Linux into the vault. The caller takes [path] from the last scan. */
-    fun copyIn(path: String, comment: String) {
-        val file = root()?.let { resolveInRoot(it, if (path.startsWith("~/")) "root/${path.drop(2)}" else path) }?.takeIf { it.isFile && it.length() <= FILE_MAX } ?: throw KeyError("The file is not there any more.")
-        val text = try { file.readText() } catch (_: java.io.IOException) { throw KeyError("The file could not be read.") }
-        vault.add(comment.ifBlank { path.substringAfterLast('/') }, ssh = true, text)
+    /** What the file at [path] of Linux has. The caller takes [path] and [names] from the last scan. */
+    fun readLinux(path: String, names: List<String>): List<KeyDraft> {
+        val file = root()?.let { resolveInRoot(it, if (path.startsWith("~/")) "root/${path.drop(2)}" else path) }?.takeIf { it.isFile } ?: throw KeyError("The file is not there any more.")
+        if (file.length() > FILE_MAX) throw KeyError("The file is too big.")
+        val data = try { file.readBytes() } catch (_: java.io.IOException) { throw KeyError("The file could not be read.") }
+        return KeyReader.file(data, path.substringAfterLast('/'), names)
     }
 
     companion object {
@@ -133,6 +187,20 @@ class KeyDesk(
         private const val WHY_MAX = 300
         private const val FROM_MAX = 80
         private const val DATA_MAX = 400_000
-        private const val FILE_MAX = 64L * 1024
+        private const val FILE_MAX = 1024L * 1024
+        private const val LABEL_MAX = 40
+        private const val ASK_FIELDS = 12
+        private const val COMMAND_MAX = 500
+        private val ADDRESS = listOf("URL", "HOST", "ADDRESS")
+        /** The kinds that git can sign in with: the host and the user when the entry names none. */
+        private val GIT = mapOf("github" to ("github.com" to "x-access-token"), "gitlab" to ("gitlab.com" to "oauth2"), "login" to null)
+
+        /** The host of [address], with its port when it names one. */
+        internal fun hostOf(address: String) = address.trim().substringAfter("://").substringBefore('/').substringAfterLast('@').lowercase().ifEmpty { null }
+
+        /** [text] for the card, with nothing hidden: a new line and a sign with no shape are shown as one, and a cut end says so. */
+        internal fun commandWords(text: String) = text.take(COMMAND_MAX).trim().replace(Regex("""\s*\n\s*"""), " ⏎ ").replace(Regex("""\s+"""), " ").replace(Regex("""\p{C}"""), "\uFFFD").let {
+            if (text.length >= COMMAND_MAX) it.trimEnd('…') + "… (cut)" else it
+        }
     }
 }

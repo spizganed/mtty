@@ -79,6 +79,9 @@ func runCLI(args []string) (bool, int) {
 	if base == "adb-ready" {
 		return true, pp.Ready()
 	}
+	if base == "git-credential-mtty" {
+		return true, runGitCredential(args[1:])
+	}
 	if base == "systemctl" || base == "journalctl" {
 		return true, runCommand(base, args[1:])
 	}

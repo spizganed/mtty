@@ -29,7 +29,7 @@ private val SHAPES = listOf(
     KeyShape("LINEAR_API_KEY", "lin_api_", "(lin_api_[A-Za-z0-9]{40})"),
     KeyShape("SENDGRID_API_KEY", "SG.", "(SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43})"),
     KeyShape("SLACK_TOKEN", "xox", "(xox[abprs]-[A-Za-z0-9-]{24,200})"),
-    KeyShape("TAILSCALE_KEY", "tskey-", "(tskey-[a-z]+-[A-Za-z0-9]+-[A-Za-z0-9]{20,64})"),
+    KeyShape("TS_AUTHKEY", "tskey-", "(tskey-[a-z]+-[A-Za-z0-9]+-[A-Za-z0-9]{20,64})"),
     KeyShape("AWS_SECRET_ACCESS_KEY", "ecret", "[\"']?(?:AWS_SECRET_ACCESS_KEY|aws_secret_access_key|SecretAccessKey)[\"']?\\s*[:=]\\s*[\"']?([A-Za-z0-9/+]{40})"),
 )
 private val PRIVATE_KEY = Regex("""-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----([\s\S]*?)-----END \1PRIVATE KEY-----""")
@@ -52,7 +52,7 @@ internal fun pastedKeys(old: String, new: String): List<PastedKey> {
     return keysIn(new).filter { (at, _) -> at.first < end && at.last >= start }.map { it.second }.distinct()
 }
 
-private fun keysIn(text: String): List<Pair<IntRange, PastedKey>> {
+internal fun keysIn(text: String): List<Pair<IntRange, PastedKey>> {
     val found = ArrayList<Pair<IntRange, PastedKey>>()
     if ("PRIVATE KEY-----" in text) PRIVATE_KEY.findAll(text).forEach { m ->
         if (m.groupValues[2].count { !it.isWhitespace() } >= PRIVATE_MIN) found += m.range to PastedKey("SSH_KEY", m.value, ssh = true)

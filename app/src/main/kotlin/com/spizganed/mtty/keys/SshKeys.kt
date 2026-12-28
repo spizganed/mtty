@@ -57,6 +57,9 @@ object SshKeys {
 
     private val BLOCK = Regex("""-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----([\s\S]*?)-----END \1PRIVATE KEY-----""")
 
+    /** The first private key block in [text], or null. */
+    internal fun block(text: String): String? = BLOCK.find(text)?.value
+
     /** Reads the key in [text]. [check] proves that its public and private part belong together: for an import. */
     fun parse(text: String, check: Boolean = false): SshKey = try {
         val m = BLOCK.find(text) ?: throw KeyError(UNREADABLE)

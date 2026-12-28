@@ -11,7 +11,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
-- Keys (Settings, Keys): keep keys and logins in mtty, encrypted. Agents use an SSH key for git without seeing it, and get other keys as private files that are gone after an hour. Keys that are in Linux are listed, and you can copy them in.
+- Keys (Settings, Keys): keep tokens, logins, SSH keys, app signing and other key files in mtty, encrypted. Agents use them without seeing them: mtty gives a key to one command and hides it in the output. SSH keys never leave the app.
+- "Ask Each Time" shows you the command before it gets the key. Keys that are in Linux are listed, and you can copy them in.
 - An agent can ask for a key: you type it into a card, and it stays out of the chat. A key that you paste into a message is noticed before it is saved or sent.
 - Settings, Agent tools: turn off what agents may use (clipboard, location, other agents, app control, servers and more), and read what they are told. pi and Oh My Pi can use the phone too.
 - Voice mode is black, your words stand above it as you talk, and you can change the microphone and open the settings from it. The volume is a slim line, and you can type the number. Settings, Voice lets you try the voice and the microphone.
@@ -36,6 +37,7 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- Subagents that still work were missing for a while when you opened a long chat.
 - The output files of chats grew without end. They shrink after each turn, and go when a chat closes.
 - Antigravity and other agents showed Sign In although you were signed in. A network error no longer counts as signed out.
 - Usage loads the new numbers after a reset, and Usage Stats opens at once after a restart.

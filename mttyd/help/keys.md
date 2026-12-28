@@ -1,10 +1,15 @@
-# keys: API keys and SSH keys of the user
+# keys: use the keys of the user without reading them
 
-The user keeps keys in mtty (Settings, Keys). You see their names, and use a key without reading it.
-- With the MCP server `mtty`: the tool `key` (`action`: `list` or `use`, `name`) and the tool `ask_secret` (`name`, `why`). From a shell: `mtty-key list`, `mtty-key use <name>`, `mtty-key ask <name> [why]`.
-- `use` and `ask` give the path of a file with the key. Use it inside a command: `curl -H "Authorization: Bearer $(cat <path>)" ...`. `mtty-key` prints only the path on stdout: `$(cat "$(mtty-key use OPENAI_API_KEY)")`.
-- Never print a key, never write it into a file of a project, a commit or a chat. The file is gone in an hour: call `use` again.
-- You need a key that is not in the list: ask for it with `ask_secret`, not in the chat. The user types it into a box of the app. It waits up to 5 minutes. The user can say no: do not ask again for the same thing.
-- SSH keys: `ssh`, `git` and `ssh-add -l` find them by themselves (`SSH_AUTH_SOCK` is `~/.config/mtty/ssh-agent.sock`). The key stays in the app and gives only signatures. For some keys the app asks the user at each use: tell them that you wait. Other commands of an SSH agent (add, remove, lock) do not work.
-- mtty must run: with the app closed, there are no keys.
-- This keeps keys out of chats and logs. It is no wall against a malicious program: everything in this Linux system has the rights of mtty.
+The user keeps API keys, logins, files and SSH keys in mtty (Settings, Keys). You see names and variables, never a value.
+- The list: the MCP tool `key`, or `mtty-key list`. `[key NAME]` in a message or in an output is such a key.
+- Use one: `mtty-key run <name> [<name>...] -- <command> [args]`. The command gets the variables of the list. A file field gives the path of a private file that is there only while the command runs. In the output each secret value becomes `[key NAME]`, also in base64, URL and JSON form. The exit code, signals, stdin and the folder stay as they are.
+- The shell in which you type does not have the variables, only the command after `--`. Put a line that needs them into `sh -c` with single quotes:
+  - An API: `mtty-key run OPENAI_API_KEY -- sh -c 'curl -H "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models'`
+  - Sign an APK: `mtty-key run "App signing" -- sh -c 'apksigner sign --ks "$KEYSTORE_FILE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD app.apk'`. Take the names from the list.
+  - A database: `mtty-key run "My database" -- sh -c 'psql "$DATABASE_URL" -c "select 1"'`
+  - A server: use the same line as the `command` of a service only when the user is there: a key can ask them at each start.
+- You need a key that is not in the list: ask with the tool `ask_secret` (`name`, `why`, `fields`: labels, or one service like AWS) or `mtty-key ask <name> [why] [--field <label>]...`, never in the chat. The user types it into a box of the app, for at most 5 minutes. You get the name. If they say no, do not ask again for the same thing.
+- git over https: git finds a login of the user by itself in a fetch, a push or a clone (the helper `git-credential-mtty`, after the helpers of the user). `git credential fill` gets nothing.
+- SSH: `ssh`, `git` and `ssh-add -l` find the keys by themselves (`SSH_AUTH_SOCK` is `~/.config/mtty/ssh-agent.sock`). The app gives only signatures.
+- Some keys ask the user at each use: say that you wait. With the app closed, there are no keys.
+- Do not try to get a value out: no file of it, no other coding, no part of it. This keeps keys out of chats and logs. It is no wall against a malicious program: everything in this Linux system has the rights of mtty.

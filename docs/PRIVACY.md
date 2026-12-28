@@ -16,7 +16,7 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 
 Chats, logins, keys and settings live in the app data. Android backup of the app is off. "Backup" makes a file that you keep. Give it a passphrase to encrypt it; a plain backup has none.
 
-**Keys** (Settings, Keys). mtty keeps API keys and SSH keys encrypted with a key of the Android key store. It sends them nowhere. An agent that uses an API key gets a file in Linux that is deleted after about an hour (when mtty is not running then, at its next start), and it can read that file. SSH keys stay in the app: agents get signatures only. This keeps keys out of chats and logs. It does not stop a malicious program: everything in Linux has the rights of mtty. A backup holds these keys only when it has a password.
+**Keys** (Settings, Keys). mtty keeps your keys, logins, files and SSH keys encrypted with a key of the Android key store. It sends them nowhere. Agents use a key through `mtty-key run` (or the git credential helper): the app writes one private file that is deleted as soon as the command reads it (and after 10 seconds at most), puts the values into that command only, and masks secret values in its output. SSH keys stay in the app: agents get signatures only. This keeps keys out of chats and logs. It does not stop a malicious program: everything in Linux has the rights of mtty. A backup holds these keys only when it has a password.
 
 ## Logs
 

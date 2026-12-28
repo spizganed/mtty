@@ -486,7 +486,7 @@ internal fun UiAttachButton(pick: AttachPick, enabled: Boolean = true, busy: Boo
 internal class AttachPick(val files: () -> Unit, val photos: () -> Unit, val camera: () -> Unit, val attach: (List<Uri>) -> Unit)
 
 /** Reads at most [max] bytes (readNBytes needs Android 13). */
-private fun java.io.InputStream.readBounded(max: Int): ByteArray {
+internal fun java.io.InputStream.readBounded(max: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val buf = ByteArray(64 * 1024)
     while (out.size() < max) {

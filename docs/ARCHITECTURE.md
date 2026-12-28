@@ -156,12 +156,14 @@ mttyd writes `~/.config/mtty/tools-mcp.json` (the server `mtty`, and the browser
 ### Keys
 
 `keys/` has the keys of the user. It protects against careless agents and leaks, not against a hostile program: each Linux program has the uid of the app.
-- `KeyVault.kt`: `files/keys.json` has the names, the dates and the public keys in clear, each secret in AES-GCM with a key of the Android key store (`PhoneSealer`). An API key has no fingerprint: a hash of a short secret could be guessed.
+- `KeyKinds.kt` holds the table of services and shapes, variable-name checks (blocking shell and loader names), and safe file names.
+- `KeyReader.kt` turns a paste or a file (`.env`, service account JSON, private key, keystore, certificate, `.netrc`, `.git-credentials`, AWS profiles, kubeconfig, WireGuard) into a draft with fields.
+- `KeyVault.kt`: `files/keys.json` has entry names, service ids, dates, field metadata and SSH public keys in clear; all field values (also clear ones) and notes are packed and sealed in AES-GCM with a key of the Android key store (`PhoneSealer`). "Only now" entries stay in memory for an hour (`until`) and are never written to disk. Earlier single-value entries load on read.
 - `SshKeys.kt` reads OpenSSH and PEM keys with no passphrase and signs. RSA (SHA-2 only) and ECDSA use the platform. Ed25519 uses the `rfc8032` class of BouncyCastle: Android has it only from version 13 on. R8 keeps about 35 KB of the library.
-- `KeyFiles.kt` writes a secret into `~/.cache/mtty/keys/<random>` (folder 700, file 600). A file older than an hour goes at an app start, with each new file, and by a timer.
-- `KeyDesk.kt` answers `key-ask` {req, what: list, use, ask, ssh-list, ssh-sign} with `key-answer`. Only the main link answers; a bubble link stays silent. `signature` is the signature blob of the SSH agent (algorithm and signature as SSH strings) in base64. A card waits 5 minutes, at most 8 wait, and all go when the link drops. No secret is in an answer, a log or the text of an error.
-- `PastedKeys.kt` finds keys in a paste of more than 15 characters. While the user did not pick, `KeepDraft` does not write the draft.
-- `KeysClient.kt` asks `keys-scan`. "Copy into mtty" reads only a path of the last answer, and `resolveInRoot` keeps it inside the Linux system.
+- `KeyFiles.kt` writes one private JSON file into `~/.cache/mtty/keys/<random>` (folder 700, file 600, `NOFOLLOW_LINKS`) for `mtty-key run` and `git-credential-mtty`, which delete it as they read it. A file older than 10 s goes at an app start, with each new file, and by a timer.
+- `KeyDesk.kt` answers `key-ask` {req, what: list, run, git, ask, ssh-list, ssh-sign} with `key-answer`. Only the main link answers; a bubble link stays silent. `ask` answers with the entry name alone; `run` and `git` answer with the temporary file path (which mttyd never passes to an agent); `ssh-sign` answers with the SSH signature blob in base64. An "Ask each time" card shows the command (`run`) or host (`git`), waits 5 minutes, at most 8 wait, and all go when the link drops. No secret is in an answer, a log or the text of an error.
+- `PastedKeys.kt` finds keys in a paste of more than 15 characters; "Keep Out of Chat" saves them and replaces them with `[key NAME]`. While the user did not pick, `KeepDraft` does not write the draft.
+- `KeysClient.kt` asks `keys-scan` (`found` list). "Copy into mtty" reads only a path of the last answer (1 MB max), and `resolveInRoot` keeps it inside the Linux system.
 
 ### Scheduled chats
 

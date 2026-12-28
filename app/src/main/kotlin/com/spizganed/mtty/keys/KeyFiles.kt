@@ -9,10 +9,13 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 
-/** The secrets that a command may read now: one file each in [FOLDER] of the Linux system, for [LIFE_MS]. [root]: the folder of the Linux system, or null. */
+/**
+ * How a value gets to `mtty-key run` and to the credential helper of git: one private file in [FOLDER] of the Linux system, which they delete
+ * as they read it. It lives [LIFE_MS] at most. [root]: the folder of the Linux system, or null.
+ */
 class KeyFiles(private val root: () -> File?) {
-    /** Writes [secret] into a new file that only its owner can read, and gives its path in Linux. */
-    @Synchronized fun write(secret: String): String {
+    /** Writes [text] into a new file that only its owner can read, and gives its path in Linux. */
+    @Synchronized fun write(text: String): String {
         val dir = folder() ?: throw KeyError("Install a Linux system first.")
         sweep()
         try {
@@ -20,8 +23,6 @@ class KeyFiles(private val root: () -> File?) {
             if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) { Files.deleteIfExists(dir); Files.createDirectory(dir) }
             Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
             val name = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
-            // ssh refuses a key file with no line end.
-            val text = if ("PRIVATE KEY-----" in secret) secret.trimEnd() + "\n" else secret
             // Private from its first moment, and never through a link.
             Files.newByteChannel(dir.resolve(name), setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
                 .use { ch -> val b = java.nio.ByteBuffer.wrap(text.toByteArray()); while (b.hasRemaining()) ch.write(b) }
@@ -47,6 +48,6 @@ class KeyFiles(private val root: () -> File?) {
 
     companion object {
         const val FOLDER = "root/.cache/mtty/keys"
-        const val LIFE_MS = 3600_000L
+        const val LIFE_MS = 10_000L
     }
 }

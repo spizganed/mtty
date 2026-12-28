@@ -23,7 +23,7 @@ class PastedKeysTest {
             "GOOGLE_API_KEY" to "AIza" + some(35), "GROQ_API_KEY" to "gsk_" + some(52), "XAI_API_KEY" to "xai-" + some(80), "HF_TOKEN" to "hf_" + some(34),
             "PERPLEXITY_API_KEY" to "pplx-" + some(48), "REPLICATE_API_TOKEN" to "r8_" + some(37), "STRIPE_API_KEY" to "sk_live_" + some(24), "STRIPE_API_KEY" to "rk_test_" + some(99),
             "NPM_TOKEN" to "npm_" + some(36), "PYPI_TOKEN" to "pypi-" + some(160), "LINEAR_API_KEY" to "lin_api_" + some(40), "SENDGRID_API_KEY" to "SG." + some(22) + "." + some(43),
-            "SLACK_TOKEN" to "xoxb-1234567890-1234567890-" + some(24), "TAILSCALE_KEY" to "tskey-auth-" + some(12) + "-" + some(32),
+            "SLACK_TOKEN" to "xoxb-1234567890-1234567890-" + some(24), "TS_AUTHKEY" to "tskey-auth-" + some(12) + "-" + some(32),
         )
         for ((name, key) in keys) for (text in listOf(key, "use $key.", "TOKEN=$key\n", "{\"k\": \"$key\"}", "curl -H 'Authorization: Bearer $key' https://x.y")) {
             assertEquals(text, listOf(name to key), pastedKeys("", text).map { it.name to it.secret })
