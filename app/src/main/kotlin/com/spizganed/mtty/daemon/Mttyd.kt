@@ -405,6 +405,7 @@ internal const val PENDING = "pending-"
 
 /** A bubble that the agent got and did not write into its chat ([com.spizganed.mtty.ui.kit.ChatMerger.settle]). */
 internal const val SETTLED = "settled-"
+internal const val CHAT_RESET_ITEMS = 400
 /** The id prefix of a bubble that shows a queued message of another window (no bubble of this app has its cid). */
 internal const val QUEUED = "${PENDING}q-"
 
@@ -1322,6 +1323,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** Persistent merger for the attached session so streaming tokens do not rebuild 4 HashMaps across all N items. */
     private var activeMerger: ChatMerger? = null
     private var activeMergerSession: String? = null
+    /** Chat id of each session at its last reset, to drop settled bubbles when a session changes chat. */
+    private val resetChat = HashMap<String, String>()
 
     private fun setChat(items: List<ChatItem>, keepMerger: Boolean = false) {
         if (!keepMerger) activeMerger = null
@@ -1339,10 +1342,22 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 it.marksSubagents = marksSubagents
             }
         } else {
-            // A settled bubble from before the first item belongs to an older part, or to the chat that was here before.
-            val first = list.firstNotNullOfOrNull { e -> when (e) { is ChatEntry.User -> e.item.ts; is ChatEntry.Text -> e.ts; is ChatEntry.Tool -> e.item.ts; else -> null } } ?: Long.MAX_VALUE
-            val start = if (reset) chat.value.filterIsInstance<ChatItem.User>().filter { it.id.startsWith(PENDING) || (it.id.startsWith(SETTLED) && (it.ts ?: 0) >= first) }
-                .map { if (it.id.startsWith(SETTLED)) it.copy(id = PENDING + it.id.removePrefix(SETTLED)) else it } else chat.value
+            // Drop settled bubbles only when the session's chat changed, or when a cut reset (>= 400 items) starts after them.
+            val start = if (reset) {
+                val session = w?.let { s -> sessions.value.firstOrNull { it.name == s } }
+                val chatId = session?.chat
+                val chatChanged = w != null && session != null && w in resetChat && resetChat[w] != chatId
+                if (w != null && session != null) {
+                    if (chatId != null) resetChat[w] = chatId else resetChat.remove(w)
+                }
+                val cut = list.size >= CHAT_RESET_ITEMS
+                val first = if (cut) {
+                    list.firstNotNullOfOrNull { e -> when (e) { is ChatEntry.User -> e.item.ts; is ChatEntry.Text -> e.ts; is ChatEntry.Tool -> e.item.ts; else -> null } } ?: Long.MAX_VALUE
+                } else Long.MIN_VALUE
+                chat.value.filterIsInstance<ChatItem.User>().filter {
+                    it.id.startsWith(PENDING) || (it.id.startsWith(SETTLED) && !chatChanged && (!cut || (it.ts ?: 0) >= first))
+                }.map { if (it.id.startsWith(SETTLED)) it.copy(id = PENDING + it.id.removePrefix(SETTLED)) else it }
+            } else chat.value
             merger(start).also {
                 activeMerger = it
                 activeMergerSession = w
@@ -1711,6 +1726,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         chatCache.keys.retainAll { it == active }
         val live = sessions.value.mapTo(HashSet()) { it.name }
         rowKeys.keys.retainAll { it == active || it in live }
+        resetChat.keys.retainAll { it == active || it in live }
     }
 
     /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */

@@ -60,6 +60,9 @@ object SshKeys {
     /** The first private key block in [text], or null. */
     internal fun block(text: String): String? = BLOCK.find(text)?.value
 
+    /** Every private key block in [text], in order. */
+    internal fun blocks(text: String): List<String> = BLOCK.findAll(text).map { it.value }.toList()
+
     /** Reads the key in [text]. [check] proves that its public and private part belong together: for an import. */
     fun parse(text: String, check: Boolean = false): SshKey = try {
         val m = BLOCK.find(text) ?: throw KeyError(UNREADABLE)

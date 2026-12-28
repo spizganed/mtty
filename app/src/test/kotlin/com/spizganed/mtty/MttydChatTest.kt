@@ -194,21 +194,54 @@ class MttydChatTest {
         assertEquals(listOf("u1", "t1", "u2", "${PENDING}q1"), link.chat.value.map { it.id })
     }
 
-    /** A reset with all newer items drops a settled bubble; one with older items keeps it. */
-    @Test fun aResetDropsOlderSettledBubbleAndKeepsNewerOne() {
+    private fun sessionMsg(name: String, chatId: String?) = JSONObject().put("t", "sessions").put("harness", JSONArray()).put(
+        "list",
+        JSONArray().put(
+            JSONObject().put("name", name).put("path", "/p").put("window", "0").put("title", "T").put("busy", false)
+                .apply { if (chatId != null) put("chat", chatId) },
+        ),
+    )
+
+    /** An uncut reset on the same chat keeps an older settled bubble (e.g. first message had no transcript line). */
+    @Test fun anUncutResetKeepsAnOlderSettledBubble() {
         val link = Mttyd("ws://127.0.0.1:1")
         link.wanted.value = "s"
-        link.chat.value = listOf(ChatItem.User("${SETTLED}s1", "old bubble", 100))
+        link.handle(sessionMsg("s", "c1"))
+        link.chat.value = listOf(ChatItem.User("${SETTLED}s1", "first msg", 100, send = Send.Sent))
         link.handle(chat(
-            JSONObject().put("id", "u2").put("kind", "user").put("text", "newer").put("ts", 200),
+            JSONObject().put("id", "r1").put("kind", "text").put("text", "reply").put("ts", 200),
         ).put("reset", true).put("session", "s"))
+        assertEquals(listOf("${SETTLED}s1", "r1"), link.chat.value.map { it.id })
+    }
+
+    /** A reset drops settled bubbles when the session's chat id changed since the last reset. */
+    @Test fun aResetDropsSettledBubbleWhenChatIdChanges() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        link.handle(sessionMsg("s", "c1"))
+        link.handle(chat(JSONObject().put("id", "u1").put("kind", "user").put("text", "hi").put("ts", 50)).put("reset", true).put("session", "s"))
+        link.chat.value = link.chat.value + ChatItem.User("${SETTLED}s1", "old chat bubble", 100)
+        link.handle(sessionMsg("s", "c2"))
+        link.handle(chat(JSONObject().put("id", "u2").put("kind", "user").put("text", "new chat").put("ts", 200)).put("reset", true).put("session", "s"))
         assertEquals(listOf("u2"), link.chat.value.map { it.id })
+    }
+
+    /** A cut reset (400 items) drops a settled bubble older than the first item and keeps a newer one. */
+    @Test fun aCutResetDropsOlderSettledBubbleAndKeepsNewerOne() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        val items = Array(CHAT_RESET_ITEMS) { i ->
+            JSONObject().put("id", "u$i").put("kind", "user").put("text", "m$i").put("ts", 200L + i)
+        }
+        link.chat.value = listOf(ChatItem.User("${SETTLED}s1", "old bubble", 100))
+        link.handle(chat(*items).put("reset", true).put("session", "s"))
+        assertEquals(CHAT_RESET_ITEMS, link.chat.value.size)
+        assertEquals("u0", link.chat.value.first().id)
 
         link.chat.value = listOf(ChatItem.User("${SETTLED}s2", "recent bubble", 300))
-        link.handle(chat(
-            JSONObject().put("id", "u1").put("kind", "user").put("text", "older").put("ts", 100),
-        ).put("reset", true).put("session", "s"))
-        assertEquals(listOf("u1", "${PENDING}s2"), link.chat.value.map { it.id })
+        link.handle(chat(*items).put("reset", true).put("session", "s"))
+        assertEquals(CHAT_RESET_ITEMS + 1, link.chat.value.size)
+        assertEquals("${PENDING}s2", link.chat.value.last().id)
     }
 
     /** A picture with no size has no shape: a 0 in the box of a row ended the app. */

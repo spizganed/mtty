@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import com.spizganed.mtty.keys.ImportResult
+import com.spizganed.mtty.keys.KdbxEntry
 import com.spizganed.mtty.keys.KeyDraft
 import com.spizganed.mtty.keys.KeyError
 import com.spizganed.mtty.keys.KeyField
@@ -261,6 +263,60 @@ class KeyImportTest {
         assertEquals(2, reimported.entries.size)
         assertTrue(reimported.entries.any { it.service == KeyKinds.SSH })
         assertTrue(reimported.entries.any { it.fields.any { f -> String(f.second) == "prod.example.test" } })
+    }
+
+    @Test fun sshKeyStrippedFromFieldKeepsRestAndSecondKeyBecomesOwnEntry() {
+        val ssh1 = SshKeys.create("key-one")
+        val ssh2 = SshKeys.create("key-two")
+        val json = JSONObject().put("encrypted", false).put(
+            "items",
+            JSONArray().put(
+                JSONObject().put("type", 1).put("name", "Dual")
+                    .put("login", JSONObject().put("username", "dev").put("password", "pw-keep\n$ssh1"))
+                    .put("fields", JSONArray()
+                        .put(JSONObject().put("name", "Mixed").put("value", "before\n${ssh1.trim()}\nafter").put("type", 1))
+                        .put(JSONObject().put("name", "OnlyKey").put("value", "  $ssh1  ").put("type", 1))
+                        .put(JSONObject().put("name", "Second").put("value", ssh2).put("type", 1))),
+            ),
+        ).toString()
+
+        val res = KeyImport.read(json.toByteArray())
+        assertEquals(3, res.entries.size)
+        val sshEntries = res.entries.filter { it.service == KeyKinds.SSH }
+        assertEquals(2, sshEntries.size)
+        assertEquals(setOf(ssh1.trim(), ssh2.trim()), sshEntries.map { String(it.fields.single().second).trim() }.toSet())
+
+        val login = res.entries.single { it.service == "login" }
+        val fields = login.fields.associate { it.first.variable to String(it.second) }
+        assertEquals("pw-keep", fields["LOGIN_PASSWORD"])
+        assertEquals("before\n\nafter", fields["MIXED"])
+        assertFalse("ONLYKEY" in fields)
+        assertFalse("SECOND" in fields)
+    }
+
+    @Test fun kdbxMultipleSshAttachmentsAndSkippedAttachments() {
+        val ssh1 = SshKeys.create("kdbx-one")
+        val ssh2 = SshKeys.create("kdbx-two")
+        val res = KeyImport.fromKdbx(
+            listOf(
+                KdbxEntry(
+                    fields = mapOf("Title" to "Box", "UserName" to "ops", "Password" to "pw"),
+                    attachments = listOf(
+                        "id_ed25519" to ssh1.toByteArray(),
+                        "id_backup" to ssh2.toByteArray(),
+                        "photo.png" to byteArrayOf(0, 1, 2, 3),
+                        "readme.txt" to "not a key".toByteArray(),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(3, res.entries.size)
+        val sshEntries = res.entries.filter { it.service == KeyKinds.SSH }
+        assertEquals(2, sshEntries.size)
+        assertEquals(setOf(ssh1.trim(), ssh2.trim()), sshEntries.map { String(it.fields.single().second).trim() }.toSet())
+        assertEquals(2, res.skippedAttachments)
+        assertEquals("Left out 2 attachments.", res.skippedText())
+        assertEquals("Left out 1 card or identity, 1 TOTP secret and 1 attachment.", ImportResult(emptyList(), 1, 1, 1).skippedText())
     }
 
     private fun zipOf(vararg files: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { out ->
