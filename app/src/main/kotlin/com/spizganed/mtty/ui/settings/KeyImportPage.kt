@@ -126,7 +126,7 @@ internal fun KeyImportPage(
     result: ImportResult,
     vault: KeyVault,
     onBack: () -> Unit,
-    onDone: (count: Int, bad: Int) -> Unit,
+    onDone: (note: String) -> Unit,
 ) {
     val p = uiPaletteOf()
     val scope = rememberCoroutineScope()
@@ -205,10 +205,11 @@ internal fun KeyImportPage(
                 error = null
                 val toImport = selected.sorted().map { result.entries[it] }
                 scope.launch {
+                    var here = 0
                     var bad = 0
                     val err = withContext(Dispatchers.IO) {
                         try {
-                            bad = vault.putAll(toImport)
+                            vault.putAll(toImport).let { (h, b) -> here = h; bad = b }
                             null
                         } catch (e: KeyError) {
                             e.message
@@ -217,7 +218,10 @@ internal fun KeyImportPage(
                         }
                     }
                     busy = false
-                    if (err != null) error = err else onDone(toImport.size - bad, bad)
+                    if (err != null) error = err else onDone(listOfNotNull(
+                        (toImport.size - here - bad).let { "Imported $it ${if (it == 1) "key" else "keys"}." },
+                        "$here were here already.".takeIf { here > 0 }, "$bad could not be read.".takeIf { bad > 0 },
+                    ).joinToString(" "))
                 }
             }
         }

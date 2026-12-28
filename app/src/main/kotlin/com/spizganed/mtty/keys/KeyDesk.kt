@@ -97,20 +97,14 @@ class KeyDesk(
     /** A list of texts, or one text. */
     private fun words(o: Any?): List<String> = when (o) { is JSONArray -> List(o.length()) { o.optString(it) }; is String -> listOf(o); else -> emptyList() }.filter { it.isNotBlank() }
 
-    /** Whether every secret field of [keys] has known https hosts and stays inside mtty. */
-    private fun staysInMtty(keys: List<StoredKey>): Boolean {
-        var anySecret = false
-        for (k in keys) {
-            val secrets = k.fields.filter { !it.ssh && it.secret }
-            if (secrets.isEmpty()) continue
-            anySecret = true
-            if (secrets.any { it.file != null }) return false
-            if (KeyKinds.of(k.service).hosts.isNotEmpty()) continue
-            val c = try { vault.open(k.name) } catch (_: KeyError) { return false }
-            if (hostsFor(k, c).isEmpty()) return false
-        }
-        return anySecret
-    }
+    /** A web request can carry [value] of the field [f] with no line end in it: it stays in the app. */
+    private fun webOnly(f: KeyField, value: ByteArray, hosts: List<String>) = f.secret && f.file == null && hosts.isNotEmpty() && value.isNotEmpty() && value.none { it in 0..31 }
+
+    /** No secret of [keys] goes to the command ([runFile]). */
+    private fun staysInMtty(keys: List<StoredKey>): Boolean = try {
+        keys.all { k -> vault.open(k.name).let { c -> val hosts = hostsFor(k, c); k.fields.indices.all { i -> k.fields[i].let { it.ssh || !it.secret || webOnly(it, c.values[i], hosts) } } } } &&
+            keys.any { k -> k.fields.any { !it.ssh && it.secret } }
+    } catch (_: KeyError) { false }
 
     /**
      * What `mtty-key run` reads: `{keys: [{name, fields: [...]}], proxy?: {url, ca}}`.
@@ -128,7 +122,7 @@ class KeyDesk(
                         put("file", f.file).put("data", Base64.getEncoder().encodeToString(c.values[i]))
                     } else {
                         val value = String(c.values[i])
-                        if (f.secret && hosts.isNotEmpty() && value.isNotEmpty() && value.none { it < ' ' }) { // no line end into a header
+                        if (webOnly(f, c.values[i], hosts)) {
                             val placeholder = KeyProxy.newPlaceholder()
                             secrets.add(KeyProxy.Secret(k.name, placeholder, value, hosts))
                             put("value", placeholder).put("placeholder", true)

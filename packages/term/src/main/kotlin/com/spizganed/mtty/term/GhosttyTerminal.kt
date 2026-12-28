@@ -47,6 +47,7 @@ class GhosttyTerminal(
     private val info = IntArray(12)
     private val colors = IntArray(Palette.SIZE)
     private var infoDirty = true
+    private var scrolled = 0L // read for each history row of a frame
     private var rowsDirty = true
     private var paletteDirty = true
     private var lastSyncScrolled = 0L
@@ -66,6 +67,7 @@ class GhosttyTerminal(
         if (!infoDirty) return
         infoDirty = false
         GhosttyNative.nInfo(handle, info)
+        scrolled = GhosttyNative.nScrolled(handle)
     }
 
     /** Refreshes the screen rows and colors when something changed since the last read. */
@@ -161,7 +163,7 @@ class GhosttyTerminal(
 
     override val title: String? get() = GhosttyNative.nTitle(handle)
     override val workingDirectory: String? get() = GhosttyNative.nPwd(handle)
-    override val scrolledRows get() = GhosttyNative.nScrolled(handle)
+    override val scrolledRows get() = run { syncInfo(); scrolled }
     /** The library prunes whole pages, so it can keep more rows than asked: the view sees only [historyRows]. */
     override val historySize get() = run { syncInfo(); minOf(info[6], maxOf(historyRows, 0)) }
 

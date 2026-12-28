@@ -606,9 +606,207 @@ class KeyProxyTest {
             waitUntil { desk.asks.value.size == 1 }
             assertEquals(false, desk.asks.value.single().staysInMtty)
             desk.refuse(desk.asks.value.single())
+
+            // 4. Value with a line end: not a placeholder and card does not say "stays"
+            val multiline = "line1\nline2"
+            vault.put(KeyDraft("GHNL", "github", listOf(KeyField("Token", "GITHUB_TOKEN") to multiline.toByteArray()), ask = true))
+            latch = CountDownLatch(1)
+            desk.take(JSONObject().put("req", 4).put("what", "run").put("names", "GHNL").put("command", "curl https://api.github.com"))
+            waitUntil { desk.asks.value.size == 1 }
+            val ask4 = desk.asks.value.single()
+            assertEquals(false, ask4.staysInMtty)
+            desk.allow(ask4)
+            assertTrue(latch.await(3, TimeUnit.SECONDS))
+            val json4 = JSONObject(File(dir, lastAnswer.get().getString("path").removePrefix("/")).readText())
+            val field4 = json4.getJSONArray("keys").getJSONObject(0).getJSONArray("fields").getJSONObject(0)
+            assertFalse(field4.optBoolean("placeholder"))
+            assertEquals(multiline, field4.getString("value"))
+            assertFalse(json4.has("proxy"))
         } finally {
             scope.cancel()
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun certChainHasMatchingSkiAkiAndPassesStrictVerify() {
+        val placeholder = KeyProxy.newPlaceholder()
+        TestTlsServer("api.example.com").use { srv ->
+            KeyProxy(
+                secrets = listOf(KeyProxy.Secret("K", placeholder, secretVal, listOf("api.example.com"))),
+                resolve = { listOf(InetAddress.getByName("127.0.0.1")) },
+                upstreamPort = { _, _ -> srv.port },
+                allowPrivate = true,
+                upstreamSsl = srv.trustFactory,
+            ).use { proxy ->
+                val (_, tls) = connectThroughProxy(proxy, "api.example.com", 443, trustPem(proxy.caPem))
+                val leaf = tls!!.use { it.session.peerCertificates[0] as X509Certificate }
+                val ca = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(proxy.caPem.toByteArray())) as X509Certificate
+
+                val caSkiExt = ca.getExtensionValue("2.5.29.14")
+                val leafAkiExt = leaf.getExtensionValue("2.5.29.35")
+                assertNotNull("CA missing SKI", caSkiExt)
+                assertNotNull("leaf missing AKI", leafAkiExt)
+                val ski = org.bouncycastle.asn1.ASN1OctetString.getInstance(
+                    ASN1Primitive.fromByteArray(org.bouncycastle.asn1.ASN1OctetString.getInstance(caSkiExt).octets)
+                ).octets
+                val akiSeq = org.bouncycastle.asn1.ASN1Sequence.getInstance(
+                    ASN1Primitive.fromByteArray(org.bouncycastle.asn1.ASN1OctetString.getInstance(leafAkiExt).octets)
+                )
+                val aki = org.bouncycastle.asn1.ASN1OctetString.getInstance(
+                    org.bouncycastle.asn1.ASN1TaggedObject.getInstance(akiSeq.getObjectAt(0)), false
+                ).octets
+                assertTrue("CA SKI and leaf AKI differ", ski.contentEquals(aki))
+
+                val dir = Files.createTempDirectory("mtty-x509-strict").toFile()
+                try {
+                    val caFile = File(dir, "ca.pem").apply { writeText(proxy.caPem) }
+                    val leafPem = "-----BEGIN CERTIFICATE-----\n" +
+                        Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(leaf.encoded) +
+                        "\n-----END CERTIFICATE-----\n"
+                    val leafFile = File(dir, "leaf.pem").apply { writeText(leafPem) }
+                    val p = ProcessBuilder("openssl", "verify", "-x509_strict", "-CAfile", caFile.path, leafFile.path)
+                        .redirectErrorStream(true).start()
+                    val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
+                    assertEquals("openssl verify -x509_strict failed: $out", 0, p.waitFor())
+                } finally {
+                    dir.deleteRecursively()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun traceRefusedWith405AndExpect100ContinueHandledLocally() {
+        val placeholder = KeyProxy.newPlaceholder()
+        TestTlsServer("api.example.com").use { srv ->
+            KeyProxy(
+                secrets = listOf(KeyProxy.Secret("K", placeholder, secretVal, listOf("api.example.com"))),
+                resolve = { listOf(InetAddress.getByName("127.0.0.1")) },
+                upstreamPort = { _, _ -> srv.port },
+                allowPrivate = true,
+                upstreamSsl = srv.trustFactory,
+            ).use { proxy ->
+                // TRACE -> 405, never forwarded
+                connectThroughProxy(proxy, "api.example.com", 443, trustPem(proxy.caPem)).second!!.use { sock ->
+                    sock.outputStream.write("TRACE /echo HTTP/1.1\r\nHost: api.example.com\r\n\r\n".toByteArray())
+                    sock.outputStream.flush()
+                    assertTrue(readLineCrlf(BufferedInputStream(sock.inputStream))!!.contains("405"))
+                }
+                assertTrue(srv.received.isEmpty())
+
+                // Expect: 100-continue gets 100 immediately before body, and header is not forwarded
+                connectThroughProxy(proxy, "api.example.com", 443, trustPem(proxy.caPem)).second!!.use { sock ->
+                    sock.soTimeout = 3000
+                    val inp = BufferedInputStream(sock.inputStream)
+                    sock.outputStream.write(
+                        ("POST /up HTTP/1.1\r\nHost: api.example.com\r\nExpect: 100-continue\r\n" +
+                            "Content-Length: 5\r\nConnection: close\r\n\r\n").toByteArray()
+                    )
+                    sock.outputStream.flush()
+                    val interim = readLineCrlf(inp)!!
+                    assertTrue("expected 100 Continue, got $interim", interim.contains("100"))
+                    while (true) { val l = readLineCrlf(inp); if (l.isNullOrEmpty()) break }
+
+                    sock.outputStream.write("hello".toByteArray())
+                    sock.outputStream.flush()
+                    val finalResp = readHttpResp(inp)
+                    assertTrue(finalResp.statusLine.contains("200"))
+                }
+                assertEquals(1, srv.received.size)
+                assertEquals("hello", String(srv.received[0].body))
+                assertNull(srv.received[0].headers["expect"])
+            }
+        }
+    }
+
+    @Test
+    fun rebuiltBasicHeaderEchoMasked() {
+        val placeholder = KeyProxy.newPlaceholder()
+        val rebuiltB64 = Base64.getEncoder().encodeToString("user:$secretVal".toByteArray()).trimEnd('=')
+        TestTlsServer("api.example.com").use { srv ->
+            srv.handler = { req, out ->
+                val auth = req.headers["authorization"].orEmpty()
+                val body = "echo=$auth"
+                out.write(
+                    ("HTTP/1.1 200 OK\r\nX-Echo: $auth\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body").toByteArray()
+                )
+                out.flush()
+            }
+            KeyProxy(
+                secrets = listOf(KeyProxy.Secret("K", placeholder, secretVal, listOf("api.example.com"))),
+                resolve = { listOf(InetAddress.getByName("127.0.0.1")) },
+                upstreamPort = { _, _ -> srv.port },
+                allowPrivate = true,
+                upstreamSsl = srv.trustFactory,
+            ).use { proxy ->
+                connectThroughProxy(proxy, "api.example.com", 443, trustPem(proxy.caPem)).second!!.use { sock ->
+                    val basicIn = Base64.getEncoder().encodeToString("user:$placeholder".toByteArray())
+                    sock.outputStream.write(
+                        ("GET /basic HTTP/1.1\r\nHost: api.example.com\r\nAuthorization: Basic $basicIn\r\nConnection: close\r\n\r\n").toByteArray()
+                    )
+                    sock.outputStream.flush()
+                    val r = readHttpResp(BufferedInputStream(sock.inputStream))
+                    assertFalse("rebuilt Basic leaked in header: ${r.headers["x-echo"]}", rebuiltB64 in r.headers["x-echo"].orEmpty())
+                    assertFalse("rebuilt Basic leaked in body: ${r.body}", rebuiltB64 in r.body)
+                    assertTrue(r.headers["x-echo"].orEmpty().contains("[key]"))
+                    assertTrue(r.body.contains("[key]"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun plainTunnelOneSidedTrafficOutlivesIdleAndEndsWhenBothQuiet() {
+        val placeholder = KeyProxy.newPlaceholder()
+        val releaseServer = CountDownLatch(1)
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { plainSrv ->
+            val srvThread = Thread {
+                try {
+                    plainSrv.accept().use { s ->
+                        repeat(6) { i ->
+                            s.outputStream.write('a'.code + i)
+                            s.outputStream.flush()
+                            Thread.sleep(70)
+                        }
+                        releaseServer.await(5, TimeUnit.SECONDS)
+                    }
+                } catch (_: Exception) { }
+            }.apply { isDaemon = true; start() }
+
+            KeyProxy(
+                secrets = listOf(KeyProxy.Secret("K", placeholder, secretVal, listOf("api.example.com"))),
+                idleTimeoutMs = 200,
+                resolve = { listOf(InetAddress.getByName("127.0.0.1")) },
+                upstreamPort = { _, _ -> plainSrv.localPort },
+                allowPrivate = true,
+            ).use { proxy ->
+                Socket("127.0.0.1", proxy.port).use { raw ->
+                    raw.soTimeout = 2000
+                    val creds = Base64.getEncoder().encodeToString("run:${proxy.password}".toByteArray())
+                    raw.outputStream.write(
+                        ("CONNECT other.example.org:443 HTTP/1.1\r\nHost: other.example.org:443\r\nProxy-Authorization: Basic $creds\r\n\r\n").toByteArray()
+                    )
+                    raw.outputStream.flush()
+                    val inp = BufferedInputStream(raw.inputStream)
+                    assertTrue(readLineCrlf(inp)!!.contains("200"))
+                    while (true) { val l = readLineCrlf(inp); if (l.isNullOrEmpty()) break }
+
+                    // Client sends nothing; server drips 6 bytes over ~420ms (> 200ms idle timeout).
+                    val got = ByteArray(6)
+                    for (i in got.indices) {
+                        val b = inp.read()
+                        assertTrue("tunnel closed early at byte $i", b >= 0)
+                        got[i] = b.toByte()
+                    }
+                    assertEquals("abcdef", String(got))
+
+                    // Both sides now quiet -> tunnel closes after idle timeout.
+                    assertEquals(-1, inp.read())
+                }
+            }
+            releaseServer.countDown()
+            srvThread.join(1000)
         }
     }
 

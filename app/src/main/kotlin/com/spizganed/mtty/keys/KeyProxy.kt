@@ -86,7 +86,6 @@ class KeyProxy internal constructor(
 
     private val leafContexts = ConcurrentHashMap<String, SSLContext>()
     private val maskPatterns: List<Pair<ByteArray, ByteArray>> = buildMaskPatterns(secrets)
-    private val maskStrings: List<Pair<String, String>> = maskPatterns.map { String(it.first, Charsets.ISO_8859_1) to String(it.second, Charsets.ISO_8859_1) }
 
     private val server = ServerSocket(0, MAX_LINKS, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
@@ -120,11 +119,11 @@ class KeyProxy internal constructor(
     }
 
     private fun track(s: Socket) {
+        open.add(s) // before the look: close() ends what is in the set
         if (closed.get()) {
-            runCatching { s.close() }
+            untrack(s)
             throw IOException("closed")
         }
-        open.add(s)
     }
 
     private fun untrack(s: Socket) {
@@ -136,7 +135,7 @@ class KeyProxy internal constructor(
         while (!closed.get()) {
             val client = try { server.accept() } catch (_: IOException) { break }
             if (closed.get()) { runCatching { client.close() }; break }
-            pool.execute { handleInitial(client) }
+            try { pool.execute { handleInitial(client) } } catch (_: java.util.concurrent.RejectedExecutionException) { runCatching { client.close() }; break }
         }
     }
 
@@ -251,11 +250,13 @@ class KeyProxy internal constructor(
         val upIn = upstream.getInputStream()
         val upOut = upstream.getOutputStream()
         val clientOut = client.getOutputStream()
+        // One direction can be quiet for long: a download sends nothing up.
+        val last = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
         val t = pool.submit {
-            try { copyStream(upIn, clientOut) } catch (_: IOException) { } finally { runCatching { client.shutdownOutput() } }
+            try { copyStream(upIn, clientOut, last) } catch (_: IOException) { } finally { runCatching { client.shutdownOutput() } }
         }
         try {
-            copyStream(clientIn, upOut)
+            copyStream(clientIn, upOut, last)
         } catch (_: IOException) {
         } finally {
             runCatching { upstream.shutdownOutput() }
@@ -311,6 +312,7 @@ class KeyProxy internal constructor(
             val version = parts[2]
             if (version != "HTTP/1.1" && version != "HTTP/1.0") { writeStatus(cOut, 505, "HTTP Version Not Supported"); return }
             if (method.isEmpty() || method.any { !isTokenChar(it) }) { writeStatus(cOut, 400, "Bad Request"); return }
+            if (method == "TRACE") { writeStatus(cOut, 405, "Method Not Allowed"); return } // it sends the headers back
 
             val headers = readHeaders(cIn, reqLine.length + 2) ?: run { writeStatus(cOut, 400, "Bad Request"); return }
 
@@ -356,9 +358,12 @@ class KeyProxy internal constructor(
             val reqBuf = StringBuilder()
             reqBuf.append(method).append(' ').append(newTarget).append(' ').append(version).append("\r\n")
             var clWritten = false
+            var masks = maskPatterns
             for ((k, v) in headers) {
                 when {
                     k.equals("Accept-Encoding", true) -> continue
+                    // The body is read before the answer of the service: the client must not wait for its yes.
+                    k.equals("Expect", true) -> if (v.trim().equals("100-continue", true)) { cOut.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray(Charsets.US_ASCII)); cOut.flush() }
                     k.equals("Content-Length", true) -> {
                         if (!clWritten) {
                             reqBuf.append("Content-Length: ").append(contentLength).append("\r\n")
@@ -370,6 +375,10 @@ class KeyProxy internal constructor(
                     }
                     else -> {
                         val replaced = replaceHeaderValue(k, v, active)
+                        if (replaced != v && replaced.startsWith("Basic ")) { // the value with the user before it has another base64
+                            val b64 = replaced.substring(6).trimEnd('=')
+                            masks = listOf(b64.toByteArray(Charsets.US_ASCII) to "[key]".toByteArray(Charsets.US_ASCII)) + maskPatterns
+                        }
                         reqBuf.append(k).append(": ").append(replaced).append("\r\n")
                     }
                 }
@@ -395,7 +404,7 @@ class KeyProxy internal constructor(
                 statusCode = sp.getOrNull(1)?.toIntOrNull() ?: return
                 respHeaders = readHeaders(uIn, statusLine.length + 2) ?: return
                 if (statusCode in 100..199 && statusCode != 101) {
-                    writeHeaderBlock(cOut, statusLine, maskHeaders(respHeaders))
+                    writeHeaderBlock(cOut, statusLine, maskHeaders(respHeaders, masks))
                     cOut.flush()
                     continue
                 }
@@ -409,14 +418,14 @@ class KeyProxy internal constructor(
             val upstreamClose = hasConnectionToken(respHeaders, "close") || statusLine.startsWith("HTTP/1.0") && !hasConnectionToken(respHeaders, "keep-alive")
             val closeDelimited = !noBody && !upstreamChunked && upstreamCl == null
 
-            val maskedHeaders = maskHeaders(respHeaders)
+            val maskedHeaders = maskHeaders(respHeaders, masks)
             if (noBody) {
                 writeHeaderBlock(cOut, statusLine, maskedHeaders)
                 cOut.flush()
             } else if (version == "HTTP/1.1") {
                 val outHeaders = maskedHeaders.filterNot { it.first.equals("Content-Length", true) || it.first.equals("Transfer-Encoding", true) } + ("Transfer-Encoding" to "chunked")
                 writeHeaderBlock(cOut, statusLine, outHeaders)
-                val mw = MaskingWriter(maskPatterns, cOut, chunked = true)
+                val mw = MaskingWriter(masks, cOut, chunked = true)
                 val ok = when {
                     upstreamChunked -> readChunkedBody(uIn) { buf, off, len -> mw.write(buf, off, len) }
                     upstreamCl != null -> readExactBody(uIn, upstreamCl) { buf, off, len -> mw.write(buf, off, len) }
@@ -428,7 +437,7 @@ class KeyProxy internal constructor(
             } else {
                 val outHeaders = maskedHeaders.filterNot { it.first.equals("Content-Length", true) || it.first.equals("Transfer-Encoding", true) || it.first.equals("Connection", true) } + ("Connection" to "close")
                 writeHeaderBlock(cOut, statusLine, outHeaders)
-                val mw = MaskingWriter(maskPatterns, cOut, chunked = false)
+                val mw = MaskingWriter(masks, cOut, chunked = false)
                 val ok = when {
                     upstreamChunked -> readChunkedBody(uIn) { buf, off, len -> mw.write(buf, off, len) }
                     upstreamCl != null -> readExactBody(uIn, upstreamCl) { buf, off, len -> mw.write(buf, off, len) }
@@ -444,8 +453,8 @@ class KeyProxy internal constructor(
         }
     }
 
-    private fun maskHeaders(headers: List<Pair<String, String>>): List<Pair<String, String>> {
-        if (maskStrings.isEmpty()) return headers
+    private fun maskHeaders(headers: List<Pair<String, String>>, masks: List<Pair<ByteArray, ByteArray>>): List<Pair<String, String>> {
+        val maskStrings = masks.map { String(it.first, Charsets.ISO_8859_1) to String(it.second, Charsets.ISO_8859_1) }
         return headers.map { (k, v) ->
             var cur = v
             for ((pat, rep) in maskStrings) {
@@ -501,6 +510,8 @@ class KeyProxy internal constructor(
         private val OID_CN = ASN1ObjectIdentifier("2.5.4.3")
         private val OID_BASIC_CONSTRAINTS = ASN1ObjectIdentifier("2.5.29.19")
         private val OID_KEY_USAGE = ASN1ObjectIdentifier("2.5.29.15")
+        private val OID_SKI = ASN1ObjectIdentifier("2.5.29.14")
+        private val OID_AKI = ASN1ObjectIdentifier("2.5.29.35")
         private val OID_SAN = ASN1ObjectIdentifier("2.5.29.17")
         private val OID_EKU = ASN1ObjectIdentifier("2.5.29.37")
         private val OID_SERVER_AUTH = ASN1ObjectIdentifier("1.3.6.1.5.5.7.3.1")
@@ -533,10 +544,14 @@ class KeyProxy internal constructor(
             val sigAlg = DERSequence(OID_ECDSA_SHA256)
             val issuer = cnName("mtty run CA")
             val subject = cnName(cn)
-            val validity = DERSequence(arrayOf<ASN1Encodable>(ASN1UTCTime(Date(now - 3_600_000L)), ASN1UTCTime(Date(now + 86_400_000L))))
+            val validity = DERSequence(arrayOf<ASN1Encodable>(ASN1UTCTime(Date(now - 3_600_000L)), ASN1UTCTime(Date(now + 366 * 86_400_000L))))
             val spki = ASN1Primitive.fromByteArray(subjectPub.encoded)
 
+            // Python 3.13 and newer refuse a certificate with no key identifiers.
+            fun id(pub: java.security.PublicKey) = DEROctetString(MessageDigest.getInstance("SHA-1").digest(pub.encoded))
             val exts = ASN1EncodableVector()
+            exts.add(ext(OID_SKI, false, id(subjectPub)))
+            if (!ca) exts.add(ext(OID_AKI, false, DERSequence(DERTaggedObject(false, 0, id(issuerKey.public)))))
             if (ca) {
                 exts.add(ext(OID_BASIC_CONSTRAINTS, true, DERSequence(ASN1Boolean.TRUE)))
                 exts.add(ext(OID_KEY_USAGE, true, DERBitString(byteArrayOf(0x04), 2))) // keyCertSign
@@ -823,10 +838,13 @@ class KeyProxy internal constructor(
             }
         }
 
-        private fun copyStream(input: InputStream, output: OutputStream) {
+        /** Ends at the end of [input], or when a read timed out and [last], the time of the last byte in both directions, is as old. */
+        private fun copyStream(input: InputStream, output: OutputStream, last: java.util.concurrent.atomic.AtomicLong) {
             val buf = ByteArray(16 * 1024)
             while (true) {
-                val n = input.read(buf)
+                val asked = System.nanoTime()
+                val n = try { input.read(buf) } catch (e: java.net.SocketTimeoutException) { if (last.get() > asked) continue else throw e }
+                last.set(System.nanoTime())
                 if (n < 0) break
                 output.write(buf, 0, n)
                 output.flush()

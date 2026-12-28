@@ -465,8 +465,7 @@ internal fun runTime(seconds: Long) = if (seconds >= 60) "${seconds / 60} min ${
 @Composable
 private fun SubagentStatsLine(s: SubagentStats, done: Boolean, color: androidx.compose.ui.graphics.Color) {
     // The cache clock ticks while the subagent works. A finished subagent shows no clock: its cache does not matter any more.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(done) { while (!done) { now = System.currentTimeMillis(); delay(1000) } }
+    val now = rememberNow(!done).value * 1000
     val cacheLeft = if (done || s.cacheAt == null) null else s.cacheAt + (if (s.cacheTtl == "1h") 3_600_000L else 300_000L) - now
     val context = if (s.contextUsed != null && s.contextWindow != null && s.contextWindow > 0) "${(s.contextUsed * 100 / s.contextWindow).coerceIn(0, 100)}% context" else null
     val cache = cacheLeft?.let { if (it > 0) "cache ${it / 60_000}:${"%02d".format(it / 1000 % 60)}" else "cache cold" }

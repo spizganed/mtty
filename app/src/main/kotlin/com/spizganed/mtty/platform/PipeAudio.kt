@@ -39,7 +39,6 @@ class PipeAudio(private val fifo: File) {
         try {
             // A small pipe: the delay of the sound is about the size of the pipe (64 KB by default: 340 ms).
             if (android.os.Build.VERSION.SDK_INT >= 30) runCatching { Os.fcntlInt(fd, F_SETPIPE_SZ, PIPE_BYTES) }
-            val out = newTrack().also { track = it }
             val buf = ByteArray(CHUNK)
             val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
             var playing = false
@@ -50,19 +49,21 @@ class PipeAudio(private val fifo: File) {
                 poll[0].revents = 0
                 if (Os.poll(poll, if (playing) SILENCE_MS else IDLE_POLL_MS) <= 0) {
                     // No data: PulseAudio suspended the sink. The track stops too, so the phone's audio can sleep.
-                    if (playing) { out.stop(); playing = false; limiter.rest() }
+                    if (playing) { track?.stop(); playing = false; limiter.rest() }
                     continue
                 }
                 val got = Os.read(fd, buf, kept, buf.size - kept)
                 if (got <= 0) break
                 val n = (kept + got) / FRAME * FRAME
                 val rest = kept + got - n
+                // Only now: a FIFO with no writer ends at once, and each new track asks the sound system of the phone.
+                val out = track ?: newTrack().also { track = it }
                 if (!playing) { out.play(); playing = true }
                 limiter.run(buf, n)
                 out.write(buf, 0, n)
                 buf.copyInto(buf, 0, n, n + rest); kept = rest
             }
-            if (playing) out.stop()
+            if (playing) track?.stop()
         } finally {
             track?.release()
             runCatching { Os.close(fd) }

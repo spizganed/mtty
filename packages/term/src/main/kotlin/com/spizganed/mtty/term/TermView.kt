@@ -250,7 +250,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (!blinkOn) { blinkOn = true; invalidateCursor() }
         val t = terminal ?: return
         // Reduced motion (animations off in the system settings): no blink.
-        if ((t.cursorBlink || alwaysBlink) && t.cursorVisible && hasFocus() && isAttachedToWindow && animationsEnabled) postDelayed(blink, BLINK_MS)
+        if ((t.cursorBlink || alwaysBlink) && t.cursorVisible && hasFocus() && isAttachedToWindow && windowVisibility == VISIBLE && animationsEnabled) postDelayed(blink, BLINK_MS)
     }
 
     override fun onAttachedToWindow() {
@@ -264,7 +264,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (visibility == VISIBLE) {
             refreshAnimationsEnabled()
             invalidateAll()
-        }
+            restartBlink()
+        } else removeCallbacks(blink) // in the background it would wake the phone twice a second
     }
 
     override fun onDetachedFromWindow() {

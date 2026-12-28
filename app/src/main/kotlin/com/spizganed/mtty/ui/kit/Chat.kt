@@ -172,6 +172,7 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
+import androidx.lifecycle.repeatOnLifecycle
 
 
 /** The link that loads images for the chat. */
@@ -1235,7 +1236,9 @@ internal object UsageOrder {
 @Composable
 internal fun rememberNow(active: Boolean): State<Long> {
     val now = remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(active) { while (active) { now.longValue = System.currentTimeMillis() / 1000; delay(1000) } }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Not in the background: it would wake the phone each second.
+    LaunchedEffect(active, life) { if (active) life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) { now.longValue = System.currentTimeMillis() / 1000; delay(1000) } } }
     return now
 }
 

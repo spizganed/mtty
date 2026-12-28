@@ -341,7 +341,7 @@ class KeyVaultTest {
         fun d(name: String, value: String, ssh: Boolean = false) = KeyDraft(name, if (ssh) "ssh" else "other", listOf((if (ssh) KeyField("Private key", KeyField.SSH) else KeyField("Key", "KEY")) to value.toByteArray()))
         val ssh = SshKeys.create("s")
         // One that is here, one twice, a bad SSH key, and a name that is taken.
-        assertEquals(1, v.putAll(listOf(d("Copy", secret), d("B", "two"), d("B2", "two"), d("Bad", "no key", ssh = true), d("A", "three"), d("S", ssh, ssh = true), d("S2", ssh, ssh = true))))
+        assertEquals(3 to 1, v.putAll(listOf(d("Copy", secret), d("B", "two"), d("B2", "two"), d("Bad", "no key", ssh = true), d("A", "three"), d("S", ssh, ssh = true), d("S2", ssh, ssh = true))))
         assertEquals(listOf("A", "B", "A-2", "S"), KeyVault(file, phone).keys.value.map { it.name })
         assertEquals(4, v.keys.value.map { it.added }.toSet().size)
     }
@@ -355,5 +355,33 @@ class KeyVaultTest {
         assertThrows(KeyError::class.java) { desk.readLinux("~/.ssh", emptyList()) }
         File(linux, "root/big").writeBytes(ByteArray(1024 * 1024 + 1))
         assertThrows(KeyError::class.java) { desk.readLinux("/root/big", emptyList()) }
+    }
+
+    @Test fun backupImportSkipsDoublesWith300KeysAndRestartReadsAll() {
+        val v = KeyVault(file, phone)
+        val drafts = (0 until 300).map { i ->
+            KeyDraft("K$i", "other", listOf(KeyField("Key", "KEY") to "secret-value-$i".toByteArray()))
+        }
+        assertEquals(0 to 0, v.putAll(drafts))
+        // Restart after save reads all 300 keys.
+        val restarted = KeyVault(file, phone)
+        assertEquals(300, restarted.keys.value.size)
+        assertEquals("secret-value-0", restarted.secret("K0"))
+        assertEquals("secret-value-299", restarted.secret("K299"))
+
+        val pw = "backup-pass-300".toCharArray()
+        val data = restarted.export(pw)!!
+        val otherFile = File(tmp.root, "other-300.json")
+        val otherPhone = Phone()
+        val other = KeyVault(otherFile, otherPhone)
+        other.import(data, pw)
+        assertEquals(300, other.keys.value.size)
+
+        val t0 = System.nanoTime()
+        other.import(data, pw)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertEquals(300, other.keys.value.size)
+        assertTrue("re-import of 300 doubles took ${ms}ms", ms < 5_000)
+        assertEquals(300, KeyVault(otherFile, otherPhone).keys.value.size)
     }
 }

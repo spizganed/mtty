@@ -159,7 +159,7 @@ internal fun UiChatRows(
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
-        items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
+        if (queue.isEmpty()) emptyMap() else items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
     }
     val rows = remember(items, runs, imageRuns, reactions) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()

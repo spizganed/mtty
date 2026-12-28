@@ -1339,7 +1339,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 it.marksSubagents = marksSubagents
             }
         } else {
-            val start = if (reset) chat.value.filterIsInstance<ChatItem.User>().filter { it.id.startsWith(PENDING) || it.id.startsWith(SETTLED) }
+            // A settled bubble from before the first item belongs to an older part, or to the chat that was here before.
+            val first = list.firstNotNullOfOrNull { e -> when (e) { is ChatEntry.User -> e.item.ts; is ChatEntry.Text -> e.ts; is ChatEntry.Tool -> e.item.ts; else -> null } } ?: Long.MAX_VALUE
+            val start = if (reset) chat.value.filterIsInstance<ChatItem.User>().filter { it.id.startsWith(PENDING) || (it.id.startsWith(SETTLED) && (it.ts ?: 0) >= first) }
                 .map { if (it.id.startsWith(SETTLED)) it.copy(id = PENDING + it.id.removePrefix(SETTLED)) else it } else chat.value
             merger(start).also {
                 activeMerger = it

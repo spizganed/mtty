@@ -37,7 +37,11 @@ object KeyImport {
 
     fun isKdbx(data: ByteArray): Boolean = Kdbx.isKdbx(data)
 
-    fun read(data: ByteArray, password: CharArray? = null): ImportResult {
+    fun read(data: ByteArray, password: CharArray? = null): ImportResult = try { parse(data, password) } catch (_: OutOfMemoryError) {
+        throw KeyError("This file needs more memory than mtty has.") // KeePass can ask for hundreds of MB
+    }
+
+    private fun parse(data: ByteArray, password: CharArray?): ImportResult {
         if (data.size > FILE_MAX) throw KeyError("This file is over 64 MB.")
         if (data.isEmpty()) throw KeyError(UNSUPPORTED)
         if (Kdbx.isKdbx(data)) {
@@ -71,6 +75,9 @@ object KeyImport {
                             .put("publicKey", k.public)
                             .put("keyFingerprint", k.fingerprint),
                     )
+                    val extra = JSONArray()
+                    k.fields.forEachIndexed { j, f -> if (j != i) fieldExportValue(f, c.values[j]).let { v -> extra.put(JSONObject().put("name", v.first).put("value", v.second).put("type", if (f.secret) 1 else 0)) } }
+                    if (extra.length() > 0) item.put("fields", extra)
                 }
                 k.service == "login" -> {
                     item.put("type", 1)
@@ -141,7 +148,7 @@ object KeyImport {
                 for (j in 0 until arr.length()) {
                     val f = arr.optJSONObject(j) ?: continue
                     val name = optText(f, "name")
-                    val value = optText(f, "value")
+                    val value = optRaw(f, "value")
                     if (value.isEmpty()) continue
                     if (isTotp(name, value)) { skippedTotp++; continue }
                     val fType = f.optInt("type", 0)
@@ -151,7 +158,7 @@ object KeyImport {
 
             if (type == 5) {
                 val pk = it.optJSONObject("sshKey")?.let { optText(it, "privateKey") }.orEmpty()
-                buildSshDraft(title, pk, notes)?.let { out += it }
+                out += drafts(title, "", "", "", notes, custom, pk)
                 continue
             }
 
@@ -161,7 +168,7 @@ object KeyImport {
             if (type == 1) {
                 it.optJSONObject("login")?.let { l ->
                     user = optText(l, "username")
-                    pass = optText(l, "password")
+                    pass = optRaw(l, "password")
                     if (optText(l, "totp").isNotEmpty()) skippedTotp++
                     l.optJSONArray("uris")?.let { uris ->
                         for (u in 0 until uris.length()) {
@@ -171,7 +178,7 @@ object KeyImport {
                     }
                 }
             }
-            buildDraft(title, url, user, pass, notes, custom)?.let { out += it }
+            out += drafts(title, url, user, pass, notes, custom)
         }
         return ImportResult(out, skippedItems, skippedTotp)
     }
@@ -244,7 +251,7 @@ object KeyImport {
                     }
 
                     var user = ""
-                    var pass = details?.let { optText(it, "password") }.orEmpty()
+                    var pass = details?.let { optRaw(it, "password") }.orEmpty()
                     val notes = details?.let { optText(it, "notesPlain") }.orEmpty()
                     var sshKey = ""
                     val custom = ArrayList<Triple<String, String, Boolean>>()
@@ -252,7 +259,7 @@ object KeyImport {
                     details?.optJSONArray("loginFields")?.let { lf ->
                         for (j in 0 until lf.length()) {
                             val f = lf.optJSONObject(j) ?: continue
-                            val value = optText(f, "value")
+                            val value = optRaw(f, "value")
                             if (value.isEmpty()) continue
                             val desig = optText(f, "designation")
                             val name = optText(f, "name")
@@ -278,7 +285,7 @@ object KeyImport {
                                 val ssh = valObj.optJSONObject("sshKey")?.let { optText(it, "privateKey") }.orEmpty()
                                 if (ssh.isNotEmpty()) { sshKey = ssh; continue }
 
-                                val concealed = optText(valObj, "concealed")
+                                val concealed = optRaw(valObj, "concealed")
                                 val plain = optText(valObj, "string").ifEmpty { optText(valObj, "url") }
                                     .ifEmpty { valObj.optJSONObject("email")?.let { optText(it, "email_address") }.orEmpty() }
                                 val value = concealed.ifEmpty { plain }
@@ -289,11 +296,7 @@ object KeyImport {
                         }
                     }
 
-                    if (sshKey.isNotEmpty()) {
-                        buildSshDraft(title, sshKey, notes)?.let { out += it }
-                    } else {
-                        buildDraft(title, url, user, pass, notes, custom)?.let { out += it }
-                    }
+                    out += drafts(title, url, user, pass, notes, custom, sshKey)
                 }
             }
         }
@@ -323,11 +326,7 @@ object KeyImport {
             val sshAttachment = e.attachments.firstNotNullOfOrNull { (_, bytes) ->
                 if (0.toByte() !in bytes) validSshBlock(String(bytes, Charsets.UTF_8)) else null
             }
-            if (sshAttachment != null) {
-                buildSshDraft(title, sshAttachment, notes)?.let { out += it }
-            } else {
-                buildDraft(title, url, user, pass, notes, custom)?.let { out += it }
-            }
+            out += drafts(title, url, user, pass, notes, custom, sshAttachment.orEmpty())
         }
         return ImportResult(out, 0, skippedTotp)
     }
@@ -344,6 +343,7 @@ object KeyImport {
 
         val passCol = col("login_password", "password")
         val userCol = col("login_username", "username", "user")
+        val mailCol = col("email") // Proton Pass has the login there, and an empty username
         val urlCol = col("login_uri", "url", "website")
         val titleCol = col("name", "title")
         val notesCol = col("notes", "note")
@@ -372,8 +372,8 @@ object KeyImport {
 
             val title = cell(titleCol)
             val url = cell(urlCol)
-            val user = cell(userCol)
-            val pass = cell(passCol)
+            val user = cell(userCol).ifEmpty { cell(mailCol) }
+            val pass = row.getOrElse(passCol) { "" }
             val notes = cell(notesCol)
             val custom = ArrayList<Triple<String, String, Boolean>>()
 
@@ -389,7 +389,7 @@ object KeyImport {
                     custom += Triple(k, v, true)
                 }
             }
-            buildDraft(title, url, user, pass, notes, custom)?.let { out += it }
+            out += drafts(title, url, user, pass, notes, custom)
         }
         return ImportResult(out, skippedItems, skippedTotp)
     }
@@ -445,6 +445,19 @@ object KeyImport {
         return KeyDraft(name, KeyKinds.SSH, listOf(KeyKinds.of(KeyKinds.SSH).fields[0] to block.toByteArray(Charsets.UTF_8)), note = notes.trim())
     }
 
+    /** The entries of one item: an SSH key is an entry of its own, beside the login that it came with. [ssh]: the key, when the file names it. */
+    private fun drafts(title: String, url: String, user: String, pass: String, notes: String, custom: List<Triple<String, String, Boolean>>, ssh: String = ""): List<KeyDraft> {
+        // A key that mtty cannot use (it has a passphrase) stays as a text.
+        val all = if (ssh.isEmpty()) custom else custom + Triple("Private key", ssh, true)
+        val key = (listOf(pass, notes) + all.map { it.second }).firstNotNullOfOrNull { validSshBlock(it) } ?: return listOfNotNull(buildDraft(title, url, user, pass, notes, all))
+        fun isKey(text: String) = text.isNotEmpty() && validSshBlock(text) == key
+        val note = if (isKey(notes)) notes.replace(key.trim(), "").trim() else notes
+        val more = all.filterNot { isKey(it.second) }
+        val word = if (isKey(pass)) "" else pass
+        val login = if (url.isEmpty() && user.isEmpty() && word.isEmpty() && more.isEmpty()) null else buildDraft(title, url, user, word, "", more)
+        return listOfNotNull(buildSshDraft(title, key, note), login)
+    }
+
     private fun buildDraft(
         title: String,
         url: String,
@@ -453,17 +466,6 @@ object KeyImport {
         notes: String,
         custom: List<Triple<String, String, Boolean>>,
     ): KeyDraft? {
-        // Detect an SSH private key in password, notes, or any custom field.
-        val sshCandidate = sequence {
-            if (pass.isNotEmpty()) yield(pass)
-            if (notes.isNotEmpty()) yield(notes)
-            custom.forEach { yield(it.second) }
-        }.firstNotNullOfOrNull { validSshBlock(it) }
-        if (sshCandidate != null) {
-            val cleanNote = if (notes.contains(sshCandidate)) "" else notes
-            return buildSshDraft(title, sshCandidate, cleanNote)
-        }
-
         val name = keyName(title) ?: hostOf(url)?.let(::keyName) ?: keyName(user) ?: "Imported key"
 
         // Single secret or note with no login structure: let KeyReader recognize known tokens/.env/etc.
@@ -524,6 +526,8 @@ object KeyImport {
         URI(u).host?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
     } catch (_: Exception) { null }
 
-    private fun optText(o: JSONObject, key: String): String =
-        if (o.isNull(key)) "" else o.optString(key, "").trim()
+    private fun optText(o: JSONObject, key: String): String = optRaw(o, key).trim()
+
+    /** A password can start or end with a space. */
+    private fun optRaw(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "")
 }

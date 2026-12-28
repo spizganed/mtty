@@ -98,7 +98,7 @@ internal fun ServicesScreen(
     var editingNew by remember { mutableStateOf(false) }
     var detailOf by remember { mutableStateOf<String?>(null) }
     // How long each service runs, in words: the page draws again when a text changes, not each second.
-    val clock = rememberNow(true) // seconds
+    val clock = rememberNow(since.isNotEmpty()) // seconds
     val ups by remember { androidx.compose.runtime.derivedStateOf { since.mapValues { uptime(clock.value * 1000 - it.value) } } }
     // The system Back closes the inner page first: the form goes back to the page of the service, that page to the list.
     BackHandler(editing != null) { editing = null }

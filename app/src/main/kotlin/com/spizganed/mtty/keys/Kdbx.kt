@@ -42,6 +42,7 @@ internal object Kdbx {
     private val CIPHER_CHACHA20 = bytes("D6038A2B8B6F4CB5A524339A31DBB59A")
 
     private val KDF_AES = bytes("C9D9F39A628A4460BF740D08C18A4FEA")
+    private val KDF_AES_4 = bytes("7C02BB8279A74AC0927D114A00648238") // KeePassXC, the same steps
     private val KDF_ARGON2D = bytes("EF636DDF8C29444B91F7A9A403E30A0C")
     private val KDF_ARGON2ID = bytes("9E298B1956DB4773B23DFC3EC6F0A1E6")
 
@@ -180,7 +181,7 @@ internal object Kdbx {
     private fun deriveV4(composite: ByteArray, kdf: Map<String, Any>): ByteArray {
         val uuid = kdf["\$UUID"] as? ByteArray ?: throw KeyError(BAD_FILE)
         return when {
-            uuid.contentEquals(KDF_AES) -> {
+            uuid.contentEquals(KDF_AES) || uuid.contentEquals(KDF_AES_4) -> {
                 val seed = kdf["S"] as? ByteArray ?: throw KeyError(BAD_FILE)
                 val rounds = (kdf["R"] as? Number)?.toLong() ?: throw KeyError(BAD_FILE)
                 aesKdf(composite, seed, rounds)
@@ -308,10 +309,8 @@ internal object Kdbx {
     }
 
     private class InnerCipher(private val decrypt: (ByteArray) -> ByteArray) {
-        fun next(b64: String): String {
-            val raw = try { Base64.getMimeDecoder().decode(b64.trim()) } catch (_: IllegalArgumentException) { throw KeyError(BAD_FILE) }
-            return String(decrypt(raw), Charsets.UTF_8)
-        }
+        fun next(b64: String): String = String(nextBytes(b64), Charsets.UTF_8)
+        fun nextBytes(b64: String): ByteArray = decrypt(try { Base64.getMimeDecoder().decode(b64.trim()) } catch (_: IllegalArgumentException) { throw KeyError(BAD_FILE) })
     }
 
     private fun innerStream(id: Int, key: ByteArray): InnerCipher = when (id) {
@@ -370,7 +369,8 @@ internal object Kdbx {
             for (el in childElements(bins, "Binary")) {
                 val id = el.getAttribute("ID")
                 if (id.isNotEmpty()) {
-                    val raw = try { Base64.getMimeDecoder().decode(el.textContent.trim()) } catch (_: IllegalArgumentException) { throw KeyError(BAD_FILE) }
+                    // It is part of the inner stream: without it each later password is wrong.
+                    val raw = if (el.getAttribute("Protected").equals("True", ignoreCase = true)) cipher.nextBytes(el.textContent) else try { Base64.getMimeDecoder().decode(el.textContent.trim()) } catch (_: IllegalArgumentException) { throw KeyError(BAD_FILE) }
                     binaries[id] = if (el.getAttribute("Compressed").equals("True", ignoreCase = true)) gunzipBounded(raw) else raw
                 }
             }

@@ -111,9 +111,9 @@ internal fun KeysPage(mttyd: Mttyd, scroll: ScrollState, onBack: () -> Unit) {
             KeysAt.Entry -> EntryPage(desk.vault, shown, ::back) { edit(it) }
             KeysAt.Form -> form?.let { f -> FormPage(f, desk.vault, ::back, onKind = { choosing = true; at = KeysAt.Kinds }) { note = null; at = if (f.added != null) KeysAt.Entry else KeysAt.List } }
             KeysAt.Import -> imported?.let { r ->
-                KeyImportPage(r, desk.vault, ::back) { n, bad ->
+                KeyImportPage(r, desk.vault, ::back) { words ->
                     imported = null
-                    note = ("Imported $n ${if (n == 1) "key" else "keys"}." + if (bad > 0) " $bad could not be read." else "") to (bad > 0)
+                    note = words to false
                     at = KeysAt.List
                 }
             }

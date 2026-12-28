@@ -194,6 +194,23 @@ class MttydChatTest {
         assertEquals(listOf("u1", "t1", "u2", "${PENDING}q1"), link.chat.value.map { it.id })
     }
 
+    /** A reset with all newer items drops a settled bubble; one with older items keeps it. */
+    @Test fun aResetDropsOlderSettledBubbleAndKeepsNewerOne() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        link.chat.value = listOf(ChatItem.User("${SETTLED}s1", "old bubble", 100))
+        link.handle(chat(
+            JSONObject().put("id", "u2").put("kind", "user").put("text", "newer").put("ts", 200),
+        ).put("reset", true).put("session", "s"))
+        assertEquals(listOf("u2"), link.chat.value.map { it.id })
+
+        link.chat.value = listOf(ChatItem.User("${SETTLED}s2", "recent bubble", 300))
+        link.handle(chat(
+            JSONObject().put("id", "u1").put("kind", "user").put("text", "older").put("ts", 100),
+        ).put("reset", true).put("session", "s"))
+        assertEquals(listOf("u1", "${PENDING}s2"), link.chat.value.map { it.id })
+    }
+
     /** A picture with no size has no shape: a 0 in the box of a row ended the app. */
     @Test fun aPictureOfSizeZeroHasNoSize() {
         val link = Mttyd("ws://127.0.0.1:1")

@@ -90,7 +90,10 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         val keep = next.filter { it.key.until == null }
         if (keep != entries.filter { it.key.until == null }) {
             val part = File(file.path + ".part")
-            part.writeText(JSONObject().put("keys", JSONArray(keep.map { json(it, it.sealed) })).toString())
+            java.io.FileOutputStream(part).use { out ->
+                out.write(JSONObject().put("keys", JSONArray(keep.map { json(it, it.sealed) })).toString().toByteArray())
+                out.fd.sync() // else a power loss after the rename leaves an empty file, and all keys are gone
+            }
             java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         }
         entries = next
@@ -131,22 +134,27 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         return e.key.name
     }
 
-    /** Keeps all of [list] with one write, as [put] does each. Gives how many of them are no good. */
-    @Synchronized fun putAll(list: List<KeyDraft>): Int {
-        // What [same] compares, once for each entry: the key store of the phone is slow.
-        fun sign(k: StoredKey, values: List<ByteArray>): String =
-            if (k.ssh && k.fields.size == 1) "ssh ${k.fingerprint}"
-            else (if (k.fields.size > 1) k.fields.joinToString(" ") { it.variable } else "") + "\n" + Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(SshKeys.wire(*values.toTypedArray())))
-        val seen = entries.filter { it.key.until == null }.mapNotNullTo(HashSet()) { e -> open(e)?.let { sign(e.key, it.values) } }
+    /** What makes two entries [same], in one word: with many keys each is opened once, the key store of the phone is slow. */
+    private fun sign(k: StoredKey, values: List<ByteArray>): String =
+        if (k.ssh && k.fields.size == 1) "ssh ${k.fingerprint}"
+        else (if (k.fields.size > 1) k.fields.joinToString(" ") { it.variable } else "") + "\n" + Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(SshKeys.wire(*values.toTypedArray())))
+
+    /** The words of what the vault keeps. */
+    private fun signs() = entries.filter { it.key.until == null }.mapNotNullTo(HashSet()) { e -> open(e)?.let { sign(e.key, it.values) } }
+
+    /** Keeps all of [list] with one write, as [put] does each. Gives how many were here already, and how many are no good. */
+    @Synchronized fun putAll(list: List<KeyDraft>): Pair<Int, Int> {
+        val seen = signs()
         val next = entries.toMutableList()
         var added = maxOf(System.currentTimeMillis(), (entries.maxOfOrNull { it.key.added } ?: 0) + 1)
+        var here = 0
         var bad = 0
         for (d in list) try {
             val e = entry(d, added, null) { free(it, next) }
-            if (seen.add(sign(e.key, d.fields.map { it.second }.filter { it.isNotEmpty() }))) { next += e; added++ }
+            if (seen.add(sign(e.key, d.fields.map { it.second }.filter { it.isNotEmpty() }))) { next += e; added++ } else here++
         } catch (_: KeyError) { bad++ }
         if (next.size != entries.size) save(next)
-        return bad
+        return here to bad
     }
 
     /** The entry [added] with the new values of [d]. */
@@ -217,13 +225,15 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
     /** Adds the keys of [export]. One that is here already is skipped. One with a taken name and another secret gets a number: nothing is written over. */
     @Synchronized fun import(data: ByteArray, password: CharArray) {
         val next = entries.toMutableList()
+        val seen = signs()
+        val times = entries.mapTo(HashSet()) { it.key.added }
         try {
             val a = JSONArray(String(Backup.Decrypt(data.inputStream(), password).readBytes()))
             for (i in 0 until a.length()) {
                 val r = read(a.getJSONObject(i))
-                val added = generateSequence(r.key.added) { it + 1 }.first { t -> next.none { it.key.added == t } }
-                val e = Entry(r.key.copy(name = free(keyName(r.key.name) ?: "key", next), added = added), seal(r.sealed), r.bare)
-                if (next.none { same(it, e) }) next += e
+                if (!seen.add(sign(r.key, unpack(r.sealed, r.bare, r.key.fields.size).values))) continue
+                val added = generateSequence(r.key.added) { it + 1 }.first(times::add)
+                next += Entry(r.key.copy(name = free(keyName(r.key.name) ?: "key", next), added = added), seal(r.sealed), r.bare)
             }
         } catch (e: KeyError) { throw e } catch (_: Exception) { throw KeyError("The keys in the backup could not be read.") }
         if (next.size != entries.size) save(next)

@@ -182,6 +182,87 @@ class KeyImportTest {
         assertEquals(2, vault2.keys.value.size)
     }
 
+    @Test fun loginWithSshGivesBothAndPassphraseSshStaysText() {
+        val sshPem = SshKeys.create("combo-ssh")
+        val lockedPem = "-----BEGIN ENCRYPTED " + "PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED " + "PRIVATE KEY-----\n"
+        val json = JSONObject().put("encrypted", false).put(
+            "items",
+            org.json.JSONArray()
+                .put(
+                    JSONObject().put("type", 1).put("name", "Box")
+                        .put("login", JSONObject().put("username", "root").put("password", "pw1"))
+                        .put("fields", org.json.JSONArray().put(JSONObject().put("name", "SSH").put("value", sshPem).put("type", 1)))
+                )
+                .put(
+                    JSONObject().put("type", 5).put("name", "Locked")
+                        .put("sshKey", JSONObject().put("privateKey", lockedPem))
+                )
+        ).toString()
+
+        val res = KeyImport.read(json.toByteArray())
+        assertEquals(3, res.entries.size)
+        val boxSsh = res.entries.single { it.name == "Box" && it.service == KeyKinds.SSH }
+        assertTrue(boxSsh.fields.single().first.ssh)
+        val boxLogin = res.entries.single { it.name == "Box" && it.service == "login" }
+        assertEquals("root", String(boxLogin.fields.first { it.first.variable == "LOGIN_USER" }.second))
+        assertEquals("pw1", String(boxLogin.fields.first { it.first.variable == "LOGIN_PASSWORD" }.second))
+
+        val locked = res.entries.single { it.name == "Locked" }
+        assertTrue(locked.service != KeyKinds.SSH)
+        assertFalse(locked.fields.single().first.ssh)
+        assertEquals(lockedPem.trim(), String(locked.fields.single().second))
+    }
+
+    @Test fun protonPassEmailFallbackAndPasswordSpacesPreserved() {
+        val proton = "name,url,username,password,note,totp,type,email\nMail,https://mail.test,,\"  sp pw  \",,,login,me@proton.test\n"
+        val rCsv = KeyImport.read(proton.toByteArray())
+        assertEquals(1, rCsv.entries.size)
+        val csvFields = rCsv.entries[0].fields.associate { it.first.variable to String(it.second) }
+        assertEquals("me@proton.test", csvFields["LOGIN_USER"])
+        assertEquals("  sp pw  ", csvFields["LOGIN_PASSWORD"])
+
+        val bw = JSONObject().put("encrypted", false).put(
+            "items",
+            org.json.JSONArray().put(
+                JSONObject().put("type", 1).put("name", "Spaced")
+                    .put("login", JSONObject().put("username", "u").put("password", "  json pw  "))
+                    .put("fields", org.json.JSONArray().put(JSONObject().put("name", "Tok").put("value", "  tok  ").put("type", 1)))
+            )
+        ).toString()
+        val rJson = KeyImport.read(bw.toByteArray())
+        assertEquals(1, rJson.entries.size)
+        val jsonFields = rJson.entries[0].fields.associate { it.first.variable to String(it.second) }
+        assertEquals("  json pw  ", jsonFields["LOGIN_PASSWORD"])
+        assertEquals("  tok  ", jsonFields["TOK"])
+    }
+
+    @Test fun exportSshEntryWithExtraFields() {
+        val vault = KeyVault(File(tmp.root, "keys-ssh-extra.json"), plainSealer)
+        val sshPem = SshKeys.create("extra-ssh")
+        vault.put(
+            KeyDraft(
+                "Prod",
+                KeyKinds.SSH,
+                listOf(
+                    KeyKinds.of(KeyKinds.SSH).fields[0] to sshPem.toByteArray(),
+                    KeyField("Host", "SSH_HOST", secret = false) to "prod.example.test".toByteArray(),
+                ),
+            )
+        )
+        val exported = KeyImport.exportBitwarden(vault)
+        val item = JSONObject(String(exported)).getJSONArray("items").getJSONObject(0)
+        assertEquals(5, item.getInt("type"))
+        val extra = item.getJSONArray("fields")
+        assertEquals(1, extra.length())
+        assertEquals("Host", extra.getJSONObject(0).getString("name"))
+        assertEquals("prod.example.test", extra.getJSONObject(0).getString("value"))
+
+        val reimported = KeyImport.read(exported)
+        assertEquals(2, reimported.entries.size)
+        assertTrue(reimported.entries.any { it.service == KeyKinds.SSH })
+        assertTrue(reimported.entries.any { it.fields.any { f -> String(f.second) == "prod.example.test" } })
+    }
+
     private fun zipOf(vararg files: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { z ->
             for ((name, bytes) in files) {

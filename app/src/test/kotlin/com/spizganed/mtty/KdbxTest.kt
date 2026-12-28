@@ -164,6 +164,126 @@ class KdbxTest {
         assertThrowsKeyError { Kdbx.read(xxeFile, "pw".toCharArray()) }
     }
 
+    @Test fun kdbx4KeePassXcAesKdfId() {
+        val pw = "xc-aes-pass"
+        val innerKey = ByteArray(64) { (it + 7).toByte() }
+        val kdfAes4 = hex("7C02BB8279A74AC0927D114A00648238")
+        val masterSeed = ByteArray(32) { 0x51 }
+        val seed = ByteArray(32) { 0x62 }
+        val iv = ByteArray(16) { 0x73 }
+        val rounds = 10L
+
+        val vd = ByteArrayOutputStream()
+        vd.write(u16(0x0100))
+        fun vEntry(type: Int, k: String, v: ByteArray) {
+            vd.write(type)
+            val kb = k.toByteArray()
+            vd.write(u32(kb.size)); vd.write(kb)
+            vd.write(u32(v.size)); vd.write(v)
+        }
+        vEntry(0x42, "\$UUID", kdfAes4)
+        vEntry(0x42, "S", seed)
+        vEntry(0x05, "R", u64(rounds))
+        vd.write(0)
+
+        val header = ByteArrayOutputStream()
+        header.write(magic)
+        header.write(u16(0))
+        header.write(u16(4))
+        fun field(id: Int, data: ByteArray) { header.write(id); header.write(u32(data.size)); header.write(data) }
+        field(2, cipherAes)
+        field(3, u32(0))
+        field(4, masterSeed)
+        field(7, iv)
+        field(11, vd.toByteArray())
+        field(0, byteArrayOf(0x0D, 0x0A, 0x0D, 0x0A))
+        val headerBytes = header.toByteArray()
+
+        val composite = sha256(sha256(pw.toByteArray()))
+        val aes = Cipher.getInstance("AES/ECB/NoPadding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(seed, "AES")) }
+        var st = composite.copyOf()
+        val tmp = ByteArray(32)
+        repeat(rounds.toInt()) { aes.update(st, 0, 32, tmp, 0); st = tmp.copyOf() }
+        val transformed = sha256(st)
+
+        val masterKey = sha256(masterSeed + transformed)
+        val hmacBase = sha512(masterSeed + transformed + byteArrayOf(0x01))
+        val headerHmacKey = sha512(u64(-1L) + hmacBase)
+
+        val h = sha512(innerKey)
+        val cc = ChaCha7539Engine().apply { init(true, ParametersWithIV(KeyParameter(h.copyOfRange(0, 32)), h.copyOfRange(32, 44))) }
+        val pwRaw = "xc-secret".toByteArray()
+        val pwEnc = ByteArray(pwRaw.size).also { cc.processBytes(pwRaw, 0, pwRaw.size, it, 0) }
+        val xml = """<KeePassFile><Meta/><Root><Group><Entry>
+            <String><Key>Title</Key><Value>XC</Value></String>
+            <String><Key>Password</Key><Value Protected="True">${Base64.getEncoder().encodeToString(pwEnc)}</Value></String>
+        </Entry></Group></Root></KeePassFile>"""
+
+        val inner = ByteArrayOutputStream()
+        fun iField(id: Int, data: ByteArray) { inner.write(id); inner.write(u32(data.size)); inner.write(data) }
+        iField(1, u32(3))
+        iField(2, innerKey)
+        iField(0, ByteArray(0))
+        inner.write(xml.toByteArray())
+
+        val encrypted = Cipher.getInstance("AES/CBC/PKCS5Padding")
+            .apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(masterKey, "AES"), IvParameterSpec(iv)) }
+            .doFinal(inner.toByteArray())
+
+        val out = ByteArrayOutputStream()
+        out.write(headerBytes)
+        out.write(sha256(headerBytes))
+        out.write(hmacSha256(headerHmacKey, headerBytes))
+        fun writeBlock(index: Long, data: ByteArray) {
+            val idx = u64(index)
+            val key = sha512(idx + hmacBase)
+            val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
+            mac.update(idx); mac.update(u32(data.size)); mac.update(data)
+            out.write(mac.doFinal()); out.write(u32(data.size)); out.write(data)
+        }
+        writeBlock(0L, encrypted)
+        writeBlock(1L, ByteArray(0))
+
+        val entries = Kdbx.read(out.toByteArray(), pw.toCharArray())
+        assertEquals(1, entries.size)
+        assertEquals("XC", entries[0].fields["Title"])
+        assertEquals("xc-secret", entries[0].fields["Password"])
+    }
+
+    @Test fun kdbx31ProtectedBinaryInMetaBeforeProtectedPasswords() {
+        val pw = "prot-bin-31"
+        val innerKey = ByteArray(32) { (it + 9).toByte() }
+        val salsa = Salsa20Engine().apply { init(true, ParametersWithIV(KeyParameter(sha256(innerKey)), salsaIv)) }
+        fun protBytes(raw: ByteArray): String {
+            val out = ByteArray(raw.size)
+            salsa.processBytes(raw, 0, raw.size, out, 0)
+            return Base64.getEncoder().encodeToString(out)
+        }
+        val binEnc = protBytes("secret-binary-content".toByteArray())
+        val pwEnc = protBytes("after-binary-secret".toByteArray())
+        val xml = """
+            <KeePassFile>
+              <Meta>
+                <Binaries><Binary ID="0" Protected="True">$binEnc</Binary></Binaries>
+              </Meta>
+              <Root>
+                <Group><UUID>ROOT</UUID>
+                  <Entry>
+                    <String><Key>Title</Key><Value>WithBin</Value></String>
+                    <String><Key>Password</Key><Value Protected="True">$pwEnc</Value></String>
+                    <Binary><Key>secret.bin</Key><Value Ref="0"/></Binary>
+                  </Entry>
+                </Group>
+              </Root>
+            </KeePassFile>
+        """.trimIndent()
+
+        val entries = Kdbx.read(buildKdbx31(pw, xml, innerKey, gzip = false), pw.toCharArray())
+        assertEquals(1, entries.size)
+        assertEquals("after-binary-secret", entries[0].fields["Password"])
+        assertEquals("secret-binary-content", String(entries[0].attachments.single().second))
+    }
+
     private fun buildKdbx31(pw: String, xml: String, innerKey: ByteArray, gzip: Boolean): ByteArray {
         val masterSeed = ByteArray(32) { 0x11 }
         val transformSeed = ByteArray(32) { 0x22 }
