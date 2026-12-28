@@ -151,8 +151,35 @@ func TestToolSwitches(t *testing.T) {
 
 	set("agents", true)
 	same(t, "on again", names(), "help notify ask_user clipboard device open speak delegate key ask_secret service")
+
+	// Subagents in Delegates: default off, stands right after agents, toggles cleanly, fails closed on corrupt file.
+	same(t, "delegate-subagents default off", delegateSubagentsOn(h.configDir), false)
+	m = set(delegateSubagentsGroup, true)
+	same(t, "delegate-subagents on", delegateSubagentsOn(h.configDir), true)
+	groups, _ := m["groups"].([]any)
+	foundAfterAgents := false
+	for i := 0; i+1 < len(groups); i++ {
+		if mapOf(groups[i])["id"] == "agents" && mapOf(groups[i+1])["id"] == delegateSubagentsGroup {
+			foundAfterAgents = mapOf(groups[i+1])["on"] == true
+		}
+	}
+	same(t, "delegate-subagents right after agents", foundAfterAgents, true)
+	set(delegateSubagentsGroup, false)
+	same(t, "delegate-subagents off again", delegateSubagentsOn(h.configDir), false)
+
+	// stdioMCP blocks delegate start when MTTY_NO_SUBAGENTS=1.
+	t.Setenv(dlgNoSubagentsEnv, "1")
+	listRes := stdioMCP([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if strings.Contains(ssJStr(listRes), `"name":"delegate"`) {
+		t.Errorf("stdioMCP should hide delegate when MTTY_NO_SUBAGENTS=1: %v", listRes)
+	}
+	callRes := stdioMCP([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delegate","arguments":{"action":"start","agent":"codex","prompt":"hi"}}}`))
+	has(t, "stdioMCP denies delegate start", ssJStr(callRes), dlgNoSubagentsText)
+	t.Setenv(dlgNoSubagentsEnv, "")
+
 	writeFile(t, agentToolsFile(h.configDir), "{", 0o600)
 	same(t, "a broken file opens nothing", names(), "help")
+	same(t, "a broken file keeps delegate-subagents off", delegateSubagentsOn(h.configDir), false)
 	app.send(Msg{"t": "agent-tools-set", "id": "nope", "on": true})
 	if m, _ := app.until("error"); !strings.Contains(m.Str("error"), "nope") {
 		t.Error(m)

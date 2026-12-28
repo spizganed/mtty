@@ -660,14 +660,14 @@ func TestCLIDelegateStore(t *testing.T) {
 func TestCLIDelegateCommand(t *testing.T) {
 	home := cliHome(t)
 	env := map[string]string{"PATH": "/usr/bin", "MTTY_AGY_RESUME": "old", "MTTY_DELEGATE_ID": "p", "CLAUDECODE": "1", "MTTY_HELPER_DEPTH": "1", "KEEP": "1"}
-	c, err := dlgCommand(&dlgOpts{harness: "claude", prompt: "x", model: "claude-opus-5-6[1m]", effort: "default"}, "/w", env)
+	c, err := dlgCommand(&dlgOpts{harness: "claude", prompt: "x", model: "claude-opus-5-6[1m]", effort: "default", subagents: true}, "/w", env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	eq(t, "args", strings.Join(c.args, " "), "-p --input-format stream-json --output-format stream-json --verbose --permission-mode bypassPermissions --model claude-opus-5-6[1m]")
 	eq(t, "path", c.env["PATH"], home+"/.local/bin:"+home+"/.opencode/bin:/usr/bin")
 	eq(t, "env", c.env["KEEP"]+c.env["MTTY_HELPER_DEPTH"]+c.env["MTTY_AGY_RESUME"]+c.env["MTTY_DELEGATE_ID"]+c.env["CLAUDECODE"], "11")
-	c, err = dlgCommand(&dlgOpts{harness: "codex", prompt: "x", effort: "low"}, "/w", env)
+	c, err = dlgCommand(&dlgOpts{harness: "codex", prompt: "x", effort: "low", subagents: true}, "/w", env)
 	if err != nil {
 		t.Fatal(err)
 	}

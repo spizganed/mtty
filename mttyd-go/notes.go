@@ -117,6 +117,11 @@ func (h *Hub) writeAgentNotes() {
 	defer h.notesMu.Unlock()
 	h.firstAgentTools()
 	h.writePiMCP()
+	if isDir(filepath.Join(h.home, ".gemini")) {
+		if err := ensureAgyDelegateHook(h.home); err != nil {
+			h.logError("agy hooks.json", err.Error())
+		}
+	}
 	f := h.noteFacts()
 	for _, x := range [][2]string{
 		{filepath.Join(h.apPiDir(), "AGENTS.md"), "pi"}, {filepath.Join(h.apOmpDir(), "AGENTS.md"), "pi"},

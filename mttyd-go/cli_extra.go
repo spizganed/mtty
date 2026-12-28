@@ -323,7 +323,18 @@ func stdioMCP(line []byte) Msg {
 			res.Body.Close()
 		}
 	}
-	return mcpReply(req.ID, req.Method, req.Params, toolsOff(filepath.Join(userHome(), ".config", "mtty")), func() Msg {
+	off := toolsOff(filepath.Join(userHome(), ".config", "mtty"))
+	noSub := os.Getenv(dlgNoSubagentsEnv) == "1"
+	if noSub {
+		off["agents"] = true
+	}
+	return mcpReply(req.ID, req.Method, req.Params, off, func() Msg {
+		if noSub && req.Params.Str("name") == "delegate" {
+			args, _ := req.Params["arguments"].(map[string]any)
+			if act := argStr(args, "action"); act == "" || act == "start" {
+				return rpcResult(req.ID, toolResult(toolFail(dlgNoSubagentsText)))
+			}
+		}
 		res, err := mcpHTTP(context.Background(), http.MethodPost, line)
 		var a struct{ Result, Error json.RawMessage }
 		if err == nil {
@@ -1164,8 +1175,75 @@ func dlgListRow(m Msg) string {
 type dlgOpts struct {
 	session, id, harness, prompt, role, model, effort, cwd, root string
 	program                                                      string // instead of the default one (tests)
+	subagents                                                    bool
 	grace                                                        time.Duration
 	onWaiting                                                    func(string)
+}
+
+const (
+	dlgNoSubagentsEnv  = "MTTY_NO_SUBAGENTS"
+	dlgNoSubagentsText = "Subagents are off for delegates. Do this part yourself."
+	agyDelegateHookKey = "mtty-delegate-subagents"
+	claudeNoSubTools   = "Agent,Task,TeamCreate,SendMessage,mcp__mtty__delegate,mcp__phone__delegate"
+	piNoSubTools       = "subagent,task,agent,*delegate*"
+	ompNoSubTools      = "read,edit,write,bash,grep,glob,find,eval,wait,todo,ask,web_search,lsp,ast_edit,debug"
+	hermesNoSubTools   = "file,terminal,web,skills,todo,memory,session_search,vision,browser,code_execution"
+)
+
+// ensureAgyDelegateHook puts our global PreToolUse hook into ~/.gemini/config/hooks.json, keeping all user hooks.
+// The hook denies subagent/delegate tools only when MTTY_NO_SUBAGENTS=1, so normal chats do not change.
+func ensureAgyDelegateHook(home string) error {
+	path := filepath.Join(home, ".gemini", "config", "hooks.json")
+	cmd := `if [ "$` + dlgNoSubagentsEnv + `" = 1 ]; then printf '%s\n' '{"decision":"deny","reason":"` + dlgNoSubagentsText + `"}'; else printf '{}\n'; fi`
+	hook := map[string]any{
+		"PreToolUse": []any{
+			map[string]any{
+				"matcher": "invoke_subagent|define_subagent|swarm|delegate|.*__delegate|.*_delegate",
+				"hooks": []any{
+					map[string]any{"type": "command", "command": cmd, "timeout": 5},
+				},
+			},
+		},
+	}
+	write, err := changeJSON(path, func(doc map[string]any) error {
+		doc[agyDelegateHookKey] = hook
+		return nil
+	})
+	if err != nil || write == nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return write()
+}
+
+// mergeOpenCodeNoSubagents adds deny rules for subagent and delegate tools to OPENCODE_CONFIG_CONTENT, keeping user keys.
+func mergeOpenCodeNoSubagents(existing string) string {
+	doc := map[string]any{}
+	if strings.TrimSpace(existing) != "" {
+		_ = json.Unmarshal([]byte(existing), &doc)
+	}
+	perm, _ := doc["permission"].(map[string]any)
+	if perm == nil {
+		perm = map[string]any{}
+		if all := jstr(doc["permission"]); all != "" { // one word for all tools
+			perm["*"] = all
+		}
+	}
+	for _, k := range []string{"task", "subagent", "delegate", "mtty_delegate"} {
+		perm[k] = "deny"
+	}
+	doc["permission"] = perm
+	b, _ := json.Marshal(doc)
+	return string(b)
+}
+
+func writeDlgWrapper(path, body string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return writeAtomicFile(path, []byte(body), 0o700)
 }
 
 type dlgCmd struct {
@@ -1225,9 +1303,18 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 			env[k] = v
 		}
 	}
+	allowSubagents := (o.subagents || delegateSubagentsOn(filepath.Join(home, ".config", "mtty"))) && environ[dlgNoSubagentsEnv] != "1"
+	if allowSubagents {
+		delete(env, dlgNoSubagentsEnv)
+	} else {
+		env[dlgNoSubagentsEnv] = "1"
+	}
 
 	if o.harness == "claude" {
 		args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"}
+		if !allowSubagents {
+			args = append(args, "--disallowedTools", claudeNoSubTools)
+		}
 		if o.model != "" {
 			args = append(args, "--model", o.model)
 		}
@@ -1246,15 +1333,29 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 		return nil, err
 	}
 	if o.harness == "pi" || o.harness == "pimono" {
-		who, script := "Oh My Pi", "omp.sh"
+		who, base := "Oh My Pi", "omp.sh"
 		if o.harness == "pimono" {
-			who, script = "pi", "pimono.sh"
+			who, base = "pi", "pimono.sh"
 		}
-		if script = filepath.Join(home, ".config", "mtty", script); o.program != "" {
+		script := filepath.Join(home, ".config", "mtty", base)
+		if o.program != "" {
 			script = o.program
 		}
 		if !pathExists(script) {
 			return nil, fmt.Errorf("%s is not set up: %s is missing. Open it once in mtty.", who, script)
+		}
+		if !allowSubagents && o.program == "" {
+			// Wrapper keeps the basename (omp.sh / pimono.sh) so pi-bridge still detects Oh My Pi.
+			wrap := filepath.Join(work, base)
+			flag := "--tools=" + ompNoSubTools
+			if o.harness == "pimono" {
+				flag = "--exclude-tools " + shellQuote(piNoSubTools)
+			}
+			body := "#!/bin/sh\nexec sh " + shellQuote(script) + " " + flag + " \"$@\"\n"
+			if err := writeDlgWrapper(wrap, body); err != nil {
+				return nil, err
+			}
+			script = wrap
 		}
 		source := filepath.Join(work, "pi")
 		env["MTTY_PI_SCRIPT"], env["MTTY_PI_SESSIONS"], env["MTTY_TRANSCRIPT_DIR"] = script, source, filepath.Join(work, "notes")
@@ -1268,6 +1369,34 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 	set("MTTY_AGY_COMMAND", o.program)
 	set("MTTY_AGY_MODEL", o.model)
 	set("MTTY_AGY_EFFORT", level)
+	if !allowSubagents {
+		switch o.harness {
+		case "antigravity":
+			if o.program == "" {
+				if err := ensureAgyDelegateHook(home); err != nil {
+					fmt.Fprintf(os.Stderr, "mtty-delegate: antigravity hooks.json: %v\n", err)
+				}
+			}
+		case "codex":
+			if o.program == "" {
+				codexWrap := filepath.Join(work, "codex-wrap.sh")
+				acpWrap := filepath.Join(work, "codex-acp-wrap.sh")
+				codexBody := "#!/bin/sh\nBIN=\"$HOME/.local/bin/codex\"\n[ -x \"$BIN\" ] || BIN=codex\nexec \"$BIN\" --disable multi_agent --disable multi_agent_v2 \"$@\"\n"
+				acpBody := "#!/bin/sh\nexport CODEX_PATH=" + shellQuote(codexWrap) + "\nJS=\"$HOME/.local/lib/node_modules/@agentclientprotocol/codex-acp/dist/index.js\"\nif [ -f \"$JS\" ]; then exec node \"$JS\" \"$@\"; fi\nexec codex-acp \"$@\"\n"
+				if err := writeDlgWrapper(codexWrap, codexBody); err != nil {
+					return nil, err
+				}
+				if err := writeDlgWrapper(acpWrap, acpBody); err != nil {
+					return nil, err
+				}
+				env["MTTY_AGY_COMMAND"] = acpWrap
+			}
+		case "opencode":
+			env["OPENCODE_CONFIG_CONTENT"] = mergeOpenCodeNoSubagents(env["OPENCODE_CONFIG_CONTENT"])
+		case "hermes":
+			env["HERMES_TUI_TOOLSETS"] = hermesNoSubTools
+		}
+	}
 	return &dlgCmd{kind: "acp", bin: self, args: []string{"acp-bridge"}, env: env, source: work}, nil
 }
 
@@ -2032,13 +2161,13 @@ func (r *dlgRun) finish(ps *os.ProcessState) {
 // ---- mtty-delegate: the command
 
 func dlgUsage(code int) int {
-	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate send <id> <message>\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
+	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--subagents] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate send <id> <message>\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
 	return code
 }
 
 type dlgArgs struct {
 	harness, role, model, effort, cwd, prompt string
-	bg, help                                  bool
+	bg, subagents, help                       bool
 }
 
 // parseDlgArgs: a flag with no value stays in the prompt. After "--" all is the prompt.
@@ -2059,6 +2188,8 @@ func parseDlgArgs(argv []string) dlgArgs {
 			return dlgArgs{help: true}
 		case a == "--bg":
 			o.bg = true
+		case a == "--subagents":
+			o.subagents = true
 		case flag != nil && eq:
 			*flag = val
 		case flag != nil && i+1 < len(argv):
@@ -2252,6 +2383,9 @@ func dlgBackground(o dlgArgs, session string) int {
 			args = append(args, f[0], f[1])
 		}
 	}
+	if o.subagents {
+		args = append(args, "--subagents")
+	}
 	id := newDelegateID()
 	c := exec.Command(exe, append(args, "--", o.prompt)...)
 	c.Dir = o.cwd
@@ -2307,6 +2441,10 @@ func runDelegate(args []string) int {
 	isBG := os.Getenv("MTTY_DELEGATE_BG") == "1"
 	// The copy of a --bg run has its place already.
 	if !isBG {
+		if os.Getenv(dlgNoSubagentsEnv) == "1" {
+			fmt.Fprintf(os.Stderr, "mtty-delegate: %s\n", dlgNoSubagentsText)
+			return 1
+		}
 		running := 0
 		if chat != "" {
 			for _, m := range dlgList(root, chat) {
@@ -2333,7 +2471,7 @@ func runDelegate(args []string) int {
 		id = newDelegateID()
 	}
 	ro := dlgOpts{session: session, id: id, harness: o.harness, prompt: o.prompt, role: o.role, model: o.model, effort: o.effort,
-		cwd: o.cwd, root: root, grace: 2 * time.Second}
+		cwd: o.cwd, root: root, subagents: o.subagents, grace: 2 * time.Second}
 	if isBG {
 		ro.onWaiting = func(w string) {
 			dlgNotify(Msg{"t": "delegate-notify", "event": "waiting", "id": id, "session": session, "waiting": w})

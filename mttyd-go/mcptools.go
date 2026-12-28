@@ -59,15 +59,16 @@ var agentTools = []agentTool{
 		toolSchema([]string{"text"}, Msg{"text": prop("string", "")})},
 	{"delegate", "Give a task to another coding agent; the user sees it live. Use it when a message names one with @ (@Codex check this). start waits for the answer; a long one comes later as a message.",
 		toolSchema([]string{"action"}, Msg{
-			"action":  oneOf("start", "status", "result", "wait"),
-			"agent":   Msg{"type": "string", "enum": dlgHarnesses, "description": "For start"},
-			"prompt":  prop("string", "For start: the whole task"),
-			"role":    prop("string", "Title, 2-5 words"),
-			"model":   prop("string", ""),
-			"effort":  prop("string", "low, medium, high, xhigh"),
-			"cwd":     prop("string", "Default: the folder of this chat"),
-			"id":      prop("string", "For result and wait; status without it lists all"),
-			"timeout": prop("integer", "For wait: seconds, default 600"),
+			"action":    oneOf("start", "status", "result", "wait"),
+			"agent":     Msg{"type": "string", "enum": dlgHarnesses, "description": "For start"},
+			"prompt":    prop("string", "For start: the whole task"),
+			"role":      prop("string", "Title, 2-5 words"),
+			"model":     prop("string", ""),
+			"effort":    prop("string", "low, medium, high, xhigh"),
+			"cwd":       prop("string", "Default: the folder of this chat"),
+			"subagents": prop("boolean", "Allow subagents for this run; only when the user asked for it"),
+			"id":        prop("string", "For result and wait; status without it lists all"),
+			"timeout":   prop("integer", "For wait: seconds, default 600"),
 		})},
 	{"app", "Drive an Android app with pp (agentADB). Stops at the first step that fails and shows the screen. Guide: help android.",
 		toolSchema([]string{"steps"}, Msg{"steps": prop("string", "One per line: use <app id>, display hidden --open, texts, ui, tap \"label\", type \"text\", wait \"text\", key back, shot; at the end display off")})},
@@ -97,19 +98,35 @@ var agentToolsMu sync.Mutex
 
 func agentToolsFile(configDir string) string { return filepath.Join(configDir, "agent-tools.json") }
 
+const delegateSubagentsGroup = "delegate-subagents"
+
+type agentToolsDoc struct {
+	Off               []string `json:"off"`
+	DelegateSubagents bool     `json:"delegateSubagents,omitempty"`
+}
+
+func readAgentToolsDoc(configDir string) (agentToolsDoc, bool) {
+	b, err := os.ReadFile(agentToolsFile(configDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return agentToolsDoc{}, true
+	}
+	var v agentToolsDoc
+	if err != nil || json.Unmarshal(b, &v) != nil {
+		return agentToolsDoc{Off: toolGroups}, false
+	}
+	return v, true
+}
+
+// delegateSubagentsOn is true only when the user turned "Subagents in Delegates" on. Default off; a broken file is off.
+func delegateSubagentsOn(configDir string) bool {
+	v, ok := readAgentToolsDoc(configDir)
+	return ok && v.DelegateSubagents
+}
+
 // toolsOff reads the groups that are off. No file: none. A broken file: all of them.
 func toolsOff(configDir string) map[string]bool {
 	off := map[string]bool{}
-	b, err := os.ReadFile(agentToolsFile(configDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return off
-	}
-	var v struct {
-		Off []string `json:"off"`
-	}
-	if err != nil || json.Unmarshal(b, &v) != nil {
-		v.Off = toolGroups
-	}
+	v, _ := readAgentToolsDoc(configDir)
 	for _, g := range v.Off {
 		off[g] = true
 	}
@@ -117,13 +134,21 @@ func toolsOff(configDir string) map[string]bool {
 }
 
 func writeToolsOff(configDir string, off map[string]bool) error {
+	return writeAgentToolsDoc(configDir, off, delegateSubagentsOn(configDir))
+}
+
+func writeAgentToolsDoc(configDir string, off map[string]bool, subagents bool) error {
 	list := []string{}
 	for _, g := range toolGroups {
 		if off[g] {
 			list = append(list, g)
 		}
 	}
-	b, _ := encodeJSON(Msg{"off": list})
+	doc := Msg{"off": list}
+	if subagents {
+		doc["delegateSubagents"] = true
+	}
+	b, _ := encodeJSON(doc)
 	return writeAtomicFile(agentToolsFile(configDir), b, 0o600)
 }
 
@@ -138,9 +163,12 @@ func (h *Hub) firstAgentTools() {
 }
 
 func (h *Hub) agentToolsState() Msg {
-	off, groups := toolsOff(h.configDir), []Msg{}
+	off, subOn, groups := toolsOff(h.configDir), delegateSubagentsOn(h.configDir), []Msg{}
 	for _, g := range toolGroups {
 		groups = append(groups, Msg{"id": g, "on": !off[g]})
+		if g == "agents" {
+			groups = append(groups, Msg{"id": delegateSubagentsGroup, "on": subOn})
+		}
 	}
 	prompt := envNotes(h.noteFacts(), "claude", viewChat)
 	return Msg{"t": "agent-tools", "groups": groups, "prompt": prompt, "promptChars": utf8.RuneCountInString(prompt)}
@@ -148,13 +176,18 @@ func (h *Hub) agentToolsState() Msg {
 
 // setAgentTool changes one switch. The notes and the running chats get it at once.
 func (h *Hub) setAgentTool(id string, on bool) error {
-	if !slices.Contains(toolGroups, id) {
+	if id != delegateSubagentsGroup && !slices.Contains(toolGroups, id) {
 		return errors.New("Unknown group: " + id)
 	}
 	agentToolsMu.Lock()
 	off := toolsOff(h.configDir)
-	off[id] = !on
-	err := writeToolsOff(h.configDir, off)
+	subOn := delegateSubagentsOn(h.configDir)
+	if id == delegateSubagentsGroup {
+		subOn = on
+	} else {
+		off[id] = !on
+	}
+	err := writeAgentToolsDoc(h.configDir, off, subOn)
 	agentToolsMu.Unlock()
 	if err != nil {
 		return err
@@ -401,6 +434,9 @@ func (h *Hub) delegateTool(ctx context.Context, session string, a Msg) Msg {
 		}
 		for _, k := range []string{"prompt", "role", "model", "effort", "cwd"} {
 			args[k] = argStr(a, k)
+		}
+		if truthyVal(a["subagents"]) {
+			args["subagents"] = true
 		}
 		if strings.TrimSpace(args.Str("prompt")) == "" {
 			return toolFail("Give the prompt")

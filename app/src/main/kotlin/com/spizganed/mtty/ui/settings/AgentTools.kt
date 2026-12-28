@@ -46,6 +46,7 @@ private fun groupLook(id: String) = when (id) {
     "location" -> Triple("Location", Icons.Rounded.LocationOn, null)
     "share" -> Triple("Open, share, speak", Icons.Rounded.Share, null)
     "agents" -> Triple("Other agents", UiIcons.Helper, "An agent can hand part of its work to another agent. That work counts against the plan of the other agent.")
+    "delegate-subagents" -> Triple("Subagents in Delegates", UiIcons.Helper, "Allow a delegated agent to start its own subagents or further delegates. Off by default.")
     "apps" -> Triple("Control apps", Icons.Rounded.TouchApp, "Agents can open, tap and read apps on this phone, to test what they build. It needs Always-on ADB.")
     "servers" -> Triple("Servers", UiIcons.Servers, null)
     "keys" -> Triple("Keys", Icons.Rounded.Key, null)

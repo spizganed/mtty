@@ -378,6 +378,9 @@ func delegateArgv(args Msg, cwd string) []string {
 			argv = append(argv, "--"+k, v)
 		}
 	}
+	if truthyVal(args["subagents"]) {
+		argv = append(argv, "--subagents")
+	}
 	return append(argv, "--", args.Str("prompt"))
 }
 
