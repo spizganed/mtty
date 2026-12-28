@@ -6,6 +6,32 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 3.10.0
+
+New
+- Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A run of steps says what it did.
+- The effort in the message box is a ring with one part for each level of the model. It also shows the effort that comes from the settings of the agent.
+- mtty on your PC opens at a short address in your home network: http://mtty.local:8768. It is in the side menu too.
+- Motion has three levels: Full, Less and Off.
+- KDE Plasma and Voice have a page with a real download button. Their settings show before the download too. Plasma has a size and a sharpness.
+- The bubble of the chat you have open has a thick ring.
+- The default model of an agent is picked from its list. The MCP page of Claude Code shows all its servers, also the connectors of claude.ai.
+
+Changed
+- Settings have a new order and far less text.
+- Buttons are flat and solid, each with a colour for what it does. The thinking wave is new and the only one. A running step has an hourglass that turns over, in place of the hammer.
+- The bottom bar shows your pinned tools and Settings. The side menu shows the others.
+- Usage in the side menu opens all accounts. Quit is only in Settings.
+- New installs use Ubuntu. A phone with Debian, Fedora or Arch keeps it, and can move to Ubuntu.
+- One style of corners and one chat font.
+
+Fixed
+- Usage Stats opens at once after a restart. Slide over the days to read them.
+- The bottom bar covered the end of Settings, and the screen flashed when the keyboard closed.
+- Subagents of Antigravity show their effort.
+- Settings that did nothing: the shell of a terminal opened from a chat, hidden models with a second Claude account, the desktop in the menu, the fields of My PC.
+- A change of the MCP servers reaches every Claude account.
+
 ## 3.9.0
 
 New

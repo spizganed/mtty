@@ -457,7 +457,7 @@ object Notify {
             .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(chatName(s, s.name)).setContentText(text).setSubText(sessionTitle(s.window, s.path))
             .setContentIntent(open(context, s.name)).setOnlyAlertOnce(true)
-            .addExtras(android.os.Bundle().apply { putString(STATE, status.name) })
+            .addExtras(android.os.Bundle().apply { putString(STATE, stateOf(s.name, status)) })
         bubble(context, b, s, s.name, text, status, expand = expand, suppress = true)
         return b.build()
     }
@@ -471,6 +471,17 @@ object Notify {
     /** The extra of a notification that names the [ChatStatus] it shows. */
     private const val STATE = "mtty.state"
     const val BACKGROUND = "bg"
+
+    /** The chat whose bubble is unfolded now. Its icon has a thick ring: the arrow of Android under it is too small to see. */
+    @Volatile private var unfolded: String? = null
+
+    fun unfolded(app: App, session: String, on: Boolean) {
+        if (on) unfolded = session else if (unfolded == session) unfolded = null else return
+        app.syncOutside()
+    }
+
+    /** What [STATE] says of a chat: a bubble gets a new icon when it changes. */
+    private fun stateOf(session: String, status: ChatStatus) = status.name + if (session == unfolded) "+" else ""
 
     /** MainActivity is on screen: no chat floats. */
     @Volatile
@@ -551,7 +562,7 @@ object Notify {
         states.forEach { (s, status) ->
             val n = on.firstOrNull { it.id == s.name.hashCode() } ?: return@forEach
             val shown = n.notification.extras.getString(STATE) ?: return@forEach
-            if (shown == status.name + s.prompt?.id.orEmpty() || shown == status.name) return@forEach
+            if (shown == status.name + s.prompt?.id.orEmpty() || shown == stateOf(s.name, status)) return@forEach
             // The alert itself comes with its own event: only the way back to quiet is done here.
             if (status == ChatStatus.NeedsYou) return@forEach
             if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null) {
@@ -707,7 +718,7 @@ object Notify {
         b.setDeleteIntent(receiver(context, session, ACTION_DISMISSED, DISMISS_CODE))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(
-            Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithAdaptiveBitmap(statusFace(face, status)))
+            Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithAdaptiveBitmap(statusFace(face, status, open = session == unfolded)))
                 .setDesiredHeight(4000).setAutoExpandBubble(expand).setSuppressNotification(suppress).build(),
         )
     }

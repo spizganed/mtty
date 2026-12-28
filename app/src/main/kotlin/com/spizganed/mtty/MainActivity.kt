@@ -617,6 +617,7 @@ private fun Main(
     SideMenuHost(
         rememberSideMenu(), swipe = screen == Screen.Glass || screen == Screen.Main, sessionNav, sessions, current = if (onMain) wanted else uiChat,
         page = if (onMain || uiChat != null || uiNewChat.value) null else GLASS_TABS[uiTab].id,
+        bar = AppTheme.bottomBar.value && !onMain,
         onTab = { s -> if (onMain) onTerminalTab(s) else openChat(s.name) },
     ) {
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

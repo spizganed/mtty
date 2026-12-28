@@ -476,20 +476,20 @@ fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean =
 }
 
 /**
- * A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. [destructive]: red text (Delete,
- * Revert). [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
+ * A capsule button in the colour of its [ButtonKind]. [prominent]: the one main action of a page. [go]: it starts something. [destructive]: Delete, Stop;
+ * a [small] one is grey with red words, as many can stand in a list. [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
  */
 @Composable
-fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, onClick: () -> Unit) {
-    val p = uiPaletteOf()
+fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     // A change of state (Start to Stop, enabled to disabled) fades: the fill and ink move, the label and icon cross fade.
-    // Prominent: the accent at 32 % with a specular rim. Else a neutral elevated glass with a hairline. Both are crisp with the blur off.
-    val ink by androidx.compose.animation.animateColorAsState(if (!enabled) p.secondary else if (prominent) p.accentText else if (destructive) MaterialTheme.colorScheme.error else p.label, UiMotion.fade(), label = "buttonInk")
+    val quietRed = destructive && small
+    val kind = if (go) ButtonKind.Go else if (prominent) ButtonKind.Main else if (destructive && !small) ButtonKind.Danger else ButtonKind.Plain
+    val ink by androidx.compose.animation.animateColorAsState(if (quietRed && enabled) MaterialTheme.colorScheme.error else buttonColors(kind, enabled).second, UiMotion.fade(), label = "buttonInk")
     Box(
         modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(UiMotion.PRESS_PILL)
             .heightIn(min = if (small) UiTokens.smallButton else UiTokens.hit)
-            .uiButtonSurface(Corners.pill, accent = prominent, enabled = enabled, tint = if (destructive && enabled && !prominent) MaterialTheme.colorScheme.error else null)
+            .uiButtonSurface(kind, enabled)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) UiTokens.gap else UiTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
@@ -747,9 +747,8 @@ fun UiPickPill(
     maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, height: Dp = UiTokens.smallButton, onClick: () -> Unit,
 ) = UiPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, height = height, onClick = onClick)
 
-/** The steps of [effortTag], low to high. [EffortBars] fills one bar for each step, up to [EFFORT_BARS]. */
+/** The steps of [effortTag], low to high. */
 private val EFFORT_STEPS = listOf("min", "low", "med", "high", "xhigh", "ultra")
-private const val EFFORT_BARS = 5
 
 /**
  * The short tag of an effort level for a pill: "min", "low", "med", "high", "xhigh" or "ultra". Null for no level or "default"
@@ -769,28 +768,40 @@ internal fun effortTag(level: String?): String? {
 }
 
 /**
- * Micro signal bars for an effort [tag] ([effortTag]): one bar more for each step. "ultra" fills every bar in the accent.
- * The bars are drawn in the draw phase; a screen reader hears the tag.
+ * Where [level] stands among the [levels] of its model: how many parts of the ring are full, and how many it has. An agent has two levels or
+ * seven: each is one part. "off" is no level. A level that the list does not name counts by its place in [EFFORT_STEPS]; with no list the ring has those steps.
+ * Null: the level has no place.
  */
+internal fun effortParts(level: String?, levels: List<String>): Pair<Int, Int>? {
+    val tag = effortTag(level) ?: return null
+    fun off(l: String) = l.trim().lowercase() in setOf("off", "none", "default")
+    val all = levels.filterNot(::off).ifEmpty { listOf("low", "medium", "high", "xhigh", "max") }
+    if (off(level!!)) return 0 to all.size
+    val at = all.indexOfFirst { it.equals(level.trim(), ignoreCase = true) }.takeIf { it >= 0 } ?: all.indexOfFirst { effortTag(it) == tag }
+    if (at >= 0) return at + 1 to all.size
+    val rank = EFFORT_STEPS.indexOf(tag).takeIf { it >= 0 } ?: return null
+    return all.count { l -> EFFORT_STEPS.indexOf(effortTag(l)).let { it in 0..rank } }.coerceAtLeast(1) to all.size
+}
+
+/** The effort as a ring with a part for each level of the model, full from the top on. All full, the highest level: the accent. */
 @Composable
-internal fun EffortBars(tag: String) {
+internal fun EffortRing(full: Int, parts: Int, label: String) {
     val p = uiPaletteOf()
-    val step = EFFORT_STEPS.indexOf(tag)
-    val filled = (step + 1).coerceAtMost(EFFORT_BARS)
-    val on = if (tag == "ultra") p.accent else p.label
+    val on = if (full == parts) p.accent else p.label
     val off = p.label.copy(alpha = UiTokens.SELECTED * 2)
-    androidx.compose.foundation.Canvas(Modifier.size(UiTokens.pillIcon).semantics { contentDescription = "Effort $tag" }) {
-        val gap = size.width / (EFFORT_BARS * 3f)
-        val w = (size.width - gap * (EFFORT_BARS - 1)) / EFFORT_BARS
-        for (i in 0 until EFFORT_BARS) {
-            val h = size.height * (i + 1) / EFFORT_BARS
-            drawRoundRect(
-                if (i < filled) on else off,
-                androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
-                androidx.compose.ui.geometry.Size(w, h),
-                androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2),
-            )
-        }
+    androidx.compose.foundation.Canvas(Modifier.size(UiTokens.pillIcon).semantics { contentDescription = "Effort $label" }) {
+        // The line of our icons: 2 of 24.
+        val w = size.width / 12f * 1.15f
+        val r = (size.width - w) / 2
+        // The round ends stand out of each arc by half a line.
+        val cap = Math.toDegrees((w / r).toDouble()).toFloat()
+        val gap = if (parts == 1) 0f else cap + 360f * 0.035f
+        val sweep = 360f / parts - gap
+        for (i in 0 until parts) drawArc(
+            if (i < full) on else off, -90f + gap / 2 + i * 360f / parts, sweep.coerceAtLeast(1f), false,
+            androidx.compose.ui.geometry.Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(r * 2, r * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
     }
 }
 
@@ -810,12 +821,13 @@ internal fun effortText(level: String?): String? {
     }
 }
 
-/** The effort mark of a pill in the style of Settings, Look: the full label, or the bars for a known step. */
+/** The effort mark of a pill in the style of Settings, Look: the full label, or the ring of the [levels] of the model. */
 @Composable
-internal fun EffortMark(level: String?) {
+internal fun EffortMark(level: String?, levels: List<String>) {
     val tag = effortTag(level) ?: return
     val p = uiPaletteOf()
-    if (AppTheme.effortStyle == EffortStyle.Bars && tag in EFFORT_STEPS) EffortBars(tag)
+    val ring = effortParts(level, levels).takeIf { AppTheme.effortStyle == EffortStyle.Ring }
+    if (ring != null) EffortRing(ring.first, ring.second, effortText(level) ?: tag)
     else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = p.secondary, maxLines = 1)
 }
 
@@ -827,7 +839,7 @@ internal fun EffortMark(level: String?) {
 @Composable
 fun ModelAgentPill(
     harness: String?, name: String, effort: String?, label: String, modifier: Modifier = Modifier,
-    suffix: androidx.compose.ui.text.AnnotatedString? = null, maxWidth: Dp = 160.dp, onClick: () -> Unit,
+    suffix: androidx.compose.ui.text.AnnotatedString? = null, maxWidth: Dp = 160.dp, levels: List<String> = emptyList(), onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
     val harnessMark = harness?.let(::brandOfHarness)?.takeIf { hasBrandIcon(it) }
@@ -835,7 +847,7 @@ fun ModelAgentPill(
     UiPickPill(
         text, label, modifier, trailing = null, maxWidth = maxWidth,
         leading = harnessMark?.let { b -> { BrandIcon(b, p.label, UiTokens.pillIcon) } },
-        after = effortTag(effort)?.takeIf { AppTheme.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort) } }, height = UiTokens.composerButton,
+        after = effortTag(effort)?.takeIf { AppTheme.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort, levels) } }, height = UiTokens.composerButton,
         onClick = onClick,
     )
 }

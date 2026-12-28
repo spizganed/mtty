@@ -307,7 +307,7 @@ private fun ServiceDetail(
                         // Two buttons a row at most: three cut their labels on a phone.
                         Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             if (on) UiButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, small = true) { services.stop(s.id) }
-                            else UiButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true, small = true, enabled = s.error == null) { services.start(s.id) }
+                            else UiButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, go = true, small = true, enabled = s.error == null) { services.start(s.id) }
                             if (on) UiButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt, small = true) { services.restart(s.id) }
                         }
                     }

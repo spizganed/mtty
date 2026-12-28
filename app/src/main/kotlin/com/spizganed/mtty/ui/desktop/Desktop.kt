@@ -9,7 +9,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Download
@@ -496,10 +495,9 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
                 if (installed || busy) null else "Download" + if (k.sizeMb > 0) " · %.1f GB".format(k.sizeMb / 1000f) else "",
                 download?.part?.takeIf { busy }, download?.error ?: "Failed to start. See log below.".takeIf { failed != null }, { DesktopDownload.start(app, k) },
             ) { BrandIcon(brandOfName(k.id) ?: "kde", p.label, UiTokens.voiceLogo) }
-            UiReveal(installed) { Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                UiButton(if (starting) "Starting…" else "Open", Modifier.fillMaxWidth(), icon = UiIcons.Desktop, prominent = true, enabled = !starting) { start(k) }
-                UiReveal(running) { UiButton("Stop", Modifier.fillMaxWidth(), icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
-                Spacer(Modifier.height(UiTokens.gap))
+            UiReveal(installed) { Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                UiButton(if (starting) "Starting…" else "Open", Modifier.weight(1f), icon = UiIcons.Desktop, prominent = true, enabled = !starting) { start(k) }
+                if (running) UiButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } }
             } }
             (failed ?: download?.takeIf { it.error != null }?.lines)?.takeIf { it.isNotEmpty() }?.let { LogBox(it, Modifier.padding(bottom = UiTokens.margin)) }
             if (defs.size > 1) UiGroup(header = "Desktop") {

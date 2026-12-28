@@ -1,5 +1,6 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
 import type { Row, Session } from "./state"
+import { diff } from "./diff"
 
 export type Tool = Row
 
@@ -39,87 +40,145 @@ function service(t: Tool): [string, string] | null {
   return [action, g[4].replace(/\.service$/, "")]
 }
 
-function servicePhrase(action: string, id: string, now: boolean, failed: boolean) {
-  const tunnel = id === "tailscale", name = tunnel ? "the tunnel" : id
-  if (failed) return `Could not ${action} ${name}`
-  if (action === "start") return `${tunnel ? (now ? "Turning on" : "Turned on") : now ? "Starting" : "Started"} ${name}`
-  if (action === "stop") return `${tunnel ? (now ? "Turning off" : "Turned off") : now ? "Stopping" : "Stopped"} ${name}`
-  return `${now ? "Restarting" : "Restarted"} ${name}`
-}
-
 export const isService = (t: Tool) => !!service(t)
 const mcp = (name: string) => name.replace(/^mcp__/, "").split("__")[0].replaceAll("_", " ")
 
-/** One step: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
-export function toolPhrase(t: Tool, now = running(t)): string {
-  const say = (a: string, b: string, c: string) => (now ? a : t.error ? c : b)
-  const s = service(t)
-  if (s) return servicePhrase(s[0], s[1], now, !!t.error)
-  const name = t.name ?? "Step", file = base(filePath(t)) ?? "a file"
+/** The head of a step: its kind, what it worked on, and more about that in quiet ink. code: the subject is a command or a pattern. */
+export type Head = { tag: string; subject: string; more?: string; code?: boolean }
+const names = (t: Tool) => (filePath(t) ?? "").split(", ").map(base).filter(Boolean) as string[]
+const summary = (t: Tool) => String(input(t, "description") ?? input(t, "command") ?? input(t, "pattern") ?? input(t, "query") ?? input(t, "url") ?? Object.values(t.input ?? {}).find(v => typeof v === "string") ?? "").split("\n")[0]
+const WAIT = /^(?:cd\s+\S+\s*(?:;|&&)\s*)?(?:timeout\s+\S+\s+)?(?:sleep\s+[^\s;&|]+\s*$|wait(?=[\s;&|]|$)|until\b[\s\S]*\bsleep\b)/
+
+export function stepHead(t: Tool, plain: boolean): Head {
+  const now = running(t), s = service(t)
+  if (s) {
+    const tunnel = s[1] === "tailscale", name = tunnel ? "the tunnel" : s[1]
+    const [a, b] = s[0] === "restart" ? ["Restarting", "Restarted"] : s[0] === "start" ? (tunnel ? ["Turning on", "Turned on"] : ["Starting", "Started"]) : tunnel ? ["Turning off", "Turned off"] : ["Stopping", "Stopped"]
+    return now ? { tag: a, subject: name } : t.error ? { tag: "Failed", subject: `${s[0]} ${name}` } : { tag: b, subject: name }
+  }
+  const name = t.name ?? "Step", tool = name.split("__").pop()!
+  const head = (a: string, b: string, subject: string, more = "", code = false): Head => ({ tag: !plain ? tool : now ? a : t.error ? "Failed" : b, subject, more, code })
+  const file = (a: string, b: string) => {
+    const list = names(t)
+    return head(a, b, list.join(", ") || "a file", list.length === 1 ? filePath(t)!.replace(/\/+$/, "").split("/").slice(0, -1).slice(-2).join("/") : "")
+  }
   switch (name) {
-    case "Read": return `${say("Reading", "Read", "Could not read")} ${file}`
-    case "Edit": case "MultiEdit": case "NotebookEdit": return `${say("Editing", "Edited", "Could not edit")} ${file}`
-    case "Write": return `${say("Writing", "Wrote", "Could not write")} ${file}`
-    case "Grep": case "Glob": case "ToolSearch": return say("Searching the files", "Searched the files", "Could not search the files")
-    case "WebSearch": return say("Searching the web", "Searched the web", "Could not search the web")
-    case "WebFetch": return `${say("Reading", "Read", "Could not read")} ${host(input(t, "url")) ?? "a web page"}`
-    case "Task": case "Agent": return say("Subagent working", "Subagent finished", "Subagent failed")
-    case "Skill": return `${say("Using", "Used", "Could not use")} ${input(t, "skill") ?? "a skill"}`
-    case "TodoWrite": return say("Planning", "Updated the plan", "Could not plan")
-    case "Bash":
-      if (isTests(t)) return say("Running the tests", "Ran the tests", "Tests failed")
-      if (isBuild(t)) return say("Building", "Ran the build", "Build failed")
-      return say("Running a command", "Ran a command", "A command failed")
-    default: return name.startsWith("mcp__") ? `${say("Using", "Used", "Could not use")} ${mcp(name)}` : t.error ? `${name} failed` : name
+    case "Read": return file("Reading", "Read")
+    case "Edit": case "MultiEdit": case "NotebookEdit": return file("Editing", "Edited")
+    case "Write": return file("Writing", "Wrote")
+    case "Grep": case "Glob": return head("Searching", "Searched", input(t, "pattern") ?? "", base(input(t, "path")), true)
+    case "ToolSearch": case "WebSearch": return head("Searching", "Searched", summary(t))
+    case "WebFetch": return head("Reading", "Read", host(input(t, "url")) ?? "a web page", input(t, "url")?.replace(/^\w+:\/\/[^/]*\/?/, ""))
+    case "Skill": return head("Using", "Used", input(t, "skill") ?? "a skill")
+    case "Bash": {
+      const run = command(t).replace(/^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&]+)\s*(?:;|&&)\s*/, ""), lines = run.split("\n").filter(l => l.trim() && !l.trim().startsWith("#"))
+      const about = lines.length === 1 ? undefined : input(t, "description")?.split("\n")[0]
+      const [a, b] = WAIT.test(run) ? ["Waiting", "Waited"] : ["Running", "Ran"]
+      return head(a, b, about || lines[0]?.trim() || "a command", "", !about && !!lines.length)
+    }
+    default:
+      if (!plain) return head("", "", summary(t))
+      return name.startsWith("mcp__") ? head("Using", "Used", mcp(name), [tool.replaceAll("_", " "), summary(t)].filter(Boolean).join(" · ")) : head("Using", "Used", name, summary(t))
   }
 }
 
+/** A fact at the end of a step or in the line of a run. kind: + and - are changed lines, ! is a failure. */
+export type Fact = { text: string; kind?: "+" | "-" | "!" }
+export type Line = [kind: string, text: string]
+
+const CUT = "\n…\n", EXIT = /^(?:Exit code:?|Process exited with code|Exited \(status) (\d+)/m
+const times = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/** The two texts of an edit, as DiffText.editTexts gives them. */
+export function editTexts(t: Tool): [string, string] {
+  const edits = t.input?.edits
+  const list = (Array.isArray(edits) ? edits : [t.input]) as Record<string, unknown>[]
+  const all = (k: string) => list.map(e => e?.[k]).filter(v => typeof v === "string").join("\n")
+  return [all("old_string"), all("new_string") || (input(t, "content") ?? "")]
+}
+const changed = (t: Tool): Line[] => {
+  const lines = (s: string) => (s ? s.replace(/\n$/, "").split("\n") : []), [a, b] = editTexts(t)
+  return diff(lines(a), lines(b)).filter(([k]) => k !== " ")
+}
+function lineFacts(edits: Tool[]): Fact[] {
+  const all = edits.flatMap(changed), added = all.filter(([k]) => k === "+").length, cut = edits.some(t => editTexts(t).some(s => s.endsWith("\n…")))
+  return [...(added ? [{ text: `+${added}${cut ? " or more" : ""}`, kind: "+" as const }] : []), ...(all.length > added ? [{ text: `−${all.length - added}`, kind: "-" as const }] : [])]
+}
+
+/** How long the steps worked. Steps side by side count once. Under a second says nothing. */
+export function workTime(tools: Pick<Tool, "ts" | "end">[]): Fact[] {
+  let at = 0, sum = 0
+  for (const t of tools.filter(t => t.ts && t.end).sort((a, b) => a.ts! - b.ts!)) {
+    sum += Math.max(0, t.end! - Math.max(t.ts!, at))
+    at = Math.max(at, t.end!)
+  }
+  const s = Math.floor(sum / 1000)
+  return s < 1 ? [] : [{ text: s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min` }]
+}
+
+/** What a search found, when its answer says it. */
+function hits(t: Tool): string | undefined {
+  if (!["Grep", "Glob"].includes(t.name!) || t.error) return
+  const text = t.result?.trim() ?? "", found = text.match(/^Found (\d+) ([^\n]*)/)
+  if (/^No \w+ found/.test(text)) return "no hits"
+  if (found) return found[2].startsWith("file") ? times(+found[1], "file", "files") : times(+found[1], "hit", "hits")
+  if (text.includes(CUT)) return
+  const n = text.split("\n").filter(l => (t.name === "Glob" ? /^[^([`\s]/ : /^(?:[^:\n]+:)?\d+:/).test(l)).length
+  return n ? (t.name === "Glob" ? times(n, "file", "files") : times(n, "hit", "hits")) : undefined
+}
+
+function errorLine(t: Tool): string | undefined {
+  const lines = (t.result ?? "").replace(/<\/?tool_use_error>/g, "").split("\n").map(l => l.trim()).filter(l => l && !EXIT.test(l)), last = lines.at(-1)
+  if (t.name !== "Bash") return lines[0]
+  return last === "Stopped before it ended." ? last : lines.find(l => /error|fail|fatal|exception|cannot|can't|not found|denied|no such/i.test(l) && !/\b0 (?:errors?|fail)/i.test(l)) ?? last
+}
+
+/** What a closed step shows besides its head: the facts at its end, and at most two lines under it. */
+export function stepNews(t: Tool): { facts: Fact[]; peek: Line[] } {
+  const edit = isEdit(t) && !t.error, exit = t.error ? t.result?.match(EXIT)?.[1] : undefined, found = hits(t)
+  const facts: Fact[] = [...(exit ? [{ text: `exit ${exit}` }] : []), ...(edit ? lineFacts([t]) : []), ...(found ? [{ text: found }] : []), ...(t.name === "Read" || isEdit(t) || running(t) ? [] : workTime([t]))]
+  let peek: Line[] = []
+  if (t.error) { const l = errorLine(t); if (l) peek = [["!", l]] }
+  else if (edit) {
+    const lines = changed(t).filter(([, l]) => l.trim()), pair = [lines.find(([k]) => k === "-"), lines.find(([k]) => k === "+")].filter(l => !!l)
+    const shown = pair.length === 2 ? pair : lines.slice(0, 2), indent = Math.min(...shown.map(([, l]) => l.search(/\S/)))
+    peek = shown.map(([k, l]) => [k, l.slice(indent)])
+  } else if (t.name === "Bash" && t.result && !t.result.includes("Output is being written to: ")) peek = t.result.slice(-2400).split("\n").filter(l => l.trim() && !/^\(.*no output\)$/i.test(l.trim())).slice(-2).map(l => [" ", l.trimEnd()])
+  return { facts, peek: peek.map(([k, l]) => [k, l.slice(0, 300)]) }
+}
+
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
-/** A run of steps: what it did, the most important first. While a step runs, that step leads. */
-export function runPhrase(tools: Tool[]): [string, string] {
-  const done = tools.filter(t => !running(t)), bad = done.filter(t => t.error), good = done.filter(t => !t.error)
+export const runTitle = (tools: Tool[]) => [times(tools.length, "step", "steps"), ...workTime(tools).map(f => f.text)].join(" · ")
+
+/** The tests that passed, as the runner says it: its line "Tests", the sum of the parts of Cargo, else its last count. */
+function passed(t: Tool): number | undefined {
+  if (t.result?.includes(CUT)) return
+  const found = (t.result ?? "").split("\n").flatMap(l => { const m = l.match(/\b(\d+) (?:tests? )?pass(?:ed|ing)\b/); return m ? [[l.trim(), +m[1]] as const] : [] })
+  const parts = found.filter(([l]) => l.startsWith("test result:"))
+  return parts.length ? parts.reduce((n, [, c]) => n + c, 0) : (found.findLast(([l]) => l.startsWith("Tests")) ?? found.at(-1))?.[1]
+}
+
+/** What the finished steps of a run did: "3 read · Timer.kt +12 −3 · 42 tests passed". */
+export function runFacts(tools: Tool[]): Fact[] {
+  const done = tools.filter(t => !running(t)), good = done.filter(t => !t.error), out: Fact[] = []
   const shell = good.filter(t => t.name === "Bash"), rest = good.filter(t => t.name !== "Bash")
-  const tests = shell.filter(isTests).length, builds = shell.filter(isBuild).length, commands = shell.length - tests - builds
-  const files = (l: Tool[]) => new Set(l.map(t => filePath(t) ?? t.id)).size
-  const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`)
-  const edits = rest.filter(isEdit), reads = rest.filter(t => t.name === "Read"), helpers = rest.filter(isHelper).length
+  const say = (n: number, one: string, many: string) => n && out.push({ text: times(n, one, many) })
+  if (good.length < done.length) out.push({ text: `${done.length - good.length} failed`, kind: "!" })
+  const reads = rest.filter(t => t.name === "Read"), read = [...new Set(reads.flatMap(names))]
+  if (read.length === 1 || (read.length && reads.length === good.length)) out.push({ text: `read ${read.join(", ")}` })
+  else say(read.length, "read", "read")
+  const edits = rest.filter(isEdit), files = new Set(edits.map(t => filePath(t) ?? t.id)).size
+  if (files) out.push({ text: (files === 1 && names(edits[0]).join(", ")) || times(files, "file", "files") }, ...lineFacts(edits))
+  const tests = shell.filter(isTests), builds = shell.filter(isBuild).length, n = tests.length ? passed(tests.at(-1)!) : undefined
+  if (tests.length) out.push({ text: n === undefined ? "ran the tests" : times(n, "test passed", "tests passed") })
+  if (builds) out.push({ text: "ran the build" })
+  say(shell.length - tests.length - builds, "command", "commands")
   const searches = rest.filter(t => SEARCHES.includes(t.name!)).length, web = rest.filter(t => t.name === "WebSearch" || t.name === "WebFetch").length
-  const known = shell.length + edits.length + reads.length + searches + web + helpers
-  const parts: string[] = []
-  if (edits.length) parts.push(files(edits) === 1 ? `edited ${base(filePath(edits[0])) ?? "a file"}` : `edited ${files(edits)} files`)
-  if (helpers) parts.push(count(helpers, "ran a subagent", "subagents"))
-  if (tests) parts.push("ran the tests")
-  if (builds) parts.push("ran the build")
-  if (commands) parts.push(`ran ${count(commands, "a command", "commands")}`)
-  if (reads.length) parts.push(files(reads) === 1 ? `read ${base(filePath(reads[0])) ?? "a file"}` : `read ${files(reads)} files`)
-  if (searches) parts.push("searched the files")
-  if (web) parts.push("looked on the web")
-  if (good.length > known) parts.push(count(good.length - known, "used a tool", "other steps"))
-  if (bad.length) parts.splice(Math.min(1, parts.length), 0, bad.length === 1 ? lower(toolPhrase(bad[0], false)) : `${bad.length} steps failed`)
-  const now = tools.filter(running).pop()
-  if (now) parts.unshift(toolPhrase(now, true))
-  return [upper(parts[0] ?? "Worked"), parts.slice(1, 3).join(" · ")]
+  say(searches, "search", "searches")
+  if (web) out.push({ text: "looked on the web" })
+  say(rest.length - reads.length - edits.length - searches - web, "other step", "other steps")
+  return out
 }
-
-/** The icon of a step, by its name in gen.ts or in EXTRA of ui.tsx. */
-export function toolIcon(t: Tool): string {
-  const s = service(t)
-  if (s) return s[1] === "tailscale" ? "Tunnel" : "Servers"
-  if (isBuild(t)) return "Tools"
-  if (isHelper(t)) return "Helper"
-  if (isEdit(t)) return "Pen"
-  if (t.name === "Bash") return "Terminal"
-  if (t.name === "Read") return "File"
-  if (t.name === "TodoWrite") return "Plan"
-  if (SEARCHES.includes(t.name!)) return "Search"
-  if (t.name === "WebSearch" || t.name === "WebFetch") return "Globe"
-  return "Tools"
-}
-
-export const leadStep = (tools: Tool[]) =>
-  tools.filter(running).pop() ?? [isEdit, isHelper, isTests, isBuild, (t: Tool) => t.name === "Bash", (t: Tool) => t.name === "Read"].map(f => tools.find(f)).find(Boolean) ?? tools[0]
 
 /** What an approval asks for: "Claude Code wants to delete files". */
 export function askPhrase(who: string, tool: string, detail: string) {
@@ -206,10 +265,9 @@ export function limitWords(l: { used_percentage: number; resets_at: number }, no
   const out = l.used_percentage >= 100 ? now : now + ((100 - l.used_percentage) * over) / l.used_percentage
   return out < l.resets_at ? `${words} · runs out ${resetClock(out, now)}` : words
 }
-/** A run of steps by its tools: "3 steps", "Edit ×2 · Bash". */
-export function runTools(tools: Tool[]): [string, string] {
+/** A run of steps by its tools: "Edit ×2, Bash". */
+export function runNames(tools: Tool[]): string {
   const n = new Map<string, number>()
-  for (const t of tools) { const name = t.name?.startsWith("mcp__") ? mcp(t.name) : t.name ?? "Step"; n.set(name, (n.get(name) ?? 0) + 1) }
-  const names = [...n].map(([k, c]) => (c > 1 ? `${k} ×${c}` : k)).join(" · ")
-  return tools.length === 1 ? [names, ""] : [`${tools.length} steps`, names]
+  for (const t of tools) n.set(t.name ?? "Step", (n.get(t.name ?? "Step") ?? 0) + 1)
+  return [...n].slice(0, 3).map(([k, c]) => (c > 1 ? `${k} ×${c}` : k)).join(", ")
 }

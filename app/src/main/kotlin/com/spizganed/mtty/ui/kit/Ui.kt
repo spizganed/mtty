@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,9 +136,12 @@ object UiTokens {
     const val TINT_OFF = 0.06f
     /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. Both are crisp with the blur off. */
     const val BUTTON_ACCENT = 0.22f
-    const val BUTTON_ACCENT_OFF = 0.10f
-    const val BUTTON_NEUTRAL = 0.14f
-    const val BUTTON_NEUTRAL_OFF = 0.07f
+    /** Ours: the grey of a plain button and of one that is off: the label colour over a card, drawn solid. */
+    const val BUTTON_PLAIN = 0.12f
+    /** Ours: the main button on a dark ground, and how far a colour goes to black for a button there: white words read on it at 4.5:1. */
+    const val BUTTON_MAIN = 0.32f
+    const val BUTTON_DEEP = 0.45f
+    const val BUTTON_OFF = 0.07f
     /** Ours: the fill of the badge behind a row icon or a brand mark. */
     const val BADGE = 0.12f
     /**
@@ -149,11 +153,13 @@ object UiTokens {
     const val BLUR_SCALE = 0.5f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
-    /** Ours: the small icons in the capsule of a step (state, chevron). */
+    /** Ours: the wash of the label color behind the kind of a step, the widest that kind gets, and the height of the first line of a run. */
+    const val TAG = 0.08f
+    val stepTag: Dp = 120.dp
+    val stepLine: Dp = 20.dp
+    /** Ours: the small icons in the strip of a step (state, chevron). */
     val toolIcon: Dp = 16.dp
-    /** The icon of the tool kind at the start of a step on the page for the PC (`web/gen.mjs` reads it). */
-    val toolGlyph: Dp = 20.dp
-    /** The least height of a folded capsule row (a tool call, a collapsed thinking). */
+    /** The least height of the head of a strip (a step, folded thinking, a subagent). */
     val capsuleMin: Dp = 40.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([UiPressIndication]). */
     const val PRESS_ALPHA = 0.10f
@@ -939,9 +945,6 @@ internal fun UiShell(
 /** The height of the bottom bar above the system navigation bar: the 44 dp tabs and the space over and under them. */
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
-/** Ours: the bar has room for this many tools beside Settings. */
-private const val BAR_TOOLS = 4
-
 /**
  * The bottom bar: the pinned tools of the side menu ([menuTools]) and Settings, one tap away. A soft pill is behind the page on screen
  * ([active]), and a tap on that one goes back to where the user came from ([onLeave]). It has no chats: the side menu has them.
@@ -952,7 +955,7 @@ internal fun UiBottomBar(mttyd: Mttyd, active: String?, nav: SessionNav, onLeave
     val p = uiPaletteOf()
     val prefs = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { c.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) } }
     val pins = rememberPins(prefs)
-    val items = remember(nav, pins) { menuTools(nav).filter { it.id in pins }.take(BAR_TOOLS) + MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") } }
+    val items = remember(nav, pins) { barTools(menuTools(nav), pins) + MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") } }
     // A list scrolls out under the bar: the ground fades in over it.
     val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
     Row(
@@ -1071,19 +1074,34 @@ internal fun segmentsPerRow(count: Int, width: Float, fontScale: Float) =
  */
 
 /**
- * The ground of a button: a crisp fill with a 1 dp rim (a bright specular top, a faint foot). It needs no blur and no shadow, so it
- * looks the same in a dialog, over a busy chat and while the phone is hot. [accent] true: the accent at [UiTokens.BUTTON_ACCENT]
- * (the main action); false: the label colour at [UiTokens.BUTTON_NEUTRAL] (every other button, never invisible at rest).
+ * What a button does gives its colour. One flat, solid fill, with an ink that reads on it: no tint, no rim, no glass.
+ * [Main] the one main action (Open, Save, Allow): a light grey, the text colour on a light ground. [Agent] what goes to the agent (Send, New Chat): the accent.
+ * [Danger] it stops or deletes: red. [Go] it starts something that runs on: green. [Plain] every other button: grey.
  */
+internal enum class ButtonKind { Main, Agent, Danger, Go, Plain }
+
+/** The fill and the ink of a button of [kind]. */
 @Composable
-internal fun Modifier.uiButtonSurface(shape: Shape, accent: Boolean, enabled: Boolean = true, tint: Color? = null): Modifier {
+internal fun buttonColors(kind: ButtonKind, enabled: Boolean = true): Pair<Color, Color> {
     val p = uiPaletteOf()
-    val base = tint ?: if (accent) p.accent else p.label
-    val fill by androidx.compose.animation.animateColorAsState(
-        base.copy(alpha = when { accent && enabled -> UiTokens.BUTTON_ACCENT; accent -> UiTokens.BUTTON_ACCENT_OFF; enabled -> UiTokens.BUTTON_NEUTRAL; else -> UiTokens.BUTTON_NEUTRAL_OFF }),
-        UiMotion.fade(), label = "buttonFill",
-    )
-    return clip(shape).background(fill, shape)
+    val grey = p.label.copy(alpha = UiTokens.BUTTON_PLAIN).compositeOver(p.group)
+    if (!enabled) return p.label.copy(alpha = UiTokens.BUTTON_OFF).compositeOver(p.group) to p.secondary.copy(alpha = UiTokens.LIVE_WORDS)
+    // On a dark ground a bright slab blinds: the colours are deep there, with light words. On a light ground the text colour is dark already.
+    fun solid(c: Color) = (if (p.isDark) lerp(c, Color.Black, UiTokens.BUTTON_DEEP) else c).let { it to if (p.isDark) Color.White else onColor(it) }
+    return when (kind) {
+        ButtonKind.Main -> if (p.isDark) p.label.copy(alpha = UiTokens.BUTTON_MAIN).compositeOver(p.group) to Color.White else p.label to p.content
+        ButtonKind.Agent -> solid(p.accent)
+        ButtonKind.Danger -> solid(MaterialTheme.colorScheme.error)
+        ButtonKind.Go -> solid(p.green)
+        ButtonKind.Plain -> grey to p.label
+    }
+}
+
+/** The ground of a button of [kind]. It looks the same in a dialog, over a busy chat and while the phone is hot. */
+@Composable
+internal fun Modifier.uiButtonSurface(kind: ButtonKind, enabled: Boolean = true): Modifier {
+    val fill by androidx.compose.animation.animateColorAsState(buttonColors(kind, enabled).first, UiMotion.fade(), label = "buttonFill")
+    return clip(Corners.pill).background(fill, Corners.pill)
 }
 
 /**
@@ -1204,20 +1222,16 @@ internal fun AlertDialog(
 }
 
 /**
- * A button of an alert (Apple): a full-width label in a [UiAlert] slot. Colors follow the color rule: [destructive] is red,
- * [main] (the one action the alert asks for) is the accent and bold, else the label color. A press tints the button.
+ * A button of an alert (Apple): a full-width label in a [UiAlert] slot, in the colour of its [ButtonKind].
  */
 @Composable
 fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val p = uiPaletteOf()
     val src = remember { MutableInteractionSource() }
-    val ink by androidx.compose.animation.animateColorAsState(
-        when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; main -> p.accentText; else -> p.label },
-        UiMotion.fade(), label = "alertInk",
-    )
+    val kind = if (destructive) ButtonKind.Danger else if (main) ButtonKind.Main else ButtonKind.Plain
+    val ink by androidx.compose.animation.animateColorAsState(buttonColors(kind, enabled).second, UiMotion.fade(), label = "alertInk")
     Box(
         Modifier.fillMaxWidth().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
-            .uiButtonSurface(Corners.pill, accent = main && enabled && !destructive, enabled = enabled, tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null)
+            .uiButtonSurface(kind, enabled)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = UiTokens.gap),
         contentAlignment = Alignment.Center,
     ) {

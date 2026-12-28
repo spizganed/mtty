@@ -164,8 +164,8 @@ internal fun VoiceCard(
                 Modifier.size(UiTokens.voiceButton).pressScale().clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End voice mode" },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = red), contentAlignment = Alignment.Center) {
-                    Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = red)
+                Box(Modifier.size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Danger), contentAlignment = Alignment.Center) {
+                    Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = buttonColors(ButtonKind.Danger).second)
                 }
             }
         }

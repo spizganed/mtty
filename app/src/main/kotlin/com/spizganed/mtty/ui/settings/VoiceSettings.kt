@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -68,7 +67,7 @@ internal fun VoiceSettings() {
         row {
             UiEnabled(ready) {
                 var on by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE_MODE, true)) }
-                UiToggleRow("Voice mode", null, on, icon = Icons.Rounded.GraphicEq) { on = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
+                UiToggleRow("Voice mode", null, on, icon = UiIcons.Voice) { on = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
             }
         }
     }

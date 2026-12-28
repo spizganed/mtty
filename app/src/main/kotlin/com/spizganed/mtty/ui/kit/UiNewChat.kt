@@ -504,7 +504,7 @@ internal fun newChat(
     }
     return NewChat(
         folderLabel + branchSuffix, onFolder = { sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), choice.effort, mode.takeIf { supportsMode }, ready, ::startPicked),
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), choice.effort, newChatEfforts(realHarness(harness, choice.model, models), choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked),
         body = body, pills = pills, sheets = sheets,
     )
 }

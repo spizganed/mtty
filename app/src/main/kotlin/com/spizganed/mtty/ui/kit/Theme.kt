@@ -121,8 +121,8 @@ val ACCENTS = listOf(
     "Blue" to 0xFF8AB4F8.toInt(), "Teal" to 0xFF6FD3C7.toInt(), "Lime" to 0xFFB5D96B.toInt(), "Silver" to 0xFFC9C9CE.toInt(),
 )
 
-/** How a pill shows the effort level: a text ("Medium"), micro signal bars, or nothing. */
-enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Bars("Bars", "bars"), Hidden("Hidden", "hidden") }
+/** How a pill shows the effort level: a text ("Medium"), a ring with a part for each level, or nothing. */
+enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Ring("Ring", "bars"), Hidden("Hidden", "hidden") }
 
 /** The size of the whole UI: a factor on the screen density. Normal is the density of the phone. */
 enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f), Small("92%", 0.92f), Normal("100%", 1f), Large("108%", 1.08f), XLarge("115%", 1.15f) }
@@ -135,7 +135,7 @@ object Defaults {
     val theme = ThemeMode.Oled
     val chatText = ChatText.Compact
     val toolSteps = ToolSteps.Compact
-    val effortStyle = EffortStyle.Tag
+    val effortStyle = EffortStyle.Ring
     val uiScale = UiScale.Normal
     const val SHELL = "fish"
     val termFont = TermFont.CascadiaMono
@@ -185,7 +185,6 @@ object AppTheme {
         effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
-        SpinnerStyle.entries.firstOrNull { it.name == p.getString("thinking_spinner", null) }?.let { activeSpinnerStyle.value = it }
         bottomBar.value = p.getBoolean("bottom_bar", false)
         accent = p.getInt(ACCENT, 0)
         replyStyle = ReplyStyle.entries.firstOrNull { it.name == p.getString(REPLY_STYLE, null) } ?: ReplyStyle.Plain
@@ -212,7 +211,7 @@ object AppTheme {
         prefs?.edit()?.putString(DETAIL, d.name)?.putBoolean(COLLAPSE_THINKING, d == DetailLevel.Simple)?.apply()
         pickToolSteps(if (d == DetailLevel.Simple) ToolSteps.Compact else ToolSteps.Full)
         pickStepWords(if (d == DetailLevel.Simple) StepWords.Plain else StepWords.Tools)
-        pickEffortStyle(if (d == DetailLevel.Simple) EffortStyle.Hidden else EffortStyle.Tag)
+        pickEffortStyle(if (d == DetailLevel.Simple) EffortStyle.Hidden else EffortStyle.Ring)
     }
 
     private const val ACCENT = "theme.accent"
@@ -281,7 +280,7 @@ internal fun readable(accent: Color, ground: Color, ratio: Float = 3f): Color {
 }
 
 /** Black or white, the one that reads better on [c]. */
-private fun onColor(c: Color) = if (contrast(c, Color.Black) >= contrast(c, Color.White)) Color.Black else Color.White
+internal fun onColor(c: Color) = if (contrast(c, Color.Black) >= contrast(c, Color.White)) Color.Black else Color.White
 
 internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
     val accent = Color(accentArgb)

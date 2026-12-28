@@ -140,11 +140,14 @@ class BubbleActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         link?.visible = true
+        session?.let { Notify.unfolded(application as App, it, true) }
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) link?.visible = false
+        if (isChangingConfigurations) return
+        link?.visible = false
+        session?.let { Notify.unfolded(application as App, it, false) }
     }
 
     override fun onResume() {

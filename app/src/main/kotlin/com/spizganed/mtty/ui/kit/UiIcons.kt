@@ -28,6 +28,8 @@ internal object UiIcons {
     val NewChat: ImageVector by lazy { lines("NewChat", "M11 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4", "M10 14l.6-3.1 7.1-7.1a1.75 1.75 0 0 1 2.5 2.5L13.1 13.4z") }
     /** The microphone, open and off. */
     val Mic: ImageVector by lazy { lines("Mic", "M12 3.5a3 3 0 0 0-3 3V11a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3z", "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3") }
+    /** Voice mode: the bars of the voice, in the line of the microphone beside it. */
+    val Voice: ImageVector by lazy { lines("Voice", "M4 10.5v3M8 7.5v9M12 4v16M16 7.5v9M20 10.5v3") }
     val MicOff: ImageVector by lazy { lines("MicOff", "M15 10V6.5a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5", "M5.5 11a6.5 6.5 0 0 0 10.6 5M18.5 11a6.5 6.5 0 0 1-.4 2.2M12 17.5v3", "M4 4l16 16") }
     /** The sound: loud, low and off. */
     val Volume: ImageVector by lazy { lines("Volume", "M4 9.5v5h3.5l4.5 4v-13l-4.5 4z", "M15.5 9.2a4 4 0 0 1 0 5.6M18 6.7a7.5 7.5 0 0 1 0 10.6") }

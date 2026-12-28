@@ -19,8 +19,8 @@ export interface Row {
   cid?: string; sent?: "sending" | "sent" | "queued" | "failed"; why?: string; files?: string[]; images?: string[]
   /** Its id in the queue of mttyd, and true when another screen sent it. */
   qid?: string; other?: boolean
-  /** A step. [live]: the result so far, or a helper that works on. */
-  name?: string; input?: Record<string, unknown>; result?: string; error?: boolean; live?: boolean; subagent?: boolean; harness?: string; model?: string; effort?: string; delegateId?: string
+  /** A step. [live]: the result so far, or a helper that works on. [end]: when its result came. */
+  end?: number; name?: string; input?: Record<string, unknown>; result?: string; error?: boolean; live?: boolean; subagent?: boolean; harness?: string; model?: string; effort?: string; delegateId?: string
   status?: string; task?: boolean; tool?: string; event?: string; pics?: Record<string, string>
 }
 export interface DelegateRun {
@@ -327,7 +327,7 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
     }
     case "result": {
       const t = rows.find(r => r.kind === "tool" && r.id === i.tool)
-      if (t) Object.assign(t, { result: i.text ?? "", error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent, harness: i.harness ?? t.harness, delegateId: i.delegateId ?? t.delegateId })
+      if (t) Object.assign(t, { result: i.text ?? "", end: i.ts, error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent, harness: i.harness ?? t.harness, delegateId: i.delegateId ?? t.delegateId })
       break
     }
     case "notice": {

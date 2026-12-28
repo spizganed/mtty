@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -288,6 +289,8 @@ internal fun UiChat(
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
         ScrollToNewest(!pinned && canScrollForward, bottomBar) { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } }
         ChatEdges(topBar, bottomBar)
+        // Under the message box is the bottom bar: no text of the chat shows between them.
+        if (bottomBarHeight > 0.dp) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars.add(WindowInsets(bottom = bottomBarHeight + 6.dp))).background(p.content))
         // Local servers: ports of this chat and registered services that answer now. Fed settled items so streaming never re-scans.
         val localServers = rememberLocalServers(done)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
@@ -340,7 +343,7 @@ internal fun UiChat(
             }
             traceEnd()
         }
-        if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin, end = if (subagents.isEmpty()) UiTokens.margin else UiTokens.dockEdge + UiTokens.composerButton + UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             RunningPill(shells, { shellsOpen = true })
         }
         if (fresh == null) SideDock(Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.dockEdge)) {

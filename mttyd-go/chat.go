@@ -1063,7 +1063,7 @@ func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 				"kind":   "result",
 				"tool":   b["tool_use_id"],
 				"error":  isTruthy(b["is_error"]),
-				"text":   cutText(text),
+				"text":   cutResult(text),
 				"images": pics,
 			}
 			markDelegateRun(item, text)
@@ -1110,7 +1110,7 @@ func piItems(eid string, e map[string]any, images *txImages, one func(string, Ms
 	switch role {
 	case "toolResult":
 		text := extractResultText(blocks)
-		item := Msg{"kind": "result", "tool": m["toolCallId"], "error": isTruthy(m["isError"]), "text": cutText(text), "images": []string{}}
+		item := Msg{"kind": "result", "tool": m["toolCallId"], "error": isTruthy(m["isError"]), "text": cutResult(text), "images": []string{}}
 		markDelegateRun(item, text)
 		return one(eid, item)
 	case "user", "assistant":
@@ -1237,6 +1237,16 @@ func cutText(s string) string {
 		return s
 	}
 	return string(r[:maxChatField]) + "\n…"
+}
+
+// cutResult cuts a long output in its middle: a command says at its end how it went.
+func cutResult(s string) string {
+	r := []rune(s)
+	if len(r) <= maxChatField {
+		return s
+	}
+	const half = maxChatField / 2
+	return string(r[:half]) + "\n…\n" + string(r[len(r)-half:])
 }
 
 func isTruthy(v any) bool {

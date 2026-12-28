@@ -66,15 +66,111 @@ internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = co
     clickable(remember { MutableInteractionSource() }, null, onClickLabel = label, role = Role.Button, onClick = onClick)
 }
 
+/** The chat rows that stand close to the row before them: a step after a step. Every other row has [UiTokens.gap] over it ([rowGap]). */
+internal fun closeRows(rows: List<ChatItem>, foldThinking: Boolean): Set<String> {
+    fun step(i: ChatItem) = (i is ChatItem.Tool && i.name != "TodoWrite") || (foldThinking && i is ChatItem.Thinking)
+    return rows.zipWithNext().filter { (a, b) -> step(a) && step(b) }.mapTo(HashSet()) { it.second.key }
+}
+
+/** The room over a row of a list whose rows stand [Space.xs] apart. */
+internal fun Modifier.rowGap(close: Boolean = false) = if (close) this else padding(top = UiTokens.gap - Space.xs)
+
 /**
- * A tool call: a capsule with its name and first argument, and its state at the end (a hammer or an hourglass while it
- * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows what ran, what came
- * back and the facts ([ToolDetails]). A second tap closes it. The height change is animated. [flat]: a plain row of an open run.
+ * The card of a step, a run, folded thinking and a subagent: a strip over the full width of the chat. [line]: a hairline in the
+ * color of the state, only for a step that failed or needs the user. [flat]: a plain row of an open run.
+ */
+@Composable
+internal fun StepStrip(p: UiTokens.Palette, modifier: Modifier = Modifier, open: Boolean = false, flat: Boolean = false, line: Color? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth()
+            .then(if (flat) Modifier else Modifier.clip(Corners.medium).background(p.group))
+            .then(if (flat || line == null) Modifier else Modifier.border(UiTokens.hairline, line, Corners.medium))
+            .animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()),
+        content = content,
+    )
+}
+
+/** The kind of a step, at its start: quiet, in the [color] of its state while it runs, failed or needs the user. */
+@Composable
+internal fun StepTag(text: String, p: UiTokens.Palette, color: Color? = null) {
+    Box(
+        Modifier.clip(Corners.small).background((color ?: p.label).copy(alpha = if (color == null) UiTokens.TAG else UiTokens.TINT))
+            .widthIn(max = UiTokens.stepTag).padding(horizontal = Space.sm, vertical = Space.xxs),
+    ) { UiSwapText(text, UiTokens.caption1.copy(fontWeight = FontWeight.Medium), color ?: p.secondary) }
+}
+
+/** The head of a step: the kind, what it worked on over all the room that is left, and the facts or the clock at the end. */
+@Composable
+private fun StepLine(item: ChatItem.Tool, facts: List<StepFact>, p: UiTokens.Palette, held: Boolean, modifier: Modifier = Modifier) {
+    val plain = AppTheme.stepWords == StepWords.Plain
+    val head = remember(item, plain) { stepHead(item, plain) }
+    val running = toolRunning(item)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        StepTag(if (held) "Needs you" else head.tag, p, if (held || running) p.accentText else if (item.error) MaterialTheme.colorScheme.error else null)
+        val quiet = UiTokens.footnote.toSpanStyle().copy(color = p.secondary)
+        val subject = remember(head, quiet) {
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(head.subject)
+                if (head.more.isNotEmpty()) { pushStyle(quiet); append("  ${head.more}") }
+            }
+        }
+        Text(subject, Modifier.weight(1f), style = if (head.code) CodeStyle else UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FactsText(facts, p)
+        val timed = isMonitorTool(item) || item.name == "CronCreate"
+        var long by remember(item.id, item.ts) { mutableStateOf(item.ts != null && System.currentTimeMillis() - item.ts >= LONG_TOOL_MS) }
+        if (!timed && running && item.ts != null && !long) androidx.compose.runtime.LaunchedEffect(item.id, item.ts) {
+            kotlinx.coroutines.delay((item.ts + LONG_TOOL_MS - System.currentTimeMillis()).coerceAtLeast(0L))
+            long = true
+        }
+        if (!held && running && (timed || long)) UiTaskClock(item, p)
+    }
+}
+
+/** Facts in one line, in quiet ink: changed lines in the colors of a diff, a failure in red. */
+@Composable
+private fun FactsText(facts: List<StepFact>, p: UiTokens.Palette, modifier: Modifier = Modifier) {
+    if (facts.isEmpty()) return
+    val red = MaterialTheme.colorScheme.error
+    val text = remember(facts, p, red) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            facts.forEachIndexed { i, f ->
+                if (i > 0) append(if (f.kind == '+' || f.kind == '-') " " else " · ")
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = when (f.kind) { '+' -> p.green; '-', '!' -> red; else -> p.secondary }))
+                append(f.text)
+                pop()
+            }
+        }
+    }
+    Text(text, modifier, style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** The lines under a closed step ([StepNews.peek]). A command that still writes keeps the room of both lines, so the chat does not jump with each one. */
+@Composable
+private fun StepPeek(peek: List<DiffLine>, running: Boolean, p: UiTokens.Palette) {
+    if (peek.isEmpty()) return
+    val app = LocalAppColors.current
+    val red = MaterialTheme.colorScheme.error
+    Column(Modifier.fillMaxWidth().background(p.content.copy(alpha = UiTokens.INSET)).padding(vertical = Space.xs)) {
+        peek.forEach { l ->
+            val change = l.k == '+' || l.k == '-'
+            Row(Modifier.fillMaxWidth().background(when (l.k) { '+' -> app.diffAdd; '-' -> app.diffRemove; else -> Color.Transparent }).padding(horizontal = Space.md, vertical = Space.xxs)) {
+                if (change) Text(if (l.k == '+') "+ " else "− ", style = CodeStyle, color = if (l.k == '+') p.green else red)
+                Text(l.t, style = CodeStyle, color = when (l.k) { '!' -> red; ' ' -> p.secondary; else -> p.label }, maxLines = if (l.k == '!') 2 else 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (running && peek.size == 1 && peek[0].k == ' ') Text(" ", Modifier.padding(vertical = Space.xxs), style = CodeStyle)
+    }
+}
+
+/**
+ * A tool call: a strip with its kind, what it worked on, the facts and its state (an hourglass while it runs, a green
+ * check when done, a red X on an error), and under it what helps with no tap ([StepNews.peek]). A tap opens it in place and shows
+ * what ran, what came back and the facts ([ToolDetails]); a second tap closes it. [flat]: a plain row of an open run.
  * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
  */
 @Composable
-internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
-    if (flat) ToolCapsule(item, p, held, true) else StepPictures(listOf(item)) { ToolCapsule(item, p, held, false) }
+internal fun UiToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
+    if (flat) ToolStep(item, p, held, true) else StepPictures(listOf(item)) { ToolStep(item, p, held, false) }
 }
 
 /** [content] (a step or a run) with the pictures that [tools] read under it, as the pictures of a message. */
@@ -89,84 +185,49 @@ private fun StepPictures(tools: List<ChatItem.Tool>, content: @Composable () -> 
 }
 
 @Composable
-private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean) {
+private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
-    val error = MaterialTheme.colorScheme.error
-    Column(
-        Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
-            .then(if (flat) Modifier.fillMaxWidth() else Modifier.clip(RoundedCornerShape(if (open) UiTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin)),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Only the header row folds the capsule: the open content below takes a long press to select its text.
-        Row(
-            Modifier.then(if (open || flat) Modifier.fillMaxWidth() else Modifier)
-                .foldTap(if (open) "Hide step" else "Show step") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val plain = AppTheme.stepWords == StepWords.Plain
-            val title = if (plain || serviceStep(item) != null) (if (held) "Needs you" else toolPhrase(item)) else item.name
-            val collapsed = if (plain) plainDetail(item) else summary(item, null)
-            // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
-            // When open, the title spans the full header bar on top of the expanded tool details.
-            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open) Modifier.weight(1f) else if (collapsed.isEmpty()) Modifier.weight(1f, fill = false) else Modifier)
-            if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!open) editTexts(item)?.let { (a, b) ->
-                val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, a, b) {
-                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        val d = DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b))
-                        d.count { it.k == '+' } to d.count { it.k == '-' }
-                    }
-                }
-                counts?.let { (added, removed) ->
-                    Text("+$added", style = UiTokens.footnote, color = p.green)
-                    Text("−$removed", style = UiTokens.footnote, color = error)
-                }
+    val news = remember(item) { stepNews(item) }
+    val running = toolRunning(item)
+    StepStrip(p, open = open, flat = flat, line = if (held) p.accent else if (item.error && !running) MaterialTheme.colorScheme.error else null) {
+        // Only this part folds the step: the open content below takes a long press to select its text.
+        Column(Modifier.fillMaxWidth().foldTap(if (open) "Hide step" else "Show step") { open = !open }) {
+            Row(Modifier.stepHead(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                StepLine(item, news.facts, p, held, Modifier.weight(1f))
+                ToolState(running, item.error, null, p, held, waits(item))
             }
-            val monitorOrCron = isMonitorTool(item) || item.name == "CronCreate"
-            var longRunning by remember(item.id, item.ts) {
-                mutableStateOf(item.ts != null && System.currentTimeMillis() - item.ts >= LONG_TOOL_MS)
-            }
-            if (!monitorOrCron && toolRunning(item) && item.ts != null && !longRunning) {
-                androidx.compose.runtime.LaunchedEffect(item.id, item.ts) {
-                    val wait = (item.ts + LONG_TOOL_MS - System.currentTimeMillis()).coerceAtLeast(0L)
-                    kotlinx.coroutines.delay(wait)
-                    longRunning = true
-                }
-            }
-            if (!held && toolRunning(item) && (monitorOrCron || longRunning)) UiTaskClock(item, p)
-            ToolState(toolRunning(item), item.error, open, p, held, waits(item))
+            if (!open) StepPeek(news.peek, running, p)
         }
-        if (open) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.label.copy(alpha = 0.08f)))
-            Box(Modifier.height(Space.xs))
-            ToolDetails(item, p)
-        }
+        if (open) ToolDetails(item, p)
     }
 }
 
+/** The room of the head of a strip. */
+internal fun Modifier.stepHead() = fillMaxWidth().heightIn(min = UiTokens.capsuleMin).padding(horizontal = Space.md, vertical = Space.sm)
+
 /**
- * The state of a tool call or a run, at the end of its capsule: a hammer while it runs, an hourglass while it only waits ([waits]), a green check when done, a red mark on
- * an error (the color rule), then a chevron that turns when it is [open]. The state changes cross-fade.
+ * The state of a tool call or a run, at the end of its strip: an hourglass while it runs or waits ([waits] gives the word), a green check when done, a red mark on
+ * an error (the color rule), then a chevron that turns when it is [open] (null: no chevron). The state changes cross-fade.
  */
 @Composable
-private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
+private fun ToolState(running: Boolean, error: Boolean, open: Boolean?, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
     StepMark(running, error, p, held, waiting)
+    if (open == null) return
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
-/** The state of a step or a subagent: the hammer or the hourglass while it runs, then the check, the X or, [stopped], a square. */
+/** The state of a step or a subagent: the hourglass while it runs, then the check, the X or, [stopped], a square. */
 @Composable
 internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
-    androidx.compose.animation.Crossfade(when { held -> 3; running -> if (waiting) 4 else 0; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+    androidx.compose.animation.Crossfade(when { held -> 3; running -> 4; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
-            0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
-            4 -> HourglassMark(UiTokens.toolIcon)
+            4 -> HourglassMark(UiTokens.toolIcon, label = if (waiting) "Waiting" else "Running step")
             5 -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(UiTokens.toolIcon), tint = p.secondary)
             3 -> Icon(UiIcons.Ask, "Needs you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
@@ -193,7 +254,7 @@ private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
     val edit = editTexts(item)
     val parts = remember(item.input, item.name) { toolParts(item) }
     val result = item.result?.trim('\n')
-    Column(Modifier.fillMaxWidth().padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.md).padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
         Column(Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET))) {
             parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy input", mono, p.label) }
@@ -272,13 +333,6 @@ private const val TOOL_ALL_MAX = 40_000
  */
 internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }?.let { t.images.firstOrNull() ?: it }
 
-/** The words after a plain title: only what the title does not say (the description of a command, the words of a search). */
-private fun plainDetail(t: ChatItem.Tool) = when (t.name) {
-    "Bash" -> t.input["description"].orEmpty().lineSequence().first()
-    "Read", "Edit", "MultiEdit", "NotebookEdit", "Write", "WebFetch", "Skill" -> ""
-    else -> summary(t, null)
-}
-
 /**
  * What a finished turn changed, under its last reply: the number of files with the lines added and removed. A tap opens the files,
  * a tap on a file its diff.
@@ -338,9 +392,6 @@ private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette, cut: Bool
     if (added > 0) Text("+$added" + if (cut) " or more" else "", style = UiTokens.footnote, color = p.green)
     if (removed > 0) Text("−$removed", style = UiTokens.footnote, color = MaterialTheme.colorScheme.error)
 }
-
-/** Ours: the widest the title of a run gets when more words follow it. */
-private val RUN_TITLE_MAX = 200.dp
 
 /** The input fields that the diff of an edit card replaces. */
 private val EDIT_FIELDS = setOf("old_string", "new_string", "content", "edits")
@@ -437,10 +488,13 @@ private const val TOOL_TEXT_MAX = 4000
 /** A file name that mttyd pastes as an image. */
 internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
-/** A run of tool calls and interleaved thinking in Compact mode: one capsule with the step count. A tap opens it and shows each item in order. The pictures that its steps read are under it. */
+/**
+ * A run of tool calls and interleaved thinking in Compact mode: one strip of two lines, how much it was and what happened. While a
+ * step works, that step is the first line. A tap opens it and shows each item in order. The pictures that its steps read are under it.
+ */
 @Composable
 internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean = false) {
-    val tools = run.filterIsInstance<ChatItem.Tool>()
+    val tools = remember(run) { run.filterIsInstance<ChatItem.Tool>() }
     StepPictures(tools) { ToolRun(run, tools, p, held) }
 }
 
@@ -448,27 +502,37 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
 private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(run.first().key) { mutableStateOf(false) }
     val plain = AppTheme.stepWords == StepWords.Plain
-    val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Needs you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
-    // It opens with the settle spring and closes faster, with no overshoot.
-    // Open, the steps are plain rows on the one card of the run.
-    Column(
-        Modifier.then(if (open) Modifier.fillMaxWidth(LocalCardWidth.current) else Modifier).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
-            .clip(if (open) RoundedCornerShape(UiTokens.groupRadius) else Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin),
-    ) {
+    val now = tools.lastOrNull(::toolRunning)
+    // The changed lines take a diff of each edit: they come a moment later, into the line that is there already.
+    val first = remember(tools) { runFacts(tools, lines = false) }
+    val counted by androidx.compose.runtime.produceState(first, tools) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runFacts(tools, lines = true) }
+    }
+    val facts = (if (now != null) listOf(StepFact("${tools.size} steps")) else emptyList()) + if (plain) counted else listOf(StepFact(runNames(tools)))
+    StepStrip(p, open = open, line = if (held) p.accent else null) {
         Row(
-            Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier)
-                .foldTap(if (open) "Hide steps" else "Show steps") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.foldTap(if (open) "Hide steps" else "Show steps") { open = !open }.stepHead(),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open && more.isEmpty()) Modifier.weight(1f) else if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
-            if (more.isNotEmpty()) Text(more, if (open) Modifier.weight(1f) else Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held, tools.lastOrNull(::toolRunning)?.let(::waits) == true)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                // One step between thoughts is itself the line.
+                val lead = now ?: tools.singleOrNull()
+                androidx.compose.animation.Crossfade(lead?.id, animationSpec = UiMotion.fade(), label = "runLead") { id ->
+                    val step = tools.firstOrNull { it.id == id }
+                    Box(Modifier.fillMaxWidth().heightIn(min = UiTokens.stepLine), contentAlignment = Alignment.CenterStart) {
+                        if (step != null) StepLine(step, remember(step) { stepNews(step).facts }, p, held && step == now)
+                        else Text(remember(tools) { runTitle(tools) }, style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1)
+                    }
+                }
+                if (tools.size > 1) FactsText(facts, p)
+            }
+            ToolState(now != null, tools.any { it.error }, open, p, held, now?.let(::waits) == true)
         }
         if (open) run.forEach { item ->
             when (item) {
                 // One step: the head of the run says its name already.
-                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, p) else UiToolCapsule(item, p, flat = true)
-                is ChatItem.Thinking -> UiThinkingCapsule(item, item.id == "live-think", p, flat = true)
+                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, p) else UiToolStep(item, p, held && item == now, flat = true)
+                is ChatItem.Thinking -> UiThinkingStep(item, item.id == "live-think", p, flat = true)
                 else -> {}
             }
         }
@@ -584,7 +648,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
                 color = p.accent, trackColor = p.label.copy(alpha = 0.12f), strokeWidth = 2.5.dp,
             ) else UiSpinner(UiTokens.compactMark)
             val label = if (shown.size == 1) taskTitle(first) else if (shown.all(::isMonitorTool)) "${shown.size} monitors" else "${shown.size} tasks"
-            Text(label, Modifier.widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, Modifier.weight(1f, fill = false).widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             UiTaskClock(shown.filter { it.ts != null }.minByOrNull { it.ts!! } ?: first, p)
         }
     }
@@ -675,7 +739,7 @@ private fun ShellFact(label: String, value: String, style: androidx.compose.ui.t
     }
 }
 
-/** The share of the row width that a reply, a thought and a task notice take. The chat leaves a ragged edge on the end side; the subagent screen reads full width. */
+/** The share of the row width that a thought in a bubble and a task notice take. The chat leaves a ragged edge on the end side; the subagent screen reads full width. */
 internal val LocalCardWidth = androidx.compose.runtime.compositionLocalOf { 0.94f }
 
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
@@ -726,8 +790,8 @@ internal fun planSteps(item: ChatItem.Tool): List<PlanStep>? {
 internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
     val done = steps.count { it.status == "completed" }
     Column(
-        Modifier.animateContentSize(UiMotion.settle()).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.label.copy(alpha = 0.08f))
-            .semantics(mergeDescendants = true) {}.padding(horizontal = UiTokens.margin, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(Corners.medium).background(p.group).animateContentSize(UiMotion.settle())
+            .semantics(mergeDescendants = true) {}.padding(horizontal = Space.md, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -750,7 +814,7 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
 
 /**
  * Compact tool steps: each run of 2 or more consecutive tool calls and interleaved thinking blocks (with at least one
- * tool call), keyed by its first item. The chat and subagent steps show a run as one capsule ([UiToolRun]).
+ * tool call), keyed by its first item. The chat and subagent steps show a run as one strip ([UiToolRun]).
  * Standalone thinking blocks, checklists (TodoWrite), and other items stay outside a run.
  */
 internal fun toolRuns(items: List<ChatItem>, compact: Boolean, collapseThinking: Boolean = true): Map<String, List<ChatItem>> {

@@ -8,7 +8,6 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
@@ -218,7 +217,7 @@ private fun ChatSafetyRows(mttyd: Mttyd) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", UiIcons.Look), Voice("Voice", Icons.Rounded.GraphicEq), Agents("Agents & accounts", UiIcons.Helper),
+    Appearance("Look", UiIcons.Look), Voice("Voice", UiIcons.Voice), Agents("Agents & accounts", UiIcons.Helper),
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
     Notifications("Alerts & bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
     Backup("Backup", Icons.Rounded.Save), OldBackup("Old backup", Icons.Rounded.Save),
@@ -408,7 +407,7 @@ fun SettingsScreen(
                             row { UiRow("Look", icon = UiIcons.Look, value = AppTheme.mode.label, chevron = true) { page = SettingsPage.Appearance } }
                             row { UiRow("Agents & accounts", icon = UiIcons.Helper, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true) { page = SettingsPage.Agents } }
                             row { UiRow("Chats", "Alerts, schedules, safety", icon = UiIcons.Chats, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
-                            row { UiRow("Voice", icon = Icons.Rounded.GraphicEq, chevron = true) { page = SettingsPage.Voice } }
+                            row { UiRow("Voice", icon = UiIcons.Voice, chevron = true) { page = SettingsPage.Voice } }
                         }
                         UiGroup {
                             row { UiRow("Linux & Terminal", "Terminal, desktop, system", icon = UiIcons.Terminal, chevron = true, detailLines = 1) { page = SettingsPage.LinuxHub } }

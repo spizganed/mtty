@@ -209,7 +209,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val shape = Corners.medium // as a step
     val cardBg = p.group
     val cardBorder = p.edge
     val insetBg = p.content.copy(alpha = if (p.isDark) 0.45f else 0.7f)
@@ -304,7 +304,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 (1 until last).forEach { i -> UiRow(askLabel(prompt.options[i]), copy = false, compact = true) { pick(i, prompt.options[i]) } }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UiButton(askLabel(prompt.options[last]), Modifier.weight(1f), destructive = true, copy = false) { pick(last, prompt.options[last]) }
+                UiButton(askLabel(prompt.options[last]), Modifier.weight(1f), copy = false) { pick(last, prompt.options[last]) }
                 UiButton(askLabel(prompt.options[0]), Modifier.weight(1f), prominent = true, copy = false) { pick(0, prompt.options[0]) }
             }
         } else {

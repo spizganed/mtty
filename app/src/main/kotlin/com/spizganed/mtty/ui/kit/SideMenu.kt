@@ -164,7 +164,7 @@ internal fun rememberSideMenu(): SideMenu {
  */
 @Composable
 internal fun SideMenuHost(
-    menu: SideMenu, swipe: Boolean, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, onTab: (Session) -> Unit,
+    menu: SideMenu, swipe: Boolean, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, bar: Boolean, onTab: (Session) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -196,7 +196,7 @@ internal fun SideMenuHost(
             )
             BackHandler(menu.isOpen) { menu.close() }
             Box(Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = (menu.fraction - 1f) * size.width }) {
-                MenuPanel(menu, nav, sessions, current, page, list, onTab)
+                MenuPanel(menu, nav, sessions, current, page, bar, list, onTab)
             }
         }
         if (menu.quick) QuickList(menu, nav, sessions, current, onTab)
@@ -360,7 +360,7 @@ internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Sessio
 
 /** What the menu holds: the search (a button until it is used) and New Chat, the one list of chats ([ChatList]), and the tools ([MenuTools]). */
 @Composable
-private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, list: LazyListState, onTab: (Session) -> Unit) {
+private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, bar: Boolean, list: LazyListState, onTab: (Session) -> Unit) {
     val p = uiPaletteOf()
     val mttyd = (LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
@@ -402,13 +402,13 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", { search(!searching) })
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
-                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(Corners.pill, accent = true)
+                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(ButtonKind.Agent)
                     .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
+            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = buttonColors(ButtonKind.Agent).second) }
         }
         ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
-        MenuTools(mttyd, nav, page, menu::close)
+        MenuTools(mttyd, nav, page, bar, menu::close)
     }
 }
 
@@ -426,6 +426,12 @@ internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
     nav.settings?.let { go -> MenuTool("tunnel", "Tunnel", UiIcons.Tunnel) { go("Tunnel") } },
 )
 
+/** Ours: the bar and the foot of the menu have room for this many tools with their names. */
+private const val BAR_TOOLS = 4
+
+/** The tools that the bottom bar shows beside Settings: the first pinned ones. */
+internal fun barTools(all: List<MenuTool>, pins: List<String>) = all.filter { it.id in pins }.take(BAR_TOOLS)
+
 /** The pref of the pinned tool ids, comma separated. Unset: the defaults. */
 private const val MENU_TOOLS = "drawer_tiles"
 
@@ -442,11 +448,11 @@ internal fun pinTool(prefs: SharedPreferences, id: String, on: Boolean) =
 
 /**
  * The foot of the menu, the one place of the tools: the pinned ones, Settings, and More at the end, each with its name under it.
- * More holds the others, and Edit, which pins and unpins.
+ * More holds the others, and Edit, which pins and unpins. With the bottom bar on screen ([bar]) the pinned ones and Settings are there, and the foot has the rest.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () -> Unit) {
+private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, bar: Boolean, close: () -> Unit) {
     val p = uiPaletteOf()
     val prefs: SharedPreferences = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     val all = remember(nav) { menuTools(nav) }
@@ -461,7 +467,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     ) {
         if (edit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Pinned Tools", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
+                Text(if (bar) "Tools in the Bar" else "Pinned Tools", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
                 UiButton("Done", small = true, prominent = true) { edit = false }
             }
             FlowRow(Modifier.padding(vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -483,7 +489,9 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
                 }
             }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            val shown = all.filter { it.id in pins }
+            // A tool that the bottom bar shows is not here a second time: its place goes to the others.
+            val inBar = if (bar) barTools(all, pins) else emptyList()
+            val shown = if (bar) (all - inBar.toSet()).take(BAR_TOOLS) else all.filter { it.id in pins }
             // More than six in a row leave no room for the names.
             val named = shown.size <= 4
             shown.forEach { t ->
@@ -494,11 +502,11 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
                     }
                 } else MenuButton(t.label, named, page == t.id, { close(); t.go() }) { Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = it) }
             }
-            MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
+            if (!bar) MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
             Box(Modifier.weight(1f)) {
                 Row { MenuButton("More", named, false, { more = true }, "More") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
                 UiDropdownMenu(more, { more = false }) {
-                    all.filter { it.id !in pins }.forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
+                    (all - inBar.toSet() - shown.toSet()).forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
                     UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; edit = true }
                 }
             }

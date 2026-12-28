@@ -53,7 +53,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,7 +84,7 @@ import kotlinx.coroutines.withContext
 
 /** The message box of a chat that has no session yet: its picks, and what Send does ([start]). [ready]: it can start now. */
 internal class ChatStart(
-    val harness: String, val model: String, val effort: String?, val mode: String?, val ready: Boolean, val start: () -> Unit,
+    val harness: String, val model: String, val effort: String?, val levels: List<String>, val mode: String?, val ready: Boolean, val start: () -> Unit,
 )
 
 /**
@@ -114,6 +113,7 @@ internal fun UiComposer(
     onVoice: (() -> Unit)? = null,
 ) {
     val window = fresh?.harness ?: session?.window
+    val levels = fresh?.levels ?: sessionEfforts(session?.window, session?.caps, usage?.modelId, models)
     var draft by state::draft
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -238,7 +238,7 @@ internal fun UiComposer(
             ) {
                 ModelAgentPill(
                     harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
-                    label = "Model and agent", maxWidth = Dp.Infinity, onClick = onOpenModel,
+                    label = "Model and agent", maxWidth = Dp.Infinity, levels = levels, onClick = onOpenModel,
                 )
             } }
             // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
@@ -283,10 +283,10 @@ internal fun UiComposer(
                 exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
             ) {
                 Box(
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true).clickable(role = Role.Button, onClick = onVoice)
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Plain).clickable(role = Role.Button, onClick = onVoice)
                         .semantics { contentDescription = "Voice mode" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp), tint = p.accentText) }
+                ) { Icon(UiIcons.Voice, null, Modifier.size(20.dp), tint = p.label) }
             }
             AnimatedVisibility(
                 sendShown,
@@ -296,8 +296,8 @@ internal fun UiComposer(
                 // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                 val stop = draft.isBlank() && attachments.isEmpty() && busy
                 Box(
-                    // Send is the accent (act now); Stop is red (it ends the turn).
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
+                    // Send goes to the agent; Stop ends the turn.
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(if (stop) ButtonKind.Danger else ButtonKind.Agent, enabled = stop || (state.uploading == 0 && fresh?.ready != false))
                         .clickable(enabled = stop || (state.uploading == 0 && fresh?.ready != false), role = Role.Button) {
                             if (stop) mttyd.send("stop")
                             else if (fresh != null) { dictation.destroy(); fresh.start() }
@@ -317,8 +317,8 @@ internal fun UiComposer(
                 ) {
                     // Static icon inside .glass(): avoids 120 Hz full-screen Haze re-blur while the agent works.
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
-                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = p.accentText)
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Danger).second)
+                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Agent, enabled = state.uploading == 0 && fresh?.ready != false).second)
                     }
                 }
             }

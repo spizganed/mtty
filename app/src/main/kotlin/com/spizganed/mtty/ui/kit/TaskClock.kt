@@ -62,7 +62,7 @@ private val WAIT_LEAD = Regex("""^(?:timeout\s+(?:-\S+\s+)*\S+\s+)?(?:(?:ba)?sh\
 /** A sleep, `wait`, a loop that sleeps until something is true, the end of a process, a helper. */
 private val WAIT_COMMAND = Regex("""^(?:sleep\s+[^\s;&|]+\s*["']?$|wait(?=[\s;&|]|$)|until\b[\s\S]*\bsleep\b|while\b[^\n;]*[\n;]\s*do\s+sleep\b|tail\s[^\n;&|]*--pid\b|mtty-delegate\s+wait\b)""")
 
-/** A step that only waits: its mark is the hourglass, not the hammer. A pause before work ("sleep 2; make") is work. */
+/** A step that only waits: its words say Waiting. A pause before work ("sleep 2; make") is work. */
 internal fun waits(t: ChatItem.Tool): Boolean {
     if (t.name != "Bash") return WAIT_TOOL.containsMatchIn(t.name.substringAfterLast("__"))
     if (isTests(t) || isBuild(t)) return false

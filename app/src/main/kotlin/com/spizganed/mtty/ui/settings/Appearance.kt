@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.CallToAction
 
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.DataUsage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +59,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Add
@@ -187,11 +186,6 @@ private fun LookRows() {
     val prefs = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
     var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
-    val spinner by remember(prefs) {
-        val saved = prefs.getString("thinking_spinner", null)
-        SpinnerStyle.entries.firstOrNull { it.name == saved }?.let { activeSpinnerStyle.value = it }
-        activeSpinnerStyle
-    }
     UiGroup {
         row {
             UiChoiceRow("Detail level", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
@@ -219,30 +213,19 @@ private fun LookRows() {
     UiGroup(header = "Chat") {
         row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
-        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
+        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Ran\" or \"Bash\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
             UiToggleRow("Collapse thinking", null, fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label) { l ->
+            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
             }
         }
     }
-    UiGroup(header = "Motion") {
-        row {
-            UiChoiceRow(
-                "Thinking animation", Icons.Rounded.MotionPhotosOn,
-                SpinnerStyle.entries.map { it.label }, spinner.label,
-            ) { l ->
-                SpinnerStyle.entries.firstOrNull { it.label == l }?.let {
-                    activeSpinnerStyle.value = it
-                    prefs.edit().putString("thinking_spinner", it.name).apply()
-                }
-            }
-        }
+    UiGroup {
         row {
             UiChoiceRow("Motion", Icons.Rounded.Animation, MotionLevel.entries.map { it.label }, AppTheme.motion.label) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
         }
@@ -358,7 +341,7 @@ private fun LookPreview(mttyd: Mttyd, modifier: Modifier) {
             UiChatRows(mttyd, state, null, remember(at) { PreviewTurn.items(at) }, current = true, working = Working(), busy = true, topBar = 0.dp, bottomBar = 0.dp)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            ModelAgentPill("claude", "Opus", "high", "Model", onClick = {})
+            ModelAgentPill("claude", "Opus", "high", "Model", levels = listOf("low", "medium", "high", "xhigh", "max"), onClick = {})
         }
     }
 }
@@ -369,6 +352,7 @@ internal object PreviewTurn {
     private const val REPLY = "Fixed in `Timer.kt`, **42 tests** pass."
     private val calls = listOf(
         Triple("Read", mapOf("file_path" to "app/Timer.kt"), "class Timer"),
+        Triple("Edit", mapOf("file_path" to "app/Timer.kt", "old_string" to "job.cancel()", "new_string" to "job.cancel(); ticker.stop()"), "Updated"),
         Triple("Bash", mapOf("command" to "./gradlew test"), "42 tests passed"),
     )
     /** The message, the thinking, each call and its end, half of the reply, the reply. */

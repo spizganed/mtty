@@ -243,9 +243,12 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
     return bmp
 }
 
-/** The face [face] of a bubble with the status of its chat as a ring at the edge of what Android shows, the same colours as [ChatFace]. */
-internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus): android.graphics.Bitmap {
-    val color = when (status) {
+/**
+ * The face [face] of a bubble with the status of its chat as a ring at the edge of what Android shows, the same colours as [ChatFace].
+ * [open]: its window is unfolded. Then the ring is thick and solid, in the accent.
+ */
+internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus, open: Boolean = false): android.graphics.Bitmap {
+    val color = if (open) UiTokens.dark.accented(AppTheme.accent).accent else when (status) {
         ChatStatus.NeedsYou, ChatStatus.Limit -> UiTokens.dark.accent
         ChatStatus.Done -> UiTokens.dark.green
         ChatStatus.Failed -> Color(0xFFFF8A80)
@@ -255,11 +258,11 @@ internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus): andr
     val out = face.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
     val size = out.width.toFloat()
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb(); style = android.graphics.Paint.Style.STROKE; strokeWidth = size * 0.045f; strokeCap = android.graphics.Paint.Cap.ROUND
+        this.color = color.toArgb(); style = android.graphics.Paint.Style.STROKE; strokeWidth = size * if (open) 0.09f else 0.045f; strokeCap = android.graphics.Paint.Cap.ROUND
         // Work in progress is a dashed ring: a bubble icon cannot turn.
-        if (status == ChatStatus.Working) pathEffect = android.graphics.DashPathEffect(floatArrayOf(size * 0.05f, size * 0.09f), 0f)
+        if (status == ChatStatus.Working && !open) pathEffect = android.graphics.DashPathEffect(floatArrayOf(size * 0.05f, size * 0.09f), 0f)
     }
-    android.graphics.Canvas(out).drawCircle(size / 2, size / 2, size * 0.325f, paint)
+    android.graphics.Canvas(out).drawCircle(size / 2, size / 2, size * if (open) 0.3f else 0.325f, paint)
     return out
 }
 

@@ -1,9 +1,10 @@
 package com.spizganed.mtty.ui.kit
 import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.ui.viewer.DiffLine
 import com.spizganed.mtty.ui.viewer.DiffText
 
 /*
- * Tool calls and approvals in plain words: what happened, not which tool ran ("Edited 2 files", not "Edit, Bash"). mttyd gives every
+ * Tool calls and approvals in plain words: what happened, not which tool ran ("Edited", not "MultiEdit"). mttyd gives every
  * agent the tool names of Claude Code, so this works for all of them. Pure text: ToolWordsTest.
  */
 
@@ -24,7 +25,9 @@ private val RISKS = listOf(
     Regex("""$START(?:curl|wget)\s""") to "use the internet",
 )
 
-private fun fileName(t: ChatItem.Tool) = (t.input["file_path"] ?: t.input["notebook_path"])?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
+private fun filePath(t: ChatItem.Tool) = t.input["file_path"] ?: t.input["notebook_path"]
+/** The names of the files of a step. A patch of Codex names more than one, with a comma between them. */
+private fun fileNames(t: ChatItem.Tool) = filePath(t).orEmpty().split(", ").map { it.trimEnd('/').substringAfterLast('/') }.filter { it.isNotBlank() }
 private fun host(url: String?) = url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")?.ifBlank { null }
 private val SEARCHES = setOf("Grep", "Glob", "ToolSearch")
 private fun isEdit(t: ChatItem.Tool) = t.name in setOf("Edit", "MultiEdit", "NotebookEdit", "Write")
@@ -39,44 +42,169 @@ internal fun serviceStep(t: ChatItem.Tool): Pair<String, String>? {
     return action to g[4].removeSuffix(".service")
 }
 
-private fun servicePhrase(action: String, id: String, running: Boolean, failed: Boolean): String {
-    val tunnel = id == "tailscale"
-    val name = if (tunnel) "the tunnel" else id
-    if (failed) return "Could not $action $name"
-    return when (action) {
-        "start" -> (if (tunnel) (if (running) "Turning on" else "Turned on") else if (running) "Starting" else "Started") + " $name"
-        "stop" -> (if (tunnel) (if (running) "Turning off" else "Turned off") else if (running) "Stopping" else "Stopped") + " $name"
-        else -> (if (running) "Restarting" else "Restarted") + " $name"
-    }
-}
-
 internal fun isTests(t: ChatItem.Tool) = t.name == "Bash" && TESTS.containsMatchIn(t.input["command"].orEmpty())
 internal fun isBuild(t: ChatItem.Tool) = t.name == "Bash" && !isTests(t) && BUILDS.containsMatchIn(t.input["command"].orEmpty())
 
-/** One tool call: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
-internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
-    fun say(now: String, done: String, failed: String) = if (running) now else if (t.error) failed else done
-    val command = t.input["command"].orEmpty()
-    serviceStep(t)?.let { (action, id) -> return servicePhrase(action, id, running, t.error) }
-    return when (t.name) {
-        "Read" -> say("Reading", "Read", "Could not read") + " " + (fileName(t) ?: "a file")
-        "Edit", "MultiEdit", "NotebookEdit" -> say("Editing", "Edited", "Could not edit") + " " + (fileName(t) ?: "a file")
-        "Write" -> say("Writing", "Wrote", "Could not write") + " " + (fileName(t) ?: "a file")
-        "Grep", "Glob", "ToolSearch" -> say("Searching the files", "Searched the files", "Could not search the files")
-        "WebSearch" -> say("Searching the web", "Searched the web", "Could not search the web")
-        "WebFetch" -> say("Reading", "Read", "Could not read") + " " + (host(t.input["url"]) ?: "a web page")
-        "Task", "Agent" -> say("Subagent working", "Subagent finished", "Subagent failed")
-        "Skill" -> say("Using", "Used", "Could not use") + " " + (t.input["skill"] ?: "a skill")
-        "Bash" -> when {
-            TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests", "Tests failed")
-            BUILDS.containsMatchIn(command) -> say("Building", "Ran the build", "Build failed")
-            APP_TEST.containsMatchIn(command) -> say("Testing an app", "Tested an app", "The app test stopped")
-            waits(t) -> say("Waiting", "Waited", "Wait failed")
-            else -> say("Running a command", "Ran a command", "A command failed")
+/** The head of a step: its kind ("Edited"), what it worked on ("Theme.kt"), and [more] about that in quiet ink ("ui/kit"). [code]: [subject] is a command or a pattern. */
+internal data class StepHead(val tag: String, val subject: String, val more: String = "", val code: Boolean = false)
+
+/** The head of one tool call, "Reading Theme.kt" while it runs, "Read Theme.kt" after. Not [plain]: the kind is the name of the tool. */
+internal fun stepHead(t: ChatItem.Tool, plain: Boolean = true): StepHead {
+    val running = toolRunning(t)
+    serviceStep(t)?.let { (action, id) ->
+        val tunnel = id == "tailscale"
+        val name = if (tunnel) "the tunnel" else id
+        val (now, done) = when (action) {
+            "start" -> if (tunnel) "Turning on" to "Turned on" else "Starting" to "Started"
+            "stop" -> if (tunnel) "Turning off" to "Turned off" else "Stopping" to "Stopped"
+            else -> "Restarting" to "Restarted"
         }
-        // mcp__server__tool: the server is the name the user knows.
-        else -> if (t.name.startsWith("mcp__")) say("Using", "Used", "Could not use") + " " + t.name.removePrefix("mcp__").substringBefore("__").replace('_', ' ') else say(t.name, t.name, "${t.name} failed")
+        return if (running) StepHead(now, name) else if (t.error) StepHead("Failed", "$action $name") else StepHead(done, name)
     }
+    fun head(now: String, done: String, subject: String, more: String = "", code: Boolean = false) =
+        StepHead(if (!plain) t.name.substringAfterLast("__") else if (running) now else if (t.error) "Failed" else done, subject, more, code)
+    // The name first: it stays when the line is too long. Then the last two folders.
+    fun file(now: String, done: String): StepHead {
+        val names = fileNames(t)
+        val folder = if (names.size == 1) filePath(t).orEmpty().trimEnd('/').substringBeforeLast('/', "").split('/').takeLast(2).joinToString("/") else ""
+        return head(now, done, names.joinToString().ifEmpty { "a file" }, folder)
+    }
+    val said = summary(t, null)
+    return when (t.name) {
+        "Read" -> file("Reading", "Read")
+        "Edit", "MultiEdit", "NotebookEdit" -> file("Editing", "Edited")
+        "Write" -> file("Writing", "Wrote")
+        "Grep", "Glob" -> head("Searching", "Searched", said, t.input["path"].orEmpty().trimEnd('/').substringAfterLast('/'), code = true)
+        "ToolSearch", "WebSearch" -> head("Searching", "Searched", said)
+        "WebFetch" -> head("Reading", "Read", host(t.input["url"]) ?: "a web page", t.input["url"].orEmpty().substringAfter("://").substringAfter('/', ""))
+        "Skill" -> head("Using", "Used", said)
+        "Monitor" -> head("Watching", "Watched", said)
+        "ScheduleWakeup", "CronCreate" -> head("Scheduling", "Scheduled", said)
+        "Bash" -> {
+            val command = shellParts(t.input["command"].orEmpty()).second
+            val lines = command.lineSequence().filter { it.isNotBlank() && !it.trimStart().startsWith("#") }.take(2).toList()
+            // The first line of a script says little: its description says what it is for.
+            val about = t.input["description"]?.lineSequence()?.first()?.ifBlank { null }?.takeIf { lines.size != 1 }
+            val (now, done) = when {
+                APP_TEST.containsMatchIn(command) -> "Testing" to "Tested"
+                waits(t) -> "Waiting" to "Waited"
+                else -> "Running" to "Ran"
+            }
+            head(now, done, about ?: lines.firstOrNull()?.trim() ?: "a command", code = about == null && lines.isNotEmpty())
+        }
+        else -> when {
+            !plain -> head("", "", said)
+            waits(t) -> head("Waiting", "Waited", said)
+            // mcp__server__tool: the server is the name the user knows.
+            t.name.startsWith("mcp__") -> head(
+                "Using", "Used", t.name.removePrefix("mcp__").substringBefore("__").replace('_', ' '),
+                listOf(t.name.substringAfterLast("__").replace('_', ' '), said).filter { it.isNotEmpty() }.joinToString(" · "),
+            )
+            else -> head("Using", "Used", t.name, said)
+        }
+    }
+}
+
+/** One fact at the end of a step or in the line of a run. [kind]: + and - are changed lines, ! is a failure. */
+internal data class StepFact(val text: String, val kind: Char = ' ')
+
+/** What a closed step shows besides its head: the [facts] at its end, and at most two lines under it ([DiffLine.k] is ! for an error). Only what the agent sent. */
+internal data class StepNews(val facts: List<StepFact>, val peek: List<DiffLine>)
+
+/** Ours: the most characters of one line under a step. */
+private const val PEEK_MAX = 300
+private const val PEEK_LINES = 2
+/** The mark that mttyd puts where it cut a long output. */
+private const val CUT = "\n…\n"
+private val EXIT = Regex("""^(?:Exit code:?|Process exited with code|Exited \(status) (\d+)""", RegexOption.MULTILINE)
+private val ERROR_LINE = Regex("""error|fail|fatal|exception|cannot|can't|not found|denied|no such""", RegexOption.IGNORE_CASE)
+private val NO_ERROR = Regex("""\b0 (?:errors?|fail)""", RegexOption.IGNORE_CASE)
+private val NO_OUTPUT = Regex("""^\(.*no output.*\)$|^Output is streaming to: .*|^The command did not finish within its timeout.*""", RegexOption.IGNORE_CASE)
+
+internal fun stepNews(t: ChatItem.Tool): StepNews {
+    val change = if (isEdit(t) && !t.error) FileChange("", listOf(t)) else null
+    val facts = buildList {
+        // Some agents (OpenCode) report no failure, only the code: then it is red, as the check at the end says nothing of it.
+        if (t.name == "Bash" || t.error) EXIT.findAll(t.result.orEmpty()).lastOrNull()?.groupValues?.get(1)?.takeIf { it != "0" }?.let { add(StepFact("exit $it", if (t.error) ' ' else '-')) }
+        change?.let { addAll(lineFacts(listOf(it))) }
+        hits(t)?.let { add(StepFact(it)) }
+        // The time of an edit is mostly the wait for an approval.
+        if (t.name != "Read" && !isEdit(t) && !toolRunning(t)) workTime(listOf(t))?.let { add(StepFact(it)) }
+    }
+    val peek = when {
+        t.error -> listOfNotNull(errorLine(t)?.let { DiffLine('!', it, 0, 0) })
+        change != null -> {
+            val lines = change.lines.filter { it.k != ' ' && it.t.isNotBlank() }
+            // What went and what came. A change of one kind shows its first two lines.
+            val pair = listOfNotNull(lines.firstOrNull { it.k == '-' }, lines.firstOrNull { it.k == '+' })
+            val shown = if (pair.size == PEEK_LINES) pair else lines.take(PEEK_LINES)
+            val indent = shown.minOfOrNull { l -> l.t.indexOfFirst { !it.isWhitespace() } } ?: 0
+            shown.map { it.copy(t = it.t.drop(indent).take(PEEK_MAX)) }
+        }
+        // The end of an output says how it went. The note of a background command is no output.
+        t.name == "Bash" && t.result != null && shellOutputFile(t.result) == null && !t.result.startsWith("Command moved to the background") ->
+            t.result.takeLast(PEEK_MAX * 8).lines().filter { it.isNotBlank() && !NO_OUTPUT.matches(it.trim()) && !EXIT.containsMatchIn(it.trim()) }.takeLast(PEEK_LINES).map { DiffLine(' ', it.trimEnd().take(PEEK_MAX), 0, 0) }
+        else -> emptyList()
+    }
+    return StepNews(facts, peek)
+}
+
+/** The line of a failed step that says why: of a command the first that names an error, else its last. */
+private fun errorLine(t: ChatItem.Tool): String? {
+    val lines = t.result.orEmpty().replace("<tool_use_error>", "").replace("</tool_use_error>", "").lines().map { it.trim() }.filter { it.isNotEmpty() && !EXIT.containsMatchIn(it) }
+    val line = if (t.name != "Bash") lines.firstOrNull()
+    else lines.lastOrNull()?.takeIf { it == STOPPED_RESULT } ?: lines.firstOrNull { ERROR_LINE.containsMatchIn(it) && !NO_ERROR.containsMatchIn(it) } ?: lines.lastOrNull()
+    return line?.take(PEEK_MAX)
+}
+
+private fun lineFacts(changes: List<FileChange>): List<StepFact> {
+    val added = changes.sumOf { it.added }
+    val removed = changes.sumOf { it.removed }
+    return buildList {
+        if (added > 0) add(StepFact("+$added" + if (changes.any { it.cut }) " or more" else "", '+'))
+        if (removed > 0) add(StepFact("−$removed", '-'))
+    }
+}
+
+private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
+private val FOUND = Regex("""^Found (\d+) ([^\n]*)""")
+private val HIT_LINE = Regex("""^(?:[^:\n]+:)?\d+:""")
+
+/** What a search found, when its answer says it. A list with context lines, or a cut one, says no number. */
+private fun hits(t: ChatItem.Tool): String? {
+    if ((t.name != "Grep" && t.name != "Glob") || t.error) return null
+    val text = t.result?.trim().orEmpty()
+    if (Regex("""^No \w+ found""").containsMatchIn(text)) return "no hits"
+    FOUND.find(text)?.let { m ->
+        val n = m.groupValues[1].toIntOrNull() ?: return null
+        return if (m.groupValues[2].startsWith("file")) count(n, "file", "files") else count(n, "hit", "hits")
+    }
+    if (CUT in text) return null
+    val lines = text.lines()
+    return if (t.name == "Glob") lines.count { it.isNotBlank() && it.first() !in "([`" }.takeIf { it > 0 }?.let { count(it, "file", "files") }
+    else lines.count(HIT_LINE::containsMatchIn).takeIf { it > 0 }?.let { count(it, "hit", "hits") }
+}
+
+private val PASSED = Regex("""\b(\d+) (?:tests? )?pass(?:ed|ing)\b""")
+
+/** The number of tests that passed, as the runner says it: its line "Tests", the sum of the parts of Cargo, else its last count. */
+private fun passed(t: ChatItem.Tool): Int? {
+    val text = t.result?.takeIf { CUT !in it } ?: return null
+    val found = text.lines().mapNotNull { l -> PASSED.find(l)?.let { l.trim() to it.groupValues[1].toInt() } }
+    val parts = found.filter { it.first.startsWith("test result:") }
+    return if (parts.isNotEmpty()) parts.sumOf { it.second } else (found.lastOrNull { it.first.startsWith("Tests") } ?: found.lastOrNull())?.second
+}
+
+/** How long [tools] worked, or null under a second and with no times. Steps that ran side by side count once. */
+private fun workTime(tools: List<ChatItem.Tool>): String? {
+    var at = 0L
+    var sum = 0L
+    tools.filter { it.ts != null && it.end != null }.sortedBy { it.ts }.forEach { t ->
+        sum += (t.end!! - maxOf(t.ts!!, at)).coerceAtLeast(0)
+        at = maxOf(at, t.end)
+    }
+    return if (sum >= 1000) taskElapsed(sum) else null
 }
 
 private val BROKEN_SHELL = Regex("""Unable to execute|\bENOENT\b""")
@@ -87,38 +215,35 @@ internal fun shellBroken(items: List<ChatItem>): Boolean {
     return last.size == 2 && last.all { it.error && BROKEN_SHELL.containsMatchIn(it.result.orEmpty()) }
 }
 
-/** A run of tool calls: what it did in one or two parts, the most important first. While a step runs, that step leads. */
-internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
-    // A failed step did not do its work: the counts leave it out, and the title says that it failed.
-    // The step that runs now leads the title, so the counts leave it out too ("Running a command · ran a command").
+/** The first line of a folded run: "8 steps · 6 s". */
+internal fun runTitle(tools: List<ChatItem.Tool>) = listOfNotNull(count(tools.size, "step", "steps"), workTime(tools)).joinToString(" · ")
+
+/** What the finished steps of a run did: "3 read · Timer.kt +12 −3 · 42 tests passed". [lines]: with the changed lines, which takes a diff of each edit. */
+internal fun runFacts(tools: List<ChatItem.Tool>, lines: Boolean): List<StepFact> = buildList {
+    // A failed step did not do its work: the counts leave it out.
     val (bad, good) = tools.filterNot(::toolRunning).partition { it.error }
     val (shell, rest) = good.partition { it.name == "Bash" }
-    val tests = shell.filter(::isTests)
-    val builds = shell.filter(::isBuild)
-    val commands = shell.size - tests.size - builds.size
-    fun files(list: List<ChatItem.Tool>) = list.map { it.input["file_path"] ?: it.input["notebook_path"] ?: it.id }.distinct().size
-    fun count(n: Int, one: String, many: String) = if (n == 1) one else "$n $many"
-    val edits = rest.filter(::isEdit)
+    fun say(n: Int, one: String, many: String) { if (n > 0) add(StepFact(count(n, one, many))) }
+    if (bad.isNotEmpty()) add(StepFact("${bad.size} failed", '!'))
     val reads = rest.filter { it.name == "Read" }
+    val read = reads.flatMap(::fileNames).distinct()
+    if (read.size == 1 || (read.isNotEmpty() && reads.size == good.size)) add(StepFact("read ${read.joinToString()}")) else say(read.size, "read", "read")
+    val edits = rest.filter(::isEdit)
+    if (edits.isNotEmpty()) {
+        val files = edits.groupBy { filePath(it) ?: it.id }
+        add(StepFact(files.values.singleOrNull()?.let { fileNames(it[0]).joinToString().ifEmpty { null } } ?: count(files.size, "file", "files")))
+        if (lines) addAll(lineFacts(files.map { (path, calls) -> FileChange(path, calls) }))
+    }
+    val tests = shell.filter(::isTests)
+    val builds = shell.count(::isBuild)
+    if (tests.isNotEmpty()) add(StepFact(passed(tests.last())?.let { count(it, "test passed", "tests passed") } ?: "ran the tests"))
+    if (builds > 0) add(StepFact("ran the build"))
+    say(shell.size - tests.size - builds, "command", "commands")
     val searches = rest.count { it.name in SEARCHES }
     val web = rest.count { it.name == "WebSearch" || it.name == "WebFetch" }
-    val helpers = rest.count { it.name == "Task" || it.name == "Agent" }
-    val known = shell.size + edits.size + reads.size + searches + web + helpers
-    val parts = buildList {
-        if (edits.isNotEmpty()) add(if (files(edits) == 1) "edited ${fileName(edits[0]) ?: "a file"}" else "edited ${files(edits)} files")
-        if (helpers > 0) add(count(helpers, "ran a subagent", "subagents"))
-        if (tests.isNotEmpty()) add("ran the tests")
-        if (builds.isNotEmpty()) add("ran the build")
-        if (commands > 0) add("ran ${count(commands, "a command", "commands")}")
-        if (reads.isNotEmpty()) add(if (files(reads) == 1) "read ${fileName(reads[0]) ?: "a file"}" else "read ${files(reads)} files")
-        if (searches > 0) add("searched the files")
-        if (web > 0) add("looked on the web")
-        if (good.size > known) add(count(good.size - known, "ran a step", "other steps"))
-        if (bad.isNotEmpty()) add(minOf(1, size), if (bad.size == 1) toolPhrase(bad[0], false).replaceFirstChar(Char::lowercase) else "${bad.size} steps failed")
-    }
-    val now = tools.lastOrNull(::toolRunning)?.let { toolPhrase(it, true) }
-    val said = if (now != null) listOf(now) + parts else parts
-    return said.first().replaceFirstChar(Char::uppercase) to said.drop(1).take(2).joinToString(" · ")
+    say(searches, "search", "searches")
+    if (web > 0) add(StepFact("looked on the web"))
+    say(rest.size - reads.size - edits.size - searches - web, "other step", "other steps")
 }
 
 /** The names of the tools of a run with their counts: "Edit ×2, Bash ×3". */
@@ -154,7 +279,7 @@ internal fun askLabel(option: String) = when {
 internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>, val turn: TurnFile? = null, val checkpoint: String? = null) {
     val name get() = path.trimEnd('/').substringAfterLast('/')
     val edits by lazy { calls.mapNotNull(::editTexts) }
-    private val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
+    val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
     /** mttyd cut a long text (its last line is "…"): the counts are a lower limit. */
     val cut by lazy { edits.any { (a, b) -> a.endsWith("\n…") || b.endsWith("\n…") } }
     val added by lazy { turn?.added ?: lines.count { it.k == '+' } }

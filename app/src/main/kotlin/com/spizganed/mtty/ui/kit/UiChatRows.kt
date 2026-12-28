@@ -105,7 +105,7 @@ internal fun UiChatRows(
     val items = if (!ready) emptyList() else if (current) shownItems else kept
     MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     val list = state.uiScroll.list
-    // Compact tool steps (Settings, Look): a run of two or more tool calls in a row shows as one capsule.
+    // Compact tool steps (Settings, Look): a run of two or more tool calls in a row shows as one strip.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     // The live text changes several times a second and is always last: what reads the whole chat looks at the finished rows only.
     val settled = settled(items)
@@ -171,6 +171,7 @@ internal fun UiChatRows(
             !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
         }
     }
+    val close = remember(rows, collapseThinking) { closeRows(rows, collapseThinking) }
     // The chat follows the end while it is pinned. A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
     var pinned by state.uiScroll::pinned
@@ -228,7 +229,7 @@ internal fun UiChatRows(
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
         contentPadding = PaddingValues(start = UiTokens.chatMargin, end = UiTokens.chatMargin, top = topBar + UiTokens.chatMargin, bottom = bottomBar + UiTokens.gap),
-        verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         items(rows, key = { it.key }, contentType = { if (it.key in runs) "toolRun" else it::class }) { item ->
             // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
@@ -236,7 +237,7 @@ internal fun UiChatRows(
             // A new row rises, with its own fade. Any other row that comes only fades.
             // No fade out or placement glide (placementSpec = null, fadeOutSpec = null): placement gliding caused shifted rows
             // to ghost over neighboring thinking/tool blocks when rows inserted, collapsed, or changed key on a loaded phone.
-            Box(Modifier.animateItem(fadeInSpec = if (popped) null else UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null).rise(popped, end = item is ChatItem.User)) {
+            Box(Modifier.animateItem(fadeInSpec = if (popped) null else UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null).rise(popped, end = item is ChatItem.User).rowGap(item.key in close)) {
                 traceBegin("UiChat:row")
                 val run = runs[item.key]
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
@@ -258,7 +259,7 @@ internal fun UiChatRows(
             }
         }
         item(key = "working", contentType = "working") {
-            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth().liftFromBlur(lift) { !switching() && !list.isScrollInProgress }, pendingApproval, workingSubagents, onOpenSubagents)
+            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth().rowGap().liftFromBlur(lift) { !switching() && !list.isScrollInProgress }, pendingApproval, workingSubagents, onOpenSubagents)
         }
     }
     }
@@ -459,14 +460,14 @@ internal fun UiChatItem(
                 val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
                 rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             }
-            if (fold) UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p)
+            if (fold) UiThinkingStep(item, thinkingLive || item.id == "live-think", p)
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
                 SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
             } }
         }
-        is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolCapsule(item, p, held)
+        is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolStep(item, p, held)
         is ChatItem.Failure -> SelectionContainer { Text(item.text, style = UiTokens.subhead, color = MaterialTheme.colorScheme.error) }
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
@@ -484,41 +485,36 @@ internal fun UiChatItem(
 }
 
 /**
- * The folded thinking of the agent: one capsule like a tool call (the label, the first line, the line count). A tap opens the
- * whole text, selectable. While the text still streams ([live]) the capsule shows its last 2 lines, so the newest thought shows.
+ * The folded thinking of the agent: a strip like a step (the label, the first line, the line count). A tap opens the whole text,
+ * selectable. While the text still streams ([live]) the strip shows its last 2 lines, so the newest thought shows.
  */
 @Composable
-internal fun UiThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette, flat: Boolean = false) {
+internal fun UiThinkingStep(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette, flat: Boolean = false) {
     var open by remember(item.key) { mutableStateOf(false) }
     val text = item.text.trim().ifBlank { "Thinking" }
     val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
     val peek = if (live) lines.takeLast(THINK_LIVE_LINES).joinToString("\n") else lines.firstOrNull().orEmpty()
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "thinkChevron")
-    Column(
-        Modifier.fillMaxWidth(if (flat) 1f else LocalCardWidth.current).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
-            .then(if (flat) Modifier else Modifier.clip(if (open || live) RoundedCornerShape(UiTokens.groupRadius) else Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin))
-            .heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Only the header folds the capsule: the open text takes a long press to select it.
+    StepStrip(p, open = open, flat = flat) {
+        // Only the header folds the strip: the open text takes a long press to select it.
         Row(
-            Modifier.fillMaxWidth().foldTap(if (open) "Hide thinking" else "Show thinking") { open = !open }
-                .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" },
+            Modifier.foldTap(if (open) "Hide thinking" else "Show thinking") { open = !open }
+                .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" }.stepHead(),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            Text("Thinking", style = UiTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
-            if (!open) Text(peek, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary, maxLines = if (live) THINK_LIVE_LINES else 1, overflow = TextOverflow.Ellipsis)
+            StepTag("Thinking", p, if (live) p.accentText else null)
+            if (!open) Text(peek, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary, minLines = if (live) THINK_LIVE_LINES else 1, maxLines = if (live) THINK_LIVE_LINES else 1, overflow = TextOverflow.Ellipsis)
             else Spacer(Modifier.weight(1f))
-            Text(if (lines.size == 1) "1 line" else "${lines.size} lines", style = UiTokens.caption1, color = p.secondary, maxLines = 1)
+            Text(if (lines.size == 1) "1 line" else "${lines.size} lines", style = UiTokens.footnote, color = p.secondary, maxLines = 1)
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
         }
         if (open) SelectionContainer {
-            Text(text, Modifier.padding(top = Space.sm, bottom = Space.xs), style = UiTokens.subhead, color = p.secondary)
+            Text(text, Modifier.padding(horizontal = Space.md).padding(bottom = Space.md), style = UiTokens.subhead, color = p.secondary)
         }
     }
 }
 
-/** The lines of a live thinking that a folded capsule shows. */
+/** The lines of a live thinking that a folded strip shows. */
 private const val THINK_LIVE_LINES = 2
 
 /**

@@ -8,7 +8,7 @@ import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter } from "./ui"
-import { agentName, askLabel, askPhrase, chatStatus, clock, command, filePath, isEdit, isHelper, isService, leadStep, runPhrase, runTools, running, statusWords, toolIcon, toolPhrase } from "./words"
+import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
@@ -277,9 +277,9 @@ function Thinking(p: { r: Row }) {
   const live = () => p.r.id === "live-think"
   const lines = createMemo(() => (p.r.text ?? "").trim().split("\n").filter(l => l.trim()))
   return (
-    <div class="capsule thinking" classList={{ open: open(), live: live() }}>
-      <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <Show when={live()}><Wave size={18} /></Show><b>Thinking</b>
+    <div class="strip" classList={{ live: live() }}>
+      <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <span class="tag" classList={{ warm: live() }}>Thinking</span>
         <span class="peek">{open() ? "" : live() ? lines().slice(-2).join("\n") : lines()[0]}</span>
         <small>{lines().length === 1 ? "1 line" : `${lines().length} lines`}</small><Icon name="Down" size={16} class="turn" />
       </button>
@@ -301,49 +301,63 @@ function State(p: { on: boolean; bad: boolean; held?: boolean }) {
 
 const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t === (data.rows[current()!] ?? []).findLast(r => r.kind === "tool")
 
-function Run(p: { tools: Row[] }) {
-  const [open, setOpen] = createSignal(false)
-  const words = createMemo(() => (look.words === "Tool names" ? runTools : runPhrase)(p.tools))
-  const on = () => p.tools.some(running)
-  const waits = () => p.tools.some(held)
-  // The pictures that the steps read are under the capsule, as the pictures of a message.
-  const pics = () => p.tools.flatMap(t => t.images ?? [])
-  return (<>
-    <div class="capsule" classList={{ open: open() }}>
-      <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <Icon name={toolIcon(leadStep(p.tools))} size={20} class={on() && !waits() ? "swing" : ""} />
-        <Swap class="b-text" text={waits() ? "Needs you" : words()[0]} /><Show when={words()[1]}><span class="peek">{words()[1]}</span></Show>
-        <Show when={p.tools.length > 1}><small>{p.tools.length} steps</small></Show>
-        <State on={on()} bad={!on() && p.tools.every(t => t.error)} held={waits()} /><Icon name="Down" size={16} class="turn" />
-      </button>
-      <Fold open={open()}><Show when={p.tools.length > 1} fallback={<Details t={p.tools[0]} />}><div class="steps"><For each={p.tools}>{t => <Step t={t} />}</For></div></Show></Fold>
-    </div>
-    <Show when={pics().length}><div class="pics"><For each={pics()}>{src => <Picture src={src} />}</For></div></Show>
-  </>)
+/** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
+function StepLine(p: { t: Row }) {
+  const head = createMemo(() => stepHead(p.t, look.words !== "Tool names"))
+  return (
+    <span class="step-line">
+      <span class="tag" classList={{ warm: running(p.t), bad: !running(p.t) && !!p.t.error }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span>
+      <span class="subject"><span classList={{ mono: head().code }}>{head().subject}</span><Show when={head().more}><small>{head().more}</small></Show></span>
+      <Facts list={stepNews(p.t).facts} />
+    </span>
+  )
+}
+function Facts(p: { list: Fact[] }) {
+  return <Show when={p.list.length}><small class="facts"><For each={p.list}>{(f, i) => <>{i() ? (f.kind === "+" || f.kind === "-" ? " " : " · ") : ""}<span class={f.kind === "+" ? "good" : f.kind ? "bad" : ""}>{f.text}</span></>}</For></small></Show>
 }
 
-function Step(p: { t: Row }) {
+/** One step: a strip, with the lines under it that help before a click. flat: a row of an open run. */
+function Step(p: { t: Row; flat?: boolean }) {
   const [open, setOpen] = createSignal(false)
+  const peek = createMemo(() => stepNews(p.t).peek)
   return (
-    <div class="step">
-      <button type="button" class="step-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <Icon name={toolIcon(p.t)} size={18} /><span class="grow">{toolPhrase(p.t)}</span><span class="peek mono">{peek(p.t)}</span><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /><Icon name="Down" size={14} class="turn" />
-      </button>
+    <div class="strip" classList={{ flat: p.flat, bad: !running(p.t) && !!p.t.error, held: held(p.t) }}>
+      <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
+      <Show when={!open() && peek().length}><div class="peeks mono" classList={{ live: running(p.t) && peek()[0][0] === " " }}><For each={peek()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : k === "!" ? "why" : ""}>{k === "+" ? "+ " : k === "-" ? "− " : ""}{l}</div>}</For></div></Show>
       <Fold open={open()}><Details t={p.t} /></Fold>
     </div>
   )
 }
-const peek = (t: Row) => (command(t) || filePath(t) || String(t.input?.pattern ?? t.input?.query ?? t.input?.url ?? "")).split("\n")[0]
+
+/** A run of steps: how much it was and what happened. While a step works, that step is the first line. */
+function Run(p: { tools: Row[] }) {
+  const [open, setOpen] = createSignal(false)
+  const now = () => p.tools.findLast(running)
+  const facts = (): Fact[] => [...(now() ? [{ text: `${p.tools.length} steps` }] : []), ...(look.words === "Tool names" ? [{ text: runNames(p.tools) }] : runFacts(p.tools))]
+  // The pictures that the steps read are under the strip, as the pictures of a message.
+  const pics = () => p.tools.flatMap(t => t.images ?? [])
+  return (<>
+    <Show when={p.tools.length > 1} fallback={<Step t={p.tools[0]} />}>
+      <div class="strip" classList={{ held: p.tools.some(held) }}>
+        <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+          <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
+          <State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" />
+        </button>
+        <Fold open={open()}><For each={p.tools}>{t => <Step t={t} flat />}</For></Fold>
+      </div>
+    </Show>
+    <Show when={pics().length}><div class="pics"><For each={pics()}>{src => <Picture src={src} />}</For></div></Show>
+  </>)
+}
 
 /** What ran and what came back, in one block. */
 function Details(p: { t: Row }) {
-  const str = (k: string) => (typeof p.t.input?.[k] === "string" ? (p.t.input[k] as string) : "")
   const rest = () => Object.entries(p.t.input ?? {}).filter(([k]) => !["command", "description"].includes(k)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n")
   return (
     <div class="details">
       <Switch fallback={<Show when={rest()}><Code text={rest()} lang={p.t.name} /></Show>}>
         <Match when={command(p.t)}><Code text={command(p.t)} lang="bash" /></Match>
-        <Match when={isEdit(p.t) && (str("new_string") || str("content"))}><p class="path-line">{filePath(p.t)}</p><Diff before={str("old_string")} after={str("new_string") || str("content")} /></Match>
+        <Match when={isEdit(p.t) && editTexts(p.t)[1]}><p class="path-line">{filePath(p.t)}</p><Diff before={editTexts(p.t)[0]} after={editTexts(p.t)[1]} /></Match>
       </Switch>
       <Show when={p.t.result?.trim()}><pre class="result" classList={{ bad: p.t.error }} tabindex="0">{p.t.result!.trim()}</pre></Show>
     </div>
@@ -392,13 +406,18 @@ function Helper(p: { t: Row }) {
   const isClaude = () => { const h = p.t.harness ?? session()?.window ?? ""; return !h || h === "claude" || h.startsWith("claude_") }
   const stopId = () => delegateId() ?? (isClaude() ? p.t.id : undefined)
   const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "A task")
+  /** Its model, effort and run time, only what is known. */
+  const facts = () => {
+    const d = delegate(), model = d?.model ?? p.t.model
+    return [model && modelName(model), d?.effort ?? p.t.effort, ...workTime(d ? [{ ts: d.startedAt, end: d.endedAt ?? undefined }] : p.t.live ? [] : [p.t]).map(f => f.text)].filter(Boolean).join(" · ")
+  }
   const preview = () => p.t.result?.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("[mtty-delegate:") && !l.startsWith("Async agent launched"))
   return (
     <div class="card helper" classList={{ open: open() }}>
       <div class="helper-bar">
         <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
           <span class="face" classList={{ on: active() }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
-          <span class="grow"><b>{task().split("\n")[0]}</b><small>{active() ? "Subagent working" : stopped() ? "Stopped" : failed() ? "Subagent failed" : preview() || "Done"}</small></span>
+          <span class="grow"><b>{task().split("\n")[0]}</b><small>{stopped() ? "Stopped" : failed() ? delegate()?.error || preview() || "Failed" : facts() || (active() ? "Working" : preview() || "Done")}</small></span>
           <Show when={!stopped()} fallback={<span class="stop-mark dim" />}><State on={active()} bad={failed()} /></Show><Icon name="Down" size={16} class="turn" />
         </button>
         <Show when={active() && stopId()}>

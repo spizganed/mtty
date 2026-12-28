@@ -28,7 +28,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 | `green`, `error` | done and on, stop and failed | `#6FCF8A`, `#FF8A80` |
 
 - Fills make depth. A line goes only round a card, a sheet, a menu and code. A bar button has no line and no ground: a ground shows only on a touch.
-- A main button is a tint of the accent with accent text (`uiButtonSurface`), never a solid slab. Stop is the same in red.
+- A button is one flat, solid colour that says what it does (`ButtonKind`, `buttonColors`): a light grey for the main action (Open, Save, Allow), the accent for what goes to the agent (Send, New Chat), red for Stop and Delete, green for what starts and runs on (a server), grey for the rest. No tint, no rim. On a dark ground the colours are deep with white words, never bright slabs. Its ink reads on it in each theme. Two big buttons stand side by side. A small destructive button in a list is grey with red words.
 - Color is never the only sign: a mark or a word goes with it.
 - A sheet is solid over a dark scrim. Blur is only for the message box and small floating parts.
 
@@ -44,7 +44,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): on top the search as a button, which unfolds over the name, and New Chat (a pen on a sheet, no word); then the pinned and open chats as slim cards, a short line (`ChatsDivider`), and the earlier ones in one box (`boxRow`) with one "Show all". No headers. A hold on a chat gives Pin, New Chat Here and what else it can do; what a tap does already is not in it. The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings (a gear), and More at the end. Each has its name under its icon, up to six buttons; with more, the icons stand alone. Usage is not an icon but its live ring: the first limit of the last chat, with the number. Usage opens the usage of all accounts (`UsageAllPage`), Terminal the open terminal. There is no Chats page.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
-- The bottom bar (`UiBottomBar`) is off by default (Settings, Look). It has the first four pinned tools of the side menu and Settings, no chats and no New Chat. A tap on the lit one goes back. It stays in place and the keyboard covers it: the message box stands on the higher of the two. Pages inside Settings and Servers, sheets and full screens hide it (`CoversBottomBar`), and the first pages leave room for it.
+- The bottom bar (`UiBottomBar`) is off by default (Settings, Look). It has the first four pinned tools of the side menu and Settings, no chats and no New Chat. What it shows is not in the foot of the menu: the other tools are there. A terminal has no bar, so its menu has them all. A tap on the lit one goes back. It stays in place and the keyboard covers it: the message box stands on the higher of the two. Pages inside Settings and Servers, sheets and full screens hide it (`CoversBottomBar`), and the first pages leave room for it.
 - The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. The dock is under More (`SideDock`).
 - The top of a chat (`UiSessionTop`): menu, title with the project icon and folder (no agent mark), then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
@@ -54,8 +54,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A program that plays sound asks with a bar (`SoundBar`), muted. Only the program of the agent itself plays at once.
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, subagents, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The usage sheet has the limits only. Usage Stats is a page behind a row of it (`UsageStatsPage`): the price at API rates, the days by agent, some facts, the hours, and where it went.
-- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
-- The icon of a tool call moves while the call runs. The terminal icon of a plain command stays still: the hammer at the end moves already.
+- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the pill is a ring with one part for each level of that model (`EffortRing`), a word, or nothing. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
 - What runs now shows as a pill under the title bar at the start (`TopPill`): long commands (`RunningPill`). The subagents, and an app test on a hidden screen (a phone, `ScreenButton`), are in one small capsule under More and in line with it (`SideDock`), of the glass of the message box, each with a dot for its status, or a number for more than one. A tap shows that screen live and full size. It is only to watch: it never opens by itself, no touch reaches it, and closed it draws nothing.
 - What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the subagents button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
@@ -83,13 +82,19 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A reply is plain text at full width, or a bubble (Replies). Your message is always a bubble.
 - Under each message: Copy and a menu (`MessageActions`). Select Text opens a sheet with the plain text. The reaction of the agent leads the line under your message.
 - A table fills the width. One that does not fit scrolls sideways at full column width, its first column stays, the cut edge fades (`TableBlock`).
-- An open step is one block (what ran, what came back) and one line of facts (`ToolDetails`). An open run is one card with plain rows.
-- The animated tool marks (hammer, hourglass, check, X) and the thinking marks are part of the brand. They stay.
-- Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
+- A step is a strip over the full width of the chat (`StepStrip`, `UiToolStep`): the `group` ground, `Corners.medium`, no line. First its kind in a small quiet tag (`StepTag`: "Read", "Edited", "Ran", "Searched"; the tool name with Step names, Tool names), then what it worked on, which gets all the room that is left, then the facts (changed lines, hits, exit code, time), and the state mark last.
+- Color on a step is only its state: the tag is in the accent while it runs or needs you, in red when it failed. A hairline goes only round a step that failed or needs you.
+- A file shows its name first, then its last two folders in quiet ink. A command shows its start with no leading `cd`; a script of more lines shows its description. Only commands, patterns, output and changed lines are monospace.
+- Under a closed step is what helps with no tap (`stepNews`): one line that went and one that came of an edit, the last 2 lines of the output of a command, the line that says why a step failed (it wraps to 2 lines). A command that still writes keeps the room of 2 lines. A fact that the agent did not send is left out, never guessed.
+- A step stands 4 dp under the step before it, any other row 8 dp (`closeRows`).
+- An open step has under its strip, in the same card, one block (what ran, what came back) and one line of facts (`ToolDetails`).
+- A folded run (`UiToolRun`) is one strip of two lines: "8 steps · 6 s", then what happened ("3 read · Timer.kt +12 −3 · 42 tests passed", `runFacts`). While a step works, that step is the first line. Open, it is one card with plain rows.
+- The animated tool marks (hourglass, check, X) and the wave (`WorkingMark`) are part of the brand, with no choice of another one. They stay.
+- Thinking is a full block, or one strip like a step with Collapse thinking (`UiThinkingStep`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
-- A step, a run of steps and the plan start with their words, with no icon before them, so they line up with the thinking row. The one mark is the state at the end (`ToolState`): the hammer works, the hourglass waits, then the check or the X.
-- The hourglass is for a step that only waits (`waits`: a sleep, `wait`, a loop that sleeps, a monitor, a wait for a task or a subagent) and for the Waiting line under the chat (`HourglassMark`). Its sand runs, then it turns over. With Motion Off it stands still.
-- The images that a step or a run read are under its capsule, as the images of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
+- A step, a run of steps and the plan start with their words, with no icon before them. The one mark is the state at the end (`ToolState`): the hourglass while it runs, then the check or the X.
+- A step that only waits (`waits`: a sleep, `wait`, a loop that sleeps, a monitor, a wait for a task or a subagent) says so in its words. The hourglass (`HourglassMark`) runs its sand down, then turns over by 180 degrees; the Waiting line under the chat has it too. With Motion Off it stands still.
+- The images that a step or a run read are under its strip, as the images of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
 - The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any image. One tap hides them, one tap brings them back.
 - A step that starts, stops or restarts a server or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
@@ -98,14 +103,14 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The row that shows the rest of a list is as quiet as the chats over it: a small arrow and words, no box.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one line of the box (`PastChatRow`): its agent mark has its own colour, and the time of a chat of today is in the accent. They never look alike.
 - There is one list of chats, and a tap on any of them opens it. "Close Chat" ends its agent, and the chat stays in the list. Say "close" and "open", never "sleep", "wake", "history" or "resume": the process does not wait in memory.
-- A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
+- A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now. The bubble that is unfolded has a thick solid ring in the accent (`Notify.unfolded`).
 - An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves subagents at work, or a queued message next, is not done.
 - A step that an approval holds back says "Needs you", never "Running".
 
 ## Subagents
 - The word on screen is "subagent", for a native subagent and for another agent (`mtty-delegate`).
-- Work handed over looks as any step (`HandOverCard`): the same pill, with the mark of the subagent, the task, the model, and the hammer, check or X of a step at its end. It stays outside a run of steps. A tap opens the work.
-- A subagent that ends or waits is the same pill (`HelperCard`, from `HelperEndCard`) with the run time. With its work gone, a tap does nothing.
+- Work handed over looks as any step (`HandOverCard`): the same strip, with the mark of the subagent, the task, under it the model, effort and time, and the hourglass, check or X of a step at its end. It stays outside a run of steps. A tap opens the work.
+- A subagent that ends or waits is the same strip (`HelperCard`, from `HelperEndCard`). With its work gone, a tap does nothing.
 - A mark says the agent; no line writes its name beside it. TalkBack reads the name. A row and the page show the mark, the model and the effort, and only what is known.
 - The page of a subagent has the edges, the button to the newest message and the insets of the chat (`ChatEdges`, `ScrollToNewest`), and a Back button, no side menu. Its messages have Copy and Select Text, no Quote. A subagent whose run is gone has a card that does not open.
 - `@` in the message box lists the installed agents that can run as subagents.

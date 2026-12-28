@@ -130,8 +130,8 @@ internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.C
 }
 
 /** One subagent used in this chat, either working or finished. */
-/** [gone]: a delegate whose run mttyd no longer has, so there is no page to open. */
-data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false, val stopped: Boolean = false, val gone: Boolean = false)
+/** [gone]: a delegate whose run mttyd no longer has, so there is no page to open. [took]: its run time in ms, once it ended and when it is known. */
+data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false, val stopped: Boolean = false, val gone: Boolean = false, val took: Long? = null)
 
 /**
  * All subagents used in this chat (native subagent tool calls plus cross-harness delegates), working first and newest first
@@ -162,7 +162,9 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
         val t = if (d == null) t0.copy(harness = t0.harness ?: own) else t0.copy(delegateId = d.id, model = d.model ?: t0.model, effort = d.effort ?: t0.effort)
         val working = if (d != null) !d.done else subagentWorking(t, ended)
         val error = if (d != null) d.done && d.error != null else (!working && t.error)
-        entries += SubagentEntry(t, working, error, stopped = if (d != null) d.error == STOPPED_BY_USER else !working && t.id in stopped, gone = d == null && t.delegateId != null && !working)
+        entries += SubagentEntry(t, working, error, stopped = if (d != null) d.error == STOPPED_BY_USER else !working && t.id in stopped, gone = d == null && t.delegateId != null && !working,
+            // The answer to the call of a background subagent only says that it started.
+            took = if (d != null) d.endedAt?.minus(d.startedAt) else if (t.running || t.ts == null) null else t.end?.minus(t.ts))
     }
     for (d in delegates) {
         if (d.id in seen) continue
@@ -194,34 +196,49 @@ private const val STOPPED_BY_USER = "Stopped by user"
 
 internal fun helperStatus(e: SubagentEntry) = if (e.stopped) ChatStatus.Idle else if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
 
+/** The facts of a subagent, only what is known: "Sonnet 5.5 · medium · 18 s". */
+internal fun helperLine(t: ChatItem.Tool?, took: String?) = listOfNotNull(t?.let { subagentModelLine(it.model, it.effort) }?.ifEmpty { null }, took).joinToString(" · ")
+
 /**
- * Work that the agent handed to a subagent, in the look of any other step: the mark of the subagent, the task, its model, and the state mark
- * of a step. A tap opens its work as a chat ([SubagentScreen]).
+ * Work that the agent handed to a subagent, in the look of any other step: the mark of the subagent, the task, its model, effort and time, and the state
+ * mark of a step. A tap opens its work as a chat ([SubagentScreen]).
  */
 @Composable
 internal fun HandOverCard(item: ChatItem.Tool) {
     val entry = LocalHelpers.current.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
     val t = entry.tool
     val openHelper = LocalOpenHelper.current
-    HelperCard(t.harness, subagentTitle(t), helperStatus(entry), subagentModelLine(t.model, t.effort), if (entry.gone) null else ({ openHelper(t) }))
+    val line = helperLine(t, entry.took?.takeIf { it >= 1000 }?.let { runTime(it / 1000) })
+    HelperCard(t.harness, subagentTitle(t), helperStatus(entry), line, if (entry.gone) null else ({ openHelper(t) }), clock = t.takeIf { entry.working && it.ts != null })
 }
 
-/** The pill of a subagent, at its start ([HandOverCard]) and at its end ([HelperEndCard]). [line]: one fact. [onOpen] null: there is nothing to open. */
+/**
+ * The strip of a subagent, at its start ([HandOverCard]) and at its end ([HelperEndCard]): its mark, the task, and under it [line]
+ * (model, effort, time). [clock]: the call that runs now. [onOpen] null: there is nothing to open.
+ */
 @Composable
-internal fun HelperCard(harness: String?, title: String, status: ChatStatus, line: String, onOpen: (() -> Unit)?) {
+internal fun HelperCard(harness: String?, title: String, status: ChatStatus, line: String, onOpen: (() -> Unit)?, clock: ChatItem.Tool? = null) {
     val p = uiPaletteOf()
     val who = harness?.let(::harnessLabel) ?: "Subagent"
-    Row(
-        Modifier.then(if (onOpen != null) Modifier.pressScale(UiMotion.PRESS_CARD) else Modifier).clip(Corners.pill).background(p.label.copy(alpha = 0.08f))
-            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open $who", onClick = onOpen) else Modifier.semantics(mergeDescendants = true) {})
-            .heightIn(min = UiTokens.capsuleMin).padding(horizontal = UiTokens.margin, vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    StepStrip(
+        p, if (onOpen != null) Modifier.pressScale(UiMotion.PRESS_CARD) else Modifier,
+        line = when (status) { ChatStatus.NeedsYou -> p.accent; ChatStatus.Failed -> MaterialTheme.colorScheme.error; else -> null },
     ) {
-        SubagentMark(harness, p.label, UiTokens.toolIcon)
-        Text(title.ifBlank { "Subagent" }, Modifier.weight(1f, fill = false), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (line.isNotEmpty()) Text(line, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        StepMark(status == ChatStatus.Working, status == ChatStatus.Failed, p, held = status == ChatStatus.NeedsYou, stopped = status == ChatStatus.Idle)
-        if (onOpen != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.toolIcon), tint = p.secondary)
+        Row(
+            (if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open $who", onClick = onOpen) else Modifier.semantics(mergeDescendants = true) {}).stepHead(),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            SubagentMark(harness, p.label)
+            Column(Modifier.weight(1f)) {
+                Text(title.ifBlank { "Subagent" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (line.isNotEmpty() || clock != null) Row {
+                    if (line.isNotEmpty()) Text(if (clock != null) "$line · " else line, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = if (status == ChatStatus.Failed) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    clock?.let { UiTaskClock(it, p) }
+                }
+            }
+            StepMark(status == ChatStatus.Working, status == ChatStatus.Failed, p, held = status == ChatStatus.NeedsYou, stopped = status == ChatStatus.Idle)
+            if (onOpen != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.toolIcon), tint = p.secondary)
+        }
     }
 }
 
@@ -315,6 +332,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val subCollapseThinking = rememberPref(subPrefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
         val runs = remember(all, AppTheme.toolSteps, subCollapseThinking) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact, subCollapseThinking) }
         val rows = remember(all, runs) { withoutRunMembers(all, runs) }
+        val closeSteps = remember(rows, subCollapseThinking) { closeRows(rows, subCollapseThinking) }
         val list = rememberLazyListState()
         // New rows pull the list down only for a reader who is at its end.
         var follow by remember { mutableStateOf(true) }
@@ -354,7 +372,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,
                 contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = UiTokens.margin + foot),
-                verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 item(key = "numbers") { UiReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = UiTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
                 when {
@@ -362,13 +380,13 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     !steps.found -> item(key = "none") { Box(uiItem()) { UiNote("No steps yet.") } }
                     rows.isEmpty() -> item(key = "empty") { Box(uiItem()) { UiNote("No steps yet.") } }
                     else -> items(rows, key = { it.key }) { item ->
-                        Box(uiItem()) {
+                        Box(uiItem().rowGap(item.key in closeSteps)) {
                             ChatTextScale { runs[item.key]?.let { UiToolRun(it, p) } ?: UiChatItem(item, p, mttyd) }
                         }
                     }
                 }
                 if (steps != null && steps.found && !steps.done) item(key = "working") {
-                    Row(uiItem().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(uiItem().rowGap().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WorkingMark(18.dp)
                         Text("Working…", style = UiTokens.footnote, color = p.secondary)
                     }
@@ -434,10 +452,10 @@ private fun HelperBox(onSend: (String) -> Unit) {
         }
         val ready = text.isNotBlank()
         Box(
-            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
+            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Agent, ready)
                 .clickable(enabled = ready, role = Role.Button) { onSend(text.trim()); text = ""; sent++ }.semantics { contentDescription = "Send" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = if (ready) p.accentText else p.secondary) }
+        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = buttonColors(ButtonKind.Agent, ready).second) }
     }
 }
 

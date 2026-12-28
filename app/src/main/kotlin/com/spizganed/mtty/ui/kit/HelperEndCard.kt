@@ -43,7 +43,7 @@ internal fun HelperEndCard(item: ChatItem.Notice, other: @Composable () -> Unit)
     val end = helperEnd(item, LocalHelpers.current) ?: return other()
     val openHelper = LocalOpenHelper.current
     HelperCard(
-        end.harness, end.title.ifBlank { end.harness?.let(::harnessLabel).orEmpty() }, end.status, end.why ?: end.took.orEmpty(),
+        end.harness, end.title.ifBlank { end.harness?.let(::harnessLabel).orEmpty() }, end.status, end.why ?: helperLine(end.open, end.took),
         end.open?.let { t -> { openHelper(t) } },
     )
 }

@@ -1457,7 +1457,7 @@ func codexItems(e map[string]any) []Msg {
 				break
 			}
 		}
-		item := Msg{"tool": p["call_id"], "error": reCodexFailed.MatchString(text), "text": cutText(text), "images": []string{}}
+		item := Msg{"tool": p["call_id"], "error": reCodexFailed.MatchString(text), "text": cutResult(text), "images": []string{}}
 		markDelegateRun(item, text)
 		return one(call+".out", "result", item)
 	}

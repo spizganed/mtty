@@ -114,7 +114,7 @@ func (r *agyReader) feed(line []byte) []Msg {
 				images = append(images, u.Path)
 			}
 		}
-		res := Msg{"kind": "result", "tool": call, "error": failed, "text": cutText(cmp.Or(strings.TrimSpace(text), jstr(e["error"]))), "images": images}
+		res := Msg{"kind": "result", "tool": call, "error": failed, "text": cutResult(cmp.Or(strings.TrimSpace(text), jstr(e["error"]))), "images": images}
 		markDelegateRun(res, text)
 		if role, ok := r.roles[call]; ok {
 			delete(r.roles, call)

@@ -45,7 +45,7 @@ const type = name => {
   return `${s}px/${l}px`
 }
 const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "bar-icon": dp("barIcon"),
-  "composer-button": dp("composerButton"), "capsule-min": dp("capsuleMin"), "card-gap": dp("cardGap"), "pill-icon": dp("pillIcon"), "tool-icon": dp("toolIcon"), "tool-glyph": dp("toolGlyph"),
+  "composer-button": dp("composerButton"), "capsule-min": dp("capsuleMin"), "card-gap": dp("cardGap"), "pill-icon": dp("pillIcon"), "tool-icon": dp("toolIcon"),
   "r-small": shape("small"), "r-medium": shape("medium"), "r-large": shape("large"), "r-group": dp("groupRadius"), "r-sheet": dp("sheetRadius"), "r-composer": dp("composerRadius") }
 
 /** A spring of Compose (mass 1) as a CSS linear() curve and its length. */
