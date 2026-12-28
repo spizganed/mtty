@@ -6,29 +6,24 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, Servers, or the Servers shortcut of the menu drawer (title "Servers"). The entries are in three groups, and a group shows only when it has rows. Each row has its mark (the tunnel, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name and a switch.
+Settings, Servers, or the Servers tool of the side menu (title "Servers"). Code: `ServicesScreen.kt`. One list: failed first, then running, then stopped. A card has the badge of its kind (website, script, database, game, other), the name, the state in a word and color with the port, the reason of a failure, and round buttons: Open (a running server with a port), and Start or Stop. The footer has the RAM use. Add is at the top.
 
-- **Failed**: a failed service or an entry with an error. The reason shows in red, 2 lines.
-- **Running**: the header has the count, the footer the RAM use. One line says the port and the uptime ("Port 8080 · up 3 h 5 min"), "Starting", or why it starts again. A service with a port has an Open button before the switch.
-- **Off**: the name and the switch.
+Tailscale is on Settings, Tunnels (`TunnelsPage`), Hermes gateway on Settings, Hermes gateway (`HermesPage`).
 
-Tailscale is managed on Settings, Tunnels (`TunnelsPage` in `ServicesScreen.kt`).
+A tap opens the page of the server (`ServiceDetail`):
+- the head: badge, name, state and uptime (`Services.since`), round buttons Open, Start or Stop, Restart; **Fix with Agent** after a failure;
+- Address (with a port): This phone, Wi-Fi (a command that listens on all networks) and Tailscale, each with Copy;
+- Log: the last lines; a tap opens the whole log;
+- Settings: who started it, Command, Folder, "Start with app", "Restart if it crashes", Edit Server, and **Remove Server**.
 
-A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
-- the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;
-- a log button that shows only after a failure;
-- the settings: address, command (tap to edit), folder, "Start with app", "Auto-restart", and **Remove Server**.
-
-**Add** offers three presets: `Web Server`, `Script`, and `Custom`. Tailscale is on Settings, Tunnels, and Hermes gateway is on Settings, Hermes gateway.
-
-The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line that is not `NAME=value` with a plain name (letters, digits, `_`).
+**Add** offers **Website From a Folder** and **Command or Script**. A website form asks for the folder, port, name and "Reach from other devices"; "Edit as Command" turns it into a command. A command form asks for the command, folder, port (optional) and name. Advanced has "Start with app", "Restart if it crashes" and the environment (one `NAME=value` per line). An "i" explains each setting. Save says why it cannot save: no command, a website in the home folder or `/`, a port outside 1024 to 65535, a port that another service uses, or an environment line that is not `NAME=value` with a plain name (letters, digits, `_`).
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 Services have no notification of their own while they run: "mtty is running" is the only one. A service that fails posts an alert. A wake lock keeps the CPU on while a service runs or an agent works.
 
 ## In a chat
 
 - A step of an agent that starts, stops or restarts a service is a row of its own ("Restarted report"; `serviceStep` in `ToolWords.kt`). The newest such step of each service has buttons under it: Open, Log, and Stop or Start (`ServiceStepActions`).
-- **Servers** in the menu of a chat lists the ports that the chat names and the services with a port, running first. A tap opens a running server in the browser and starts a stopped service. **More** has Copy Address, and Restart and Stop or Start for a service. A server that is no service has **Keep It Running**: it sends the agent the request to make a service of it (`keepRequest`). **Stop All** shows when 2 or more services run.
+- **Servers** in the title menu of a chat lists the ports that the chat names and the services with a port, running first. A tap opens a running server in the browser and starts a stopped service. **More** has Copy Address, and Restart and Stop or Start for a service. A server that is no service has **Keep It Running**: it sends the agent the request to make a service of it (`keepRequest`). **Stop All** shows when 2 or more services run.
 - `mtty-svc` sends `$MTTY_SESSION`: the page of the service names the chat that started it (`Services.startedBy`, in memory only).
 - A service that failed for good posts an alert. "Fix with Agent" (also on its page) opens Home with the request in the message box (`fixRequest`); the user sends it.
 
@@ -81,7 +76,7 @@ Programs in the terminal and your agents play sound on this phone. The sound is 
 
 ## Logs
 
-Each service writes to `~/.config/mtty/logs/<id>.log`. Past 512 KB the app moves it to `<id>.log.1` and starts a new one. The Logs page (Settings, Check & logs, Logs) keeps 400 entries per file (`PER_FILE = 400`). `ServiceDetail` shows the log button only after a failure. A program that writes nothing has an empty log.
+Each service writes to `~/.config/mtty/logs/<id>.log`. Past 512 KB the app moves it to `<id>.log.1` and starts a new one. The Logs page (Settings, Check & logs, Logs) keeps 400 entries per file (`PER_FILE = 400`). `ServiceDetail` shows the last lines of the log. A program that writes nothing has an empty log.
 
 ## Limits
 

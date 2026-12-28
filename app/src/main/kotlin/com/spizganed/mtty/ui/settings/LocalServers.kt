@@ -10,32 +10,19 @@ import com.spizganed.mtty.platform.*
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,12 +35,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -194,43 +177,43 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     }
 }
 
-/**
- * Every local server of the chat, running first: one row each. A tap opens a running server and starts a stopped one.
- * The More menu has the other actions.
- */
+/** Every local server of the chat, running first: a card each with round, named buttons. */
 @Composable
 fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
-    val p = uiPaletteOf()
     val context = LocalContext.current
     val services = (context.applicationContext as App).services
+    val entries by services.list.collectAsState()
+    val states by services.states.collectAsState()
     val stoppable = servers.filter { it.running && it.serviceId != null }
+    var keeping by remember { mutableStateOf<LocalServerEntry?>(null) }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
     UiAlert(
         onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                 servers.sortedByDescending { it.running }.forEach { s ->
-                    // The key keeps an open menu with its server when the order changes.
+                    // The key keeps a card with its server when the order changes.
                     key(s.port) {
                         val id = s.serviceId
-                        UiRow(
-                            s.label, detail = if (s.running) "127.0.0.1:${s.port}" else "Stopped", copy = false,
-                            leading = { Box(Modifier.size(10.dp).background(if (s.running) p.green else p.secondary, CircleShape)) },
-                            trailing = {
-                                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (s.running) UiIconButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", { openLink(context, s.url) })
-                                    if (id != null) {
-                                        UiIconButton(
-                                            if (s.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                            if (s.running) "Stop ${s.label}" else "Start ${s.label}",
-                                            { if (s.running) services.stop(id) else services.start(id) },
-                                        )
-                                    } else {
-                                        UiIconButton(Icons.Rounded.PushPin, "Keep ${s.label} running", { onKeep(s); onClose() })
-                                    }
+                        val entry = entries.firstOrNull { it.id == id }
+                        // The port answers: it runs. A service that runs with a silent port still starts.
+                        val state = if (s.running) SvcState.Running else when (val x = states[id] ?: SvcState.Stopped) { SvcState.Running -> SvcState.Starting; else -> x }
+                        val on = state == SvcState.Running || state == SvcState.Starting
+                        Column(Modifier.fillMaxWidth().glass(Corners.row)) {
+                            ServerRow(s.label, entry?.let(::svcKind) ?: SvcKind.Web, state, "Port ${s.port}", null)
+                            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                if (s.running) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", ButtonKind.Main, caption = "Open") { openLink(context, s.url) }
+                                if (id != null) {
+                                    if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger, caption = "Stop") { services.stop(id) }
+                                    else CircleButton(Icons.Rounded.PlayArrow, "Start ${s.label}", ButtonKind.Go, caption = "Start") { services.start(id) }
+                                    if (on) CircleButton(Icons.Rounded.RestartAlt, "Restart ${s.label}", caption = "Restart") { services.restart(id) }
                                 }
-                            },
-                        ) { if (s.running) openLink(context, s.url) else if (id != null) services.start(id) }
+                                CircleButton(Icons.Rounded.ContentCopy, "Copy the address of ${s.label}", caption = "Copy") {
+                                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", s.url))
+                                }
+                                if (id == null) CircleButton(Icons.Rounded.PushPin, "Keep ${s.label} running", caption = "Keep") { keeping = s }
+                            }
+                        }
                     }
                 }
             }
@@ -240,6 +223,12 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
             { UiAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
         } else null, wide = true,
     )
+    keeping?.let { s ->
+        AskDialog(
+            "Keep It Running", "The agent of this chat makes port ${s.port} a server of mtty, so you can start and stop it here.",
+            "Send to Chat", { onKeep(s); onClose() },
+        ) { keeping = null }
+    }
 }
 
 /** The message that asks the agent of the chat to make a service of the server on [port]. */

@@ -38,6 +38,47 @@ data class SvcEntry(
 
 enum class SvcState { Stopped, Starting, Running, Failed }
 
+/** What a server runs, for its badge. A guess from its words and port: it changes nothing. */
+internal enum class SvcKind { Web, Script, Database, Game, Other }
+
+private val DATABASE_WORDS = Regex("""\b(postgres(ql)?|mysqld?|mariadb|redis(-server)?|mongod(b)?|influxd|memcached|sqlite)\b""")
+private val GAME_WORDS = Regex("""\b(minecraft|terraria|valheim|factorio|spigot|bedrock_server|game)\b""")
+private val WEB_WORDS = Regex("""\b(http\.server|http-server|nginx|apache2?|httpd|caddy|vite|next|flask|uvicorn|gunicorn|serve|web|site|website|php|hugo|jekyll)\b""")
+
+internal fun svcKind(s: SvcEntry): SvcKind {
+    val words = "${s.id} ${s.label} ${s.command}".lowercase()
+    return when {
+        DATABASE_WORDS.containsMatchIn(words) -> SvcKind.Database
+        GAME_WORDS.containsMatchIn(words) -> SvcKind.Game
+        WEB_WORDS.containsMatchIn(words) -> SvcKind.Web
+        s.port == null -> SvcKind.Script
+        else -> SvcKind.Other
+    }
+}
+
+private val SITE = Regex("""python3 -m http\.server (\d+)( --bind (127\.0\.0\.1|0\.0\.0\.0))?""")
+
+/** The command of a website from a folder. [reach]: other devices on the network can open it. */
+internal fun siteCommand(port: Int, reach: Boolean) = "python3 -m http.server $port --bind ${if (reach) "0.0.0.0" else "127.0.0.1"}"
+
+/** Null when [command] is not the website command for [port]; else whether other devices reach it (no --bind: they do). */
+internal fun siteReach(command: String, port: Int?): Boolean? {
+    val m = SITE.matchEntire(command.trim()) ?: return null
+    return if (m.groupValues[1].toIntOrNull() != port) null else m.groupValues[3] != "127.0.0.1"
+}
+
+/** The name a new server gets when the user types none: its folder, else its program. */
+internal fun defaultServerName(cwd: String, command: String): String =
+    cwd.trimEnd('/').takeIf { it !in setOf("", "/root", "/sdcard") }?.substringAfterLast('/')
+        ?: command.trim().substringBefore(' ').substringAfterLast('/').ifEmpty { "My server" }
+
+private fun portFree(port: Int) = runCatching {
+    java.net.ServerSocket().use { it.reuseAddress = true; it.bind(java.net.InetSocketAddress("127.0.0.1", port)) }
+}.isSuccess
+
+/** The port a new web server gets: no entry of the file has it and nothing listens on it. */
+internal fun freePort(used: Set<Int>, isFree: (Int) -> Boolean = ::portFree): Int = (8000..65535).firstOrNull { it !in used && isFree(it) } ?: 8000
+
 /**
  * Reads and edits `~/.config/mtty/services.toml`. A change touches only its own lines: comments and keys that
  * the app does not know stay as they are. Agents edit the same file.

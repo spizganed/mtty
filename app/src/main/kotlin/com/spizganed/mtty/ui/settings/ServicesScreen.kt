@@ -9,10 +9,18 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,8 +83,8 @@ internal fun rememberServiceLog(services: Services, id: String): List<String> {
 }
 
 /**
- * Servers: the programs that the user runs, from services.toml, each with its state and its switch. A tap opens the page of one:
- * its state, uptime, address and settings. The file is the truth: the app starts and stops what it names, and a change there
+ * Servers: the programs that the user runs, from services.toml, each with its state and Start or Stop. A tap opens the page of one:
+ * its state, uptime, addresses, log and settings. The file is the truth: the app starts and stops what it names, and a change there
  * shows here at once. Tailscale ([TunnelsPage]) and the Hermes gateway ([HermesPage]) have pages of their own.
  */
 @Composable
@@ -132,74 +139,52 @@ internal fun ServicesScreen(
                 onEdit = { editingNew = false; editing = s }, onRemoved = { detailOf = null }, onBack = { detailOf = null },
             )
         }
-        else -> ServiceList(services, list, states, reasons, ups, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
+        else -> ServiceList(services, list, states, reasons, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
     }
     }
 
-    if (adding) PresetPicker(onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false })
+    if (adding) PresetPicker(all.mapNotNull { it.port }.toSet(), onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false })
 }
 
 /** What a page of the services screen shows: its depth (list 0, a service 1, its form 2), its id and its entry. */
 private data class SvcPage(val depth: Int, val id: String, val entry: SvcEntry?)
 
-/** The list of services in groups by state, or a note and an Add button while it is empty. */
+/** The servers, each a card with its state and its one main action; failed first, stopped last. */
 @Composable
 private fun ServiceList(
-    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, ups: Map<String, String>,
+    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>,
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     ScreenFrame("Servers", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = UiIcons.Servers, menu = onMenu) {
-        fun stateOf(s: SvcEntry) = states[s.id] ?: SvcState.Stopped
-        fun isOn(s: SvcEntry) = stateOf(s).let { it == SvcState.Running || it == SvcState.Starting }
-        val broken = list.filter { it.error != null || stateOf(it) == SvcState.Failed }
-        val running = (list - broken.toSet()).filter { isOn(it) }
-        val off = list - broken.toSet() - running.toSet()
+        fun stateOf(s: SvcEntry) = if (s.error != null) SvcState.Failed else states[s.id] ?: SvcState.Stopped
+        val sorted = list.sortedBy { when (stateOf(it)) { SvcState.Failed -> 0; SvcState.Running, SvcState.Starting -> 1; SvcState.Stopped -> 2 } }
         // The RAM counts every process that runs, also one with an entry error.
-        val live = list.count { isOn(it) }
+        val live = list.count { states[it.id] == SvcState.Running || states[it.id] == SvcState.Starting }
         var memory by remember { mutableStateOf(0L) }
         PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes(list.map { it.id }.toSet()) } }
-        // One row of any group. The key keeps the state of a switch with its service when rows move.
-        fun UiGroupScope.service(sv: SvcEntry, detail: String?, red: Boolean = false, lines: Int = 1, open: Boolean = false) = row {
-            key(sv.id) {
-                UiRow(
-                    sv.label, detail, copy = false, detailLines = lines,
-                    detailColor = if (red) MaterialTheme.colorScheme.error else null,
-                    leading = { ServiceMark(sv, stateOf(sv)) },
-                    trailing = {
-                        if (open && sv.port != null) UiIconButton(Icons.Rounded.OpenInBrowser, "Open ${sv.label}", { openLink(context, "http://127.0.0.1:${sv.port}/") })
-                        Box(Modifier.semantics { contentDescription = sv.label }) { UiSwitch(isOn(sv), enabled = sv.error == null) { if (it) services.start(sv.id) else services.stop(sv.id) } }
-                    },
-                ) { onOpen(sv.id) }
-            }
-        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 UiNote("No servers yet.")
                 UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
-            } else Column {
-                if (broken.isNotEmpty()) UiGroup(header = "Failed") {
-                    broken.forEach { sv -> service(sv, sv.error ?: reasons[sv.id] ?: "Stopped with an error.", red = true, lines = 2) }
-                }
-                if (running.isNotEmpty()) UiGroup(
-                    header = "Running · ${running.size}",
-                    footer = if (memory > 0) "${bytesText(memory)} RAM" else null,
-                ) {
-                    running.forEach { sv ->
-                        // A reason here says why it starts again.
-                        val reason = reasons[sv.id]
-                        val facts = if (stateOf(sv) == SvcState.Starting) "Starting" else listOfNotNull(
-                            sv.port?.let { "Port $it" }, ups[sv.id]?.let { "up $it" },
-                        ).joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Running" }
-                        service(sv, reason ?: facts, lines = if (reason != null) 2 else 1, open = true)
-                    }
-                }
-                if (off.isNotEmpty()) UiGroup(header = "Off") {
-                    off.forEach { sv ->
-                        val reason = reasons[sv.id]
-                        service(sv, reason, lines = 2)
+            } else UiGroup(separate = true, footer = if (memory > 0) "${bytesText(memory)} RAM" else null) {
+                sorted.forEach { sv ->
+                    row {
+                        // The key keeps a card's buttons with its server when the cards change places.
+                        key(sv.id) {
+                            val state = stateOf(sv)
+                            val on = state == SvcState.Running || state == SvcState.Starting
+                            ServerRow(
+                                sv.label, svcKind(sv), state, sv.port?.let { "Port $it" },
+                                sv.error ?: reasons[sv.id], onClick = { onOpen(sv.id) },
+                            ) {
+                                if (sv.port != null && state == SvcState.Running) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${sv.label}", ButtonKind.Main) { openLink(context, "http://127.0.0.1:${sv.port}/") }
+                                if (on) CircleButton(Icons.Rounded.Stop, "Stop ${sv.label}", ButtonKind.Danger) { services.stop(sv.id) }
+                                else CircleButton(Icons.Rounded.PlayArrow, "Start ${sv.label}", ButtonKind.Go, enabled = sv.error == null) { services.start(sv.id) }
+                            }
+                        }
                     }
                 }
             }
@@ -208,16 +193,73 @@ private fun ServiceList(
     }
 }
 
-/** The mark of a service on its row: its kind (a server with a port, a script) and a dot with its state. */
+/** A server as a card or a head of a card: the badge of its kind, its name, its state in words and colour, then [actions]. */
 @Composable
-private fun ServiceMark(s: SvcEntry, state: SvcState) {
+internal fun ServerRow(
+    name: String, kind: SvcKind, state: SvcState, facts: String?, reason: String?, onClick: (() -> Unit)? = null,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
     val p = uiPaletteOf()
-    val icon = if (s.port != null) UiIcons.Servers else UiIcons.Terminal
-    Box(Modifier.size(28.dp)) {
-        androidx.compose.material3.Icon(icon, null, Modifier.size(24.dp).align(Alignment.Center), tint = p.secondary)
-        // Green runs, the accent starts, red failed, no dot is stopped (color is not the only sign: the detail line says it).
-        val dot = when (state) { SvcState.Running -> p.green; SvcState.Starting -> p.accent; SvcState.Failed -> MaterialTheme.colorScheme.error; SvcState.Stopped -> null }
-        dot?.let { Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(CircleShape).background(p.content).padding(1.5.dp).clip(CircleShape).background(it)) }
+    Row(
+        Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(UiTokens.gap),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        ServerBadge(kind)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = UiTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StateLine(state, facts)
+            reason?.let { Text(it, style = UiTokens.footnote, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        actions()
+    }
+}
+
+/** A dot and the word of the state in its colour, then [facts] in grey. */
+@Composable
+private fun StateLine(state: SvcState, facts: String?) {
+    val color = stateColor(state)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Box(Modifier.size(Space.sm).clip(CircleShape).background(color))
+        Text(stateText(state), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+        facts?.let { Text("· $it", style = UiTokens.footnote, color = uiPaletteOf().secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+@Composable
+private fun stateColor(state: SvcState) = when (state) {
+    SvcState.Running -> uiPaletteOf().green
+    SvcState.Starting -> uiPaletteOf().accent
+    SvcState.Failed -> MaterialTheme.colorScheme.error
+    SvcState.Stopped -> uiPaletteOf().secondary
+}
+
+@Composable
+internal fun ServerBadge(kind: SvcKind, size: Dp = 40.dp) {
+    val p = uiPaletteOf()
+    val icon = when (kind) {
+        SvcKind.Web -> Icons.Rounded.Public
+        SvcKind.Script -> UiIcons.Terminal
+        SvcKind.Database -> Icons.Rounded.Storage
+        SvcKind.Game -> Icons.Rounded.SportsEsports
+        SvcKind.Other -> UiIcons.Servers
+    }
+    UiBadge(size = size) { androidx.compose.material3.Icon(icon, null, Modifier.size(size * 0.55f), tint = p.label) }
+}
+
+/** A round action button in the colour of its role. With a [caption] it is the big one of a page; [label] is what a screen reader says. */
+@Composable
+internal fun CircleButton(
+    icon: ImageVector, label: String, kind: ButtonKind = ButtonKind.Plain, enabled: Boolean = true, caption: String? = null, onClick: () -> Unit,
+) {
+    val (fill, ink) = buttonColors(kind, enabled)
+    val shown by androidx.compose.animation.animateColorAsState(fill, UiMotion.fade(), label = "circleFill")
+    Column(Modifier.widthIn(min = UiTokens.hit), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Box(
+            Modifier.pressScale(UiMotion.PRESS_PILL).size(if (caption != null) 56.dp else UiTokens.hit).clip(CircleShape).background(shown)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) { androidx.compose.material3.Icon(icon, null, Modifier.size(if (caption != null) 26.dp else 22.dp), tint = ink) }
+        caption?.let { Text(it, style = UiTokens.footnote, color = if (enabled) uiPaletteOf().label else uiPaletteOf().secondary, maxLines = 1) }
     }
 }
 
@@ -247,51 +289,68 @@ internal fun uptime(ms: Long): String {
     }
 }
 
-/** The page of one service: what it does now, and its settings. Its log shows only after a failure. */
+private const val PORT_INFO = "A number that tells programs on one device apart. A web server on port 8000 opens at 127.0.0.1:8000. Two servers cannot share one."
+private const val AUTOSTART_INFO = "Starts this server by itself each time you open mtty."
+private const val RESTART_INFO = "If the program crashes, mtty starts it again. After five quick crashes in a row it stays off."
+private const val ENV_INFO = "Extra settings the program reads when it starts, one NAME=value per line. Its instructions say which ones it knows. Do not put passwords here."
+private const val FOLDER_INFO = "The folder the command starts in. A file that the command names without a full path is looked for here."
+private const val SITE_INFO = "The files in this folder are the website. A file named index.html is its first page."
+private const val REACH_INFO = "Lets other devices on your Wi-Fi open this website. Anyone on that network can then read every file in the folder. Off keeps it on this phone."
+
+/** The page of one server: its state and actions, where it is reached, the end of its log and its settings. */
 @Composable
 private fun ServiceDetail(
     services: Services, s: SvcEntry, state: SvcState, reason: String?, up: String?,
     onEdit: () -> Unit, onRemoved: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as App
     val p = uiPaletteOf()
     var removing by remember { mutableStateOf(false) }
+    var fullLog by remember { mutableStateOf(false) }
+    var log by remember(s.id) { mutableStateOf(emptyList<String>()) }
+    PollWhileResumed(s.id, state, everyMs = 3000) { log = services.readLog(s.id) }
     val startedBy by services.startedBy.collectAsState()
     val on = state == SvcState.Running || state == SvcState.Starting
-    ScreenFrame(s.label, onBack) {
+    fun copy(text: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("address", text))
+    }
+    ScreenFrame(s.label, onBack, copy = false) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
-            // The state and the main actions.
             UiGroup {
                 row {
-                    Column(Modifier.fillMaxWidth().padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ServiceMark(s, state)
-                            Spacer(Modifier.width(UiTokens.gap))
-                            Column(Modifier.weight(1f)) {
-                                Text(stateText(state) + (up?.let { " for $it" } ?: ""), style = UiTokens.title2, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.label)
-                                (s.error ?: reason)?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
+                    Column(Modifier.fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        ServerBadge(svcKind(s), 64.dp)
+                        Text(s.label, style = UiTokens.title2, color = p.label)
+                        StateLine(if (s.error != null) SvcState.Failed else state, up?.let { "up $it" })
+                        (s.error ?: reason)?.let { Text(it, style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Center) }
+                        Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            if (s.port != null) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", ButtonKind.Main, enabled = state == SvcState.Running, caption = "Open") {
+                                openLink(context, "http://127.0.0.1:${s.port}/")
                             }
-                            Crossfade(state == SvcState.Starting, animationSpec = UiMotion.fade(), label = "svc-spin") { if (it) UiSpinner() else Spacer(Modifier) }
-                        }
-                        // Two buttons a row at most: three cut their labels on a phone.
-                        Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            if (state == SvcState.Failed) UiFailedButton("${s.label} Log", rememberServiceLog(services, s.id), Modifier.weight(1f))
-                            if (on) UiButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, small = true) { services.stop(s.id) }
-                            else UiButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, go = true, small = true, enabled = s.error == null) { services.start(s.id) }
-                            if (on) UiButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt, small = true) { services.restart(s.id) }
+                            if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger, caption = "Stop") { services.stop(s.id) }
+                            else CircleButton(Icons.Rounded.PlayArrow, "Start ${s.label}", ButtonKind.Go, enabled = s.error == null, caption = "Start") { services.start(s.id) }
+                            CircleButton(Icons.Rounded.RestartAlt, "Restart ${s.label}", enabled = on, caption = "Restart") { services.restart(s.id) }
                         }
                     }
                 }
-                if (state == SvcState.Failed || s.error != null) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, s) } }
-                if (s.port != null && on) row { UiActionRow("Open in Browser", icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
+                if (state == SvcState.Failed || s.error != null) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(app, s) } }
+            }
+            s.port?.let { port -> Addresses(app, s, port, ::copy) }
+            if (log.isNotEmpty()) UiGroup(header = "Log") {
+                row {
+                    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the log", role = Role.Button) { fullLog = true }.padding(UiTokens.margin)) {
+                        log.takeLast(6).forEach { Text(plainLogLine(it), style = CodeStyle, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
             }
             UiGroup(header = "Settings") {
                 startedBy[s.id]?.let { chat -> row { UiRow("Started by", icon = UiIcons.Chats, value = chat, copy = false) } }
-                if (s.port != null) row { UiRow("Address", icon = UiIcons.Servers, value = "127.0.0.1:${s.port}", copy = false) }
                 row { UiRow("Command", icon = UiIcons.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
-                row { UiRow("Folder", icon = UiIcons.Folder, value = s.cwd, copy = false) }
-                row { UiToggleRow("Start with app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
-                row { UiToggleRow("Auto-restart", checked = s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
+                row { UiRow("Folder", icon = UiIcons.Folder, detail = shortPath(s.cwd), copy = false, info = FOLDER_INFO, chevron = true, onClick = onEdit) }
+                row { UiToggleRow("Start with app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch, info = AUTOSTART_INFO) { services.save(s.copy(autostart = it)) } }
+                row { UiToggleRow("Restart if it crashes", checked = s.restart, icon = Icons.Rounded.Refresh, info = RESTART_INFO) { services.save(s.copy(restart = it)) } }
+                row { UiActionRow("Edit Server", icon = Icons.Rounded.Tune, onClick = onEdit) }
             }
             UiGroup {
                 row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
@@ -299,6 +358,7 @@ private fun ServiceDetail(
             Spacer(Modifier.height(Space.xxl))
         }
     }
+    if (fullLog) UiLogScreen("${s.label} Log", log) { fullLog = false }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${s.label}?") },
@@ -308,31 +368,69 @@ private fun ServiceDetail(
     )
 }
 
-/** The presets. A preset fills the form; nothing starts until the user saves it. */
+/**
+ * Where the server answers. The Wi-Fi address shows only for a command that listens on every network (0.0.0.0); Tailscale in the
+ * app passes its connections on to this phone, so its address works for every server while it is connected.
+ */
 @Composable
-private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
-    val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
-    val web = SvcEntry("web", "Web server", "python3 -m http.server 8080", "/root", 8080, false, true, emptyMap())
-    val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
-    AlertDialog(
-        onDismissRequest = onClose,
+private fun Addresses(app: App, s: SvcEntry, port: Int, copy: (String) -> Unit) {
+    val open = siteReach(s.command, port) == true || "0.0.0.0" in s.command || s.env.values.any { "0.0.0.0" in it }
+    val wifi = remember(open) { if (open) LocalName.homeNetwork()?.second?.hostAddress else null }
+    val tsState = app.services.states.collectAsState().value["tailscale"]
+    val tailscale by androidx.compose.runtime.produceState<String?>(null, tsState) {
+        value = if (tsState == SvcState.Running) app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.ip else null
+    }
+    val rows = listOfNotNull(
+        "This phone" to "127.0.0.1:$port",
+        wifi?.let { "Wi-Fi" to "$it:$port" },
+        tailscale?.let { "Tailscale" to "$it:$port" },
+    )
+    UiGroup(header = "Address") {
+        rows.forEach { (name, address) ->
+            row {
+                UiRow(
+                    name, address, copy = false,
+                    info = when (name) {
+                        "This phone" -> "Only apps on this phone can use this address. Another device needs a Wi-Fi or Tailscale address, when one is listed here."
+                        "Wi-Fi" -> "Devices on the same Wi-Fi can open this address. So can everyone else on that network."
+                        else -> "Your own devices in your Tailscale network can open this address from anywhere."
+                    },
+                    trailing = { UiIconButton(Icons.Rounded.ContentCopy, "Copy $name address", { copy(address) }) },
+                ) { copy(address) }
+            }
+        }
+    }
+}
+
+/** What to run. A pick fills the form; nothing is saved until the user saves it. */
+@Composable
+private fun PresetPicker(usedPorts: Set<Int>, onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
+    UiAlert(
+        onDismiss = onClose, wide = true, dismiss = null,
         title = { Text("Add Server") },
         text = {
             Column {
-                UiRow("Web Server", icon = UiIcons.Servers, chevron = true) { onPick(web) }
-                UiRow("Script", icon = UiIcons.Terminal, chevron = true) { onPick(script) }
-                UiRow("Custom", icon = Icons.Rounded.Tune, chevron = true) { onPick(custom) }
+                UiRow("Website From a Folder", leading = { ServerBadge(SvcKind.Web) }, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
+                    val port = freePort(usedPorts)
+                    onPick(SvcEntry("web", "", siteCommand(port, false), "", port, false, true, emptyMap()))
+                }
+                UiRow("Command or Script", leading = { ServerBadge(SvcKind.Script) }, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
+                    onPick(SvcEntry("service", "", "", "/root", null, false, false, emptyMap()))
+                }
             }
         },
-        confirmButton = { UiAlertButton("Cancel", onClick = onClose) },
+        confirm = { UiAlertButton("Cancel", onClick = onClose) },
     )
 }
 
-/** The form of one service. A new one gets its id from its name. Save says why it cannot save. */
+/** The form of one server: the fields of its kind, the rest folded. A new one gets its id from its name. Errors show at their field. */
 @Composable
 private fun ServiceEditScreen(
     s: SvcEntry, isNew: Boolean, taken: Set<String>, usedPorts: Map<Int, String>, running: Boolean, onSave: (SvcEntry) -> Unit, onBack: () -> Unit,
 ) {
+    val startReach = remember(s.id) { siteReach(s.command, s.port) }
+    var website by remember(s.id) { mutableStateOf(startReach != null) }
+    var reach by remember(s.id) { mutableStateOf(startReach == true) }
     var label by remember(s.id) { mutableStateOf(s.label) }
     var command by remember(s.id) { mutableStateOf(s.command) }
     var cwd by remember(s.id) { mutableStateOf(s.cwd) }
@@ -340,60 +438,107 @@ private fun ServiceEditScreen(
     var autostart by remember(s.id) { mutableStateOf(s.autostart) }
     var restart by remember(s.id) { mutableStateOf(s.restart) }
     var env by remember(s.id) { mutableStateOf(s.env.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
-    // A new entry gets its id from its name, and never takes the id of an entry that is there.
-    val id = remember(s.id, label, isNew) {
-        if (!isNew) s.id else {
-            val base = slug(label)
-            var id = base
-            var n = 2
-            while (id in taken) id = "$base-$n".also { n++ }
-            id
-        }
-    }
+    var advanced by remember(s.id) { mutableStateOf(false) }
+    var tried by remember(s.id) { mutableStateOf(false) }
+    var picking by remember(s.id) { mutableStateOf(false) }
     val portNum = port.toIntOrNull()
+    // The line in the file stays as it is until the port or the switch changes.
+    val run = when {
+        !website -> command.trim()
+        portNum == s.port && reach == (startReach == true) -> s.command
+        else -> siteCommand(portNum ?: 0, reach)
+    }
+    val name = label.ifBlank { if (isNew) defaultServerName(cwd, run.takeUnless { website }.orEmpty()) else s.id }
+    // A new entry gets its id from its name, and never takes the id of an entry that is there.
+    val id = if (!isNew) s.id else {
+        val base = slug(name)
+        var id = base
+        var n = 2
+        while (id in taken) id = "$base-$n".also { n++ }
+        id
+    }
     val portError = when {
-        port.isEmpty() -> null
+        port.isEmpty() -> if (website) "Enter a port." else null
         portNum == null || portNum !in 1024..65535 -> "Port must be 1024–65535."
         portNum in usedPorts -> "Used by ${usedPorts[portNum]}."
         else -> null
     }
-    val badEnv = env.lines().filter { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }
-    val why = when {
-        command.isBlank() -> "Command required."
-        portError != null -> portError
-        badEnv.isNotEmpty() -> "Invalid line: ${badEnv.first().take(30)}"
-        else -> null
+    // A website hands out every file of its folder: a new one never takes a whole home folder or system.
+    val folderError = if (website && isNew && cwd.trimEnd('/') in setOf("", "/root")) "Pick the folder of the website." else null
+    val commandError = if (!website && command.isBlank()) "Enter a command." else null
+    val envError = env.lines().firstOrNull { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }
+        ?.let { "Not NAME=value: ${it.take(30)}" }
+    fun save() {
+        if (portError != null || folderError != null || commandError != null || envError != null) {
+            tried = true
+            if (envError != null) advanced = true
+            return
+        }
+        onSave(s.copy(id = id, label = name, command = run, cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
     }
-    fun save() = onSave(s.copy(id = id, label = label.ifBlank { id }, command = command.trim(), cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
     val mono = UiTokens.body.copy(fontFamily = FontFamily.Monospace)
     val field = Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm)
-    val changed = label != s.label || command != s.command || cwd != s.cwd || port != (s.port?.toString() ?: "") || autostart != s.autostart ||
+    val changed = label != s.label || run != s.command || cwd != s.cwd || port != (s.port?.toString() ?: "") || autostart != s.autostart ||
         restart != s.restart || parseEnv(env) != s.env
     val leave = discardGuard(changed, onBack)
-    ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
+    fun error(text: String?): (@Composable () -> Unit)? = text?.let { { Text(it, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error) } }
+    Box(Modifier.fillMaxSize()) {
+    ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
-            UiGroup(header = "Server") {
-                row { UiField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
-                row { UiField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command") }, minLines = 2, isError = command.isBlank() && !isNew) }
-                row { UiField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder") }, singleLine = true) }
-            }
-            UiGroup(header = "Port", footer = portError) {
+            UiGroup {
+                if (!website) row {
+                    Column {
+                        UiRow("Command", icon = UiIcons.Terminal, info = "What you would type in a terminal to start the program, for example python3 bot.py.")
+                        val shown = commandError.takeIf { tried }
+                        UiField(command, { command = it }, field, textStyle = mono, placeholder = { Text("python3 bot.py") }, minLines = 2, isError = shown != null, supportingText = error(shown))
+                    }
+                }
                 row {
-                    UiField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port") }, singleLine = true,
-                        isError = portError != null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Column {
+                        UiRow(
+                            "Folder", if (cwd.isBlank()) "Pick a folder" else shortPath(cwd), icon = UiIcons.Folder, copy = false, chevron = true,
+                            info = if (website) SITE_INFO else FOLDER_INFO,
+                        ) { picking = true }
+                        folderError.takeIf { tried }?.let { UiNote(it, error = true) }
+                    }
+                }
+                row {
+                    Column {
+                        UiRow("Port", icon = UiIcons.Servers, info = if (website) PORT_INFO else "Optional. It only adds the Open button: your command must listen on this port itself.")
+                        // A wrong number shows at once; a missing one after Save.
+                        val shown = portError.takeIf { tried || port.isNotEmpty() }
+                        UiField(
+                            port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text(if (website) "8000" else "None") }, singleLine = true,
+                            isError = shown != null, supportingText = error(shown), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                }
+                if (website) row { UiToggleRow("Reach from other devices", checked = reach, info = REACH_INFO) { reach = it } }
+                row { UiField(label, { label = it }, field, placeholder = { Text(if (isNew) "Name: ${defaultServerName(cwd, run.takeUnless { website }.orEmpty())}" else "Name") }, singleLine = true) }
+            }
+            UiGroup {
+                row {
+                    UiExpandRow("Advanced", null, advanced, { advanced = !advanced }, icon = Icons.Rounded.Tune) {
+                        UiToggleRow("Start with app", checked = autostart, icon = Icons.Rounded.RocketLaunch, info = AUTOSTART_INFO) { autostart = it }
+                        UiToggleRow("Restart if it crashes", checked = restart, icon = Icons.Rounded.Refresh, info = RESTART_INFO) { restart = it }
+                        UiRow("Environment", icon = UiIcons.Layers, info = ENV_INFO)
+                        val shown = envError.takeIf { tried }
+                        UiField(env, { env = it }, field, textStyle = mono, placeholder = { Text("NAME=value") }, minLines = 3, isError = shown != null, supportingText = error(shown))
+                        // The command of a website is made from its port; who wants another one edits it as any command.
+                        if (website) UiActionRow("Edit as Command", icon = UiIcons.Terminal) { command = run; website = false }
+                    }
                 }
             }
-            UiGroup(header = "Startup") {
-                row { UiToggleRow("Start with app", checked = autostart, icon = Icons.Rounded.RocketLaunch) { autostart = it } }
-                row { UiToggleRow("Auto-restart", checked = restart, icon = Icons.Rounded.Refresh) { restart = it } }
-            }
-            UiGroup(header = "Environment") {
-                row { UiField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
-            }
-            why?.let { UiNote(it, error = !(isNew && command.isBlank())) }
-            if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 exposes server to network.", error = true)
+            if (!website && ("0.0.0.0" in command || "0.0.0.0" in env)) UiNote("0.0.0.0 lets other devices reach it.", error = true)
+            if (running && changed) UiNote("Restart it to use the changes.")
             Spacer(Modifier.height(Space.xxl))
         }
+    }
+    UiSheet(picking, onDismiss = { picking = false }) { _ ->
+        Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = Space.sm).padding(bottom = UiTokens.margin)) {
+            FolderBrowser(cwd.ifBlank { "/root" }, { cwd = it; picking = false })
+        }
+    }
     }
 }
 
@@ -412,7 +557,7 @@ private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNul
 @Composable
 internal fun TunnelsPage() {
     TailscaleSettings()
-    AskAgentRows("Tailscale", "SSH in both ways")
+    AskAgentRows(TAILSCALE_TASKS)
 }
 
 /** Settings, Hermes gateway: one switch for the program that connects Hermes to chat apps, its state, and what it needs. */
@@ -429,7 +574,10 @@ internal fun HermesPage(mttyd: Mttyd, onAgent: () -> Unit) {
     val on = state == SvcState.Running || state == SvcState.Starting
     UiGroup {
         row {
-            UiToggleRow("Run gateway", entry?.error ?: reason ?: stateText(state), on, icon = UiIcons.Chats, enabled = on || installed && entry?.error == null) { wanted ->
+            UiToggleRow(
+                "Run gateway", entry?.error ?: reason ?: stateText(state), on, icon = UiIcons.Chats, enabled = on || installed && entry?.error == null,
+                info = "Connects your Hermes agent to chat apps such as Telegram, so you can talk to it from there. Run the setup command below once first.",
+            ) { wanted ->
                 // The switch also decides if it starts with the app.
                 val s = (entry ?: SvcEntry(HERMES_ID, "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())).copy(autostart = wanted)
                 if (!wanted) services.stop(id)

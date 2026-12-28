@@ -109,4 +109,20 @@ class ServicesMemoryTest {
         val stats = mapOf(10 to stat(10, 1, 5), 11 to stat(11, 10, 7), 12 to stat(12, 11, 2), 20 to stat(20, 1, 100))
         org.junit.Assert.assertEquals(14L, com.spizganed.mtty.ui.settings.ServicesToml.treePages(listOf(10), stats))
     }
+
+    @Test fun theServerFormGuessesTheKindThePortAndTheName() {
+        fun kind(command: String, port: Int? = null) = svcKind(SvcEntry("a", "A", command, "/root", port, false, false, emptyMap()))
+        assertEquals(SvcKind.Web, kind("node serve.mjs", 8080))
+        assertEquals(SvcKind.Database, kind("redis-server --port 6379", 6379))
+        assertEquals(SvcKind.Game, kind("java -jar minecraft.jar", 25565))
+        assertEquals(SvcKind.Script, kind("python3 bot.py"))
+        assertEquals(SvcKind.Other, kind("sshd -D", 2222))
+        assertEquals(false, siteReach(siteCommand(8001, false), 8001))
+        assertEquals(true, siteReach("python3 -m http.server 8080", 8080))
+        assertEquals(null, siteReach("python3 -m http.server 8080", 9000))
+        assertEquals(null, siteReach("python3 -m http.server 8080 --directory x", 8080))
+        assertEquals(8002, freePort(setOf(8000)) { it != 8001 })
+        assertEquals("blog", defaultServerName("/root/projects/blog/", ""))
+        assertEquals("node", defaultServerName("/root", "/usr/bin/node a.js"))
+    }
 }
