@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -439,131 +438,6 @@ func TestHistoryDelegateDeadAndUnnamedRuns(t *testing.T) {
 	}
 	if !got["dead-went-on"] || got["dead-left"] || !got["mine"] {
 		t.Errorf("list = %v", got)
-	}
-}
-
-func TestHistoryPrunedDelegates(t *testing.T) {
-	h := testHistoryHub(t)
-	cwd := filepath.Join(h.home, "projects", "demo")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	oldEnd := time.Now().Add(-40 * 24 * time.Hour)
-	oldMs := oldEnd.UnixMilli()
-	claudeDir := filepath.Join(h.home, ".claude", "projects", "-demo")
-	chatLines := func(text string) []string {
-		return []string{`{"type":"user","cwd":` + mustJSON(cwd) + `,"timestamp":` + mustJSON(oldEnd.Add(-time.Minute).Format(time.RFC3339)) + `,"message":{"role":"user","content":` + mustJSON(text) + `}}`}
-	}
-	writeLines(t, filepath.Join(claudeDir, "pruned-old.jsonl"), chatLines("pruned old"), oldEnd)
-	writeLines(t, filepath.Join(claudeDir, "pruned-continued.jsonl"), chatLines("pruned continued"), oldEnd)
-	writeLines(t, filepath.Join(claudeDir, "user-chat.jsonl"), chatLines("user chat"), oldEnd)
-
-	root := h.delegatesRoot()
-	dlgDir := filepath.Join(root, "main")
-	meta := func(id, chat string) Msg {
-		return Msg{
-			"id": id, "harness": "claude", "chat": chat, "cwd": cwd,
-			"head": chat, "startedAt": oldMs - 1000, "endedAt": oldMs, "done": true,
-		}
-	}
-	writeJSONFile(t, filepath.Join(dlgDir, "del-old.meta.json"), meta("del-old", "pruned-old"))
-	writeJSONFile(t, filepath.Join(dlgDir, "del-continued.meta.json"), meta("del-continued", "pruned-continued"))
-	if err := os.WriteFile(filepath.Join(dlgDir, "del-old.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	ids := func() map[string]bool {
-		got := map[string]bool{}
-		for _, m := range h.buildHistory(200) {
-			got[m.Str("id")] = true
-		}
-		return got
-	}
-	if got := ids(); got["pruned-old"] || got["pruned-continued"] {
-		t.Fatalf("delegate chats shown before prune: %v", got)
-	}
-
-	pruneDelegates(root, time.Now())
-	hiddenPath := filepath.Join(root, dlgHiddenFile)
-	fi, err := os.Stat(hiddenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Errorf("hidden file mode = %o, want 600", fi.Mode().Perm())
-	}
-	raw1, err := os.ReadFile(hiddenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := len(strings.Split(strings.TrimSpace(string(raw1)), "\n")); n != 2 {
-		t.Errorf("hidden file has %d lines, want 2: %s", n, raw1)
-	}
-	for _, s := range dlgSessions(root) {
-		if s == dlgHiddenFile {
-			t.Errorf("dlgSessions took the hidden file as a session folder")
-		}
-	}
-
-	got := ids()
-	if got["pruned-old"] {
-		t.Errorf("pruned delegate chat must stay hidden")
-	}
-	if got["pruned-continued"] {
-		t.Errorf("pruned delegate chat must be hidden before it is continued")
-	}
-	if !got["user-chat"] {
-		t.Errorf("user chat missing from history")
-	}
-	continuedPath := filepath.Join(claudeDir, "pruned-continued.jsonl")
-	later := oldEnd.Add(5 * time.Minute)
-	if err := os.Chtimes(continuedPath, later, later); err != nil {
-		t.Fatal(err)
-	}
-	if !ids()["pruned-continued"] {
-		t.Errorf("pruned delegate chat continued later must show")
-	}
-
-	// A second prune of the same run adds no line.
-	writeJSONFile(t, filepath.Join(dlgDir, "del-old.meta.json"), meta("del-old", "pruned-old"))
-	pruneDelegates(root, time.Now())
-	raw2, err := os.ReadFile(hiddenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw2) != string(raw1) {
-		t.Errorf("pruning twice changed the hidden file:\n%s\n->\n%s", raw1, raw2)
-	}
-}
-
-func TestHistoryHiddenChatsBrokenLine(t *testing.T) {
-	h := testHistoryHub(t)
-	cwd := filepath.Join(h.home, "projects", "demo")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	end := time.Now().Add(-48 * time.Hour)
-	claudeDir := filepath.Join(h.home, ".claude", "projects", "-demo")
-	line := func(text string) []string {
-		return []string{`{"type":"user","cwd":` + mustJSON(cwd) + `,"timestamp":` + mustJSON(end.Add(-time.Minute).Format(time.RFC3339)) + `,"message":{"role":"user","content":` + mustJSON(text) + `}}`}
-	}
-	writeLines(t, filepath.Join(claudeDir, "hidden-good.jsonl"), line("hidden good"), end)
-	writeLines(t, filepath.Join(claudeDir, "user-good.jsonl"), line("user good"), end)
-	writeLines(t, filepath.Join(h.delegatesRoot(), dlgHiddenFile), []string{
-		`{broken json`,
-		`{"harness":"claude","chat":"missing-end"}`,
-		fmt.Sprintf(`{"harness":"claude","chat":"hidden-good","endedAt":%d}`, end.UnixMilli()),
-	}, time.Now())
-
-	got := map[string]bool{}
-	for _, m := range h.buildHistory(200) {
-		got[m.Str("id")] = true
-	}
-	if got["hidden-good"] {
-		t.Errorf("valid hidden chat was shown")
-	}
-	if !got["user-good"] {
-		t.Errorf("user chat missing from history")
 	}
 }
 

@@ -196,8 +196,32 @@ func TestUsageHistoryKeepsItsCountsOnDisk(t *testing.T) {
 	restart()
 	same(t, "from the disk", total(), int64(3))
 	restart()
-	cache := filepath.Join(h.cacheDir, "usage-history.json")
+	cache := h.usageStore()
 	b, _ = os.ReadFile(cache)
 	writeText(t, cache, strings.Replace(string(b), `"neon":{"In":0`, `"neon":{"In":1`, 1))
 	same(t, "another price", total(), int64(9))
+}
+
+// An agent deletes its old chats: what they used stays in the statistics, also with another price. A chat that moved counts once.
+func TestUsageHistoryOutlivesTheChats(t *testing.T) {
+	h := chatHub(t)
+	line := func(in int) Msg {
+		return Msg{"type": "assistant", "timestamp": time.Now().UTC().Format(time.RFC3339), "message": Msg{"id": itoa(in), "model": "neon", "usage": Msg{"input_tokens": in, "output_tokens": 1}}}
+	}
+	dir := filepath.Join(h.home, ".claude/projects/-a")
+	chatWrite(t, filepath.Join(dir, "old.jsonl"), line(3))
+	chatWrite(t, filepath.Join(dir, "moves.jsonl"), line(10))
+	total := func() int64 { return h.buildUsageHistory(2)["models"].(usageMap)["neon"].Input }
+	restart := func() { scanMu.Lock(); defer scanMu.Unlock(); clear(usageFiles); usagePrices = nil }
+	same(t, "both", total(), int64(13))
+	same(t, "delete", os.Remove(filepath.Join(dir, "old.jsonl")), nil)
+	same(t, "folder", os.MkdirAll(filepath.Join(h.home, ".claude/projects/-b"), 0o755), nil)
+	same(t, "move", os.Rename(filepath.Join(dir, "moves.jsonl"), filepath.Join(h.home, ".claude/projects/-b/moves.jsonl")), nil)
+	same(t, "one gone, one moved", total(), int64(13))
+	restart()
+	same(t, "after a restart", total(), int64(13))
+	restart()
+	b, _ := os.ReadFile(h.usageStore())
+	writeText(t, h.usageStore(), strings.Replace(string(b), `"neon":{"In":0`, `"neon":{"In":1`, 1))
+	same(t, "with another price", total(), int64(13))
 }

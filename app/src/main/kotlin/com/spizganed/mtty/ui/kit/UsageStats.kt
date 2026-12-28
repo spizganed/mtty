@@ -57,7 +57,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** The time that the statistics cover, in days. */
-private val RANGES = listOf("7 Days" to 7, "30 Days" to 30, "8 Weeks" to 56)
+private val RANGES = listOf("7 Days" to 7, "30 Days" to 30, "8 Weeks" to 56, "1 Year" to 365)
 private const val TOP_ROWS = 6
 
 /** "$0.42", "$1,240". */
@@ -101,7 +101,7 @@ private fun Stats(h: UsageHistory) {
     val p = uiPaletteOf()
     val days = remember(h) { h.days.map { sumTotals(it.agents.values) } }
     val all = remember(h) { sumTotals(days) }
-    Hero(all, h.days.size)
+    Hero(all, days.size - days.indexOfFirst { it.turns > 0 }.coerceAtLeast(0)) // a mean from the first day with a chat
     DayChart(h)
     val read = all.input + all.cacheRead + all.cacheWrite
     val best = days.indices.maxBy { days[it].dollars * 1e6 + days[it].fresh }

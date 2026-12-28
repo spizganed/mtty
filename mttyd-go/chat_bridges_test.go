@@ -37,6 +37,10 @@ func chatHub(t *testing.T) *Hub {
 		t.Fatal(err)
 	}
 	// Package state must not go from one test to the next.
+	scanMu.Lock()
+	clear(usageFiles)
+	usagePrices, usageDirty = nil, false
+	scanMu.Unlock()
 	apAgyMu.Lock()
 	apAgyPoll = apAgyState{}
 	apAgyMu.Unlock()

@@ -63,22 +63,6 @@ func TestLeftoverSpots(t *testing.T) {
 	same(t, "the stream of a closed chat", pathExists(status+"/shut.claude.json.stream"), false)
 }
 
-func TestLeftoverDelegates(t *testing.T) {
-	root, now := t.TempDir(), time.Now()
-	put := func(s, id string, done bool, end time.Duration) {
-		dir := filepath.Join(root, s)
-		_ = os.MkdirAll(dir, 0o755)
-		for _, x := range []string{".meta.json", ".jsonl"} {
-			_ = os.WriteFile(filepath.Join(dir, id+x), []byte(fmt.Sprintf(`{"id":%q,"done":%v,"endedAt":%d,"startedAt":1}`, id, done, now.Add(-end).UnixMilli())), 0o600)
-		}
-	}
-	put("a", "del-1", true, 40*24*time.Hour)
-	put("a", "del-10", true, time.Hour)
-	put("b", "del-2", true, 40*24*time.Hour)
-	pruneDelegates(root, now)
-	same(t, "left", []bool{pathExists(root + "/a/del-1.jsonl"), pathExists(root + "/a/del-10.jsonl"), pathExists(root + "/b")}, []bool{false, true, false})
-}
-
 func TestLeftoverCheckpoints(t *testing.T) {
 	h := chatHub(t)
 	store := func(name string, at time.Time) string {

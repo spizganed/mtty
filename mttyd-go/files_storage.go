@@ -846,7 +846,6 @@ func (h *Hub) cleanLeftovers(age time.Duration, why string) bool {
 	chats := h.openChatIDs()
 	count, freed := cleanDir(os.TempDir(), now.Add(-age), func(name string) bool { return tmpKeeps(name) || chats[name] })
 	n, b := h.cleanSpots(now, os.TempDir(), "/", chats, h.ssOpenSessionNames())
-	pruneDelegates(h.delegatesRoot(), now)
 	tmpCleanRunning.Store(false)
 	h.saveTmpClean("last", Msg{"count": count + n, "bytes": freed + b, "at": now.UnixMilli(), "why": why})
 	return true

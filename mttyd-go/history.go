@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ import (
 const (
 	historyMax     = 200
 	searchMax      = 40
-	usageMaxDays   = 60
+	usageMaxDays   = 366
 	maxScanLineLen = 16 * 1024 * 1024
 )
 
@@ -1052,7 +1053,8 @@ type usageFile struct {
 	LastTotal  any    // Codex can repeat a token_count
 }
 
-// usageFiles: the readers of the transcripts, by path. scanMu guards it.
+// usageFiles: the readers of the transcripts, by path. An agent deletes its old chats (Claude Code after 30 days): what they used stays
+// here, the only copy. scanMu guards it.
 var usageFiles = map[string]*usageFile{}
 
 // usageCache is usageFiles on disk, so a new mttyd reads only what is new. Prices holds what each model cost when it was
@@ -1168,18 +1170,35 @@ func (h *Hub) agyChats() (out []historyEntry) {
 	return out
 }
 
+func (h *Hub) usageStore() string {
+	return filepath.Join(h.home, ".local", "share", "mtty", "usage-history.json")
+}
+
+// usageName tells a chat file that moved from one that is gone: its name holds the id of the chat. The files of Antigravity all have one name.
+func usageName(path, kind string) string {
+	if kind == kindAgy {
+		return path
+	}
+	return filepath.Base(path)
+}
+
 // buildUsageHistory adds up the tokens of the last numDays local days.
 func (h *Hub) buildUsageHistory(numDays int) Msg {
 	scanMu.Lock()
 	defer scanMu.Unlock()
-	cache := filepath.Join(h.cacheDir, "usage-history.json")
+	store, before := h.usageStore(), filepath.Join(h.cacheDir, "usage-history.json") // up to 3.9.0 it was a cache
 	if len(usageFiles) == 0 {
-		loadUsage(cache)
+		if pathExists(store) {
+			loadUsage(store)
+		} else {
+			loadUsage(before)
+		}
 	}
 	h.freshPrices()
 	for model, was := range usagePrices {
 		if now, _ := priceOf(model); !reflect.DeepEqual(now, was) {
-			clear(usageFiles)
+			// Count again at the new price. A file that is gone keeps its count.
+			maps.DeleteFunc(usageFiles, func(path string, _ *usageFile) bool { return pathExists(path) })
 			break
 		}
 	}
@@ -1187,13 +1206,13 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
 	since := noon.AddDate(0, 0, -numDays)
 
-	seen := map[string]bool{}
+	seen, names := map[string]bool{}, map[string]bool{}
 	var all []usageDays
 	read := func(path, kind, agent string, fi os.FileInfo) {
-		if fi.ModTime().Before(since) || seen[path] {
+		if seen[path] {
 			return
 		}
-		seen[path] = true
+		seen[path], names[usageName(path, kind)] = true, true
 		all = append(all, readUsageFile(path, kind, agent, fi))
 	}
 	h.eachClaudeProject(func(harness, dir string) {
@@ -1216,14 +1235,19 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 			read(p, kindAgy, "antigravity", fi)
 		}
 	}
-	for path := range usageFiles {
-		if _, err := os.Stat(path); err != nil {
+	for path, u := range usageFiles {
+		if seen[path] || pathExists(path) {
+			continue
+		}
+		if names[usageName(path, u.Kind)] { // it moved: the new place counts
 			delete(usageFiles, path)
 			usageDirty = true
+			continue
 		}
+		all = append(all, u.Days)
 	}
 	if usageDirty {
-		saveUsage(cache)
+		saveUsage(store)
 	}
 	all = append(all, h.openCodeUsage(since), h.hermesUsage(since))
 
@@ -1483,14 +1507,7 @@ func jsonInt64(v any) int64 {
 const (
 	dlgMatchWindowMs   = 2 * 60 * 1000
 	dlgContinueGraceMs = 60 * 1000
-	dlgHiddenFile      = "hidden-chats.jsonl"
 )
-
-type hiddenChatLine struct {
-	Harness string `json:"harness"`
-	Chat    string `json:"chat"`
-	EndedAt int64  `json:"endedAt"`
-}
 
 type dlgHistRun struct {
 	id        string
@@ -1530,15 +1547,11 @@ type dlgHistoryIndex struct {
 }
 
 type dlgHistoryCache struct {
-	mu          sync.Mutex
-	rootStamp   int64
-	dirs        map[string]dlgDirCache
-	hiddenThere bool
-	hiddenStamp int64
-	hiddenSize  int64
-	hidden      []*dlgHistRun
-	index       *dlgHistoryIndex
-	resumed     map[string]int64
+	mu        sync.Mutex
+	rootStamp int64
+	dirs      map[string]dlgDirCache
+	index     *dlgHistoryIndex
+	resumed   map[string]int64
 }
 
 func harnessFamily(harness string) string {
@@ -1603,37 +1616,6 @@ func readDelegateDirRuns(dir string) []*dlgHistRun {
 	return out
 }
 
-func readHiddenChats(path string) []*dlgHistRun {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var out []*dlgHistRun
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var v hiddenChatLine
-		if json.Unmarshal([]byte(line), &v) != nil {
-			continue
-		}
-		h := strings.TrimSpace(v.Harness)
-		chat := strings.TrimSpace(v.Chat)
-		if h == "" || chat == "" || v.EndedAt <= 0 {
-			continue
-		}
-		out = append(out, &dlgHistRun{
-			harness:   harnessFamily(h),
-			chat:      chat,
-			startedAt: v.EndedAt,
-			endedAt:   v.EndedAt,
-			done:      true,
-		})
-	}
-	return out
-}
-
 func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 	root := h.delegatesRoot()
 	st, err := os.Stat(root)
@@ -1645,11 +1627,6 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 		return &dlgHistoryIndex{}
 	}
 	rootStamp := st.ModTime().UnixNano()
-	hiddenPath := filepath.Join(root, dlgHiddenFile)
-	hiddenThere, hiddenStamp, hiddenSize := false, int64(0), int64(0)
-	if fi, err := os.Stat(hiddenPath); err == nil && fi.Mode().IsRegular() {
-		hiddenThere, hiddenStamp, hiddenSize = true, fi.ModTime().UnixNano(), fi.Size()
-	}
 
 	h.dlgHist.mu.Lock()
 	defer h.dlgHist.mu.Unlock()
@@ -1657,16 +1634,6 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 		h.dlgHist.dirs = map[string]dlgDirCache{}
 	}
 	changed := h.dlgHist.index == nil || h.dlgHist.rootStamp != rootStamp
-	if h.dlgHist.hiddenThere != hiddenThere || h.dlgHist.hiddenStamp != hiddenStamp || h.dlgHist.hiddenSize != hiddenSize {
-		h.dlgHist.hiddenThere = hiddenThere
-		h.dlgHist.hiddenStamp = hiddenStamp
-		h.dlgHist.hiddenSize = hiddenSize
-		h.dlgHist.hidden = nil
-		if hiddenThere {
-			h.dlgHist.hidden = readHiddenChats(hiddenPath)
-		}
-		changed = true
-	}
 	present := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -1712,12 +1679,6 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 					idx.old = append(idx.old, r)
 					idx.oldByH[r.harness] = true
 				}
-			}
-		}
-		for _, r := range h.dlgHist.hidden {
-			k := [2]string{r.harness, r.chat}
-			if prev := idx.byChat[k]; prev == nil || !r.done || prev.done && r.endedAt > prev.endedAt {
-				idx.byChat[k] = r
 			}
 		}
 		h.dlgHist.rootStamp = rootStamp

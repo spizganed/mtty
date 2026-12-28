@@ -31,6 +31,9 @@ Changed
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.
 - One look everywhere: steps, chats, cards, code, dialogs, menus and bars all have the line, the corners and the color of the message box.
 - OLED has a switch, Outlines (Settings, Look): on, everything is a thin line on clear black. Off, boxes are dark grey, as the message box was.
+- The usage sheet has no title, and its edit button is a small pen in the corner.
+- Usage Stats keeps counting chats that their agent has deleted (Claude Code does so after 30 days), and shows up to a year.
+- mtty deletes no records of chats or subagents by itself any more. Your agents decide how long they keep their chats.
 - Menus line up with their button and the page, and grow out of the button.
 - The lists of subagents, local servers, branches and repos open in a wide dialog.
 - A small "i" beside the settings that need it explains them in a few words, and the update dialog shows much more of what is new.
