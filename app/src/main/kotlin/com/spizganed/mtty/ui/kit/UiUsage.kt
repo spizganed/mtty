@@ -167,7 +167,7 @@ internal fun rememberFirstUsage(usage: Usage?): UsageBar? {
 @Composable
 internal fun UsageDial(first: UsageBar?, size: androidx.compose.ui.unit.Dp, ink: Color, number: Boolean) {
     val percent = first?.percent ?: 0f
-    val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else ink
+    val color = if (percent >= GLASS_USAGE_HIGH && first?.warm == null) MaterialTheme.colorScheme.error else ink
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), UiMotion.settle(), label = "usageFill")
     UsageRing(fill, color, size, 2.5.dp) {
         if (number && first != null) UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
@@ -457,7 +457,7 @@ internal class ColdResume(val tokens: Long, val text: String, val files: List<St
 /** The context a send re-sends at full rate, when the prompt cache of [usage] expired at [now] (s) and the chat is large. Else null. */
 internal fun coldCacheTokens(usage: Usage?, now: Long): Long? {
     val c = usage?.cache ?: return null
-    if (c.expiresAt > now) return null
+    if (c.expiresAt == 0L || c.expiresAt > now) return null
     return (c.coldTokens ?: usage.context?.used)?.takeIf { it >= BIG_CHAT_TOKENS }
 }
 

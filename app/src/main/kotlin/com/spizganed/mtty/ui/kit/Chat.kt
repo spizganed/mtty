@@ -1200,7 +1200,9 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
         val free = c?.let { (it.size - it.used).coerceAtLeast(0) }
         add(UsageBar("context", "Context", c?.percent ?: 0f, "${tokens(c?.used ?: 0)} of ${tokens(c?.size ?: 0)}" + (free?.takeIf { c.size > 0 }?.let { " · ${tokens(it)} free" } ?: "")))
     }
-    u.cache?.let { c ->
+    // No end is known (OpenCode): only the part of the context that came from the cache.
+    u.cache?.takeIf { it.expiresAt == 0L }?.let { c -> add(UsageBar("cache", "Cache", 100f * (c.hitRatio ?: 0.0).toFloat(), "of the context came from the cache", warm = true)) }
+    u.cache?.takeIf { it.expiresAt > 0 }?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0
         val hits = c.hitRatio?.let { " · ${(it * 100).toInt()}% cached" }.orEmpty()

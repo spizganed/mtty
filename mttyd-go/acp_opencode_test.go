@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -296,4 +297,38 @@ func TestACPOpenCodeQueryKidBadLaterRow(t *testing.T) {
 	snap := o.b.queryKid("ses_A", 0)
 	same(t, "state and earlier event", []any{snap.state, len(snap.events)}, []any{kidUnknown, 1})
 	same(t, "event text", snap.events[0].text, "First.")
+}
+
+// A chat that opens again shows its context at once, with the part from the cache. ACP names neither.
+func TestACPOpenCodeContextFromItsDatabase(t *testing.T) {
+	o := newOCAgent(t)
+	path := filepath.Join(o.b.home, ".local/share/opencode/opencode.db")
+	same(t, "folder", os.MkdirAll(filepath.Dir(path), 0o755), nil)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE session_message (id, session_id, type, seq, time_created, data);
+		INSERT INTO session_message VALUES (1, 'ses_P', 'assistant', 1, 1, '{"tokens":{"input":5,"output":1,"cache":{"read":0,"write":0}}}'),
+		(2, 'ses_P', 'assistant', 2, 2, '{"tokens":{"input":200,"output":4,"cache":{"read":9800,"write":0}}}'), (3, 'ses_P', 'assistant', 3, 3, '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	o.b.windows = map[string]float64{"p/big": 200000}
+	o.b.openCodeContext("ses_other")
+	same(t, "of another chat", strings.Contains(o.out.String(), `"context"`), false)
+	o.b.openCodeContext("ses_P")
+	var s streamState
+	s.model = "p/big"
+	for _, l := range strings.Split(o.out.String(), "\n") {
+		var e map[string]any
+		if json.Unmarshal([]byte(l), &e) == nil && e["subtype"] == "context" {
+			s.noteUsage(map[string]any{"input_tokens": e["used"]}, time.Now())
+			s.windows = map[string]any{"p/big": map[string]any{"contextWindow": e["size"]}}
+			s.hitRatio, _ = ceAsFloat(e["cached"])
+		}
+	}
+	u := s.usage().(Msg)
+	same(t, "context", u["context"], any(Msg{"used_percentage": 5.0, "total_input_tokens": 10000.0, "context_window_size": 200000.0}))
+	same(t, "cache", u["cache"], any(Msg{"ttl": "", "expiresAt": 0, "hitRatio": 0.98, "coldTokens": nil}))
 }

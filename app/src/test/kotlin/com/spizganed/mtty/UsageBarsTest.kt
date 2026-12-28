@@ -53,4 +53,11 @@ class UsageBarsTest {
         assertEquals(listOf("low" to 3L, "high" to 5L), l[0].efforts)
         assertEquals(emptyList<Pair<String, Long>>(), l[1].efforts)
     }
+
+    /** OpenCode knows no end of its cache: a share, no countdown, and never the question about a cold cache. */
+    @Test fun aCacheWithNoClockShowsItsShare() {
+        val u = Usage.EMPTY.copy(context = Context(50f, 500_000, 1_000_000), cache = Cache("", 0, 0.98, null))
+        assertEquals("98%", usageBars(u, now = 1_000).first { it.key == "cache" }.let { it.value ?: "${it.percent.toInt()}%" })
+        org.junit.Assert.assertNull(coldCacheTokens(u, 1_000))
+    }
 }

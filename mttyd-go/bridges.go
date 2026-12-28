@@ -1542,7 +1542,7 @@ type acpBridge struct {
 	bypass                            bool
 	models, modes, effortOpt, planOpt *acpSelect
 	windows                           map[string]float64
-	ctxUsed, ctxSize                  float64
+	ctxUsed, ctxSize, ctxCached       float64
 	loading                           bool
 	replay                            []map[string]any
 	keepReplay, mergeReplay           bool
@@ -2394,6 +2394,7 @@ func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	b.writeReplayLocked(replay)
 	b.lostKidsLocked()
 	b.mu.Unlock()
+	b.openCodeContext(id)
 	b.reopenAgy()
 	return r
 }
@@ -2539,7 +2540,7 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 	}
 	b.learnEffortsLocked()
 	b.noteWindowsLocked(mapOf(r["models"])["availableModels"])
-	b.ctxUsed, b.ctxSize = 0, 0
+	b.ctxUsed, b.ctxSize, b.ctxCached = 0, 0, 0
 	b.saveModelsLocked()
 	want := b.model
 	if want == "" {
@@ -2725,7 +2726,7 @@ func (b *acpBridge) windowLocked() float64 { return cmp.Or(b.windows[b.model], b
 
 func (b *acpBridge) contextLocked(used float64) {
 	if size := b.windowLocked(); b.model != "" && size > 0 {
-		b.emit(map[string]any{"type": "system", "subtype": "context", "model": b.model, "used": used, "size": size})
+		b.emit(map[string]any{"type": "system", "subtype": "context", "model": b.model, "used": used, "size": size, "cached": b.ctxCached})
 	}
 }
 
@@ -3027,6 +3028,7 @@ func (b *acpBridge) endPromptLocked(gen int, r bridgeRPCResult) {
 		b.emit(o)
 	} else {
 		b.emitTurnLocked(res, reason)
+		go b.openCodeContext(b.session)
 		b.openAsksLocked()
 	}
 	if len(b.queue) > 0 {

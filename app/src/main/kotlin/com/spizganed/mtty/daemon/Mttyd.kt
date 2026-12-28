@@ -289,7 +289,7 @@ data class Window(val label: String, val limit: Limit)
 @Immutable
 data class Context(val percent: Float, val used: Long, val size: Long)
 
-/** The prompt cache of Claude Code: warm until [expiresAt] (s since 1970). [ttl] is "5m" or "1h". [coldTokens] is what a cold cache caches again. */
+/** The prompt cache: warm until [expiresAt] (s since 1970; 0 when the agent does not know it, as OpenCode). [ttl] is "5m" or "1h". [coldTokens] is what a cold cache caches again. */
 @Immutable
 data class Cache(val ttl: String, val expiresAt: Long, val hitRatio: Double?, val coldTokens: Long?)
 

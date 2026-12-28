@@ -348,6 +348,34 @@ type kidSnap struct {
 	events []kidEvent
 }
 
+// openCodeContext tells what the last reply of the chat read, from the database of OpenCode: ACP names no context when a chat opens again,
+// and never the part that came from the cache. OpenCode does not know how long its provider keeps a cache, so there is no clock.
+func (b *acpBridge) openCodeContext(id string) {
+	if b.preset.Key != "opencode" {
+		return
+	}
+	db, err := (&Hub{home: b.home}).openCodeDB()
+	if err != nil {
+		return
+	}
+	var in, read, write sql.NullFloat64
+	if db.QueryRow(`SELECT json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.cache.read'), json_extract(data, '$.tokens.cache.write')
+		FROM session_message WHERE session_id = ? AND type = 'assistant' AND json_extract(data, '$.tokens.output') > 0 ORDER BY seq DESC LIMIT 1`, id).Scan(&in, &read, &write) != nil {
+		return
+	}
+	used := in.Float64 + read.Float64 + write.Float64
+	if used <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.session != id {
+		return
+	}
+	b.ctxCached = read.Float64 / used
+	b.contextLocked(cmp.Or(b.ctxUsed, used))
+}
+
 // queryKid reads what ACP did not send from OpenCode's database without holding b.mu.
 func (b *acpBridge) queryKid(id string, since int64) kidSnap {
 	db, err := (&Hub{home: b.home}).openCodeDB()

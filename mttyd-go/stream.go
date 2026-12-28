@@ -57,6 +57,7 @@ type streamState struct {
 
 	lastUsage, windows, limits map[string]any
 	lastUsageAt                int64          // s
+	hitRatio                   float64        // the part of the context from the cache, of an agent that knows no end of it
 	sizes                      map[string]any // the context size of each model, from earlier chats: Claude Code tells it only when a turn ends
 	cacheTTL                   string
 	jobs                       streamJobs
@@ -425,6 +426,7 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		if m := jstr(e["model"]); m != "" && e["used"] != nil && e["size"] != nil {
 			s.noteUsage(map[string]any{"input_tokens": e["used"]}, at)
 			s.windows = map[string]any{m: map[string]any{"contextWindow": e["size"]}}
+			s.hitRatio, _ = ceAsFloat(e["cached"])
 		}
 	case "tool_started":
 		s.toolBegan(jstr(e["tool_use_id"]), true)
@@ -528,6 +530,8 @@ func (s *streamState) usage() any {
 	}
 	if cold, until := s.cached(); cold > 0 {
 		cache = Msg{"ttl": cmp.Or(s.cacheTTL, "5m"), "expiresAt": until, "hitRatio": nil, "coldTokens": cold}
+	} else if s.hitRatio > 0 {
+		cache = Msg{"ttl": "", "expiresAt": 0, "hitRatio": s.hitRatio, "coldTokens": nil}
 	}
 	u := Msg{"fiveHour": s.limits["fiveHour"], "sevenDay": s.limits["sevenDay"], "windows": []Msg{}, "context": context, "cache": cache,
 		"model": prettyModel(s.model), "modelId": s.model, "effort": nil}
