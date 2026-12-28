@@ -85,6 +85,9 @@ private fun KeyCard(a: KeyAsk) {
         a.command?.let { c ->
             Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).clip(Corners.small).background(p.content).border(1.dp, p.edge, Corners.small).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
         }
+        a.staysInMtty?.let { stays ->
+            Text(if (stays) "Stays in mtty" else "Given to the command", style = UiTokens.footnote, color = p.secondary)
+        }
         if (form != null) Column(Modifier.heightIn(max = UiTokens.menuTitle).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             form.fields.forEach { f -> KeyFieldInput(f, { f.text = it }, f::take) }
         }

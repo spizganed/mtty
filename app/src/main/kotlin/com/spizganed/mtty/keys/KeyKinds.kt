@@ -13,8 +13,8 @@ data class KeyField(val label: String, val variable: String, val secret: Boolean
     }
 }
 
-/** A service or a shape. It only prefills a form. [icon]: a brand mark. [words]: what else a person may type for it. A field with an empty file name waits for a file. */
-class KeyKind(val id: String, val title: String, val icon: String?, val words: String, val fields: List<KeyField>)
+/** A service or a shape. It only prefills a form. [icon]: a brand mark. [words]: what else a person may type for it. [hosts]: known https hosts for its secret tokens (exact or `*.name`). A field with an empty file name waits for a file. */
+class KeyKind(val id: String, val title: String, val icon: String?, val words: String, val fields: List<KeyField>, val hosts: List<String> = emptyList())
 
 /** What an entry can be. A new service is one line. */
 object KeyKinds {
@@ -25,49 +25,49 @@ object KeyKinds {
     /** Shown in clear. */
     private fun c(label: String, variable: String) = KeyField(label, variable, secret = false)
     private fun f(label: String, variable: String) = KeyField(label, variable, file = "")
-    private fun kind(id: String, title: String, words: String, vararg fields: KeyField, icon: String? = null) = KeyKind(id, title, icon, words, fields.toList())
-    private fun token(id: String, title: String, variable: String, icon: String? = null, words: String = "") = kind(id, title, "token api key $words", s("Token", variable), icon = icon)
+    private fun kind(id: String, title: String, words: String, vararg fields: KeyField, icon: String? = null, hosts: List<String> = emptyList()) = KeyKind(id, title, icon, words, fields.toList(), hosts)
+    private fun token(id: String, title: String, variable: String, icon: String? = null, words: String = "", hosts: List<String> = emptyList()) = kind(id, title, "token api key $words", s("Token", variable), icon = icon, hosts = hosts)
 
     val all: List<KeyKind> = listOf(
-        token("github", "GitHub", "GITHUB_TOKEN", "github", "git"),
-        kind("gitlab", "GitLab", "token git", s("Token", "GITLAB_TOKEN"), c("Address of your own server", "GITLAB_HOST"), icon = "gitlab"),
-        token("huggingface", "Hugging Face", "HF_TOKEN", words = "hf"),
-        token("npm", "npm", "NPM_TOKEN"),
-        token("pypi", "PyPI", "PYPI_TOKEN", words = "python"),
-        kind("docker", "Docker Hub", "token container", c("User", "DOCKER_USERNAME"), s("Token", "DOCKER_PASSWORD")),
-        kind("cloudflare", "Cloudflare", "token", s("Token", "CLOUDFLARE_API_TOKEN"), c("Account ID", "CLOUDFLARE_ACCOUNT_ID")),
-        token("vercel", "Vercel", "VERCEL_TOKEN"),
-        token("netlify", "Netlify", "NETLIFY_AUTH_TOKEN"),
-        kind("supabase", "Supabase", "token database", c("Project address", "SUPABASE_URL"), s("Service key", "SUPABASE_SERVICE_ROLE_KEY"), s("Access token", "SUPABASE_ACCESS_TOKEN")),
-        token("firebase", "Firebase", "FIREBASE_TOKEN", words = "google"),
-        token("stripe", "Stripe", "STRIPE_API_KEY", words = "payment"),
-        token("telegram", "Telegram bot", "TELEGRAM_BOT_TOKEN"),
-        token("discord", "Discord bot", "DISCORD_BOT_TOKEN"),
-        token("slack", "Slack", "SLACK_TOKEN", words = "bot"),
+        token("github", "GitHub", "GITHUB_TOKEN", "github", "git", listOf("api.github.com", "github.com", "uploads.github.com", "raw.githubusercontent.com", "ghcr.io", "*.pkg.github.com")),
+        kind("gitlab", "GitLab", "token git", s("Token", "GITLAB_TOKEN"), c("Address of your own server", "GITLAB_HOST"), icon = "gitlab", hosts = listOf("gitlab.com", "registry.gitlab.com")),
+        token("huggingface", "Hugging Face", "HF_TOKEN", words = "hf", hosts = listOf("huggingface.co", "*.huggingface.co")),
+        token("npm", "npm", "NPM_TOKEN", hosts = listOf("registry.npmjs.org")),
+        token("pypi", "PyPI", "PYPI_TOKEN", words = "python", hosts = listOf("upload.pypi.org", "pypi.org", "test.pypi.org")),
+        kind("docker", "Docker Hub", "token container", c("User", "DOCKER_USERNAME"), s("Token", "DOCKER_PASSWORD"), hosts = listOf("auth.docker.io", "registry-1.docker.io", "hub.docker.com", "index.docker.io")),
+        kind("cloudflare", "Cloudflare", "token", s("Token", "CLOUDFLARE_API_TOKEN"), c("Account ID", "CLOUDFLARE_ACCOUNT_ID"), hosts = listOf("api.cloudflare.com")),
+        token("vercel", "Vercel", "VERCEL_TOKEN", hosts = listOf("api.vercel.com")),
+        token("netlify", "Netlify", "NETLIFY_AUTH_TOKEN", hosts = listOf("api.netlify.com")),
+        kind("supabase", "Supabase", "token database", c("Project address", "SUPABASE_URL"), s("Service key", "SUPABASE_SERVICE_ROLE_KEY"), s("Access token", "SUPABASE_ACCESS_TOKEN"), hosts = listOf("api.supabase.com")),
+        token("firebase", "Firebase", "FIREBASE_TOKEN", words = "google", hosts = listOf("*.googleapis.com")),
+        token("stripe", "Stripe", "STRIPE_API_KEY", words = "payment", hosts = listOf("api.stripe.com", "files.stripe.com")),
+        token("telegram", "Telegram bot", "TELEGRAM_BOT_TOKEN", hosts = listOf("api.telegram.org")),
+        token("discord", "Discord bot", "DISCORD_BOT_TOKEN", hosts = listOf("discord.com", "discordapp.com")),
+        token("slack", "Slack", "SLACK_TOKEN", words = "bot", hosts = listOf("slack.com", "api.slack.com", "files.slack.com")),
         token("tailscale", "Tailscale", "TS_AUTHKEY", words = "vpn"),
-        token("openai", "OpenAI", "OPENAI_API_KEY", "openai", "gpt codex"),
-        token("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "claude", "claude"),
-        token("gemini", "Google Gemini", "GEMINI_API_KEY", "gemini", "ai studio"),
-        token("google", "Google API key", "GOOGLE_API_KEY", words = "maps"),
-        token("openrouter", "OpenRouter", "OPENROUTER_API_KEY", "openrouter"),
-        token("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "deepseek"),
-        token("groq", "Groq", "GROQ_API_KEY"),
-        token("mistral", "Mistral", "MISTRAL_API_KEY", "mistral"),
-        token("xai", "xAI", "XAI_API_KEY", "xai", "grok"),
-        token("perplexity", "Perplexity", "PERPLEXITY_API_KEY"),
-        token("elevenlabs", "ElevenLabs", "ELEVENLABS_API_KEY", words = "voice"),
-        token("replicate", "Replicate", "REPLICATE_API_TOKEN"),
-        token("fal", "fal", "FAL_KEY", words = "image"),
-        token("tavily", "Tavily", "TAVILY_API_KEY", words = "search"),
-        token("brave", "Brave Search", "BRAVE_API_KEY"),
-        token("sentry", "Sentry", "SENTRY_AUTH_TOKEN"),
-        token("linear", "Linear", "LINEAR_API_KEY"),
-        token("notion", "Notion", "NOTION_TOKEN"),
-        token("sendgrid", "SendGrid", "SENDGRID_API_KEY", words = "mail"),
+        token("openai", "OpenAI", "OPENAI_API_KEY", "openai", "gpt codex", listOf("api.openai.com")),
+        token("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "claude", "claude", listOf("api.anthropic.com")),
+        token("gemini", "Google Gemini", "GEMINI_API_KEY", "gemini", "ai studio", listOf("generativelanguage.googleapis.com")),
+        token("google", "Google API key", "GOOGLE_API_KEY", words = "maps", hosts = listOf("*.googleapis.com")),
+        token("openrouter", "OpenRouter", "OPENROUTER_API_KEY", "openrouter", hosts = listOf("openrouter.ai")),
+        token("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "deepseek", hosts = listOf("api.deepseek.com")),
+        token("groq", "Groq", "GROQ_API_KEY", hosts = listOf("api.groq.com")),
+        token("mistral", "Mistral", "MISTRAL_API_KEY", "mistral", hosts = listOf("api.mistral.ai")),
+        token("xai", "xAI", "XAI_API_KEY", "xai", "grok", listOf("api.x.ai")),
+        token("perplexity", "Perplexity", "PERPLEXITY_API_KEY", hosts = listOf("api.perplexity.ai")),
+        token("elevenlabs", "ElevenLabs", "ELEVENLABS_API_KEY", words = "voice", hosts = listOf("api.elevenlabs.io")),
+        token("replicate", "Replicate", "REPLICATE_API_TOKEN", hosts = listOf("api.replicate.com")),
+        token("fal", "fal", "FAL_KEY", words = "image", hosts = listOf("fal.run", "queue.fal.run", "*.fal.ai")),
+        token("tavily", "Tavily", "TAVILY_API_KEY", words = "search", hosts = listOf("api.tavily.com")),
+        token("brave", "Brave Search", "BRAVE_API_KEY", hosts = listOf("api.search.brave.com")),
+        token("sentry", "Sentry", "SENTRY_AUTH_TOKEN", hosts = listOf("sentry.io", "*.sentry.io")),
+        token("linear", "Linear", "LINEAR_API_KEY", hosts = listOf("api.linear.app")),
+        token("notion", "Notion", "NOTION_TOKEN", hosts = listOf("api.notion.com")),
+        token("sendgrid", "SendGrid", "SENDGRID_API_KEY", words = "mail", hosts = listOf("api.sendgrid.com")),
 
         kind("aws", "AWS", "amazon cloud", c("Access key ID", "AWS_ACCESS_KEY_ID"), s("Secret access key", "AWS_SECRET_ACCESS_KEY"), c("Region", "AWS_REGION")),
         kind("s3", "S3 storage", "bucket r2 minio backblaze wasabi", c("Endpoint", "S3_ENDPOINT"), c("Bucket", "S3_BUCKET"), c("Access key ID", "S3_ACCESS_KEY_ID"), s("Secret access key", "S3_SECRET_ACCESS_KEY")),
-        kind("twilio", "Twilio", "sms phone", c("Account SID", "TWILIO_ACCOUNT_SID"), s("Auth token", "TWILIO_AUTH_TOKEN")),
+        kind("twilio", "Twilio", "sms phone", c("Account SID", "TWILIO_ACCOUNT_SID"), s("Auth token", "TWILIO_AUTH_TOKEN"), hosts = listOf("api.twilio.com", "*.twilio.com")),
         kind("login", "Login", "website user password account", c("Address", "LOGIN_URL"), c("User", "LOGIN_USER"), s("Password", "LOGIN_PASSWORD")),
         kind("database-url", "Database URL", "postgres mysql redis mongodb sql", s("URL", "DATABASE_URL")),
         kind("database", "Database", "postgres mysql mariadb sql", c("Host", "DB_HOST"), c("Port", "DB_PORT"), c("Name", "DB_NAME"), c("User", "DB_USER"), s("Password", "DB_PASSWORD")),
@@ -127,3 +127,45 @@ private const val FILE_NAME_MAX = 80
 /** [text] as the name of the file that a command gets: one name with no path in it, that no shell command reads as an option. */
 internal fun safeFileName(text: String): String = text.substringAfterLast('/').replace(Regex("""[^\p{L}\p{N}._@+ -]"""), "_").trim().take(FILE_NAME_MAX).trim()
     .let { if (it.startsWith("-")) "_" + it.drop(1) else it }.takeIf { it.isNotEmpty() && it.any { c -> c != '.' } } ?: "file"
+
+private val ADDRESS_HOST_VARS = setOf("GITLAB_HOST", "SUPABASE_URL", "LOGIN_URL", "WEBDAV_URL")
+private val LOCAL_TLDS = setOf("local", "localhost", "internal", "lan", "home", "arpa", "localdomain")
+private val HOST_CHARS = Regex("[a-z0-9.-]+")
+
+/** A public DNS name from [address], or null for IPs, local names, ports other than 443, and malformed text. */
+internal fun publicHost(address: String): String? {
+    val raw = address.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+    if (raw.isEmpty() || raw.startsWith("[")) return null
+    val colon = raw.indexOf(':')
+    val host = if (colon >= 0) {
+        if (raw.substring(colon + 1) != "443") return null
+        raw.substring(0, colon)
+    } else raw
+    val h = host.lowercase(java.util.Locale.ROOT).trimEnd('.')
+    if (h.length > 253 || '.' !in h || !HOST_CHARS.matches(h)) return null
+    val labels = h.split('.')
+    if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
+    if (labels.last() in LOCAL_TLDS || labels.all { it.all(Char::isDigit) }) return null
+    return h
+}
+
+/** Whether [host] matches an exact name or `*.suffix` [pattern]. */
+internal fun hostMatches(host: String, pattern: String): Boolean {
+    val h = host.lowercase(java.util.Locale.ROOT).trimEnd('.')
+    val p = pattern.lowercase(java.util.Locale.ROOT).trimEnd('.')
+    return if (p.startsWith("*.")) {
+        val suffix = p.drop(1)
+        h.endsWith(suffix) && h.length > suffix.length
+    } else h == p
+}
+
+/** The https hosts for the secret tokens of [key], including any public address field in [contents]. */
+internal fun hostsFor(key: StoredKey, contents: KeyContents): List<String> {
+    val out = LinkedHashSet(KeyKinds.of(key.service).hosts)
+    key.fields.forEachIndexed { i, f ->
+        if (!f.secret && f.file == null && f.variable in ADDRESS_HOST_VARS && i < contents.values.size) {
+            publicHost(String(contents.values[i]))?.let(out::add)
+        }
+    }
+    return out.toList()
+}

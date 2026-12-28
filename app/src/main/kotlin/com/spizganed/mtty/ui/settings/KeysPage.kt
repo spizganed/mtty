@@ -6,10 +6,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -20,7 +24,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,11 +45,13 @@ import com.spizganed.mtty.App
 import com.spizganed.mtty.Motion
 import com.spizganed.mtty.daemon.LinuxKey
 import com.spizganed.mtty.daemon.Mttyd
+import com.spizganed.mtty.keys.ImportResult
 import com.spizganed.mtty.keys.KeyContents
 import com.spizganed.mtty.keys.KeyDesk
 import com.spizganed.mtty.keys.KeyDraft
 import com.spizganed.mtty.keys.KeyError
 import com.spizganed.mtty.keys.KeyField
+import com.spizganed.mtty.keys.KeyImport
 import com.spizganed.mtty.keys.KeyKind
 import com.spizganed.mtty.keys.KeyKinds
 import com.spizganed.mtty.keys.KeyReader
@@ -57,10 +66,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val HONEST = "Agents use your keys without seeing them: mtty puts a key into the command and hides it in the output. " +
-    "A malicious program could still get it out. SSH keys never leave the app."
+    "A malicious program could still get it out. SSH keys and web requests through mtty never leave the app."
 
 /** The pages of Keys. [depth]: a deeper one slides in from the right. */
-private enum class KeysAt(val depth: Int) { List(0), Kinds(1), Entry(1), Form(2) }
+private enum class KeysAt(val depth: Int) { List(0), Kinds(1), Entry(1), Form(2), Import(2) }
 
 /** Settings, Keys: the entries in mtty, what lies in Linux, the open questions of agents, and the pages under them. It draws its own frames. */
 @Composable
@@ -70,11 +79,13 @@ internal fun KeysPage(mttyd: Mttyd, scroll: ScrollState, onBack: () -> Unit) {
     var at by remember { mutableStateOf(KeysAt.List) }
     var shown by remember { mutableStateOf(0L) }
     var form by remember { mutableStateOf<KeyForm?>(null) }
+    var imported by remember { mutableStateOf<ImportResult?>(null) }
+    var kdbxData by remember { mutableStateOf<ByteArray?>(null) }
     /** The list of kinds gives a new one to the open form. */
     var choosing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     fun edit(f: KeyForm) { form = f; choosing = false; at = KeysAt.Form }
-    fun back() { at = when (at) { KeysAt.Kinds -> if (choosing) KeysAt.Form else KeysAt.List; KeysAt.Form -> if (form?.added != null) KeysAt.Entry else KeysAt.List; else -> KeysAt.List } }
+    fun back() { at = when (at) { KeysAt.Kinds -> if (choosing) KeysAt.Form else KeysAt.List; KeysAt.Form -> if (form?.added != null) KeysAt.Entry else KeysAt.List; KeysAt.Import -> KeysAt.Kinds; else -> KeysAt.List } }
     /** One entry opens as a form. More of them are kept as they are. */
     fun take(read: () -> List<KeyDraft>) {
         note = null
@@ -89,12 +100,30 @@ internal fun KeysPage(mttyd: Mttyd, scroll: ScrollState, onBack: () -> Unit) {
     val reduced = Motion.reduced()
     AnimatedContent(at, transitionSpec = { UiMotion.push(targetState.depth >= initialState.depth, reduced) }, label = "keys") { place ->
         when (place) {
-            KeysAt.List -> KeyList(mttyd, desk, scroll, note, onBack, onAdd = { note = null; choosing = false; at = KeysAt.Kinds }, onOpen = { shown = it; at = KeysAt.Entry }) { l -> take { desk.readLinux(l.path, l.names) } }
-            KeysAt.Kinds -> KindList(choosing, ::back, onRead = ::take) { k ->
+            KeysAt.List -> KeyList(mttyd, desk, scroll, note, onBack, onAdd = { note = null; choosing = false; at = KeysAt.Kinds }, onOpen = { shown = it; at = KeysAt.Entry }, onNote = { note = it }) { l -> take { desk.readLinux(l.path, l.names) } }
+            KeysAt.Kinds -> KindList(
+                choosing, ::back, onRead = ::take,
+                onImport = { res -> imported = res; at = KeysAt.Import },
+                onKdbx = { kdbxData = it },
+            ) { k ->
                 if (choosing) { form?.service = k.id; form?.changed = true; back() } else edit(KeyForm(KeyReader.form(k)))
             }
             KeysAt.Entry -> EntryPage(desk.vault, shown, ::back) { edit(it) }
             KeysAt.Form -> form?.let { f -> FormPage(f, desk.vault, ::back, onKind = { choosing = true; at = KeysAt.Kinds }) { note = null; at = if (f.added != null) KeysAt.Entry else KeysAt.List } }
+            KeysAt.Import -> imported?.let { r ->
+                KeyImportPage(r, desk.vault, ::back) { n ->
+                    imported = null
+                    note = "Imported $n ${if (n == 1) "key" else "keys"}." to false
+                    at = KeysAt.List
+                }
+            }
+        }
+    }
+    kdbxData?.let { bytes ->
+        KdbxPasswordDialog(bytes, onDismiss = { kdbxData = null }) { res ->
+            kdbxData = null
+            imported = res
+            at = KeysAt.Import
         }
     }
 }
@@ -114,12 +143,47 @@ private fun shortWord(k: StoredKey) = when {
 private const val SEARCH_FROM = 8
 
 @Composable
-private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair<String, Boolean>?, onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> Unit, onCopy: (LinuxKey) -> Unit) {
+private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair<String, Boolean>?, onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> Unit, onNote: (Pair<String, Boolean>) -> Unit, onCopy: (LinuxKey) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unlock = rememberScreenLock()
     val keys by desk.vault.keys.collectAsState()
     val linux by mttyd.keys.inLinux.collectAsState()
     var query by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
+    val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val err = tryKey {
+                val bytes = KeyImport.exportBitwarden(desk.vault)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw java.io.IOException()
+            }
+            onNote(if (err != null) err to true else "Exported to Bitwarden JSON." to false)
+        }
+    }
     LaunchedEffect(Unit) { mttyd.keys.scan() }
-    Page("Keys", onBack, scroll, action = { UiIconButton(Icons.Rounded.Add, "Add", onAdd) }) {
+    Page("Keys", onBack, scroll, action = {
+        Row {
+            UiIconButton(Icons.Rounded.Add, "Add", onAdd)
+            if (keys.any { it.until == null }) {
+                Box {
+                    UiIconButton(Icons.Rounded.MoreVert, "More", { menuOpen = true })
+                    UiDropdownMenu(menuOpen, { menuOpen = false }) {
+                        UiMenuItem("Export as Bitwarden JSON", Icons.Rounded.Upload) {
+                            menuOpen = false
+                            unlock("Export keys") { saveExport.launch("mtty-keys.json") }
+                        }
+                        Text(
+                            "Anyone with the file can read your keys. Delete it after the import.",
+                            Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatMargin).padding(bottom = Space.sm),
+                            style = UiTokens.caption1,
+                            color = uiPaletteOf().secondary,
+                        )
+                    }
+                }
+            }
+        }
+    }) {
         Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { KeyCards(null) }
         if (keys.size >= SEARCH_FROM) UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search keys")
         val found = keys.sortedBy { it.name.lowercase() }.filter { k -> keys.size < SEARCH_FROM || (listOf(k.name, KeyKinds.of(k.service).title) + k.fields.map { it.variable }).any { it.contains(query.trim(), ignoreCase = true) } }
@@ -146,12 +210,37 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
 
 /** What a new entry can be. [choosing]: only the service of the open form. */
 @Composable
-private fun KindList(choosing: Boolean, onBack: () -> Unit, onRead: (() -> List<KeyDraft>) -> Unit, onPick: (KeyKind) -> Unit) {
+private fun KindList(
+    choosing: Boolean,
+    onBack: () -> Unit,
+    onRead: (() -> List<KeyDraft>) -> Unit,
+    onImport: (ImportResult) -> Unit,
+    onKdbx: (ByteArray) -> Unit,
+    onPick: (KeyKind) -> Unit,
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
     val file = rememberKeyFile { name, data -> onRead { KeyReader.file(data, name) } }
+    val importFile = rememberImportFile(
+        onPicked = { data ->
+            importError = null
+            if (KeyImport.isKdbx(data)) {
+                onKdbx(data)
+            } else {
+                scope.launch {
+                    var res: ImportResult? = null
+                    val err = tryKey { res = KeyImport.read(data) }
+                    if (err != null) importError = err else res?.let(onImport)
+                }
+            }
+        },
+        onError = { importError = it },
+    )
     Page(if (choosing) "Service" else "Add", onBack) {
         UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search services")
+        importError?.let { UiNote(it, error = true) }
         val words = query.trim()
         if (words.isEmpty()) UiGroup {
             if (!choosing) {
@@ -160,6 +249,7 @@ private fun KindList(choosing: Boolean, onBack: () -> Unit, onRead: (() -> List<
                     onRead { if (text.isBlank()) throw KeyError("The clipboard is empty."); listOf(KeyReader.paste(text) ?: KeyReader.form(KeyKinds.other, mapOf(KeyKinds.other.fields[0].variable to text.trim()))) }
                 } }
                 row { UiActionRow("Choose a File", icon = Icons.Rounded.Description, onClick = file) }
+                row { UiActionRow("Import from a password manager", icon = Icons.Rounded.Download, onClick = importFile) }
             }
             row { UiRow("Other", leading = { KeyMark(KeyKinds.OTHER) }, chevron = true) { onPick(KeyKinds.other) } }
         }

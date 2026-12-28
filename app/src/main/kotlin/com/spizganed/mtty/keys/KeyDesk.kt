@@ -19,7 +19,7 @@ import java.util.Base64
  */
 class KeyAsk internal constructor(
     val req: Int, val name: String, val why: String, val from: String, val session: String,
-    val form: KeyDraft? = null, val sign: Boolean = false, val command: String? = null, internal val work: () -> JSONObject,
+    val form: KeyDraft? = null, val sign: Boolean = false, val command: String? = null, val staysInMtty: Boolean? = null, internal val work: () -> JSONObject,
 ) {
     /** Its card was on screen: it needs no alert. */
     @Volatile var seen = false
@@ -53,8 +53,8 @@ class KeyDesk(
 
     private fun start(m: JSONObject): JSONObject? {
         vault.sweep()
-        fun ask(name: String, why: String = m.optString("why"), form: KeyDraft? = null, sign: Boolean = false, command: String? = null, work: () -> JSONObject) =
-            wait(KeyAsk(m.optInt("req", -1), name, plainWords(why, WHY_MAX), plainWords(m.optString("from"), FROM_MAX), m.optString("session"), form, sign, command, work))
+        fun ask(name: String, why: String = m.optString("why"), form: KeyDraft? = null, sign: Boolean = false, command: String? = null, staysInMtty: Boolean? = null, work: () -> JSONObject) =
+            wait(KeyAsk(m.optInt("req", -1), name, plainWords(why, WHY_MAX), plainWords(m.optString("from"), FROM_MAX), m.optString("session"), form, sign, command, staysInMtty, work))
         return when (m.optString("what")) {
             "list" -> ok().put("keys", JSONArray(vault.keys.value.map { k ->
                 JSONObject().put("name", k.name).put("service", k.service).put("ask", k.ask).put("ssh", k.ssh).put("fields", JSONArray(k.fields.filter { !it.ssh }.map {
@@ -65,8 +65,10 @@ class KeyDesk(
                 val names = words(m.opt("names")).distinct().ifEmpty { throw KeyError("Name a key first.") }
                 val keys = names.map { n -> vault.find(n) ?: throw KeyError("There is no key with the name ${plainWords(n, FROM_MAX)}. List the names, or ask for it.") }
                 keys.firstOrNull { k -> k.fields.all { it.ssh } }?.let { throw KeyError("${it.name} is an SSH key: it gives signatures only. Run ssh or git, they find it by themselves.") }
-                val work = { ok().put("path", path(values(keys))) }
-                if (keys.any { it.ask }) ask(keys.joinToString { it.name }, command = commandWords(m.optString("command")), work = work) else work()
+                val direct = m.optBoolean("direct", false)
+                val stays = !direct && staysInMtty(keys)
+                val work = { ok().put("path", runFile(keys, direct)) }
+                if (keys.any { it.ask }) ask(keys.joinToString { it.name }, command = commandWords(m.optString("command")), staysInMtty = stays, work = work) else work()
             }
             "git" -> {
                 val host = m.optString("host").lowercase()
@@ -95,14 +97,58 @@ class KeyDesk(
     /** A list of texts, or one text. */
     private fun words(o: Any?): List<String> = when (o) { is JSONArray -> List(o.length()) { o.optString(it) }; is String -> listOf(o); else -> emptyList() }.filter { it.isNotBlank() }
 
-    /** What `mtty-key run` reads: {keys: [{name, fields: [{var, secret, value} or {var, secret, file, data}]}]}, `data` in base64. */
-    private fun values(keys: List<StoredKey>) = JSONObject().put("keys", JSONArray(keys.map { k ->
-        val c = vault.open(k.name)
-        JSONObject().put("name", k.name).put("fields", JSONArray(k.fields.indices.filter { !k.fields[it].ssh }.map { i ->
-            val f = k.fields[i]
-            JSONObject().put("var", f.variable).put("secret", f.secret).apply { if (f.file != null) put("file", f.file).put("data", Base64.getEncoder().encodeToString(c.values[i])) else put("value", String(c.values[i])) }
-        }))
-    }))
+    /** Whether every secret field of [keys] has known https hosts and stays inside mtty. */
+    private fun staysInMtty(keys: List<StoredKey>): Boolean {
+        var anySecret = false
+        for (k in keys) {
+            val secrets = k.fields.filter { !it.ssh && it.secret }
+            if (secrets.isEmpty()) continue
+            anySecret = true
+            if (secrets.any { it.file != null }) return false
+            if (KeyKinds.of(k.service).hosts.isNotEmpty()) continue
+            val c = try { vault.open(k.name) } catch (_: KeyError) { return false }
+            if (hostsFor(k, c).isEmpty()) return false
+        }
+        return anySecret
+    }
+
+    /**
+     * What `mtty-key run` reads: `{keys: [{name, fields: [...]}], proxy?: {url, ca}}`.
+     * Secret text fields with known hosts get a placeholder and a per-run [KeyProxy] unless [direct] is true.
+     */
+    private fun runFile(keys: List<StoredKey>, direct: Boolean): String {
+        val secrets = ArrayList<KeyProxy.Secret>()
+        val jsonKeys = JSONArray(keys.map { k ->
+            val c = vault.open(k.name)
+            val hosts = if (direct) emptyList() else hostsFor(k, c)
+            JSONObject().put("name", k.name).put("fields", JSONArray(k.fields.indices.filter { !k.fields[it].ssh }.map { i ->
+                val f = k.fields[i]
+                JSONObject().put("var", f.variable).put("secret", f.secret).apply {
+                    if (f.file != null) {
+                        put("file", f.file).put("data", Base64.getEncoder().encodeToString(c.values[i]))
+                    } else {
+                        val value = String(c.values[i])
+                        if (f.secret && hosts.isNotEmpty() && value.isNotEmpty()) {
+                            val placeholder = KeyProxy.newPlaceholder()
+                            secrets.add(KeyProxy.Secret(k.name, placeholder, value, hosts))
+                            put("value", placeholder).put("placeholder", true)
+                        } else {
+                            put("value", value)
+                        }
+                    }
+                }
+            }))
+        })
+        val out = JSONObject().put("keys", jsonKeys)
+        val proxy = if (secrets.isNotEmpty()) KeyProxy(secrets) else null
+        if (proxy != null) out.put("proxy", JSONObject().put("url", proxy.url).put("ca", proxy.caPem))
+        return try {
+            path(out)
+        } catch (e: Exception) {
+            proxy?.close()
+            throw e
+        }
+    }
 
     /** The form that an agent asks for: the labels it names, the fields of a service it names, or one field. */
     private fun formOf(name: String, labels: List<String>): KeyDraft {
