@@ -460,8 +460,8 @@ internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () ->
 
 /** The icon of a usage bar, by its key. */
 internal fun usageIcon(key: String): ImageVector = when {
-    key == "5h" -> UiIcons.Clock
-    key == "7d" -> Icons.Rounded.CalendarMonth
+    key == "5h" || key.endsWith(" 5 hours") -> UiIcons.Clock
+    key == "7d" || key.endsWith(" 7 days") -> Icons.Rounded.CalendarMonth
     key.startsWith("w:") -> Icons.Rounded.Event
     key == "context" -> Icons.Rounded.DataUsage
     key == "cache" -> Icons.Rounded.Bolt

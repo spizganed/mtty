@@ -47,6 +47,7 @@ function AccountCard(p: { a: Account; now: number }) {
   const foot = () => !p.a.signedIn ? "Not signed in."
     : !p.a.at ? "No data until first chat."
     : p.a.agent === "codex" ? `From latest chat, ${ago(p.a.at)}.`
+    : p.a.oldSignIn ? `From ${ago(p.a.at)}. A chat with this account updates it.`
     : p.a.stale ? `Cached from ${ago(p.a.at)}.` : `Updated ${ago(p.a.at)}.`
   return (
     <div class="card account">
@@ -57,7 +58,7 @@ function AccountCard(p: { a: Account; now: number }) {
   )
 }
 
-const limitIcon = (length?: number) => (length === FIVE_HOURS ? "Clock" : length === SEVEN_DAYS ? "Calendar" : "Chip")
+const limitIcon = (length?: number, label = "") => (length === FIVE_HOURS || label.endsWith(" 5 hours") ? "Clock" : length === SEVEN_DAYS || label.endsWith(" 7 days") ? "Calendar" : "Chip")
 
 /** A limit whose window ended, until its new numbers come. */
 function LoadingRow(p: { l: { label: string; length?: number } }) {
@@ -65,7 +66,7 @@ function LoadingRow(p: { l: { label: string; length?: number } }) {
   const timer = setTimeout(() => setLate(true), LOADING_MS)
   onCleanup(() => clearTimeout(timer))
   return (
-    <div class="limit"><p><Icon name={limitIcon(p.l.length)} size={18} /><b>{p.l.label}</b><Show when={!late()}><span class="spin" /></Show></p>
+    <div class="limit"><p><Icon name={limitIcon(p.l.length, p.l.label)} size={18} /><b>{p.l.label}</b><Show when={!late()}><span class="spin" /></Show></p>
       <small>{late() ? "No new numbers yet" : "Loading"}</small></div>
   )
 }
@@ -73,7 +74,7 @@ function LoadingRow(p: { l: { label: string; length?: number } }) {
 function LimitRow(p: { l: Limit & { label: string; length?: number }; now: number }) {
   const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
   return (
-    <div class="limit"><p><Icon name={limitIcon(p.l.length)} size={18} /><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
+    <div class="limit"><p><Icon name={limitIcon(p.l.length, p.l.label)} size={18} /><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
       <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="Even rate" /></Show></div>
       <small>{limitWords(p.l, p.now, p.l.length)}</small></div>
   )

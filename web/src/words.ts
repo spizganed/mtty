@@ -6,6 +6,7 @@ import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./g
 export type Tool = Row
 
 const START = String.raw`(?:^|[\n;&|(]\s*|\bsudo\s+|\bxargs\s+)`
+const APP_TEST = new RegExp(String.raw`${START}(?:PP_\w+=\S+\s+)*pp\s+(?:run|open|launch|tap|hold|type|key|texts|ui|shot|find|wait|scroll|fling|swipe|display|audit)\b`)
 const TESTS = /\b(?:(?:npm|pnpm|yarn|bun|deno)\s+(?:run\s+)?test|pytest|(?:cargo|go|mvn|flutter|dotnet|swift)\s+test|jest|vitest|rspec|phpunit|node\s+--test|gradlew?\b[^\n;&|]*test)/i
 const BUILDS = new RegExp(String.raw`\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?build|cargo\s+build|go\s+build|gradlew?\b[^\n;&|]*(?:assemble|build)|tsc)\b|${START}make\b`)
 const RISKS: [RegExp, string][] = [
@@ -33,7 +34,45 @@ const isBuild = (t: Tool) => t.name === "Bash" && !isTests(t) && BUILDS.test(com
 /** A step runs until its result is there, or while the result says that it still runs. */
 export const running = (t: Tool) => t.result === undefined || !!t.live
 
+const MTTY_TOOL = /^(?:mcp__(?:mtty|phone)__|(?:mtty|phone)[_.])?(help|notify|ask_user|clipboard(?:_get|_set)?|device|battery|network|location|open|share|speak|toast|vibrate|delegate(?:_status|_result|_wait)?|app|service)$/
+const mttyTool = (name: string) => name.match(MTTY_TOOL)?.[1]
+const firstLine = (s?: string) => s?.split("\n").map(l => l.trim()).find(Boolean)
+const firstStep = (steps?: string) => {
+  if (!steps?.startsWith("[")) return firstLine(steps)
+  try { const a = JSON.parse(steps); return firstLine(typeof a?.[0] === "string" ? a[0] : undefined) } catch { return firstLine(steps) }
+}
+function mttyWords(t: Tool, tool: string): [string, string, string] {
+  const arg = (k: string) => firstLine(input(t, k))
+  const share = (): [string, string, string] => ["Sharing", "Shared", base(arg("path")) ?? arg("text") ?? "a text"]
+  if (tool.startsWith("delegate")) {
+    const action = tool.includes("_") ? tool.slice(tool.indexOf("_") + 1) : (input(t, "action") ?? "start")
+    if (action === "status") return ["Checking", "Checked", arg("id") ?? "the subagents"]
+    if (action === "result") return ["Reading", "Read", arg("id") ?? "the answer"]
+    if (action === "wait") return ["Waiting", "Waited", arg("id") ?? "a subagent"]
+    return ["Handing over", "Handed over", arg("role") ?? arg("prompt") ?? arg("agent") ?? "a task"]
+  }
+  switch (tool) {
+    case "help": return ["Reading", "Read", arg("topic") ? `help on ${arg("topic")}` : "the help of mtty"]
+    case "notify": return ["Notifying", "Notified", arg("title") ?? arg("text") ?? "you"]
+    case "ask_user": return ["Asking", "Asked", arg("question") ?? "a question"]
+    case "clipboard": case "clipboard_get": case "clipboard_set":
+      return tool !== "clipboard_get" && t.input?.text !== undefined ? ["Copying", "Copied", arg("text") ?? "to the clipboard"] : ["Reading", "Read", "the clipboard"]
+    case "device": case "battery": case "network": case "location": return ["Reading", "Read", `the ${tool === "device" ? arg("what") ?? "phone" : tool}`]
+    case "open": return arg("url") ? ["Opening", "Opened", host(arg("url")) ?? "a link"] : share()
+    case "share": return share()
+    case "speak": return ["Speaking", "Said", arg("text") ?? "a text"]
+    case "toast": return ["Showing", "Showed", arg("text") ?? "a message"]
+    case "vibrate": return ["Vibrating", "Vibrated", "the phone"]
+    case "app": return ["Testing", "Tested", firstStep(input(t, "steps")) ?? "an app"]
+    default: return ["Checking", "Checked", [arg("id") ?? "the servers", arg("action") === "logs" ? "logs" : ""].filter(Boolean).join(" ")]
+  }
+}
+
 function service(t: Tool): [string, string] | null {
+  if (mttyTool(t.name ?? "") === "service") {
+    const action = input(t, "action"), id = input(t, "id")
+    return (action === "start" || action === "stop" || action === "restart") && id ? [action, id] : null
+  }
   if (t.name !== "Bash") return null
   const g = [...command(t).matchAll(SERVICE)].pop()
   if (!g) return null
@@ -63,6 +102,8 @@ export function stepHead(t: Tool, plain: boolean): Head {
     const list = names(t)
     return head(a, b, list.join(", ") || "a file", list.length === 1 ? filePath(t)!.replace(/\/+$/, "").split("/").slice(0, -1).slice(-2).join("/") : "")
   }
+  const mt = mttyTool(name)
+  if (mt) { const [a, b, subject] = mttyWords(t, mt); return head(a, b, subject) }
   switch (name) {
     case "Read": return file("Reading", "Read")
     case "Edit": case "MultiEdit": case "NotebookEdit": return file("Editing", "Edited")
@@ -74,7 +115,7 @@ export function stepHead(t: Tool, plain: boolean): Head {
     case "Bash": {
       const run = command(t).replace(/^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&]+)\s*(?:;|&&)\s*/, ""), lines = run.split("\n").filter(l => l.trim() && !l.trim().startsWith("#"))
       const about = lines.length === 1 ? undefined : input(t, "description")?.split("\n")[0]
-      const [a, b] = WAIT.test(run) ? ["Waiting", "Waited"] : ["Running", "Ran"]
+      const [a, b] = APP_TEST.test(run) ? ["Testing", "Tested"] : WAIT.test(run) ? ["Waiting", "Waited"] : ["Running", "Ran"]
       return head(a, b, about || lines[0]?.trim() || "a command", "", !about && !!lines.length)
     }
     default:
@@ -135,8 +176,10 @@ function errorLine(t: Tool): string | undefined {
 
 /** What a closed step shows besides its head: the facts at its end, and at most two lines under it. */
 export function stepNews(t: Tool): { facts: Fact[]; peek: Line[] } {
-  const edit = isEdit(t) && !t.error, exit = t.error ? t.result?.match(EXIT)?.[1] : undefined, found = hits(t)
-  const facts: Fact[] = [...(exit ? [{ text: `exit ${exit}` }] : []), ...(edit ? lineFacts([t]) : []), ...(found ? [{ text: found }] : []), ...(t.name === "Read" || isEdit(t) || running(t) ? [] : workTime([t]))]
+  const edit = isEdit(t) && !t.error
+  const exit = t.name === "Bash" || t.error ? [...(t.result ?? "").matchAll(new RegExp(EXIT.source, "mg"))].at(-1)?.[1] : undefined
+  const found = hits(t)
+  const facts: Fact[] = [...(exit && exit !== "0" ? [{ text: `exit ${exit}`, ...(t.error ? {} : { kind: "-" as const }) }] : []), ...(edit ? lineFacts([t]) : []), ...(found ? [{ text: found }] : []), ...(t.name === "Read" || isEdit(t) || running(t) ? [] : workTime([t]))]
   let peek: Line[] = []
   if (t.error) { const l = errorLine(t); if (l) peek = [["!", l]] }
   else if (edit) {
@@ -296,11 +339,11 @@ const left = (s: number) => { const d = Math.floor(s / 86400), h = Math.floor((s
 const resetClock = (at: number, now: number) => (at - now < 86400 ? `at ${clock(at * 1000)}` : `${new Date(at * 1000).toLocaleDateString("en", { weekday: "short" })} ${clock(at * 1000)}`)
 /** When a limit starts again, and when it runs out at the rate so far (runsOutAt in Chat.kt). All in seconds. */
 export function limitWords(l: { used_percentage: number; resets_at: number }, now: number, length?: number): string {
-  if (!l.resets_at) return "Quota available"
+  if (!l.resets_at) return l.used_percentage > 0 ? "No reset time" : "Not used yet"
   const words = `resets in ${left(Math.max(0, l.resets_at - now))} · ${resetClock(l.resets_at, now)}`, over = length ? length - (l.resets_at - now) : 0
   if (over < 600 || l.used_percentage <= 0) return words
   const out = l.used_percentage >= 100 ? now : now + ((100 - l.used_percentage) * over) / l.used_percentage
-  return out < l.resets_at ? `${words} · runs out ${resetClock(out, now)}` : words
+  return out < l.resets_at ? `resets ${resetClock(l.resets_at, now)} · runs out ${resetClock(out, now)}` : words
 }
 /** A run of steps by its tools: "Edit ×2, Bash". */
 export function runNames(tools: Tool[]): string {

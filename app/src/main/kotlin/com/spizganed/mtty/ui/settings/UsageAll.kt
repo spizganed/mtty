@@ -72,6 +72,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                             !a.signedIn -> "Not signed in."
                             a.at == 0L -> "No data until first chat."
                             a.agent == "codex" -> "From latest chat, ${ago(a.at)}."
+                            a.oldSignIn -> "From ${ago(a.at)}. A chat with this account updates it."
                             a.stale -> "Cached from ${ago(a.at)}."
                             else -> "Updated ${ago(a.at)}."
                         }

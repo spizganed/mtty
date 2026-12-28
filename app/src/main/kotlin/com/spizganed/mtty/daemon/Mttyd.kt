@@ -280,7 +280,7 @@ data class Limit(val percent: Float, val resetsAt: Long)
  * [name], [signedIn], [stale] (the numbers are older than a live answer), [at] (ms of the numbers, 0: unknown) and the limits.
  */
 @Immutable
-data class AccountUsage(val harness: String, val agent: String, val name: String, val signedIn: Boolean, val stale: Boolean, val at: Long, val usage: Usage)
+data class AccountUsage(val harness: String, val agent: String, val name: String, val signedIn: Boolean, val stale: Boolean, val at: Long, val usage: Usage, val oldSignIn: Boolean = false)
 
 /** A limit with its own window, such as the 30 days of the Codex free plan. */
 @Immutable
@@ -1185,6 +1185,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                         o.getString("harness"), o.getString("agent"), o.getString("name"), o.optBoolean("signedIn"), o.optBoolean("stale"), o.optLong("at"),
                         Usage(o.optJSONObject("fiveHour")?.let(::limit), o.optJSONObject("sevenDay")?.let(::limit), null, null, null, null,
                             windows = (0 until (w?.length() ?: 0)).map { j -> w!!.getJSONObject(j).let { x -> Window(x.optString("label"), limit(x)) } }),
+                        oldSignIn = o.optBoolean("oldSignIn"),
                     )
                 }
             }

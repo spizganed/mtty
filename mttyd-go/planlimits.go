@@ -38,6 +38,7 @@ type planState struct {
 	data  Msg // the last answer: fiveHour, sevenDay, windows
 	at    int64
 	stale bool // the token is old
+	was   int  // the status of the last answer
 	slow  bool
 	fails int // 429s in a row
 	next  time.Time
@@ -207,7 +208,11 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 				h.keepLimits(a.Harness, data, now.UnixMilli())
 			}
 			p.mu.Lock()
-			news = data != nil && sigOf(data) != sigOf(s.data)
+			news = data != nil && sigOf(data) != sigOf(s.data) || (status == http.StatusUnauthorized) != (s.was == http.StatusUnauthorized)
+			if status != s.was && status != http.StatusOK && status != 0 { // once, not at each try
+				h.logError("usage of "+a.Harness, http.StatusText(status))
+			}
+			s.was = status
 			s.step(status, data, now)
 			s.busy = nil
 			close(done)
@@ -397,7 +402,12 @@ func (h *Hub) planAfterTurn(harness string) {
 func (h *Hub) planRow(row Msg) {
 	h.plans.mu.Lock()
 	defer h.plans.mu.Unlock()
-	if s := h.plans.accounts[row.Str("harness")]; s != nil && s.data != nil {
+	s := h.plans.accounts[row.Str("harness")]
+	if s == nil {
+		return
+	}
+	row["oldSignIn"] = s.was == http.StatusUnauthorized
+	if s.data != nil {
 		for k, v := range s.data {
 			row[k] = v
 		}

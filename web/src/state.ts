@@ -33,7 +33,7 @@ export interface Project { name: string; path: string }
 export interface Model { id: string; name: string; group?: string; note?: string; usable?: boolean; efforts?: string[]; defaultEffort?: string }
 export interface Models { list: Model[]; efforts: string[]; ready: boolean; defaultEffort?: string }
 export interface Limit { used_percentage: number; resets_at: number }
-export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
+export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; oldSignIn?: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
 export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number; api?: number }
 type ByKey = Record<string, Totals>
 export interface History { days: { day: string; agents: ByKey }[]; models: ByKey; projects: ByKey; hours: ByKey }
@@ -178,7 +178,7 @@ function handle(m: any) {
     case "projects": set("projects", reconcile(m.list, { key: "path" })); break
     case "agents": set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
     case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready, defaultEffort: m.defaultEffort }); break
-    case "commands": if (current()) set("commands", current()!, m.list); break
+    case "commands": if (s) set("commands", s, m.list); break
     case "working":
       set("working", s, m.working ? (m.working.detail ?? "") : null)
       if (!m.working) settle(s)
@@ -234,13 +234,13 @@ function merge(s: string, items: Item[], reset: boolean) {
   // A growing live row is the common case: only its text changes.
   if (items.length === 1 && (items[0].id === "live" || items[0].id === "live-think")) {
     const i = data.rows[s].findIndex(r => r.id === items[0].id)
-    if (i >= 0 && !stale(data.rows[s], i)) return set("rows", s, i, "text", items[0].text)
+    if (i >= 0 && !stale(data.rows[s], i, items[0].id === "live-think")) return set("rows", s, i, "text", items[0].text)
   }
   set("rows", s, produce(rows => { for (const i of items) put(rows, i, pictures); flush(rows, pictures) }))
 }
 
-/** A live row that a later message or step follows belongs to an older part of the turn. */
-const stale = (rows: Row[], at: number) => rows.slice(at + 1).some(r => (r.kind === "user" && !isMine(r)) || r.kind === "tool")
+/** A live row that a later message or step (or reply, for thinking) follows belongs to an older part of the turn. */
+const stale = (rows: Row[], at: number, think = false) => rows.slice(at + 1).some(r => (r.kind === "user" && !isMine(r)) || r.kind === "tool" || (think && r.kind === "reply"))
 
 const NOTICE_LOOKBACK = 6
 const VOICE_NOTE = "[Voice mode: "
@@ -280,7 +280,7 @@ function flush(rows: Row[], pictures: Pictures) {
   const all = pictures.splice(0), id = all[0].id, images = all.map(p => p.src)
   if (rows.some(r => r.id === id)) return
   // The one sent from this page is there already.
-  const mine = rows.findIndex(r => isMine(r) && !r.text?.trim() && r.images?.length)
+  const mine = rows.findIndex(r => isMine(r) && !r.text?.trim() && (r.images?.length || r.files?.length))
   if (mine >= 0) { keys.set(id, rows[mine].key); rows[mine] = { ...rows[mine], id, images } }
   else insert(rows, { key: keyOf(id), id, kind: "user", text: "", images })
 }
@@ -313,7 +313,7 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
     }
     case "text": case "thinking": {
       const kind = i.kind === "text" ? "reply" : "thinking", liveId = i.kind === "text" ? "live" : "live-think"
-      const live = rows.findIndex(r => r.id === liveId), usable = live >= 0 && !stale(rows, live)
+      const live = rows.findIndex(r => r.id === liveId), usable = live >= 0 && !stale(rows, live, i.kind === "thinking")
       const row: Row = { key: keyOf(i.id), id: i.id, kind, text: i.text, ts: i.ts, pics: i.pics }
       if (i.id === liveId) {
         if (usable) rows[live].text = i.text
@@ -335,7 +335,7 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
     }
     case "result": {
       const t = rows.find(r => r.kind === "tool" && r.id === i.tool)
-      if (t) Object.assign(t, { result: i.text ?? "", end: i.ts, error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent, harness: i.harness ?? t.harness, delegateId: i.delegateId ?? t.delegateId })
+      if (t) Object.assign(t, { result: i.text ?? "", end: i.running ? undefined : i.ts, error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent, harness: i.harness ?? t.harness, delegateId: i.delegateId ?? t.delegateId })
       break
     }
     case "notice": {
@@ -407,7 +407,7 @@ export function show(name: PageName, push = true) {
 }
 export const leave = () => go(under && [...data.sessions, ...data.terminals].some(s => s.name === under) ? under : null)
 const open = (name: string) => go(name)
-const fromAddress = () => decodeURIComponent(location.hash.slice(1)) || null
+const fromAddress = () => { try { return decodeURIComponent(location.hash.slice(1)) || null } catch { return null } }
 const pageOf = (address: string | null) => PAGES.find(p => address === `/${p}`)
 addEventListener("popstate", () => { const a = fromAddress(), p = pageOf(a); if (p) show(p, false); else go(a, false) })
 { const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }

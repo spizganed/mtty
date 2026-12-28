@@ -34,7 +34,7 @@ data class AgentLogin(
     val optional: Boolean = false,
 )
 
-/** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Quota available". */
+/** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Not used yet". */
 data class AgyLimit(val label: String, val pct: Double?, val note: String)
 data class AgyGroup(val name: String, val limits: List<AgyLimit>)
 

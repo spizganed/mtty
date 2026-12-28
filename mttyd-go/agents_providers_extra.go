@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1148,7 +1149,7 @@ func apParseAgyUsageJSON(text string) map[string]any {
 				}
 			}
 		}
-		return 0, "Quota available"
+		return 0, "No reset time"
 	}
 
 	var fiveHour any
@@ -1192,6 +1193,9 @@ func apParseAgyUsageJSON(text string) map[string]any {
 			pctLeft := math.Round(rem*1000) / 10
 			usedPct := math.Round((1-rem)*1000) / 10
 			resetsAt, note := fmtReset(b["reset_time"])
+			if resetsAt == 0 && usedPct == 0 {
+				note = "Not used yet"
+			}
 			win, _ := b["window"].(string)
 			name, _ := b["name"].(string)
 			if name == "" {
@@ -1216,15 +1220,8 @@ func apParseAgyUsageJSON(text string) map[string]any {
 			} else if isGemini && win == "weekly" {
 				sevenDay = lim
 			} else {
-				w := label
-				switch win {
-				case "5h":
-					w = "5h"
-				case "weekly":
-					w = "7d"
-				}
 				windows = append(windows, map[string]any{
-					"label":           short + " " + w,
+					"label":           short + " " + label,
 					"used_percentage": usedPct,
 					"resets_at":       resetsAt,
 				})
@@ -1233,6 +1230,16 @@ func apParseAgyUsageJSON(text string) map[string]any {
 		}
 		outGroups = append(outGroups, map[string]any{"name": gname, "limits": limits})
 	}
+	// The 5-hour limit stands before the weekly one, as in the rows above them.
+	slices.SortStableFunc(windows, func(a, b any) int {
+		rank := func(w any) int {
+			if strings.HasSuffix(jstr(mapOf(w)["label"]), " 5 hours") {
+				return 0
+			}
+			return 1
+		}
+		return rank(a) - rank(b)
+	})
 	return map[string]any{
 		"ok":       true,
 		"account":  "",
