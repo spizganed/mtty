@@ -335,6 +335,17 @@ class KeyVaultTest {
         assertEquals(listOf("TOKEN", "SSH_KEY"), KeyVault(file, phone).keys.value.map { it.name })
     }
 
+    @Test fun manyKeysComeInAtOnce() {
+        val v = KeyVault(file, phone)
+        v.add("A", false, secret)
+        fun d(name: String, value: String, ssh: Boolean = false) = KeyDraft(name, if (ssh) "ssh" else "other", listOf((if (ssh) KeyField("Private key", KeyField.SSH) else KeyField("Key", "KEY")) to value.toByteArray()))
+        val ssh = SshKeys.create("s")
+        // One that is here, one twice, a bad SSH key, and a name that is taken.
+        assertEquals(1, v.putAll(listOf(d("Copy", secret), d("B", "two"), d("B2", "two"), d("Bad", "no key", ssh = true), d("A", "three"), d("S", ssh, ssh = true), d("S2", ssh, ssh = true))))
+        assertEquals(listOf("A", "B", "A-2", "S"), KeyVault(file, phone).keys.value.map { it.name })
+        assertEquals(4, v.keys.value.map { it.added }.toSet().size)
+    }
+
     @Test fun aFileOfLinuxIsRead() {
         File(linux, "root/.ssh").mkdirs()
         File(linux, "root/.ssh/id_ed25519").writeText(SshKeys.create("me@phone"))

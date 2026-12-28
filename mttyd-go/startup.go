@@ -36,6 +36,8 @@ func commandDir(exe, want string) (dir string, installed bool) {
 	return want, installed
 }
 
+const gnuTimeout = "/usr/bin/gnutimeout"
+
 func (h *Hub) setupSystem(ctx context.Context) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -123,6 +125,14 @@ func (h *Hub) installCommands(exe, dir string, installed bool) {
 	if _, err := os.Lstat(adb); errors.Is(err, fs.ErrNotExist) {
 		if err := replaceLink(exe, adb); err != nil {
 			h.logError("command adb", err.Error())
+		}
+	}
+	// The timeout of Ubuntu 26.04 (uutils) is paused together with a program that wants the terminal from the background, and then
+	// never ends it: an agent waits for ever. The one of GNU ends it. A timeout of the user in this folder stays.
+	timeout := filepath.Join(dir, "timeout")
+	if _, err := os.Lstat(timeout); errors.Is(err, fs.ErrNotExist) && pathExists(gnuTimeout) {
+		if err := replaceLink(gnuTimeout, timeout); err != nil {
+			h.logError("command timeout", err.Error())
 		}
 	}
 	files := map[string]string{

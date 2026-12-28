@@ -52,12 +52,12 @@ object KeyImport {
         return fromCsv(text)
     }
 
-    /** Exports all lasting entries of [vault] to plain (unencrypted) Bitwarden JSON. */
-    fun exportBitwarden(vault: KeyVault): ByteArray {
+    /** Exports all lasting entries of [vault] to plain (unencrypted) Bitwarden JSON. [onLost] gets the name of one that this phone cannot open. */
+    fun exportBitwarden(vault: KeyVault, onLost: (String) -> Unit = {}): ByteArray {
         val items = JSONArray()
         for (k in vault.keys.value) {
             if (k.until != null) continue
-            val c = try { vault.open(k.name) } catch (_: KeyError) { continue }
+            val c = try { vault.open(k.name) } catch (_: KeyError) { onLost(k.name); continue }
             if (c.values.size != k.fields.size) continue
             val item = JSONObject().put("id", UUID.randomUUID().toString()).put("name", k.name)
             if (c.note.isNotEmpty()) item.put("notes", c.note)

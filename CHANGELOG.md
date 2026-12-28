@@ -12,6 +12,8 @@ New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
 - Keys (Settings, Keys): keep tokens, logins, SSH keys, app signing and other key files in mtty, encrypted. Agents use them without seeing them: mtty gives a key to one command and hides it in the output. SSH keys never leave the app.
+- Keys for web services such as GitHub, OpenAI or Cloudflare do not even enter Linux: the command gets a placeholder, and mtty puts the real key into the request, only for that service.
+- Import keys from Bitwarden, 1Password, KeePass or a CSV file: you pick which. Export them as a Bitwarden file.
 - "Ask Each Time" shows you the command before it gets the key. Keys that are in Linux are listed, and you can copy them in.
 - An agent can ask for a key: you type it into a card, and it stays out of the chat. A key that you paste into a message is noticed before it is saved or sent.
 - Settings, Agent tools: turn off what agents may use (clipboard, location, other agents, app control, servers and more), and read what they are told. pi and Oh My Pi can use the phone too.
@@ -38,6 +40,8 @@ Changed
 
 Fixed
 - Two messages sent close together left the second one hanging under the chat. The usage in an open chat or bubble stays up to date, also between replies.
+- Commands that agents ran with a time limit could hang for ever: Ubuntu 26.04 has a bug in its new "timeout". mtty uses the older one.
+- Another app on the phone could catch the token of the agents. It now opens only their tools.
 - Subagents that still work were missing for a while when you opened a long chat.
 - The output files of chats grew without end. They shrink after each turn, and go when a chat closes.
 - Antigravity and other agents showed Sign In although you were signed in. A network error no longer counts as signed out.

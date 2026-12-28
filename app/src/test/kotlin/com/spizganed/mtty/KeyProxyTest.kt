@@ -234,9 +234,10 @@ class KeyProxyTest {
                     // 1. Header + query + body (placeholder in body MUST stay a placeholder)
                     val body1 = "body=$placeholder"
                     out.write(
-                        ("POST /v1/test?k=$placeholder HTTP/1.1\r\n" +
+                        ("POST /v1/test?key=$placeholder&text=$placeholder HTTP/1.1\r\n" +
                             "Host: api.example.com\r\n" +
                             "Authorization: Bearer $placeholder\r\n" +
+                            "X-Audit-Log-Reason: $placeholder\r\n" +
                             "Accept-Encoding: gzip\r\n" +
                             "Content-Length: ${body1.length}\r\n\r\n" +
                             body1).toByteArray()
@@ -261,7 +262,8 @@ class KeyProxyTest {
                 assertEquals(2, srv.received.size)
                 val req1 = srv.received[0]
                 assertEquals("Bearer $secretVal", req1.headers["authorization"])
-                assertEquals("/v1/test?k=$secretVal", req1.target)
+                assertEquals("/v1/test?key=$secretVal&text=$placeholder", req1.target)
+                assertEquals(placeholder, req1.headers["x-audit-log-reason"])
                 assertEquals("identity", req1.headers["accept-encoding"])
                 assertEquals("body=$placeholder", String(req1.body))
 
@@ -457,6 +459,24 @@ class KeyProxyTest {
             val (status, sock) = connectThroughProxy(proxy, "internal.example.com", 443, trustPem(proxy.caPem))
             assertTrue("expected 403, got $status", status.contains("403"))
             assertNull(sock)
+        }
+    }
+
+    @Test
+    fun telegramHasItsTokenInThePath() {
+        val placeholder = KeyProxy.newPlaceholder()
+        TestTlsServer("api.telegram.org").use { srv ->
+            KeyProxy(
+                secrets = listOf(KeyProxy.Secret("Bot", placeholder, secretVal, listOf("api.telegram.org"))),
+                resolve = { listOf(InetAddress.getByName("127.0.0.1")) }, upstreamPort = { _, _ -> srv.port }, allowPrivate = true, upstreamSsl = srv.trustFactory,
+            ).use { proxy ->
+                connectThroughProxy(proxy, "api.telegram.org", 443, trustPem(proxy.caPem)).second!!.use { sock ->
+                    sock.outputStream.write("GET /bot$placeholder/sendMessage?text=$placeholder HTTP/1.1\r\nHost: api.telegram.org\r\nConnection: close\r\n\r\n".toByteArray())
+                    sock.outputStream.flush()
+                    readHttpResp(BufferedInputStream(sock.inputStream))
+                }
+                assertEquals("/bot$secretVal/sendMessage?text=$placeholder", srv.received.single().target)
+            }
         }
     }
 

@@ -131,6 +131,24 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         return e.key.name
     }
 
+    /** Keeps all of [list] with one write, as [put] does each. Gives how many of them are no good. */
+    @Synchronized fun putAll(list: List<KeyDraft>): Int {
+        // What [same] compares, once for each entry: the key store of the phone is slow.
+        fun sign(k: StoredKey, values: List<ByteArray>): String =
+            if (k.ssh && k.fields.size == 1) "ssh ${k.fingerprint}"
+            else (if (k.fields.size > 1) k.fields.joinToString(" ") { it.variable } else "") + "\n" + Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(SshKeys.wire(*values.toTypedArray())))
+        val seen = entries.filter { it.key.until == null }.mapNotNullTo(HashSet()) { e -> open(e)?.let { sign(e.key, it.values) } }
+        val next = entries.toMutableList()
+        var added = maxOf(System.currentTimeMillis(), (entries.maxOfOrNull { it.key.added } ?: 0) + 1)
+        var bad = 0
+        for (d in list) try {
+            val e = entry(d, added, null) { free(it, next) }
+            if (seen.add(sign(e.key, d.fields.map { it.second }.filter { it.isNotEmpty() }))) { next += e; added++ }
+        } catch (_: KeyError) { bad++ }
+        if (next.size != entries.size) save(next)
+        return bad
+    }
+
     /** The entry [added] with the new values of [d]. */
     @Synchronized fun replace(added: Long, d: KeyDraft) {
         val old = entries.firstOrNull { it.key.added == added } ?: throw KeyError(GONE)

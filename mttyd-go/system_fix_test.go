@@ -86,6 +86,9 @@ func TestSystemCommandsAndScripts(t *testing.T) {
 	h.installCommands(installedMttyd, dir, true)
 	h.writeAgentScripts(true)
 	same(t, "installed", []any{link("mtty-api"), link("systemctl"), strings.Contains(readText(t, omp), "omp-agent")}, []any{installedMttyd, installedMttyd, true})
+	if pathExists(gnuTimeout) {
+		same(t, "timeout", link("timeout"), gnuTimeout)
+	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "*.new")); len(left) > 0 {
 		t.Errorf("left over: %v", left)
 	}

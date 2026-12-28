@@ -111,9 +111,9 @@ internal fun KeysPage(mttyd: Mttyd, scroll: ScrollState, onBack: () -> Unit) {
             KeysAt.Entry -> EntryPage(desk.vault, shown, ::back) { edit(it) }
             KeysAt.Form -> form?.let { f -> FormPage(f, desk.vault, ::back, onKind = { choosing = true; at = KeysAt.Kinds }) { note = null; at = if (f.added != null) KeysAt.Entry else KeysAt.List } }
             KeysAt.Import -> imported?.let { r ->
-                KeyImportPage(r, desk.vault, ::back) { n ->
+                KeyImportPage(r, desk.vault, ::back) { n, bad ->
                     imported = null
-                    note = "Imported $n ${if (n == 1) "key" else "keys"}." to false
+                    note = ("Imported $n ${if (n == 1) "key" else "keys"}." + if (bad > 0) " $bad could not be read." else "") to (bad > 0)
                     at = KeysAt.List
                 }
             }
@@ -154,11 +154,12 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
     val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            val lost = ArrayList<String>()
             val err = tryKey {
-                val bytes = KeyImport.exportBitwarden(desk.vault)
+                val bytes = KeyImport.exportBitwarden(desk.vault, lost::add)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw java.io.IOException()
             }
-            onNote(if (err != null) err to true else "Exported to Bitwarden JSON." to false)
+            onNote(if (err != null) err to true else if (lost.isNotEmpty()) "Exported, but without ${lost.joinToString()}: this phone cannot open them any more." to true else "Exported to Bitwarden JSON." to false)
         }
     }
     LaunchedEffect(Unit) { mttyd.keys.scan() }

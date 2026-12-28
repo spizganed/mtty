@@ -128,7 +128,7 @@ class KeyDesk(
                         put("file", f.file).put("data", Base64.getEncoder().encodeToString(c.values[i]))
                     } else {
                         val value = String(c.values[i])
-                        if (f.secret && hosts.isNotEmpty() && value.isNotEmpty()) {
+                        if (f.secret && hosts.isNotEmpty() && value.isNotEmpty() && value.none { it < ' ' }) { // no line end into a header
                             val placeholder = KeyProxy.newPlaceholder()
                             secrets.add(KeyProxy.Secret(k.name, placeholder, value, hosts))
                             put("value", placeholder).put("placeholder", true)

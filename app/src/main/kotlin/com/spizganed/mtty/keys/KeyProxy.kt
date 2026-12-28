@@ -143,7 +143,7 @@ class KeyProxy internal constructor(
     private fun handleInitial(client: Socket) {
         try {
             track(client)
-            client.soTimeout = idleTimeoutMs
+            client.soTimeout = minOf(idleTimeoutMs, HELLO_MS) // until it shows the password
             val input = client.getInputStream()
             val firstLine = readFirstLine(input) ?: return
             if (firstLine.startsWith(CONTROL_PREFIX)) {
@@ -200,6 +200,7 @@ class KeyProxy internal constructor(
             clientOut.flush()
             return
         }
+        client.soTimeout = idleTimeoutMs
         val parts = requestLine.split(' ')
         if (parts.size != 3 || parts[0] != "CONNECT" || (!parts[2].equals("HTTP/1.1", true) && !parts[2].equals("HTTP/1.0", true))) {
             writeStatus(clientOut, 405, "Method Not Allowed")
@@ -350,8 +351,8 @@ class KeyProxy internal constructor(
 
             val clientWantsClose = version == "HTTP/1.0" && !hasConnectionToken(headers, "keep-alive") || hasConnectionToken(headers, "close")
 
-            // Rewrite request line (query only) and header values (never Host, never body)
-            val newTarget = replaceQuery(target, active)
+            // The value goes only where a login belongs: a message, a file name or a note with it would show it to others.
+            val newTarget = replaceTarget(connectHost, target, active)
             val reqBuf = StringBuilder()
             reqBuf.append(method).append(' ').append(newTarget).append(' ').append(version).append("\r\n")
             var clWritten = false
@@ -489,6 +490,7 @@ class KeyProxy internal constructor(
     companion object {
         const val START_TIMEOUT_MS = 15_000L
         const val IDLE_MS = 300_000
+        private const val HELLO_MS = 10_000
         const val HEADER_MAX = 64 * 1024
         const val MAX_LINKS = 64
         private const val CONNECT_TIMEOUT_MS = 15_000
@@ -650,14 +652,23 @@ class KeyProxy internal constructor(
         private fun isDnsHost(host: String): Boolean =
             host.isNotEmpty() && ':' !in host && !host.all { it.isDigit() || it == '.' }
 
-        private fun replaceQuery(target: String, active: List<Secret>): String {
-            val q = target.indexOf('?')
-            if (q < 0) return target
-            var query = target.substring(q + 1)
-            for (s in active) {
-                if (s.placeholder in query) query = query.replace(s.placeholder, encodeQueryValue(s.value))
+        /** The headers and the names in a query that hold a login. */
+        private val LOGIN_HEADERS = setOf("authorization", "x-api-key", "api-key", "apikey", "x-goog-api-key", "xi-api-key", "private-token", "job-token", "deploy-token", "x-auth-token", "x-auth-key", "x-subscription-token")
+        private val LOGIN_PARAMS = setOf("key", "api_key", "api-key", "apikey", "token", "access_token", "private_token", "auth_token")
+
+        /** The target of a request with the values in its login parameters. Telegram has its token in the path: /bot<token>/method. */
+        private fun replaceTarget(host: String, target: String, active: List<Secret>): String {
+            var path = target.substringBefore('?')
+            if (host == "api.telegram.org") for (s in active) for (start in listOf("/bot", "/file/bot")) {
+                val from = "$start${s.placeholder}/"
+                if (path.startsWith(from)) path = "$start${s.value}/" + path.removePrefix(from)
             }
-            return target.substring(0, q + 1) + query
+            if ('?' !in target) return path
+            return path + "?" + target.substringAfter('?').split('&').joinToString("&") { p ->
+                val value = p.substringAfter('=', "")
+                val s = if (p.substringBefore('=').lowercase(Locale.ROOT) in LOGIN_PARAMS) active.firstOrNull { it.placeholder == value } else null
+                if (s == null) p else p.substringBefore('=') + "=" + encodeQueryValue(s.value)
+            }
         }
 
         private fun encodeQueryValue(value: String): String {
@@ -674,6 +685,7 @@ class KeyProxy internal constructor(
         }
 
         private fun replaceHeaderValue(name: String, value: String, active: List<Secret>): String {
+            if (name.lowercase(Locale.ROOT) !in LOGIN_HEADERS) return value
             if (name.equals("Authorization", true) && value.startsWith("Basic ", ignoreCase = true)) {
                 val raw = value.substring(6).trim()
                 val decoded = try { String(Base64.getDecoder().decode(raw), Charsets.UTF_8) } catch (_: Exception) { null }
@@ -907,7 +919,7 @@ class KeyProxy internal constructor(
         }
     }
 
-    /** Streaming byte masker that holds back up to `maxPatternLen - 1` bytes across reads so split secrets are caught. */
+    /** Masks a stream. It holds back only what can be the start of a value: the words of a model come at once. */
     private class MaskingWriter(
         private val patterns: List<Pair<ByteArray, ByteArray>>,
         private val out: OutputStream,
@@ -935,12 +947,11 @@ class KeyProxy internal constructor(
             val data = pending.toByteArray()
             if (data.isEmpty()) return
             val safeEnd = if (final) data.size else (data.size - hold).coerceAtLeast(0)
-            if (safeEnd == 0 && !final) return
 
             val outBuf = ByteArrayOutputStream(data.size)
             var i = 0
             while (i < data.size) {
-                if (!final && i >= safeEnd) break
+                if (!final && i >= safeEnd && patterns.any { startsAt(data, i, it.first) }) break
                 var matched: Pair<ByteArray, ByteArray>? = null
                 for (p in patterns) {
                     if (matchesAt(data, i, p.first)) {
@@ -971,6 +982,12 @@ class KeyProxy internal constructor(
             } else {
                 out.write(buf, off, len)
             }
+        }
+
+        /** The data ends inside [pat]. */
+        private fun startsAt(data: ByteArray, pos: Int, pat: ByteArray): Boolean {
+            val n = data.size - pos
+            return n < pat.size && (0 until n).all { data[pos + it] == pat[it] }
         }
 
         private fun matchesAt(data: ByteArray, pos: Int, pat: ByteArray): Boolean {
