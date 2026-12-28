@@ -686,7 +686,7 @@ internal fun Modifier.pressScale(amount: Float = UiMotion.PRESS_BUTTON): Modifie
 /** A bar button (44 dp): the icon alone, a rounded square shows only on a touch. [label] is the accessibility label. [onLongClick]: an optional long press. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false, onLongClick: (() -> Unit)? = null) {
+fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false, iconSize: Dp = UiTokens.barIcon, onLongClick: (() -> Unit)? = null) {
     val p = uiPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -705,7 +705,7 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
             .clip(shape).background(fill, shape)
             .combinedClickable(src, null, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = tint ?: if (prominent) p.onAccent else p.label) }
+    ) { Icon(icon, null, Modifier.size(iconSize), tint = tint ?: if (prominent) p.onAccent else p.label) }
 }
 
 /**

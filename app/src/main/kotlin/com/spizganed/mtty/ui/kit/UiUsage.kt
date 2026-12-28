@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -237,9 +238,13 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                 if (editing) Icons.Rounded.Check else UiIcons.Pen,
                 if (editing) "Done" else "Customize",
                 { editing = !editing },
+                tint = if (editing || !sheet) null else p.secondary,
                 prominent = editing,
+                iconSize = if (sheet) UiTokens.compactMark else UiTokens.barIcon,
             )
         },
+        // The big ring leaves the corner free; a list needs the room.
+        over = !editing && !asBars,
     ) {
         if (bars.none { it.key != "memory" }) UiNote("This agent reports no limits.")
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -417,17 +422,15 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
     Spacer(Modifier.height(UiTokens.gap))
 }
 
-/** Over a chat the usage is a [sheet]: the chat stays under it. Over the terminal it is a page of its own window. */
+/** Over a chat the usage is a [sheet] with no title: the chat stays under it, and the [actions] stand in the corner, [over] the content when it leaves room. Over the terminal it is a page of its own window. */
 @Composable
-private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, over: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     if (!sheet) { UiPage(title, onBack = onBack, actions = actions, content = content); return }
-    val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.margin)) {
-        Row(Modifier.fillMaxWidth().padding(start = UiTokens.gap, bottom = UiTokens.gap), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f).semantics { heading() }, style = UiTokens.title2, color = p.label)
-            actions()
+        Box(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(top = if (over) 0.dp else UiTokens.hit - Space.md), content = content)
+            Row(Modifier.align(Alignment.TopEnd).offset(y = -Space.sm)) { actions() }
         }
-        content()
     }
 }
 
