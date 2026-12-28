@@ -73,8 +73,6 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String, onRemoved: (
         if (s == null) UiSkeletonRows() else if (removed) LaunchedEffect(Unit) { onRemoved() } else UiNote("This skill is gone.")
         return
     }
-    LaunchedEffect(path, k.modified) { mttyd.send("skill-text", "path" to path) }
-    val text by mttyd.skillText.collectAsState()
     if (k.description.isNotBlank()) UiNote(k.description)
     s.error?.let { UiNote(it, error = true) }
     if (s.canCommandOnly) {
@@ -94,6 +92,15 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String, onRemoved: (
         confirmButton = { UiAlertButton("Remove", destructive = true) { mttyd.send("skill-remove", "harness" to harness, "path" to path); removed = true; asking = false } },
         dismissButton = { UiAlertButton("Cancel") { asking = false } },
     )
+    SkillBody(mttyd, k)
+}
+
+/** The SKILL.md of [k] as a document. */
+@Composable
+internal fun SkillBody(mttyd: Mttyd, k: SkillInfo) {
+    val path = k.path
+    LaunchedEffect(path, k.modified) { mttyd.send("skill-text", "path" to path) }
+    val text by mttyd.skillText.collectAsState()
     val body = text?.takeIf { it.first == path }
     androidx.compose.animation.Crossfade(body, animationSpec = UiMotion.fade(), label = "skillBody") { b ->
         when {

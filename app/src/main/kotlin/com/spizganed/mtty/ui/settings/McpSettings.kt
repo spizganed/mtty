@@ -44,13 +44,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * MCP servers and CLI settings of an agent in Settings (Agents, an agent): Claude Code and Antigravity (mttyd `settings/mcpconf.rs`, `settings/agentcfg.rs`).
+ * MCP servers of an agent in Settings (Agents, an agent), and the CLI settings of Claude Code and Antigravity (mttyd-go `settings.go`, `mcphub.go`).
  * Both pages edit the agent's own files, so they never touch a running chat: the agent reads them when a chat starts.
  * mttyd never sends a secret value. A saved key shows "Keep existing"; an untouched one goes back as null, and mttyd keeps its value.
  * Reference: the MCP page of Claude Desktop (Settings, Developer) and `claude mcp` (list, add, remove).
  */
 
-/** The agents that have these pages. */
+/** The agents with a page of CLI settings. */
 internal fun hasAgentConfig(harness: String) = harness == "claude" || harness == "antigravity"
 
 /** A row that opens its choices, with a check on the picked one. A long list has a search and starts short. */
@@ -75,7 +75,7 @@ internal fun <T> PickListRow(title: String, options: List<Pair<T, String>>, pick
     }
 }
 
-private fun McpServer.summary(): String = if (transport == "stdio") (listOfNotNull(command) + args).joinToString(" ") else url.orEmpty()
+internal fun McpServer.summary(): String = if (transport == "stdio") (listOfNotNull(command) + args).joinToString(" ") else url.orEmpty()
 
 /** The MCP servers of [harness]. [onEdit] gets the server name; "" adds a new server. */
 @Composable
@@ -169,7 +169,21 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     if (s == null && name.isNotEmpty()) { UiSkeletonRows(); return }
     val old = s?.servers?.firstOrNull { it.name == name && it.from == null }
     if (name.isNotEmpty() && old == null && !sending) { UiNote("This server is gone."); return }
+    McpForm(
+        name, old, sending, refused, webToo = harness != "antigravity", onLeave = onDone,
+        onRemove = { change { mttyd.removeMcp(harness, name) } },
+    ) { fields -> change { mttyd.saveMcp(harness, *fields) } }
+}
 
+/**
+ * The form of a server: [old] is the one that it changes. [onSave] gets the fields of a save; an untouched secret goes as null.
+ * [onRemove] null: no Remove. [more] stands over Save and gets the picked transport.
+ */
+@Composable
+internal fun McpForm(
+    name: String, old: McpServer?, sending: Boolean, refused: String?, webToo: Boolean = true, onLeave: () -> Unit, onRemove: (() -> Unit)?,
+    more: @Composable (transport: String) -> Unit = {}, onSave: (Array<Pair<String, Any?>>) -> Unit,
+) {
     var newName by rememberSaveable(name) { mutableStateOf(name) }
     var transport by rememberSaveable(name) { mutableStateOf(old?.transport ?: "stdio") }
     var command by rememberSaveable(name) { mutableStateOf(old?.command.orEmpty()) }
@@ -183,7 +197,7 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     val changed = newName != name || transport != (old?.transport ?: "stdio") || command != old?.command.orEmpty() ||
         args != old?.args?.joinToString("\n").orEmpty() || url != old?.url.orEmpty() || rows(old?.env, env) || rows(old?.headers, headers)
     // The page goes by itself when mttyd took the change.
-    discardGuard(changed && !sending, onDone)
+    discardGuard(changed && !sending, onLeave)
     val local = transport == "stdio"
     val nameBad = newName.isBlank()
     val targetBad = if (local) command.isBlank() else url.isBlank()
@@ -192,8 +206,7 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         row {
             Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
                 UiField(newName, { newName = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && nameBad, placeholder = { Text("Name") })
-                // Antigravity gets only programs (acpMCPServers in mttyd).
-                if (harness != "antigravity") {
+                if (webToo) {
                     Spacer(Modifier.height(Space.sm))
                     val kinds = mapOf("stdio" to "Program", "http" to "HTTP", "sse" to "SSE")
                     UiSegmented(kinds.values.toList(), kinds[transport], copy = false) { l -> transport = kinds.entries.first { it.value == l }.key }
@@ -226,20 +239,21 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         KeyValueEditor("Headers", "Add Header", "Name", headers)
     }
     if (tried && (nameBad || targetBad)) UiNote(if (nameBad) "Enter a name." else if (local) "Enter the command." else "Enter the address.", error = true)
+    more(transport)
     refused?.let { UiNote(it, error = true) }
     UiButton(if (sending) "Saving" else "Save", Modifier.fillMaxWidth(), prominent = true, small = true, enabled = !sending) {
         tried = true
         if (nameBad || targetBad) return@UiButton
-        change { mttyd.saveMcp(
-            harness, "name" to newName, "oldName" to name.takeIf { it.isNotEmpty() && it != newName }, "transport" to transport, "enabled" to (old?.enabled ?: true),
+        onSave(arrayOf(
+            "name" to newName, "oldName" to name.takeIf { it.isNotEmpty() && it != newName }, "transport" to transport, "enabled" to (old?.enabled ?: true),
             *(if (local) arrayOf("command" to command, "args" to JSONArray(args.lines().map { it.trim() }.filter { it.isNotEmpty() }), "env" to env.toJson())
             else arrayOf("url" to url, "headers" to headers.toJson())),
-        ) }
+        ))
     }
-    if (old != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
+    if (old != null && onRemove != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(
         { removing = false }, { Text("Remove ${old?.name}?") }, { Text("Its saved keys are deleted.") },
-        { UiAlertButton("Remove", destructive = true, main = true) { removing = false; change { mttyd.removeMcp(harness, name) } } },
+        { UiAlertButton("Remove", destructive = true, main = true) { removing = false; onRemove?.invoke() } },
         { UiAlertButton("Cancel") { removing = false } },
     )
 }

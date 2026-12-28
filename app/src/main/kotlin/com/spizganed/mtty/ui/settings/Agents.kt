@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
@@ -45,11 +46,11 @@ import androidx.compose.ui.unit.dp
 
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
 @Composable
-fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
+fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onHub: () -> Unit, onOpen: (Agent) -> Unit) {
     val system by mttyd.agentSetup.system.collectAsState()
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshSystem(); mttyd.agentSetup.refreshAgents() }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    UiAgents(mttyd, agents, system, onOpen, onRemove = { removing = it })
+    UiAgents(mttyd, agents, system, onHub, onOpen, onRemove = { removing = it })
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -132,7 +133,7 @@ private fun AntigravityCard(mttyd: Mttyd) {
 
 /** Agents in the Glass style: Updates as the first group, then one group of every agent with its state and its action. */
 @Composable
-private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onHub: () -> Unit, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
     UiGroup {
         row {
             if (system.running) UiRow(
@@ -144,6 +145,7 @@ private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, on
         }
         if (system.running) row { UiBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(UiTokens.margin)) }
     }
+    if (agents.any { it.installed }) UiGroup { row { UiRow("MCP & Skills", icon = Icons.Rounded.Extension, copy = false, chevron = true, onClick = onHub) } }
     val (full, extra) = agents.partition { it.id in FULL_AGENTS }
     AgentGroup(mttyd, "Fully tested", full, onOpen, onRemove)
     if (extra.isNotEmpty()) AgentGroup(mttyd, "Not fully tested", extra, onOpen, onRemove)
@@ -215,14 +217,12 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, version: String, onAccounts: (()
     val skills by mttyd.skills.collectAsState()
     val mcp by mttyd.mcpServers.collectAsState()
     val config = hasAgentConfig(a.id)
-    LaunchedEffect(a.id) { mttyd.send("skills", "harness" to a.id); if (config) mttyd.listMcp(a.id) }
+    LaunchedEffect(a.id) { mttyd.send("skills", "harness" to a.id); mttyd.listMcp(a.id) }
     val s = skills?.takeIf { it.harness == a.id && (it.list.isNotEmpty() || it.shared) }
-    if (s != null || config) UiGroup {
+    UiGroup {
         if (s != null) row { UiRow("Skills", icon = Icons.Rounded.AutoAwesome, value = "${s.list.size}", chevron = true, onClick = onSkills) }
-        if (config) {
-            row { UiRow("MCP Servers", icon = UiIcons.Servers, value = mcp?.takeIf { it.harness == a.id }?.servers?.size?.toString(), chevron = true, onClick = onMcp) }
-            row { UiRow("CLI Settings", icon = Icons.Rounded.Tune, chevron = true, onClick = onConfig) }
-        }
+        row { UiRow("MCP Servers", icon = UiIcons.Servers, value = mcp?.takeIf { it.harness == a.id }?.servers?.size?.toString(), chevron = true, onClick = onMcp) }
+        if (config) row { UiRow("CLI Settings", icon = Icons.Rounded.Tune, chevron = true, onClick = onConfig) }
     }
     UiGroup { row { UiActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
 }

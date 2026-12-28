@@ -218,9 +218,13 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), AllAccounts("Accounts", Icons.Rounded.Key),
     Agent("Agent", UiIcons.Helper), Models("Models", Icons.Rounded.AutoAwesome), Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
+    Hub("MCP & Skills", Icons.Rounded.Extension), HubServer("MCP server", UiIcons.Servers), HubServerEdit("MCP server", UiIcons.Servers), HubSkill("Skill", Icons.Rounded.AutoAwesome), HubSkillAdd("Add skill", Icons.Rounded.AutoAwesome),
     OldBackup("Old backup", Icons.Rounded.Save), Guide("Setup guide", Icons.Rounded.Checklist), ChildLimit("Child process limit", Icons.Rounded.AccountTree),
     ErrorLogs("Logs", Icons.Rounded.Description),
 }
+
+/** Pages with a name of the user as title: it stays as it is written. */
+private val NAMED_PAGES = setOf(SettingsPage.Skill, SettingsPage.McpServer, SettingsPage.HubServer, SettingsPage.HubServerEdit, SettingsPage.HubSkill)
 
 /** One row of a list of settings, which the search finds too. [words]: what else a person may type for it, also its old names. */
 private class SettingsEntry(val title: String, val detail: String?, val page: SettingsPage, val words: String, val value: String? = null, val open: () -> Unit)
@@ -317,6 +321,9 @@ fun SettingsScreen(
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     var skillPath by rememberSaveable { mutableStateOf<String?>(null) } // the SKILL.md of the Skill page
     var mcpName by rememberSaveable { mutableStateOf("") } // the MCP server of the McpServer page; "" adds one
+    var hubOf by rememberSaveable { mutableStateOf("") } // the server (HubServer.of, with mcpName) or the skill (its path) of the hub pages; "" adds one
+    var hubFolder by rememberSaveable { mutableStateOf<String?>(null) } // the folder of a skill to add
+    var hubBrowsing by remember { mutableStateOf(false) }
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() {
@@ -387,6 +394,7 @@ fun SettingsScreen(
         inside(SettingsPage.Safety, "File checkpoints", "undo rewind restore files git"),
         inside(SettingsPage.Safety, "Step limit", "pause after many steps limit stop turn tool calls"),
         inside(SettingsPage.Safety, "Auto-deny subagent requests", "auto-deny waiting subagents timeout permission"),
+        entry(SettingsPage.Hub, "mcp servers skills all agents sync share", "In ${SettingsPage.Agents.title}"),
         inside(SettingsPage.AgentTools, "Quick reactions", "emoji react short"),
         inside(SettingsPage.AgentTools, "Offer project icons", "agents offer project icons logo picture"),
         inside(SettingsPage.LinuxTools, "Linux sound", "audio play music"),
@@ -432,11 +440,12 @@ fun SettingsScreen(
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
         SettingsPage.Skill -> skillName ?: "Skill"
         SettingsPage.Mcp -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} MCP"
-        SettingsPage.McpServer -> mcpName.ifEmpty { "Add Server" }
+        SettingsPage.McpServer, SettingsPage.HubServer, SettingsPage.HubServerEdit -> mcpName.ifEmpty { "Add Server" }
+        SettingsPage.HubSkill -> hubSkillName(mttyd, hubOf) ?: "Skill"
         SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, action = if (shown == null) ({ DonateButton() }) else null, icon = shown?.icon ?: UiIcons.Settings, menu = onMenu.takeIf { shown == null },
-        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer, fade = shown != SettingsPage.Appearance) { // a skill or server name stays as it is written
+        copy = shown !in NAMED_PAGES, fade = shown != SettingsPage.Appearance) { // a skill or server name stays as it is written
         if (shown == SettingsPage.Appearance) LookPage(mttyd, pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) })
         else Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl + if (shown == null) bottomBarHeight else 0.dp)) {
             when (shown) {
@@ -483,7 +492,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Agents -> {
-                    AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
+                    AgentsPanel(mttyd, agents, onHub = { openFrom(SettingsPage.Agents, SettingsPage.Hub) }) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
                 }
                 SettingsPage.AgentTools -> AgentToolsPage(mttyd) { openFrom(SettingsPage.AgentTools, SettingsPage.Pp) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
@@ -505,6 +514,15 @@ fun SettingsScreen(
                 SettingsPage.Skill -> { val id = agentId; val path = skillPath; if (id != null && path != null) SkillPage(mttyd, id, path, onRemoved = { back() }) }
                 SettingsPage.Mcp -> agentId?.let { id -> McpListPage(mttyd, id) { n -> mcpName = n; openFrom(SettingsPage.Mcp, SettingsPage.McpServer) } }
                 SettingsPage.McpServer -> agentId?.let { id -> McpEditPage(mttyd, id, mcpName) { back() } }
+                SettingsPage.Hub -> HubPage(
+                    mttyd,
+                    onServer = { s -> mcpName = s?.server?.name.orEmpty(); hubOf = s?.of.orEmpty(); openFrom(SettingsPage.Hub, if (s == null) SettingsPage.HubServerEdit else SettingsPage.HubServer) },
+                    onSkill = { k -> hubFolder = null; hubOf = k?.skill?.path.orEmpty(); openFrom(SettingsPage.Hub, if (k == null) SettingsPage.HubSkillAdd else SettingsPage.HubSkill) },
+                )
+                SettingsPage.HubServer -> HubServerPage(mttyd, mcpName, hubOf, onEdit = { of -> hubOf = of; openFrom(SettingsPage.HubServer, SettingsPage.HubServerEdit) }) { back() }
+                SettingsPage.HubServerEdit -> HubServerEditPage(mttyd, mcpName, hubOf) { n -> if (mcpName.isNotEmpty() && n != null) mcpName = n; back() }
+                SettingsPage.HubSkill -> HubSkillPage(mttyd, hubOf) { back() }
+                SettingsPage.HubSkillAdd -> HubSkillAddPage(mttyd, hubFolder, onBrowse = { hubBrowsing = true }) { back() }
                 SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
@@ -563,6 +581,8 @@ fun SettingsScreen(
             }
         }
     }
+    // Over the page, not in it: the page scrolls.
+    UiCover(shown == SettingsPage.HubSkillAdd && hubBrowsing, "Choose Folder", onDismiss = { hubBrowsing = false }) { FolderBrowser(hubFolder ?: "/root", { hubFolder = it; hubBrowsing = false }) }
     }
     }
 }

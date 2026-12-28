@@ -56,6 +56,8 @@ func (h *Hub) handleSettingsMsg(c *Client, t string, m Msg) bool {
 		h.handleSound(c, t, m)
 	case "skills", "skill-text", "skill-command-only", "skill-remove":
 		h.handleSkills(c, t, m)
+	case "hub":
+		h.handleHub(c, m)
 	case "mcp":
 		r := h.mcpRequest(m)
 		r["t"] = "mcp"
@@ -424,6 +426,9 @@ var skillDirs = map[string][]string{
 	"pimono":      {".config/mtty/pi-agent/skills"},
 	"hermes":      {".hermes/skills"},
 	"antigravity": {".gemini/config/skills", ".agents/skills", ".gemini/antigravity-cli/skills", ".gemini/skills"},
+	"cursor":      {".cursor/skills"},
+	"grok":        {".grok/skills"},
+	"deepseek":    {".dsh/skills"},
 }
 
 const skillKey = "disable-model-invocation"
@@ -467,17 +472,8 @@ func skillAgent(harness string) string {
 	return harness
 }
 
-// listSkills lists each skill of an agent once. A folder with no SKILL.md is a category (Hermes): its folders hold skills.
-func (h *Hub) listSkills(harness string) []Msg {
-	out := []Msg{}
-	seen := map[string]bool{}
-	add := func(s Msg) bool {
-		if s != nil && !seen[s.Str("name")] {
-			seen[s.Str("name")] = true
-			out = append(out, s)
-		}
-		return s != nil
-	}
+// skillsIn lists the skills of one folder. A folder with no SKILL.md is a category (Hermes): its folders hold skills.
+func skillsIn(root string) (out []Msg) {
 	folders := func(d string) (l []string) {
 		for _, n := range ssSafeList(d) {
 			if p := filepath.Join(d, n); !strings.HasPrefix(n, ".") && isDir(p) {
@@ -486,13 +482,29 @@ func (h *Hub) listSkills(harness string) []Msg {
 		}
 		return l
 	}
-	for _, rel := range skillDirs[skillAgent(harness)] {
-		for _, d := range folders(filepath.Join(h.home, rel)) {
-			if add(skillOf(d, nil)) {
-				continue
+	for _, d := range folders(root) {
+		if s := skillOf(d, nil); s != nil {
+			out = append(out, s)
+			continue
+		}
+		for _, inner := range folders(d) {
+			if s := skillOf(inner, filepath.Base(d)); s != nil {
+				out = append(out, s)
 			}
-			for _, inner := range folders(d) {
-				add(skillOf(inner, filepath.Base(d)))
+		}
+	}
+	return out
+}
+
+// listSkills lists each skill of an agent once.
+func (h *Hub) listSkills(harness string) []Msg {
+	out := []Msg{}
+	seen := map[string]bool{}
+	for _, rel := range skillDirs[skillAgent(harness)] {
+		for _, s := range skillsIn(filepath.Join(h.home, rel)) {
+			if !seen[s.Str("name")] {
+				seen[s.Str("name")] = true
+				out = append(out, s)
 			}
 		}
 	}
@@ -508,13 +520,11 @@ func (h *Hub) isSkillFile(p string) bool {
 	if filepath.Base(p) != "SKILL.md" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return false
 	}
-	for _, dirs := range skillDirs {
-		for _, rel := range dirs {
-			if strings.HasPrefix(p, filepath.Join(h.home, rel)+"/") {
-				dir, err1 := filepath.EvalSymlinks(filepath.Dir(p))
-				file, err2 := filepath.EvalSymlinks(p)
-				return err1 == nil && err2 == nil && strings.HasPrefix(file, dir+"/")
-			}
+	for _, root := range h.skillRoots() {
+		if strings.HasPrefix(p, root+"/") {
+			dir, err1 := filepath.EvalSymlinks(filepath.Dir(p))
+			file, err2 := filepath.EvalSymlinks(p)
+			return err1 == nil && err2 == nil && strings.HasPrefix(file, dir+"/")
 		}
 	}
 	return false
@@ -546,26 +556,46 @@ func setCommandOnly(file string, on bool) error {
 	return writeUserFile(file, []byte(text))
 }
 
-// removeSkill deletes the folder of a skill. Only a skill that the list shows can go: that leaves out the built-in ones
-// (.system of Codex) and the folders that Claude Code syncs. A linked skill loses its link only.
-func (h *Hub) removeSkill(harness, file string) error {
+// ownSkillDir gives the folder of a skill that may go. Only a skill that the list shows can go: that leaves out the built-in
+// ones (.system of Codex) and the folders that Claude Code syncs.
+func (h *Hub) ownSkillDir(harness, file string) (string, error) {
 	dir := filepath.Dir(file)
-	if !h.isSkillFile(file) || !slices.ContainsFunc(h.listSkills(harness), func(s Msg) bool { return s.Str("path") == file }) {
-		return errors.New("Not a skill of this agent.")
+	listed := func(s Msg) bool { return s.Str("path") == file }
+	roots := []string{}
+	for _, rel := range skillDirs[skillAgent(harness)] {
+		roots = append(roots, filepath.Join(h.home, rel))
+	}
+	if !h.isSkillFile(file) || !slices.ContainsFunc(roots, func(root string) bool { return slices.ContainsFunc(skillsIn(root), listed) }) {
+		return "", errors.New("Not a skill of this agent.")
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(dir))
 	if err != nil {
-		return err
+		return "", err
 	}
-	inside := false
-	for _, rel := range skillDirs[skillAgent(harness)] {
-		root := filepath.Join(h.home, rel)
-		if real, err := filepath.EvalSymlinks(root); err == nil && strings.HasPrefix(dir, root+"/") {
-			inside = inside || parent == real || strings.HasPrefix(parent, real+"/") // not through a linked category
+	for _, root := range roots {
+		if real, err := filepath.EvalSymlinks(root); err == nil && strings.HasPrefix(dir, root+"/") &&
+			(parent == real || strings.HasPrefix(parent, real+"/")) { // not through a linked category
+			return dir, nil
 		}
 	}
-	if !inside {
-		return errors.New("This skill is in a linked folder.")
+	return "", errors.New("This skill is in a linked folder.")
+}
+
+// removeSkill deletes the folder of a skill. A linked skill loses its link only, and a folder that other agents link to moves
+// to the store.
+func (h *Hub) removeSkill(harness, file string) error {
+	h.confMu.Lock()
+	defer h.confMu.Unlock()
+	dir, err := h.ownSkillDir(harness, file)
+	if err != nil {
+		return err
+	}
+	if len(h.skillLinksTo(dir)) > 0 {
+		s, _, err := h.skillAt(file)
+		if err != nil {
+			return err
+		}
+		return h.putAway(s)
 	}
 	if st, err := os.Lstat(dir); err != nil {
 		return err
@@ -649,15 +679,8 @@ func strList(v any) []string {
 	return out
 }
 
-// mcpFiles are the files with the servers of the user: Claude Code has one for each account.
-func (h *Hub) mcpFiles(harness string) []string {
-	switch harness {
-	case "antigravity":
-		return []string{filepath.Join(h.configDir, "agy-mcp.json")}
-	case "claude":
-	default:
-		return nil
-	}
+// claudeFiles are the files with the servers of the user: Claude Code has one for each account.
+func (h *Hub) claudeFiles() []string {
 	out := []string{filepath.Join(h.home, ".claude.json")}
 	for _, a := range h.readAccounts() {
 		dir := h.accountDir(a)
@@ -675,16 +698,6 @@ func (h *Hub) mcpFiles(harness string) []string {
 		}
 	}
 	return out
-}
-
-// mcpDocs reads the files. A file that does not parse is the error; the others still come.
-func (h *Hub) mcpDocs(files []string) (docs []map[string]any, err error) {
-	for _, f := range files {
-		if e := h.editJSON(f, func(doc map[string]any) error { docs = append(docs, doc); return nil }); e != nil && err == nil {
-			err = e
-		}
-	}
-	return docs, err
 }
 
 // mcpFill gives doc the servers of from that it does not have, on or off. With names, only those.
@@ -720,7 +733,7 @@ func mcpRow(name string, v any, on bool, from string) Msg {
 
 // mcpView lists what a new chat gets: the servers of mtty and of the user, and for Claude Code the connectors of claude.ai and
 // the servers of the projects.
-func (h *Hub) mcpView(harness string, docs []map[string]any) []Msg {
+func (h *Hub) mcpView(harness string, files []*mcpFile) []Msg {
 	out := []Msg{}
 	add := func(servers any, on bool, from string) {
 		all := plainObj(jsonShape(servers))
@@ -732,8 +745,10 @@ func (h *Hub) mcpView(harness string, docs []map[string]any) []Msg {
 	}
 	add(h.mcpServers(), true, "mtty")
 	all := map[string]any{}
-	for _, d := range docs {
-		mcpFill(all, d)
+	docs := []map[string]any{}
+	for _, f := range files {
+		mcpFill(all, f.doc)
+		docs = append(docs, plainObj(f.root))
 	}
 	add(all["mcpServers"], true, "")
 	add(all[mcpDisabled], false, "")
@@ -790,7 +805,11 @@ func mcpEntry(m Msg, old map[string]any) (map[string]any, error) {
 		for _, k := range []string{"type", "url", "headers"} {
 			delete(o, k)
 		}
-		o["command"], o["args"] = command, strList(m["args"])
+		args := []any{}
+		for _, a := range strList(m["args"]) {
+			args = append(args, a)
+		}
+		o["command"], o["args"] = command, args
 		set("env", env)
 		return o, nil
 	}
@@ -807,18 +826,22 @@ func mcpEntry(m Msg, old map[string]any) (map[string]any, error) {
 	return o, nil
 }
 
-func (h *Hub) mcpApply(harness string, doc map[string]any, m Msg) error {
-	name := m.Str("name")
+// mcpName checks the name of a server to save.
+func (h *Hub) mcpName(name string) error {
 	if !safeSessionName(name) || len(name) > 64 {
 		return errors.New(`The name needs 1 to 64 letters, digits, ".", "_" or "-".`)
 	}
+	if _, builtin := h.mcpServers()[name]; builtin {
+		return fmt.Errorf("%q is a built-in server of mtty.", name)
+	}
+	return nil
+}
+
+func (h *Hub) mcpApply(a *mcpHost, doc map[string]any, m Msg) error {
+	name := m.Str("name")
 	if m.Str("action") == "save" {
-		if _, builtin := h.mcpServers()[name]; builtin {
-			return fmt.Errorf("%q is a built-in server of mtty.", name)
-		}
-		// acpMCPServers starts programs only.
-		if t := m.Str("transport"); harness == "antigravity" && (t == "http" || t == "sse") {
-			return errors.New("Antigravity takes only a program here, no web address.")
+		if err := h.mcpName(name); err != nil {
+			return err
 		}
 	}
 	on, off := plainObj(doc["mcpServers"]), plainObj(doc[mcpDisabled])
@@ -863,6 +886,9 @@ func (h *Hub) mcpApply(harness string, doc map[string]any, m Msg) error {
 		if err != nil {
 			return err
 		}
+		if why := a.refuses(name, entry); why != "" {
+			return errors.New(why + ".")
+		}
 		for _, n := range []string{was, name} {
 			delete(on, n)
 			delete(off, n)
@@ -885,24 +911,17 @@ func (h *Hub) mcpApply(harness string, doc map[string]any, m Msg) error {
 func (h *Hub) mcpRequest(m Msg) Msg {
 	harness := m.Str("harness")
 	r := Msg{"harness": harness, "supported": true, "servers": []Msg{}}
-	files := h.mcpFiles(harness)
-	if files == nil {
+	agent := mcpHostOf(harness)
+	if agent == nil {
 		r["supported"], r["error"] = false, "This agent has no MCP page."
 		return r
 	}
-	docs, err := h.mcpDocs(files)
+	files, err := h.mcpLoad(agent)
 	if a := m.Str("action"); err == nil && a != "" && a != "list" {
-		all := map[string]any{}
-		for _, d := range docs {
-			mcpFill(all, d)
-		}
-		err = h.editJSONs(files, func(_ int, doc map[string]any) error {
-			mcpFill(doc, all, m.Str("name"), m.Str("oldName")) // an account that does not have the server gets it
-			return h.mcpApply(harness, doc, m)
-		})
-		docs, _ = h.mcpDocs(files)
+		err = h.mcpEdit(agent, []string{m.Str("name"), m.Str("oldName")}, true, func(doc map[string]any) error { return h.mcpApply(agent, doc, m) })
+		files, _ = h.mcpLoad(agent)
 	}
-	r["servers"] = h.mcpView(harness, docs)
+	r["servers"] = h.mcpView(harness, files)
 	if err != nil {
 		r["error"] = err.Error()
 	}

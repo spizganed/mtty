@@ -44,6 +44,19 @@ data class AgyUsage(val account: String, val groups: List<AgyGroup>, val error: 
 /** Antigravity Orchestrator planner and executor models in ~/.gemini/antigravity-cli/settings.json. */
 data class AgyOrchestrator(val planner: String, val executor: String, val planners: List<String>, val executors: List<String>)
 
+/** One agent on the MCP & Skills page. [url], [sse]: the web servers it takes. [error]: its settings do not read, or the last change failed. */
+data class HubAgent(val id: String, val url: Boolean, val sse: Boolean, val error: String?)
+
+/** What an agent has of a server or skill: on, off, other (another one with this name), shared (from the folder of another agent), no (it cannot take it: [why]) or error. */
+data class HubTick(val state: String, val why: String)
+
+/** A server with its settings, and the agents that have it. The same name with other settings is a server of its own; [of] tells them apart. */
+data class HubServer(val server: McpServer, val of: String, val ticks: Map<String, HubTick>)
+data class HubSkill(val skill: SkillInfo, val ticks: Map<String, HubTick>)
+
+/** The servers and skills of all agents (mttyd `hub`). [at]: the [HubServer.of] or the path after the last change, which can move it. */
+data class AgentHub(val agents: List<HubAgent>, val servers: List<HubServer>, val skills: List<HubSkill>, val ok: Boolean, val error: String?, val at: String?)
+
 /** The state of the "update everything" run. */
 /** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
 data class SystemUpdate(
@@ -87,6 +100,12 @@ class AgentSetupClient(private val mttyd: Mttyd) {
         "agy-orchestrator-set",
         *listOfNotNull(planner?.let { "planner" to it }, executor?.let { "executor" to it }).toTypedArray(),
     )
+
+    val hub = MutableStateFlow<AgentHub?>(null)
+    /** Counts the answers: a new one can be equal to the last. */
+    val hubAnswers = MutableStateFlow(0)
+    /** Asks for the servers and skills of all agents, or changes one: mttyd-go `handleHub`. */
+    fun hub(action: String = "list", vararg fields: Pair<String, Any?>) = mttyd.send("hub", "action" to action, *fields)
 
     fun refreshAgents() = mttyd.send("agents")
     /** Asks for the version, update, sign-in and size of every installed agent and module. [fresh] asks mttyd to look again. */
@@ -139,6 +158,23 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                     id, m.optString("kind") == "module", m.text("version"), m.text("latest"), m.optBoolean("update"),
                     if (m.isNull("signedIn")) null else m.optBoolean("signedIn"), m.optLong("bytes"),
                 ))
+            }
+            "hub" -> {
+                fun <T> list(o: JSONObject, k: String, of: (JSONObject) -> T) = o.optJSONArray(k)?.let { a -> List(a.length()) { of(a.getJSONObject(it)) } }.orEmpty()
+                fun strs(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+                fun ticks(o: JSONObject) = o.getJSONObject("agents").let { a -> a.keys().asSequence().associateWith { id -> a.getJSONObject(id).let { HubTick(it.getString("state"), it.optString("why")) } } }
+                hub.value = AgentHub(
+                    list(m, "agents") { HubAgent(it.getString("id"), it.optBoolean("url"), it.optBoolean("sse"), it.text("error")) },
+                    list(m, "servers") { o ->
+                        HubServer(
+                            McpServer(o.getString("name"), o.optString("transport", "stdio"), o.optBoolean("enabled"), false, o.text("command"), strs(o, "args"), o.text("url"), strs(o, "env"), strs(o, "headers")),
+                            o.getString("of"), ticks(o),
+                        )
+                    },
+                    list(m, "skills") { o -> HubSkill(SkillInfo(o.getString("name"), o.optString("description"), o.getString("path"), o.text("group"), o.optBoolean("commandOnly"), o.optLong("modified")), ticks(o)) },
+                    m.optBoolean("ok"), m.text("error"), m.text("at") ?: hub.value?.at,
+                )
+                hubAnswers.value++
             }
             "agent-key" -> keyResult.value = m.optBoolean("ok") to m.text("error")
             "agents" -> {
