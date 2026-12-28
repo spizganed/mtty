@@ -1483,7 +1483,14 @@ func jsonInt64(v any) int64 {
 const (
 	dlgMatchWindowMs   = 2 * 60 * 1000
 	dlgContinueGraceMs = 60 * 1000
+	dlgHiddenFile      = "hidden-chats.jsonl"
 )
+
+type hiddenChatLine struct {
+	Harness string `json:"harness"`
+	Chat    string `json:"chat"`
+	EndedAt int64  `json:"endedAt"`
+}
 
 type dlgHistRun struct {
 	id        string
@@ -1523,11 +1530,15 @@ type dlgHistoryIndex struct {
 }
 
 type dlgHistoryCache struct {
-	mu        sync.Mutex
-	rootStamp int64
-	dirs      map[string]dlgDirCache
-	index     *dlgHistoryIndex
-	resumed   map[string]int64
+	mu          sync.Mutex
+	rootStamp   int64
+	dirs        map[string]dlgDirCache
+	hiddenThere bool
+	hiddenStamp int64
+	hiddenSize  int64
+	hidden      []*dlgHistRun
+	index       *dlgHistoryIndex
+	resumed     map[string]int64
 }
 
 func harnessFamily(harness string) string {
@@ -1592,6 +1603,37 @@ func readDelegateDirRuns(dir string) []*dlgHistRun {
 	return out
 }
 
+func readHiddenChats(path string) []*dlgHistRun {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []*dlgHistRun
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var v hiddenChatLine
+		if json.Unmarshal([]byte(line), &v) != nil {
+			continue
+		}
+		h := strings.TrimSpace(v.Harness)
+		chat := strings.TrimSpace(v.Chat)
+		if h == "" || chat == "" || v.EndedAt <= 0 {
+			continue
+		}
+		out = append(out, &dlgHistRun{
+			harness:   harnessFamily(h),
+			chat:      chat,
+			startedAt: v.EndedAt,
+			endedAt:   v.EndedAt,
+			done:      true,
+		})
+	}
+	return out
+}
+
 func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 	root := h.delegatesRoot()
 	st, err := os.Stat(root)
@@ -1603,6 +1645,11 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 		return &dlgHistoryIndex{}
 	}
 	rootStamp := st.ModTime().UnixNano()
+	hiddenPath := filepath.Join(root, dlgHiddenFile)
+	hiddenThere, hiddenStamp, hiddenSize := false, int64(0), int64(0)
+	if fi, err := os.Stat(hiddenPath); err == nil && fi.Mode().IsRegular() {
+		hiddenThere, hiddenStamp, hiddenSize = true, fi.ModTime().UnixNano(), fi.Size()
+	}
 
 	h.dlgHist.mu.Lock()
 	defer h.dlgHist.mu.Unlock()
@@ -1610,6 +1657,16 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 		h.dlgHist.dirs = map[string]dlgDirCache{}
 	}
 	changed := h.dlgHist.index == nil || h.dlgHist.rootStamp != rootStamp
+	if h.dlgHist.hiddenThere != hiddenThere || h.dlgHist.hiddenStamp != hiddenStamp || h.dlgHist.hiddenSize != hiddenSize {
+		h.dlgHist.hiddenThere = hiddenThere
+		h.dlgHist.hiddenStamp = hiddenStamp
+		h.dlgHist.hiddenSize = hiddenSize
+		h.dlgHist.hidden = nil
+		if hiddenThere {
+			h.dlgHist.hidden = readHiddenChats(hiddenPath)
+		}
+		changed = true
+	}
 	present := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -1655,6 +1712,12 @@ func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
 					idx.old = append(idx.old, r)
 					idx.oldByH[r.harness] = true
 				}
+			}
+		}
+		for _, r := range h.dlgHist.hidden {
+			k := [2]string{r.harness, r.chat}
+			if prev := idx.byChat[k]; prev == nil || !r.done || prev.done && r.endedAt > prev.endedAt {
+				idx.byChat[k] = r
 			}
 		}
 		h.dlgHist.rootStamp = rootStamp

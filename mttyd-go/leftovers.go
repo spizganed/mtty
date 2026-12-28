@@ -74,21 +74,72 @@ func (h *Hub) cleanSpots(now time.Time, tmp, root string, chats map[string]bool,
 	return count, freed
 }
 
+// saveHiddenChat adds a pruned run to the hidden chats file, once per harness and chat.
+func saveHiddenChat(root, harness, chat string, endedAt int64) error {
+	path := filepath.Join(root, dlgHiddenFile)
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var lines []string
+	if len(b) > 0 {
+		lines = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	}
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		var v hiddenChatLine
+		if json.Unmarshal([]byte(trimmed), &v) != nil {
+			continue
+		}
+		if harnessFamily(strings.TrimSpace(v.Harness)) != harness || strings.TrimSpace(v.Chat) != chat {
+			continue
+		}
+		if v.EndedAt >= endedAt {
+			return nil
+		}
+		rec, err := json.Marshal(hiddenChatLine{Harness: harness, Chat: chat, EndedAt: endedAt})
+		if err != nil {
+			return err
+		}
+		lines[i] = string(rec)
+		return writeAtomicFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	}
+	rec, err := json.Marshal(hiddenChatLine{Harness: harness, Chat: chat, EndedAt: endedAt})
+	if err != nil {
+		return err
+	}
+	lines = append(lines, string(rec))
+	return writeAtomicFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+}
+
 // pruneDelegates deletes the files of the helpers that ended 30 days ago. One that works, or with no known end, stays.
 func pruneDelegates(root string, now time.Time) {
 	for _, s := range dlgSessions(root) {
-		old := map[string]bool{}
+		old := map[string]Msg{}
 		for _, m := range dlgList(root, s) {
 			if end := m.Int("endedAt"); truthyVal(m["done"]) && end > 0 && now.Sub(time.UnixMilli(int64(end))) > delegateKeep {
-				old[m.Str("id")] = true
+				old[m.Str("id")] = m
 			}
 		}
 		if len(old) == 0 {
 			continue
 		}
+		keep := map[string]bool{}
+		for id, m := range old {
+			chat := strings.TrimSpace(m.Str("chat"))
+			if chat == "" {
+				continue
+			}
+			if err := saveHiddenChat(root, harnessFamily(m.Str("harness")), chat, int64(m.Int("endedAt"))); err != nil {
+				keep[id] = true
+			}
+		}
 		dir := filepath.Join(root, s)
 		for _, f := range ssSafeList(dir) {
-			if id, _, ok := strings.Cut(f, "."); ok && old[id] { // an id has no dot
+			if id, _, ok := strings.Cut(f, "."); ok && old[id] != nil && !keep[id] { // an id has no dot
 				_ = os.Remove(filepath.Join(dir, f))
 			}
 		}
