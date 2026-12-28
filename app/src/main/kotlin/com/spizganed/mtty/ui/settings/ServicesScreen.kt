@@ -430,7 +430,7 @@ private fun PresetPicker(usedPorts: Set<Int>, onPick: (SvcEntry) -> Unit, onClos
 
 /** The form of one server: the fields of its kind, the rest folded. A new one gets its id from its name. Errors show at their field. */
 @Composable
-private fun ServiceEditScreen(
+internal fun ServiceEditScreen(
     s: SvcEntry, isNew: Boolean, taken: Set<String>, usedPorts: Map<Int, String>, running: Boolean, onSave: (SvcEntry) -> Unit, onBack: () -> Unit,
 ) {
     val startReach = remember(s.id) { siteReach(s.command, s.port) }

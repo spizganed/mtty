@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -179,7 +180,7 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     }
 }
 
-/** Every local server of the chat, running first: a card each with round, named buttons. */
+/** Every local server of the chat, running first: a card each with round buttons, as on the Servers page. */
 @Composable
 fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -188,6 +189,7 @@ fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep
     val states by services.states.collectAsState()
     val stoppable = servers.filter { it.running && it.serviceId != null }
     var keeping by remember { mutableStateOf<LocalServerEntry?>(null) }
+    var editing by remember { mutableStateOf<SvcEntry?>(null) }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
     UiDialog(visible, onClose, at = DialogAt.Bar) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
@@ -202,22 +204,31 @@ fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep
                         Column(Modifier.fillMaxWidth().glass(Corners.row)) {
                             ServerRow(s.label, entry?.let(::svcKind) ?: SvcKind.Web, state, "Port ${s.port}", null)
                             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                if (s.running) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", ButtonKind.Main, caption = "Open") { openLink(context, s.url) }
+                                if (on) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label} in the browser", ButtonKind.Main) { openLink(context, s.url) }
                                 if (id != null) {
-                                    if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger, caption = "Stop") { services.stop(id) }
-                                    else CircleButton(Icons.Rounded.PlayArrow, "Start ${s.label}", ButtonKind.Go, caption = "Start") { services.start(id) }
-                                    if (on) CircleButton(Icons.Rounded.RestartAlt, "Restart ${s.label}", caption = "Restart") { services.restart(id) }
+                                    if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger) { services.stop(id) }
+                                    else CircleButton(Icons.Rounded.PlayArrow, "Start ${s.label}", ButtonKind.Go) { services.start(id) }
+                                    if (on) CircleButton(Icons.Rounded.RestartAlt, "Restart ${s.label}") { services.restart(id) }
                                 }
-                                CircleButton(Icons.Rounded.ContentCopy, "Copy the address of ${s.label}", caption = "Copy") {
+                                CircleButton(Icons.Rounded.ContentCopy, "Copy the address of ${s.label}") {
                                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", s.url))
                                 }
-                                if (id == null) CircleButton(Icons.Rounded.PushPin, "Keep ${s.label} running", caption = "Keep") { keeping = s }
+                                if (id == null) CircleButton(Icons.Rounded.PushPin, "Keep ${s.label} running") { keeping = s }
+                                if (entry != null) CircleButton(Icons.Rounded.Edit, "Edit ${s.label}") { editing = entry }
                             }
                         }
                     }
                 }
                 if (stoppable.size >= 2) UiButton("Stop All", Modifier.fillMaxWidth(), destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } }
             }
+    }
+    editing?.let { s ->
+        FadeDialog({ editing = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
+            ServiceEditScreen(
+                s, isNew = false, taken = emptySet(), usedPorts = entries.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap(),
+                running = states[s.id] == SvcState.Running || states[s.id] == SvcState.Starting, onSave = { if (services.save(it)) close() }, onBack = close,
+            )
+        }
     }
     keeping?.let { s ->
         AskDialog(
