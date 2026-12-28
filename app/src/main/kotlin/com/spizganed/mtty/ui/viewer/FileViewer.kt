@@ -699,11 +699,13 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
     }
 }
 
-/** An image file: fit to the width. A tap opens the full screen viewer (zoom, save). */
+/** An image file: fit to the width. A tap opens the full screen viewer (zoom, save) with the other pictures of the folder. */
 @Composable
 internal fun ImagePreview(mttyd: Mttyd, path: String) {
     val p = uiPaletteOf()
     var open by remember { mutableStateOf(false) }
+    val folder by mttyd.viewer.pictures.collectAsState()
+    LaunchedEffect(path) { if (path.startsWith("/")) mttyd.send("ls", "path" to path.substringBeforeLast('/').ifEmpty { "/" }) }
     val pic = rememberPic(mttyd, path, full = true)
     // The loading box has the 4:3 shape of the chat pictures and the same margin and corners as the picture. The size of the
     // picture is known only after the load, so the height eases to it instead of jumping.
@@ -725,7 +727,10 @@ internal fun ImagePreview(mttyd: Mttyd, path: String) {
             )
         }
     }
-    if (open) CompositionLocalProvider(LocalMttyd provides mttyd) { ImageViewer(listOf(path), 0) { open = false } }
+    if (open) CompositionLocalProvider(LocalMttyd provides mttyd) {
+        val all = remember { folder.takeIf { path in it } ?: listOf(path) } // the answer can come while the viewer is open
+        ImageViewer(all, all.indexOf(path)) { open = false }
+    }
 }
 
 /** Asks for a line number, 1 to [count]. */

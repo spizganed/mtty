@@ -937,7 +937,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
 }
 
 /**
- * All images of the chat, full screen, on black. A swipe goes to the next image. One tap hides the buttons and shows them again.
+ * All images of the chat, full screen, on black. A swipe or an arrow goes to the next image. One tap hides the buttons and shows them again.
  * The buttons are white on a dark disc over a soft shade, so they read on a white screenshot as well as on a black one.
  */
 @Composable
@@ -959,6 +959,18 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                         is Pic.Failed -> Text("Cannot show ${src.substringAfterLast('/')}: ${pic.error}", Modifier.padding(Space.lg), color = UiTokens.onScrim)
                         is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage, onTap = { hud = !hud }) { zoomed = it }
                     }
+                }
+            }
+            val scope = rememberCoroutineScope()
+            for (step in listOf(-1, 1)) androidx.compose.animation.AnimatedVisibility(
+                hud && !zoomed && pager.targetPage + step in sources.indices, Modifier.align(if (step < 0) Alignment.CenterStart else Alignment.CenterEnd),
+                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+            ) {
+                Box(Modifier.safeDrawingPadding().padding(Space.md)) {
+                    ViewerButton(
+                        if (step < 0) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        if (step < 0) "Previous image" else "Next image",
+                    ) { (pager.targetPage + step).takeIf { it in sources.indices }?.let { scope.launch { pager.animateScrollToPage(it) } } }
                 }
             }
             val current = sources.getOrNull(pager.currentPage)
@@ -1183,9 +1195,13 @@ internal fun runsOutAt(percent: Float, resetsAt: Long, length: Long, now: Long):
 }
 
 private fun limitBar(key: String, label: String, l: Limit, length: Long?, now: Long) =
-    if (l.resetsAt <= 0L) UsageBar(key, label, l.percent, "Quota available")
-    else UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) },
-        runsOut = length?.let { runsOutAt(l.percent, l.resetsAt, it, now) })
+    if (l.resetsAt <= 0L) UsageBar(key, label, l.percent, if (l.percent > 0f) "No reset time" else "Not used yet")
+    else {
+        val out = length?.let { runsOutAt(l.percent, l.resetsAt, it, now) }
+        // With a forecast behind it the line has room for one of the two times.
+        UsageBar(key, label, l.percent, if (out != null) "resets ${resetClock(l.resetsAt, now)}" else "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}",
+            pace = length?.let { paceOf(l.resetsAt, it, now) }, runsOut = out)
+    }
 
 /** The clock time of [at] (epoch s) for a forecast: "at 14:05" or "Mon 14:05". */
 internal fun forecastClock(at: Long, now: Long) = resetClock(at, now)

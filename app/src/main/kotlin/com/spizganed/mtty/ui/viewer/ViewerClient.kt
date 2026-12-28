@@ -17,9 +17,11 @@ data class FileView(val path: String, val size: Long, val binary: Boolean, val t
 /** Edits that are not saved: the editor text and the mtime of the file that it started from. */
 class FileDraft(val value: androidx.compose.ui.text.input.TextFieldValue, val mtime: Long)
 
-/** The state of the file viewer. mttyd answers "cat" with "file" and "save" with "saved" or "save-error"; [handle] reads them. */
+/** The state of the file viewer. mttyd answers "cat" with "file", "ls" with "ls" and "save" with "saved" or "save-error"; [handle] reads them. */
 class ViewerClient {
     val file = MutableStateFlow<FileView?>(null)
+    /** The pictures of the folder that was listed last, by name. */
+    val pictures = MutableStateFlow<List<String>>(emptyList())
     /** The answer to a save of the editor: (path, new mtime). */
     val saved = MutableStateFlow<Pair<String, Long>?>(null)
     val saveError = MutableStateFlow<String?>(null)
@@ -32,6 +34,9 @@ class ViewerClient {
             "file" -> file.value = FileView(
                 m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"), m.optLong("mtime"), m.optBoolean("utf8", true),
             )
+            "ls" -> pictures.value = m.getJSONArray("entries").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
+                .filter { !it.getBoolean("isDir") && it.getString("name").substringAfterLast('.', "").lowercase() in IMAGE_EXT }
+                .map { m.getString("path").trimEnd('/') + "/" + it.getString("name") }
             "saved" -> saved.value = m.getString("path") to m.optLong("mtime")
             "save-error" -> saveError.value = m.optString("error")
             else -> return false
