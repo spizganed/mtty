@@ -27,6 +27,7 @@ import com.spizganed.mtty.keys.KeyField
 import com.spizganed.mtty.keys.KeyKinds
 import com.spizganed.mtty.keys.KeyReader
 import com.spizganed.mtty.keys.KeyVault
+import com.spizganed.mtty.keys.variableOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +60,14 @@ internal class KeyForm(d: KeyDraft, val added: Long? = null) {
     var changed by mutableStateOf(false)
 
     fun draft() = KeyDraft(name, service, fields.map { it.value() }, note, ask)
+
+    /** The one field of a new "Other" entry takes its variable from the name, until the user changes the variable. */
+    fun rename(to: String) {
+        val f = fields.singleOrNull()
+        if (added == null && f != null && service == KeyKinds.OTHER && f.variable == variableOf(name)) f.variable = variableOf(to)
+        name = to
+        changed = true
+    }
 
     /** A value for [f]. A paste of a known shape into an empty form fills all of it. */
     fun type(f: FormField, text: String) {

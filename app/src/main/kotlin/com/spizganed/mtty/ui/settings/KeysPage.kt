@@ -180,7 +180,7 @@ private fun FormPage(form: KeyForm, vault: KeyVault, onBack: () -> Unit, onKind:
     fun touch() { form.changed = true; error = null }
     Page(if (form.added == null) "Add" else "Edit", leave) {
         UiGroup {
-            row { Column(Modifier.padding(UiTokens.gap)) { PlainField(form.name, "Name") { form.name = it; touch() } } }
+            row { Column(Modifier.padding(UiTokens.gap)) { PlainField(form.name, "Name") { form.rename(it); touch() } } }
             row { UiRow("Service", leading = { KeyMark(form.service) }, value = KeyKinds.of(form.service).title, chevron = true, onClick = onKind) }
         }
         form.fields.toList().forEach { f ->
