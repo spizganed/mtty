@@ -29,12 +29,11 @@ export default function UsagePage(p: { menu: () => void }) {
   const ended = createMemo(() => (data.accounts ?? []).flatMap(a => [a.fiveHour, a.sevenDay, ...a.windows].filter(l => l?.resets_at && l.resets_at <= now()).map(l => `${a.harness} ${l!.resets_at}`)).join())
   createEffect(on(ended, e => { if (e) ask() }, { defer: true }))
   return (
-    <Page title="Usage" detail="All agents and accounts" menu={p.menu}>
+    <Page title="Usage" menu={p.menu}>
       <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Loading</p>}>
         <div class="accounts"><For each={data.accounts!} fallback={<p class="note">No limits reported yet.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
       </Show>
       <Show when={data.usageHistory}><Stats /></Show>
-      <Show when={(data.accounts ?? []).filter(a => a.agent === "claude").length > 1}><p class="note">Your Claude Code accounts share their chats, so the tokens of all of them count for the first one.</p></Show>
     </Page>
   )
 }
@@ -75,7 +74,7 @@ function LimitRow(p: { l: Limit & { label: string; length?: number }; now: numbe
   const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
   return (
     <div class="limit"><p><Icon name={limitIcon(p.l.length)} size={18} /><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
-      <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="An even rate would be here" /></Show></div>
+      <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="Even rate" /></Show></div>
       <small>{limitWords(p.l, p.now, p.l.length)}</small></div>
   )
 }
@@ -84,7 +83,7 @@ const EFFORT = /^(.+?)(?:-|\s*\()(none|minimal|low|medium|high|xhigh|max)\)?$/i
 function Stats() {
   const h = () => data.usageHistory!
   const [chart, setChart] = createSignal("Days")
-  const [by, setBy] = createSignal("Agents")
+  const [by, setBy] = createSignal("Models")
   const [all, setAll] = createSignal(false)
   const day = (d: string) => new Date(`${d}T12:00`).toLocaleDateString("en", { weekday: "short", day: "numeric" })
   const total = (d: { agents: Record<string, Totals> }) => sum(Object.values(d.agents))
@@ -107,15 +106,14 @@ function Stats() {
   const cached = () => { const t = sum(h().days.map(total)), read = t.input + t.cacheRead + t.cacheWrite; return read ? Math.floor((100 * t.cacheRead) / read) : 0 }
   return (
     <Show when={h().days.some(d => fresh(total(d)) > 0)}>
-      <h2>New tokens, all chats</h2>
+      <h2>Usage Stats</h2>
       <div class="group">
         <Choice title="Show" list={["Days", "Weeks", "Hours"]} now={chart()} onPick={setChart} />
         <Show when={bars()} keyed>{b => <Bars list={b} first={chart() === "Hours" ? b.reduce((m, x, i) => (x.value > b[m].value ? i : m), 0) : b.length - 1} />}</Show>
-        <div class="set-row"><span class="grow"><b>From the cache</b><small>Cheap and fast input, last {h().days.length} days</small></span><span>{cached()}%</span></div>
+        <div class="set-row"><span class="grow"><b>From the cache</b></span><span>{cached()}%</span></div>
       </div>
-      <h2>Where they went</h2>
-      <div class="group">
-        <Choice title="By" list={["Agents", "Models", "Folders"]} now={by()} onPick={v => { setBy(v); setAll(false) }} />
+      <div class="group apart">
+        <Choice title="By" list={["Models", "Agents", "Folders"]} now={by()} onPick={v => { setBy(v); setAll(false) }} />
         <For each={all() ? rows() : rows().slice(0, TOP)}>{r => <div class="set-row"><Show when={r.agent}><Mark agent={r.agent!} size={20} /></Show><span class="grow"><b title={r.key}>{by() === "Folders" ? r.key.replace(/\/+$/, "").split("/").pop() || r.key : r.key}</b><small>{r.t.turns} replies{dollars(r.t)}</small></span><span>{tokens(fresh(r.t))}</span></div>}</For>
         <Show when={rows().length > TOP}><Button kind="row" onClick={() => setAll(!all())}>{all() ? "Show Less" : `Show All ${rows().length}`}</Button></Show>
       </div>

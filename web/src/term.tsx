@@ -6,7 +6,7 @@ import "@xterm/xterm/css/xterm.css"
 import { createSignal, onCleanup, onMount } from "solid-js"
 import { TERM } from "./gen"
 import { screen, send, setToast, terminal, type } from "./state"
-import { Button, Icon, Swap, copy, move } from "./ui"
+import { Button, Icon, Swap, copy, focusSelf, move } from "./ui"
 import { agentName } from "./words"
 
 const SIZES = [10, 24] as const
@@ -36,7 +36,7 @@ export default function Term(p: { name: string; menu: () => void }) {
     })
     const attach = () => { term.reset(); fit.fit(); send("attach", { session: p.name, cols: term.cols, rows: term.rows }) }
     screen({ bytes: b => term.write(b), attach })
-    term.open(box); attach(); term.focus()
+    term.open(box); attach(); focusSelf(term)
     const o = new ResizeObserver(() => term.element && fit.fit())
     o.observe(box)
     grow = by => {
@@ -44,7 +44,7 @@ export default function Term(p: { name: string; menu: () => void }) {
       localStorage.setItem("mtty.term", String(size()))
       term.options.fontSize = size()
       fit.fit()
-      term.focus()
+      focusSelf(term)
     }
     // The phone gave the session its own size: a click here takes it back.
     const take = () => send("scroll-end")
@@ -60,7 +60,7 @@ export default function Term(p: { name: string; menu: () => void }) {
         <div class="bar-title"><h1><Swap text={(s()?.title !== s()?.path && s()?.title) || (s()?.window === "shell" ? "Terminal" : agentName(s()?.window ?? ""))} /></h1><p>{s()?.path.replace("/root", "~")}</p></div>
         <Button kind="bar" class="letter" label="Smaller text" onClick={() => grow(-1)}><small>A</small></Button>
         <Button kind="bar" class="letter" label="Larger text" onClick={() => grow(1)}>A</Button>
-        <Button kind="bar" label="Close terminal" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>
+        <Button kind="bar" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>
       </header>
       <div class="term-box" ref={box} />
     </section>

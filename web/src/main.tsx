@@ -4,7 +4,7 @@ import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
 import { connect, current, data, go, link, listed, look, page, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
-import { Button, Dialog, Icon, Wave, move, enter } from "./ui"
+import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
 
@@ -30,9 +30,9 @@ function Pair() {
     <main class="alone">
       <div class="pair" ref={el => enter(el, [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], "settle")}>
         <Icon name="Helper" size={56} class="cat" />
-        <h1>Pair this PC</h1>
+        <h1>Pair a Device</h1>
         <p>On your phone open <b>Settings, mtty Remote</b> and tap <b>Show Code</b>.</p>
-        <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus onInput={check} />
+        <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus={!TOUCH} onInput={check} />
         <p class="bad" role="alert">{error()}</p>
       </div>
     </main>
@@ -74,18 +74,20 @@ function App() {
 
 function RewindDialog() {
   const count = () => (look()?.back?.count ?? 0) + (look()?.change?.count ?? 0) + (look()?.gone?.count ?? 0)
-  const parts = () => ([["Come back", look()?.back], ["Change", look()?.change], ["Go away", look()?.gone]] as const).filter(([, x]) => x?.count)
+  /** "2 files change", "1 file comes back" (rewindParts in Rewind.kt). */
+  const parts = () => ([[["changes", "change"], look()?.change], [["comes back", "come back"], look()?.back], [["goes away", "go away"], look()?.gone]] as const)
+    .flatMap(([[one, many], x]) => (x?.count ? [[x.count === 1 ? `1 file ${one}` : `${x.count} files ${many}`, x] as const] : []))
   const ready = () => !!look()?.now && count() > 0
   const close = () => setLook(null)
   return (
     <Show when={look()}>
       <Dialog title={ready() ? `Rewind ${count() === 1 ? "1 file" : `${count()} files`}?` : "Rewind Files"} onClose={close} buttons={<><Button onClick={close}>{ready() ? "Cancel" : "Close"}</Button><Show when={ready()}><Button kind="main" onClick={() => { send("rewind", { session: current(), id: look()!.id, now: look()!.now }); close() }}>Rewind</Button></Show></>}>
-        <Switch fallback={<p>The project files go back to how they were before this message. The chat stays. You can undo it.</p>}>
+        <Switch fallback={<p>Reverts files to before this message. Chat stays.</p>}>
           <Match when={look()!.error}><p>{look()!.error}</p></Match>
           <Match when={!look()!.now}><p>Looking at the files…</p></Match>
           <Match when={!count()}><p>The files are the same as before this message.</p></Match>
         </Switch>
-        {parts().map(([title, x]) => <div class="rewind-part"><b>{title}</b><p>{x!.names.slice(0, 8).join("\n")}{x!.count > 8 ? `\nand ${x!.count - 8} more` : ""}</p></div>)}
+        {parts().map(([title, x]) => <div class="rewind-part"><b>{title}</b><p>{x.names.slice(0, 8).join("\n")}{x.count > 8 ? `\nand ${x.count - 8} more` : ""}</p></div>)}
       </Dialog>
     </Show>
   )

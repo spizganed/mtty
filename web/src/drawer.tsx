@@ -1,8 +1,8 @@
 // The list of chats: the connected side panel of the menu button (SideMenu in the app). On a wide page it stays beside the chat.
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
-import { type Past, type Session, current, data, found, go, newTerminal, page, send, session, setFound, show, terminal, wake } from "./state"
+import { type Past, type Session, current, data, found, go, newTerminal, page, send, session, setFound, show, start, terminal, wake } from "./state"
 import { Button, Dialog, Icon, Mark, Swap, rise } from "./ui"
-import { OUTSIDE, type Status, chatStatus, listWords, when } from "./words"
+import { OUTSIDE, type Status, chatStatus, listWords, tokens, when } from "./words"
 
 const SHORT = 20
 const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["look", "Look", "Look"]] as const
@@ -32,7 +32,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   const pick = (h: Past) => { wake(h, tokens => setBig({ chat: h, tokens })); p.onDone() }
   return (
     <nav class="drawer" aria-label="Chats">
-      <header><Button kind="bar" label="Close menu" onClick={p.close}><Icon name="Menu" /></Button><b class="grow">mtty Remote</b><Button kind="bar" label="New terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" /></Button></header>
+      <header><Button kind="bar" label="Close menu" onClick={p.close}><Icon name="Menu" /></Button><b class="grow">mtty Remote</b><Button kind="bar" label="New Terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" /></Button></header>
       <div class="list">
         <For each={open()}>{s => {
           const status = () => chatStatus(s, !!data.unread[s.name])
@@ -48,7 +48,8 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
           )}</For>
           <Show when={!needle() && closed().length > SHORT}><button type="button" class="past more" aria-expanded={all()} onClick={() => setAll(!all())}><span class="slot"><Icon name="Down" size={16} class="turn" /></span><span>{all() ? "Show Less" : `Show All ${closed().length}`}</span></button></Show>
         </Show>
-        <Show when={needle() && !open().length && !past().length && !terminals().length}><p class="note">Nothing found.</p></Show>
+        <Show when={needle() && !open().length && !past().length && !terminals().length}><p class="note">No chat matches.</p></Show>
+        <Show when={!needle() && !open().length && !past().length && !terminals().length}><p class="note">No chats yet. Tap the pen below.</p></Show>
       </div>
       <footer>
         <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.key === "Escape" && setQ("")} placeholder="Search" aria-label="Search chats" /></label>
@@ -56,8 +57,8 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
       </footer>
       <div class="places"><For each={PAGES}>{([id, text, icon]) => <button type="button" aria-current={page() === id ? "page" : undefined} onClick={() => { show(id); p.onDone() }}><Icon name={icon} size={20} />{text}</button>}</For></div>
       <Show when={big()}>{b => (
-        <Dialog title="Open Big Chat?" onClose={() => setBig(null)} buttons={<><Button onClick={() => setBig(null)}>Cancel</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Open</Button></>}>
-          <p>It has about {Math.round(b().tokens / 1000)}k tokens. Your first message sends all of them again at the full price.</p>
+        <Dialog title="This chat went idle" onClose={() => setBig(null)} buttons={<><Button onClick={() => { start({ cwd: b().chat.cwd, harness: b().chat.harness }); setBig(null) }}>New Chat</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Continue Here</Button></>}>
+          <p>~{tokens(b().tokens)} tokens: next message uses more of your plan.</p>
         </Dialog>
       )}</Show>
     </nav>
@@ -82,7 +83,7 @@ function TermPill(p: { s: Session; onPick: () => void }) {
   return (
     <div class="term-pill" classList={{ here: p.s.name === current() }}>
       <button type="button" aria-current={p.s.name === current() ? "page" : undefined} title={p.s.path.replace("/root", "~")} onClick={p.onPick}><Show when={p.s.window !== "shell"} fallback={<Icon name="Terminal" size={14} />}><Mark agent={p.s.window} size={14} /></Show><span class="grow">{(p.s.title !== p.s.path && p.s.title) || (p.s.window === "shell" ? p.s.path.replace("/root", "~") || "Terminal" : p.s.name)}</span></button>
-      <Button kind="bar" class="small" label="Close terminal" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
+      <Button kind="bar" class="small" label="Close Shell" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
     </div>
   )
 }

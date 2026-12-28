@@ -3,6 +3,10 @@ import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount
 import { Portal } from "solid-js/web"
 import { ICONS, MARKS, SPRING } from "./gen"
 
+/** A phone or a tablet: a field that the page focuses by itself would open the keyboard, so only a tap on it does. */
+export const TOUCH = matchMedia("(pointer: coarse)").matches
+export const focusSelf = (el: { focus(): void } | null | undefined) => { if (!TOUCH) el?.focus() }
+
 /** Icons that the app takes from the Material set, in the lines of our own. */
 const EXTRA: Record<string, string[]> = {
   Menu: ["M4 9h16M4 15.5h9"], Close: ["M6 6l12 12M18 6L6 18"], Plus: ["M12 5v14M5 12h14"], Search: ["M4.5 10.5a6 6 0 1 0 12 0a6 6 0 1 0-12 0z", "M15 15l4.5 4.5"],
@@ -110,10 +114,18 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
     if (p.open) { back = document.activeElement; setThere(true); queueMicrotask(place) }
     else if (there() && box) {
       move(box, [{ opacity: 1 }, { opacity: 0, transform: "scale(.97)" }], 120, "forwards").finished.then(() => { if (!p.open) setThere(false) }, () => {})
-      if (box.contains(document.activeElement)) (back as HTMLElement)?.focus?.()
+      if (box.contains(document.activeElement)) focusSelf(back as HTMLElement | null)
     }
   })
-  function place() {
+  // The keyboard and a turned phone change the room: the popup stays and takes its new place.
+  createEffect(() => {
+    if (!there()) return
+    const again = () => requestAnimationFrame(position)
+    addEventListener("resize", again)
+    visualViewport?.addEventListener("resize", again)
+    onCleanup(() => { removeEventListener("resize", again); visualViewport?.removeEventListener("resize", again) })
+  })
+  function position() {
     const a = p.at()?.getBoundingClientRect()
     if (!box || !a) return
     const w = Math.min(p.width ?? 280, innerWidth - 16), up = a.top > innerHeight - a.bottom, right = a.left + w > innerWidth - 8
@@ -121,13 +133,17 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
       width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : innerHeight - a.bottom) - 20}px`,
       top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${innerHeight - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
     })
+  }
+  function place() {
+    if (!box) return
+    position()
     move(box, [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], "settle")
     ;(box.querySelector<HTMLElement>("[autofocus]") ?? box).focus({ preventScroll: true })
   }
   return (
     <Show when={there()}>
       <Portal>
-        <div class="scrim clear" onPointerDown={p.onClose} />
+        <div class="scrim clear" onClick={p.onClose} />
         <div ref={box} class="popup" role="dialog" aria-label={p.label} tabindex="-1" onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } else arrows(e) }}>{p.children}</div>
       </Portal>
     </Show>
@@ -147,7 +163,7 @@ export function Dialog(p: { title: string; onClose: () => void; children: JSX.El
   let box!: HTMLDivElement
   const back = document.activeElement as HTMLElement | null
   onMount(() => { move(box, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], "settle"); (box.querySelector<HTMLElement>(".b-main") ?? box).focus() })
-  onCleanup(() => back?.focus?.())
+  onCleanup(() => focusSelf(back))
   return (
     <Portal>
       <div class="scrim" onPointerDown={e => e.target === e.currentTarget && p.onClose()} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } }}>
@@ -173,6 +189,7 @@ export async function copy(text: string): Promise<boolean> {
   const t = document.createElement("textarea")
   t.value = text
   t.style.cssText = "position:fixed;opacity:0"
+  t.readOnly = true // no keyboard on a phone
   document.body.append(t)
   t.select()
   const ok = document.execCommand("copy")

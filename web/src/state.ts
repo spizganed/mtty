@@ -30,8 +30,8 @@ export interface DelegateRun {
 }
 export interface Past { id: string; harness: string; cwd: string; title: string; modified: number; project: string | null; external?: boolean; failed?: string | null }
 export interface Project { name: string; path: string }
-export interface Model { id: string; name: string; group?: string; note?: string; usable: boolean; efforts?: string[] }
-export interface Models { list: Model[]; efforts: string[]; ready: boolean }
+export interface Model { id: string; name: string; group?: string; note?: string; usable?: boolean; efforts?: string[]; defaultEffort?: string }
+export interface Models { list: Model[]; efforts: string[]; ready: boolean; defaultEffort?: string }
 export interface Limit { used_percentage: number; resets_at: number }
 export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
 export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number; api?: number }
@@ -177,7 +177,7 @@ function handle(m: any) {
     case "history-search": setFound({ q: m.q, list: m.list }); break
     case "projects": set("projects", reconcile(m.list, { key: "path" })); break
     case "agents": set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
-    case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready }); break
+    case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready, defaultEffort: m.defaultEffort }); break
     case "commands": if (current()) set("commands", current()!, m.list); break
     case "working":
       set("working", s, m.working ? (m.working.detail ?? "") : null)
@@ -258,9 +258,9 @@ function helperNote(id: string, text: string, ts?: number): Row | null {
   const m = text.match(HELPER_NOTE)
   if (!m) return null
   const [, , agent, role, event, state, time] = m
-  const who = `${agentName(agent)} helper${role.trim() ? ` “${role}”` : ""}`
+  const who = `${agentName(agent)} subagent${role.trim() ? ` “${role}”` : ""}`
   const words = event === "waiting" ? `${who} needs permission`
-    : state === "ok" ? `${who} is done${time?.trim() ? ` after ${time}` : ""}`
+    : state === "ok" ? `${who} finished${time?.trim() ? ` in ${time}` : ""}`
     : state === "stopped" ? `${who} stopped`
     : `${who} failed`
   const status = event === "waiting" ? undefined : state === "ok" ? "completed" : state === "stopped" ? "stopped" : "failed"
@@ -475,7 +475,7 @@ const BIG = 100_000, CACHE_MS = 300_000
 export function wake(p: Past, ask: (tokens: number) => void, sure = false) {
   const open = data.sessions.find(s => s.chat === p.id)
   if (open) return go(open.name)
-  const run = () => start({ cwd: p.cwd, harness: p.harness, resume: p.id }, p.title)
+  const run = () => start({ cwd: p.cwd, harness: p.harness, resume: p.id }, `Opening ${p.title}`)
   if (sure || Date.now() - p.modified < CACHE_MS) return run()
   setStarting(p.title)
   const late = setTimeout(() => { sized = undefined; run() }, 2000)

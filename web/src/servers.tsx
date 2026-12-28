@@ -11,15 +11,14 @@ export default function ServersPage(p: { menu: () => void }) {
   onMount(() => { void look(); const t = setInterval(look, POLL_MS); onCleanup(() => clearInterval(t)) })
   const groups = () => {
     const all = data.services ?? [], bad = (s: Service) => s.state === "failed" || !!s.error, on = (s: Service) => s.state === "running" || s.state === "starting"
-    return [["Needs a look", all.filter(bad)], ["Running", all.filter(s => !bad(s) && on(s))], ["Off", all.filter(s => !bad(s) && !on(s))]] as const
+    return [["Failed", all.filter(bad)], ["Running", all.filter(s => !bad(s) && on(s))], ["Off", all.filter(s => !bad(s) && !on(s))]] as const
   }
   return (
-    <Page title="Servers" detail="Servers and scripts on the phone" menu={p.menu}>
+    <Page title="Servers" menu={p.menu}>
       <Show when={error()}><p class="note bad" role="alert">{error()}</p></Show>
-      <Show when={data.services} fallback={<Show when={!error()}><p class="note"><span class="spin" /> Asking the phone…</p></Show>}>
+      <Show when={data.services} fallback={<Show when={!error()}><p class="note"><span class="spin" /> Loading</p></Show>}>
         <For each={groups()}>{([title, list]) => <Show when={list.length}><h2>{title} <span>{list.length}</span></h2><div class="group"><For each={list.map(s => s.id)}>{id => <Row s={() => data.services!.find(s => s.id === id)} />}</For></div></Show>}</For>
         <Show when={!data.services!.length}><p class="note">No servers yet.</p></Show>
-        <p class="note">Add or edit one on the phone, or ask an agent to do it.</p>
       </Show>
     </Page>
   )
@@ -49,7 +48,7 @@ function Row(p: { s: () => Service | undefined }) {
   }
   const poll = setInterval(read, POLL_MS)
   onCleanup(() => clearInterval(poll))
-  const words = () => ({ running: "Running", starting: "Starting", failed: "Failed", stopped: "Off" })[s()?.state ?? ""] ?? s()?.state
+  const words = () => ({ running: "Running", starting: "Starting", failed: "Failed", stopped: "Stopped" })[s()?.state ?? ""] ?? s()?.state
   return (
     <Show when={s()}>
       <div class="server">

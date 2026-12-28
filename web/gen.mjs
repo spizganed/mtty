@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 const app = new URL("../app/src/main/", import.meta.url)
 const kit = name => readFileSync(new URL(`kotlin/com/spizganed/mtty/ui/kit/${name}`, app), "utf8")
-const [ui, theme, icons, newChat, picker, brands] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "UiNewChat.kt", "Picker.kt", "Brands.kt"].map(kit)
+const [ui, theme, icons, newChat, picker, brands, uiKit] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "UiNewChat.kt", "Picker.kt", "Brands.kt", "UiKit.kt"].map(kit)
+const mttyd = readFileSync(new URL("kotlin/com/spizganed/mtty/daemon/Mttyd.kt", app), "utf8")
 const find = (text, re, what) => {
   const m = text.match(re)
   if (!m) throw new Error(`gen.mjs: ${what} is not where it was`)
@@ -34,6 +35,11 @@ const errors = { oled: `#${oledError}`, dark: `#${greyError}`, light: `#${lightE
 const code = [...theme.matchAll(/codeString = Color\(0xFF([0-9A-F]{6})\), codeNumber = Color\(0xFF([0-9A-F]{6})\)/g)]
 if (code.length !== 2) throw new Error("gen.mjs: the code colors are not where they were")
 for (const [name, i] of [["light", 0], ["oled", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
+// The hues of the effort ring, in the order of EFFORT_HUES.
+const hue = Object.fromEntries([...ui.matchAll(/(\w+)\(Color\(0xFF([0-9A-F]{6})\), Color\(0xFF([0-9A-F]{6})\)\)/g)].map(([, n, d, l]) => [n, [d, l]]))
+const effortHues = find(uiKit, /EFFORT_HUES = listOf\(([^)]*)\)/, "the effort colors")[1].split(", ").map(h => hue[h.replace("Hue.", "")])
+if (effortHues.some(h => !h)) throw new Error("gen.mjs: a color of EFFORT_HUES is not in Hue")
+effortHues.forEach(([d, l], i) => { for (const n of ["oled", "dark", "light"]) themes[n][`effort${i}`] = `#${n === "light" ? l : d}` })
 const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
 const vars = (p, error) => [...Object.entries(p), ["error", error]].map(([k, v]) => `--${kebab(k)}: ${v};`).join(" ")
 
@@ -89,6 +95,12 @@ const all = JSON.parse(readFileSync(new URL("assets/brands.json", app), "utf8"))
 const ids = Object.fromEntries([...find(brands, /fun brandOfHarness[\s\S]*?when \(id\) \{([\s\S]*?)else/, "brandOfHarness")[1].matchAll(/"(\w+)" -> "(\w+)"/g)].map(([, h, b]) => [h, b]))
 const marks = Object.fromEntries(Object.entries(ids).filter(([, b]) => all[b]).map(([h, b]) => [h, { ...all[b], color: `#${(all[b].color >>> 0).toString(16).slice(2)}` }]))
 const list = name => [...find(newChat, new RegExp(`${name} = listOf\\(([\\s\\S]*?)\\n?\\)\\n`), name)[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse(`"${m[1]}"`))
+/** The arms `"a", "b" -> "words"` of the `when` of a function, as a map. */
+const arms = (text, fun) => {
+  const body = find(text, new RegExp(`fun ${fun}\\([\\s\\S]*?when \\(\\w+\\) \\{([\\s\\S]*?)\\n\\s*else`), fun)[1]
+  return Object.fromEntries([...body.matchAll(/((?:"[^"]*"(?:, )?)+) -> "([^"]*)"/g)].flatMap(([, from, to]) => [...from.matchAll(/"([^"]*)"/g)].map(([, k]) => [k, to])))
+}
+const steps = [...find(uiKit, /EFFORT_STEPS = listOf\(([^)]*)\)/, "EFFORT_STEPS")[1].matchAll(/"(\w+)"/g)].map(m => m[1])
 const modes = [...find(picker, /PERMISSION_MODES = listOf\(([\s\S]*?)\n\)/, "PERMISSION_MODES")[1].matchAll(/"(\w+)" to "([^"]+)"/g)].map(([, id, label]) => ({ id, label }))
 const style = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt", import.meta.url), "utf8")
 const ansi = find(style, /val base = intArrayOf\(([\s\S]*?)\)/, "the terminal colors")[1].match(/0x[0-9A-F]{6}/g).map(c => c.replace("0x", "#"))
@@ -99,9 +111,10 @@ const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text 
 const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S]*?)\n\)/, "ACCENTS")[1].matchAll(/"(\w+)" to 0xFF([0-9A-F]{6})/g)].map(([, n, c]) => [n, `#${c}`])]
 const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
 if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
-const out = { ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
+const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE") },
+  AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(uiKit, "effortTag"), EFFORT_TEXT: arms(uiKit, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.
-${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", CHAT_TEXT: " as [string, number][]" }[k] ?? ""}`).join("\n")}
+${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", CHAT_TEXT: " as [string, number][]", AGENTS: " as Record<string, string>", FOLDERS: " as Record<string, string>", EFFORT_TAGS: " as Record<string, string>", EFFORT_TEXT: " as Record<string, string>" }[k] ?? ""}`).join("\n")}
 `)

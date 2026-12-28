@@ -1,6 +1,7 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
 import type { Models, Row, Session } from "./state"
 import { diff } from "./diff"
+import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
 export type Tool = Row
 
@@ -192,10 +193,6 @@ export function askPhrase(who: string, tool: string, detail: string) {
 }
 export const askLabel = (o: string) => (o === "Yes" ? "Allow once" : o.startsWith("Yes, ") ? upper(o.slice(5)) : o)
 
-const AGENTS: Record<string, string> = {
-  claude: "Claude Code", opencode: "OpenCode", openrouter: "Claude Code · OpenRouter", pi: "Oh My Pi", pimono: "pi", codex: "Codex",
-  hermes: "Hermes", antigravity: "Antigravity", cursor: "Cursor", grok: "Grok", deepseek: "DeepSeek", shell: "Shell",
-}
 export const agentName = (h: string) => (h.startsWith("claude_") ? `Claude Code · ${h.slice(7)}` : AGENTS[h] ?? h)
 
 export function modelName(id: string): string {
@@ -214,6 +211,32 @@ export function effortsFor(models: Models | undefined, id: string | null | undef
   return (list.find(m => m.id === id) ?? list.find(m => m.id === bare || m.id.endsWith(`/${id}`) || id.startsWith(`claude-${m.id}-`)))?.efforts ?? []
 }
 
+/** The short tag of a level (effortTag in UiKit.kt). Undefined: no level, or the agent's own default. */
+export function effortTag(level: string | null | undefined): string | undefined {
+  const l = level?.trim().toLowerCase()
+  return l && l !== "default" ? EFFORT_TAGS[l] ?? l : undefined
+}
+export const effortText = (level: string) => EFFORT_TEXT[level.trim().toLowerCase()] ?? upper(level.trim())
+/** How many parts of the ring are full, and how many it has (effortParts in UiKit.kt). Null: the level has no place. */
+export function effortParts(level: string, levels: string[]): [number, number] | null {
+  const tag = effortTag(level)
+  if (!tag) return null
+  const off = (l: string) => ["off", "none", "default"].includes(l.trim().toLowerCase())
+  const list = levels.filter(l => !off(l)), all = list.length ? list : ["low", "medium", "high", "xhigh", "max"]
+  if (off(level)) return [0, all.length]
+  let at = all.findIndex(l => l.toLowerCase() === level.trim().toLowerCase())
+  if (at < 0) at = all.findIndex(l => effortTag(l) === tag)
+  if (at >= 0) return [at + 1, all.length]
+  const rank = EFFORT_STEPS.indexOf(tag)
+  return rank < 0 ? null : [Math.max(1, all.filter(l => { const i = EFFORT_STEPS.indexOf(effortTag(l) ?? ""); return i >= 0 && i <= rank }).length), all.length]
+}
+/** The colour of the part `index` of `count` of the effort ring, from cool to hot (`effortColor` in UiKit.kt). */
+export function effortColor(index: number, count: number): string {
+  const at = count < 2 ? 0 : (index * (EFFORT_HUES - 1)) / (count - 1)
+  const low = Math.floor(at)
+  return `color-mix(in srgb, var(--effort${Math.min(low + 1, EFFORT_HUES - 1)}) ${Math.round((at - low) * 100)}%, var(--effort${low}))`
+}
+
 export type Status = "needs" | "working" | "failed" | "done" | "limit" | "idle"
 export function chatStatus(s: Session, unread: boolean): Status {
   if (s.prompt || s.login || ((s.paused ?? 0) > 0 && !s.busy)) return "needs"
@@ -224,7 +247,7 @@ export function chatStatus(s: Session, unread: boolean): Status {
 export const OUTSIDE = "Running outside mtty"
 export function statusWords(s: Session, status: Status): string {
   switch (status) {
-    case "needs": return s.prompt ? "Needs you" : s.login ? "Sign in on the phone" : "Paused"
+    case "needs": return s.prompt ? "Needs you" : s.login ? "Sign in" : "Paused"
     case "working": return s.busy ? "Working" : s.helpers === 1 ? "1 subagent" : `${s.helpers} subagents`
     case "failed": return "Failed"
     case "done": return "Done"

@@ -7,8 +7,8 @@ import { Hello } from "./home"
 import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, show, startHere } from "./state"
-import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter } from "./ui"
-import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, type Fact } from "./words"
+import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
+import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
@@ -29,7 +29,7 @@ function Bar(p: { menu: () => void }) {
   const status = () => (s() ? chatStatus(s()!, false) : "idle")
   return (
     <header class="bar">
-      <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>
+      <Button kind="bar" label="Open menu" onClick={p.menu}><Icon name="Menu" /></Button>
       <Show when={current()}>
         <div class="bar-title">
           <h1><Swap text={s()?.title || s()?.name || current() || ""} /></h1>
@@ -49,19 +49,24 @@ function UsageRing() {
   let at!: HTMLButtonElement
   const u = () => data.usage[current()!]
   const used = () => u()?.context?.used_percentage ?? 0
-  const limits = () => ([["Context", u()?.context], ["5 hours", u()?.fiveHour], ["7 days", u()?.sevenDay]] as const).filter(([, l]) => l).map(([name, l]) => ({ name, percent: l!.used_percentage, until: "resets_at" in l! ? l.resets_at : undefined }))
+  const limits = () => {
+    const c = u()?.context, free = c && c.context_window_size - c.total_input_tokens
+    return [
+      ...(c ? [{ name: "Context", percent: c.used_percentage, words: `${tokens(c.total_input_tokens)} of ${tokens(c.context_window_size)}${free! > 0 && c.context_window_size ? ` · ${tokens(free!)} free` : ""}` }] : []),
+      ...([["5 hours", u()?.fiveHour, 5 * 3600], ["7 days", u()?.sevenDay, 7 * 86400]] as const).flatMap(([name, l, length]) => (l ? [{ name, percent: l.used_percentage, words: limitWords(l, Date.now() / 1000, length) }] : [])),
+    ]
+  }
   return (
     <Show when={limits().length}>
-      <Button ref={at} kind="bar" label={`Usage: context ${Math.round(used())}%`} onClick={() => setOpen(true)}>
+      <Button ref={at} kind="bar" label={`Usage: Context ${Math.round(used())}%`} onClick={() => setOpen(true)}>
         <svg class="ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray={`${Math.max(2, used())} 100`} classList={{ high: used() > 80 }} /></svg>
       </Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Usage" width={260}>
         <div class="usage">
           <For each={limits()}>{l => (
-            <div><p><b>{l.name}</b><span>{Math.round(l.percent)}%</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div>
-              <Show when={l.until}><small>Resets {new Date(l.until! * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</small></Show></div>
+            <div><p><b>{l.name}</b><span>{Math.round(l.percent)}%</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div><small>{l.words}</small></div>
           )}</For>
-          <Show when={u()?.cost}><p><b>Cost</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
+          <Show when={u()?.cost}><p><b>Cost of this chat</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
           <Button onClick={() => { setOpen(false); show("usage") }}>All Agents and Accounts</Button>
         </div>
       </Popup>
@@ -150,10 +155,8 @@ function Rows(p: { name: string; rows: Row[] }) {
     <div class="rows-wrap">
       <div ref={box} class="rows" onScroll={scrolled} tabindex="-1">
         <div ref={inner} class="rows-in" role="log" aria-live="polite" aria-busy={busy()}>
-          <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Opening chat…</p>}>
-            <Show when={p.rows.length} fallback={<p class="note">Nothing here yet. Write the first message.</p>}>
-              <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For>
-            </Show>
+          <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Loading</p>}>
+            <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For>
           </Show>
           <Show when={silent()}><div ref={rise} class="working"><Wave size={22} /><Swap text={data.working[p.name] || "Thinking"} /></div></Show>
         </div>
@@ -213,8 +216,8 @@ function Mine(p: { r: Row }) {
       <div class="meta mine">
         <Show when={reaction()}><span ref={el => enter(el, [{ scale: 0 }, { scale: 1 }], "press")} class="reaction">{reaction()}</span></Show>
         <Switch>
-          <Match when={p.r.sent === "failed"}><span class="bad">{p.r.why ?? "Not sent"}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
-          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Goes in after this turn</span><Button class="link" onClick={() => forget(p.r)}>Take Back</Button></Match>
+          <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
+          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
         </Switch>
       </div>
@@ -231,8 +234,8 @@ function RowMenu(p: { r: Row }) {
     <>
       <Button ref={at} kind="bar" class="small" label="More" onClick={() => setOpen(true)}><Icon name="More" size={18} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Message" width={250}>
-        <MenuItem icon="Branch" text="New Chat from Here" detail="This chat stays as it is" onPick={pick(() => startHere(p.r))} />
-        <Show when={point()}><MenuItem icon="Rewind" text="Rewind Files to Here" detail="You see what changes first" onPick={pick(() => { setLook({ id: point()! }); send("rewind-look", { session: current(), id: point() }) })} /></Show>
+        <MenuItem icon="Branch" text="New Chat from Here" onPick={pick(() => startHere(p.r))} />
+        <Show when={point()}><MenuItem icon="Rewind" text="Rewind Files to Here" onPick={pick(() => { setLook({ id: point()! }); send("rewind-look", { session: current(), id: point() }) })} /></Show>
       </Popup>
     </>
   )
@@ -405,7 +408,7 @@ function Helper(p: { t: Row }) {
   const delegateId = () => delegate()?.id ?? p.t.delegateId
   const isClaude = () => { const h = p.t.harness ?? session()?.window ?? ""; return !h || h === "claude" || h.startsWith("claude_") }
   const stopId = () => delegateId() ?? (isClaude() ? p.t.id : undefined)
-  const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "A task")
+  const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "Subagent")
   /** Its model, effort and run time, only what is known. */
   const facts = () => {
     const d = delegate(), model = d?.model ?? p.t.model
@@ -490,7 +493,7 @@ function Ask(p: { prompt: Prompt }) {
       <Show when={p.prompt.detail}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show>
       <Show when={!form} fallback={<Form questions={p.prompt.form ?? []} armed={armed()} answer={a => answer(-1, a ? { answers: a } : {})} />}>
         <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}>{askLabel(o)}</Button>}</For></div>
-        <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus /><Button kind="main" type="submit">Send</Button></form></Show>
+        <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus={!TOUCH} /><Button kind="main" type="submit">Send</Button></form></Show>
         <div class="ask-buttons">
           <Show when={last > 0}><Button kind="stop" disabled={!armed()} onClick={() => pick(last)}>{askLabel(p.prompt.options[last])}</Button></Show>
           <Button kind="main" disabled={!armed()} onClick={() => pick(0)}>{askLabel(p.prompt.options[0] ?? "OK")}</Button>
@@ -524,7 +527,7 @@ function Form(p: { questions: FormQuestion[]; armed: boolean; answer: (a: Record
                 <span class="grow">{o.label === OWN ? "Something else" : o.label}<Show when={o.description}><small>{o.description}</small></Show></span><Show when={picks[q.question]?.includes(o.label)}><Icon name="Check" size={18} class="draw" /></Show>
               </button>
             )}</For>
-            <Show when={picks[q.question]?.includes(OWN)}><input class="field" placeholder="Your answer" autofocus onInput={e => setOwn(q.question, e.currentTarget.value)} /></Show>
+            <Show when={picks[q.question]?.includes(OWN)}><input class="field" placeholder="Your answer" autofocus={!TOUCH} onInput={e => setOwn(q.question, e.currentTarget.value)} /></Show>
           </fieldset>
         )}</For>
       </div>

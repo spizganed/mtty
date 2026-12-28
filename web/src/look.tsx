@@ -4,7 +4,7 @@ import { createStore } from "solid-js/store"
 import { ACCENTS, CHAT_TEXT, GROUNDS } from "./gen"
 import { Page } from "./page"
 
-const START = { theme: "OLED", outlines: "On", accent: "", text: "Normal", font: "Normal", replies: "Plain", steps: "Compact", words: "Plain words", thinking: "One row", effort: "Bars", width: "Normal", motion: "Normal" }
+const START = { theme: "OLED", outlines: "On", accent: "", text: "Normal", replies: "Plain", steps: "Compact", words: "Plain words", thinking: "One row", effort: "Bars", width: "Normal", motion: "Normal" }
 type Look = typeof START
 const saved = () => { try { return JSON.parse(localStorage.getItem("mtty.look") ?? "{}") as Partial<Look> } catch { return {} } }
 export const [look, set] = createStore<Look>({ ...START, ...saved() })
@@ -37,44 +37,49 @@ createRoot(() => {
       else root.style.removeProperty(name)
     }
     root.style.setProperty("--chat-scale", String(CHAT_TEXT.find(([n]) => n === look.text)?.[1] ?? 1))
-    root.toggleAttribute("data-mono", look.font === "Monospace")
     root.toggleAttribute("data-bubbles", look.replies === "Bubble")
     root.toggleAttribute("data-wide", look.width === "Wide")
     root.toggleAttribute("data-calm", look.motion === "Calm")
   })
 })
 
-export function Choice(p: { title: string; detail?: string; list: readonly string[]; now: string; onPick: (v: string) => void }) {
+export function Choice(p: { title: string; list: readonly string[]; now: string; onPick: (v: string) => void }) {
   return (
-    <div class="set-row"><span class="grow"><b>{p.title}</b>{p.detail && <small>{p.detail}</small>}</span>
+    <div class="set-row"><span class="grow"><b>{p.title}</b></span>
       <div class="segments" role="radiogroup" aria-label={p.title}><For each={p.list}>{o => <button type="button" role="radio" aria-checked={o === p.now} onClick={() => p.onPick(o)}>{o}</button>}</For></div>
     </div>
   )
 }
 
 export default function LookPage(p: { menu: () => void }) {
-  const row = (key: keyof Look, title: string, list: readonly string[], detail?: string): JSX.Element => <Choice title={title} detail={detail} list={list} now={look[key]} onPick={v => pick({ [key]: v })} />
+  const row = (key: keyof Look, title: string, list: readonly string[]): JSX.Element => <Choice title={title} list={list} now={look[key]} onPick={v => pick({ [key]: v })} />
+  /** A choice that the app names otherwise than it is stored: [stored, shown]. */
+  const named = (key: keyof Look, title: string, list: [string, string][]): JSX.Element => <Choice title={title} list={list.map(x => x[1])} now={list.find(x => x[0] === look[key])?.[1] ?? list[0][1]} onPick={v => pick({ [key]: list.find(x => x[1] === v)![0] })} />
   return (
-    <Page title="Look" detail="For this browser only" menu={p.menu}>
-      <h2>Page</h2>
+    <Page title="Look" menu={p.menu}>
+      <h2>Colors</h2>
       <div class="group">
         {row("theme", "Theme", ["OLED", "Dark", "Light", "System"])}
         {(look.theme === "OLED" || look.theme === "System") && row("outlines", "Outlines", ["On", "Off"])}
         <div class="set-row"><span class="grow"><b>Accent</b></span>
-          <div class="accents" role="radiogroup" aria-label="Accent"><For each={ACCENTS}>{([name, hex]) => <button type="button" role="radio" aria-label={name} title={name} aria-checked={look.accent === hex} style={hex ? { "--dot": hex } : undefined} onClick={() => pick({ accent: hex })} />}</For></div>
+          <div class="accents" role="radiogroup" aria-label="Accent"><For each={ACCENTS}>{([name, hex]) => <button type="button" role="radio" aria-label={name} title={name} aria-checked={look.accent === hex} style={hex ? { "--swatch": hex } : undefined} onClick={() => pick({ accent: hex })} />}</For></div>
         </div>
-        {row("motion", "Motion", ["Normal", "Calm"], "Calm: no slides and no loops.")}
+      </div>
+      <h2>Text</h2>
+      <div class="group">
+        {row("text", "Chat text", CHAT_TEXT.map(([n]) => n))}
+        {row("width", "Chat width", ["Normal", "Wide"])}
       </div>
       <h2>Chat</h2>
       <div class="group">
-        {row("text", "Chat text", CHAT_TEXT.map(([n]) => n))}
-        {row("font", "Chat font", ["Normal", "Monospace"])}
-        {row("width", "Chat width", ["Normal", "Wide"])}
         {row("replies", "Replies", ["Plain", "Bubble"])}
-        {row("steps", "Steps", ["Compact", "Full"], "Compact shows a run of steps as one line.")}
+        {row("steps", "Steps", ["Compact", "Full"])}
         {row("words", "Step names", ["Plain words", "Tool names"])}
-        {row("thinking", "Thinking", ["One row", "Full"])}
-        {row("effort", "Effort", ["Tag", "Bars", "Hidden"], "How the model button shows it.")}
+        {named("thinking", "Collapse thinking", [["One row", "On"], ["Full", "Off"]])}
+        {named("effort", "Effort style", [["Bars", "Ring"], ["Tag", "Tag"], ["Hidden", "Hidden"]])}
+      </div>
+      <div class="group apart">
+        {named("motion", "Motion", [["Normal", "Full"], ["Calm", "Off"]])}
       </div>
     </Page>
   )
