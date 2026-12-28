@@ -185,6 +185,24 @@ func TestSkipStepWrappersAndSafety(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "codex as it is",
+			args: []string{"/bin/bash", "-c", "sleep 240; echo finished-$?"},
+			cmd:  "/bin/bash -lc 'sleep 240; echo finished-$?'",
+			want: true,
+		},
+		{
+			name: "codex with quotes in the command",
+			args: []string{"/bin/bash", "-c", `echo "it's $HOME"; sleep 9`},
+			cmd:  `/bin/bash -lc "echo \"it's \$HOME\"; sleep 9"`,
+			want: true,
+		},
+		{
+			name: "codex, another command",
+			args: []string{"/bin/bash", "-c", "sleep 9"},
+			cmd:  "/bin/bash -lc 'sleep 240; sleep 9'",
+			want: false,
+		},
+		{
 			name: "snapshot without eval",
 			args: []string{"bash", "-c", "source /tmp/snap.sh && sleep 30 && pwd -P >| /tmp/cwd"},
 			cmd:  "sleep 30",

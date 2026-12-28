@@ -586,8 +586,55 @@ func stripShellWrapper(script string) string {
 	return s
 }
 
+// shellScript gives the script of a command that calls a shell itself, as Codex reports each one: /bin/bash -lc '...'.
+func shellScript(cmd string) (string, bool) {
+	var args []string
+	word, in, quote := strings.Builder{}, false, byte(0)
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		switch {
+		case quote == '\'' && c != quote, quote == '"' && c != quote && c != '\\':
+			word.WriteByte(c)
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && i+1 < len(cmd):
+			if i++; quote == '"' && !strings.ContainsRune("$`\"\\\n", rune(cmd[i])) {
+				word.WriteByte('\\')
+			}
+			word.WriteByte(cmd[i])
+			in = true
+		case c == '\'' || c == '"':
+			quote, in = c, true
+		case c == ' ' || c == '\t' || c == '\n':
+			if in {
+				args = append(args, word.String())
+				word.Reset()
+				in = false
+			}
+		case strings.IndexByte(";&|<>()", c) >= 0:
+			return "", false // more than one call of a shell
+		default:
+			word.WriteByte(c)
+			in = true
+		}
+	}
+	if quote != 0 {
+		return "", false
+	}
+	if in {
+		args = append(args, word.String())
+	}
+	if len(args) != 3 {
+		return "", false
+	}
+	return shellCommandArg(args)
+}
+
 func procMatchesCmd(args []string, stepCmd string) bool {
 	stepCmd = strings.TrimSpace(stepCmd)
+	if script, ok := shellScript(stepCmd); ok && procMatchesCmd(args, script) {
+		return true
+	}
 	if stepCmd == "" || len(args) == 0 {
 		return false
 	}
