@@ -18,14 +18,6 @@ class HistorySectionTest {
     private fun at(y: Int, m: Int, d: Int, h: Int = 12, min: Int = 0) = ZonedDateTime.of(y, m, d, h, min, 0, 0, zone).toInstant().toEpochMilli()
     private val now = at(2026, 11, 29, 9, 0)
 
-    @Test fun sections() {
-        assertEquals("Today", historySection(at(2026, 11, 29, 0, 5), now, zone))
-        assertEquals("Yesterday", historySection(at(2026, 11, 28, 23, 59), now, zone))
-        assertEquals("Previous 7 Days", historySection(at(2026, 11, 23), now, zone))
-        assertEquals("Previous 30 Days", historySection(at(2026, 11, 1), now, zone))
-        assertEquals("October 2026", historySection(at(2026, 10, 15), now, zone))
-    }
-
     @Test fun times() {
         assertEquals("08:30", historyTime(at(2026, 11, 29, 8, 30), now, zone))
         assertEquals("21:10", historyTime(at(2026, 11, 28, 21, 10), now, zone))

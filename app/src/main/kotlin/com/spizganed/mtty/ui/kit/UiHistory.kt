@@ -10,7 +10,6 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
@@ -18,12 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,8 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 
 /** The earlier chats that the chat list shows for one search: [matches] by title, folder and agent, [inText] by message text. */
 internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean) {
@@ -91,24 +87,7 @@ internal const val HISTORY_PAGE = 40
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
 internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
 
-/**
- * The section of an earlier chat by the day it ran, as chat apps group them: Today, Yesterday, Previous 7 Days, Previous 30 Days,
- * then one section for each month ("October 2026").
- */
-internal fun historySection(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
-    val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val days = java.time.temporal.ChronoUnit.DAYS.between(day, today)
-    return when {
-        days <= 0 -> "Today"
-        days == 1L -> "Yesterday"
-        days < 7 -> "Previous 7 Days"
-        days < 30 -> "Previous 30 Days"
-        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.ENGLISH))
-    }
-}
-
-/** The time at the end of an earlier chat row: the hour today and yesterday (the section names the day), the weekday in the last week, else the date. */
+/** The time at the end of an earlier chat row: the hour today and yesterday, the weekday in the last week, else the date. */
 internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
     val days = java.time.temporal.ChronoUnit.DAYS.between(t.toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
@@ -116,78 +95,21 @@ internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time
     return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
 }
 
-/**
- * The earlier chats, newest first in one flat list (the user asked: no project sections). The chats that run outside mtty come first.
- * With no search: the [EARLIER] newest, then one row that shows all ([all], [onAll]).
- * With a search: by time, in a section for each day range ([historySection]); it shows [limit] chats and a "Show More" row. Then the
- * chats whose messages hold the text. A tap wakes a chat (it opens when its session shows up).
- * [openHits]: an open chat matches the search, so "No chat matches" does not show.
- */
-internal fun LazyListScope.historyItems(
-    s: HistorySearch, list: List<HistoryEntry>?, q: String, limit: Int, p: UiTokens.Palette,
-    onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
-    openHits: Boolean = false, all: Boolean = false, onAll: () -> Unit = {}, divider: Boolean = false, menu: @Composable (HistoryEntry) -> Unit = {},
-) {
-    if (list == null) item(key = "h-loading") { UiSkeletonRows() }
-    else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { UiNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
-    val now = System.currentTimeMillis()
-    if (q.isEmpty()) {
-        val (running, earlier) = s.byTime(pinned).partition { it.external }
-        if (running.isNotEmpty()) item(key = "s-running") { HistoryHeader(p, "Running outside mtty") }
-        itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { i, e -> HistoryRow(e, "Running", i == 0, i == running.lastIndex, onResume, onHold, menu) }
-        if (earlier.isNotEmpty() && (divider || running.isNotEmpty())) item(key = "s-history") { ChatsDivider(uiItem()) }
-        val past = if (all) earlier else earlier.take(EARLIER)
-        val more = earlier.size > EARLIER
-        itemsIndexed(past, key = { _, e -> "${e.harness}:${e.id}" }) { i, e -> HistoryRow(e, groupTime(e.modified, now), i == 0, i == past.lastIndex && !more, onResume, onHold, menu) }
-        if (more) item(key = "h-all") { MoreRow(if (all) "Show Less" else "Show All ${earlier.size}", all, uiItem().boxRow(first = false, last = true), onAll) }
-        return
-    }
-    // A pinned chat shows in Pinned on top, not here.
-    val rows = s.byTime(pinned)
-    val shown = rows.take(limit)
-    val sections = shown.groupBy { if (it.external) "Running outside mtty" else historySection(it.modified, now) }
-    sections.forEach { (title, rowsOf) ->
-        item(key = "s-$title") { HistoryHeader(p, title) }
-        itemsIndexed(rowsOf, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
-            HistoryRow(e, historyTime(e.modified, now), i == 0, i == rowsOf.lastIndex, onResume, onHold, menu)
-        }
-    }
-    if (rows.size > shown.size) item(key = "h-more") {
-        Box(uiItem().padding(top = UiTokens.gap)) {
-            UiGroup { row { UiActionRow("Show ${minOf(HISTORY_PAGE, rows.size - shown.size)} More", icon = androidx.compose.material.icons.Icons.Rounded.ExpandMore) { onMore() } } }
-        }
-    }
-    // The chats whose messages hold the text: the quote of the first hit is the detail line.
-    if (s.inText.isNotEmpty()) item(key = "in-text") { HistoryHeader(p, "In Messages") }
-    itemsIndexed(s.inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
-        Box(Modifier.boxRow(i == 0, i == s.inText.lastIndex)) {
-            PastChatRow(
-                h.entry.harness, h.entry.title, if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), detail = h.snippet.ifBlank { historyFolder(h.entry.cwd) },
-                onLongClick = { onHold(h.entry) },
-            ) { onResume(h.entry) }
-            menu(h.entry)
-        }
-    }
-    if (s.more && s.inText.isNotEmpty()) item(key = "in-text-more") {
-        Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = UiTokens.margin, top = 8.dp), style = UiTokens.footnote, color = p.secondary)
-    }
-}
-
 /** Ours: the earlier chats before "Show all". */
 internal const val EARLIER = 15
 
-/** The row that shows or hides the rest of a section: as quiet as the chats over it, with a small arrow in the place of their mark. */
+/** The row that shows or hides more chats: as quiet as the chats over it, with a small arrow in the place of their mark. */
 @Composable
-private fun MoreRow(text: String, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun MoreRow(text: String, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "moreArrow")
     Row(
-        modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .heightIn(min = UiTokens.rowHeight).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxWidth().clip(Corners.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .heightIn(min = UiTokens.hit).padding(horizontal = UiTokens.menuRowPad),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary)
-        Text(text, style = UiTokens.subhead, color = p.secondary)
+        Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.pillIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
+        Text(text, style = UiTokens.footnote, color = p.secondary)
     }
 }
 
@@ -196,28 +118,3 @@ internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.Z
     val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
     return if (days == 1L) "Yesterday" else historyTime(at, now, zone)
 }
-
-/** [at] is on the day of [now]. */
-internal fun isToday(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
-    java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-
-/** One earlier chat, with its folder and its time. [menu] opens at the row that is held. */
-@Composable
-private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
-    e: HistoryEntry, time: String, first: Boolean, last: Boolean, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, menu: @Composable (HistoryEntry) -> Unit,
-) {
-    Box(uiItem().boxRow(first, last)) {
-        // A run that never ran a turn says so in red; a tap opens it read only (T-29).
-        PastChatRow(
-            e.harness, e.title, if (e.failed != null) "${historyFolder(e.cwd)} · Failed" else historyFolder(e.cwd),
-            noteColor = if (e.failed != null) MaterialTheme.colorScheme.error else null, onLongClick = { onHold(e) },
-            time = time.takeIf { e.failed == null }, fresh = !e.external && isToday(e.modified, System.currentTimeMillis()),
-        ) { onResume(e) }
-        menu(e)
-    }
-}
-
-/** The header of one group of earlier chats. */
-@Composable
-private fun HistoryHeader(p: UiTokens.Palette, text: String) =
-    Text(text, Modifier.padding(start = Space.xs, top = UiTokens.margin, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)

@@ -261,7 +261,7 @@ internal fun BackupSettings() {
     val resultText = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(resultText) }
 
-    UiGroup(header = "Options", footer = if (encrypt) null else "Unencrypted files expose your sign-ins and the key files in Linux. The keys in mtty are left out.") {
+    UiGroup(header = "Options", footer = if (encrypt) null else "No password: sign-ins are exposed, mtty keys left out.") {
         row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
             UiToggleRow("Encrypt", null, encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
@@ -321,7 +321,7 @@ internal fun BackupSettings() {
                 UiField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
                     placeholder = { Text(CloudBackup.DEFAULT_DIR) }, singleLine = true, enabled = !job.busy)
             }
-            row { UiToggleRow("Sync repos", "~/projects (skips build caches)", cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
+            row { UiToggleRow("Sync repos", null, cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
                 UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
                     if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)

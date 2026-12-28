@@ -97,13 +97,13 @@ internal class KeyForm(d: KeyDraft, val added: Long? = null) {
 
 /** The value of a field: dots for a secret, plain for a user name, a button for a file. */
 @Composable
-internal fun KeyFieldInput(f: FormField, onText: (String) -> Unit, onFile: (name: String, data: ByteArray) -> Unit) {
+internal fun KeyFieldInput(f: FormField, onText: (String) -> Unit, label: String = f.label, onFile: (name: String, data: ByteArray) -> Unit) {
     val pick = rememberKeyFile(onFile)
     val file = f.file
     when {
         file != null -> UiRow(f.label, file.ifEmpty { null }, copy = false, detailLines = 1, trailing = { UiButton(if (file.isEmpty()) "Choose" else "Replace", small = true, onClick = pick) })
-        f.secret -> SecretField(f.text, f.label, lines = f.ssh || '\n' in f.text, onChange = onText)
-        else -> UiField(f.text, onText, Modifier.fillMaxWidth(), label = { Text(f.label) }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+        f.secret -> SecretField(f.text, label, lines = f.ssh || '\n' in f.text, onChange = onText)
+        else -> UiField(f.text, onText, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
     }
 }
 

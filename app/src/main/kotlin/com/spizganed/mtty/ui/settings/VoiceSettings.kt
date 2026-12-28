@@ -77,7 +77,7 @@ internal fun VoiceSettings() {
     UiGroup {
         row {
             var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
-            UiToggleRow("Microphone button", if (ready) null else "Uses phone speech service.", mic, icon = UiIcons.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+            UiToggleRow("Microphone button", null, mic, icon = UiIcons.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
         }
         row {
             UiEnabled(ready) {
@@ -98,7 +98,7 @@ internal fun VoiceSettings() {
 @Composable
 private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
     val context = LocalContext.current
-    UiGroup(header = "Speaking", footer = "Voice only. 50 is normal.") {
+    UiGroup(header = "Speaking") {
         row {
             val volume by VoicePrefs.volume(context).collectAsState()
             UiVolume(volume ?: VoicePrefs.VOLUME_NORMAL, { VoicePrefs.setVolume(context, it) }, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad))
@@ -108,11 +108,11 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
             UiToggleRow("Say when working", null, filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
-    UiGroup(header = "Listening", footer = "Noise filter can cut soft words.") {
+    UiGroup(header = "Listening") {
         row { MicrophoneRow() }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
-            UiToggleRow("Noise filter", "Applies next voice mode.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
+            UiToggleRow("Noise filter", null, filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
         }
         row {
             var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
@@ -124,10 +124,10 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
     }
     TryItGroup()
     var logSize by remember { mutableLongStateOf(app.userland.voiceLog()?.length() ?: 0L) }
-    UiGroup(header = "Voice log", footer = "Saves text and timing locally. No audio.") {
+    UiGroup(header = "Voice log") {
         row {
             var log by remember { mutableStateOf(VoicePrefs.log(context)) }
-            UiToggleRow("Save voice log", "Applies next voice mode.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
+            UiToggleRow("Save voice log", null, log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
         }
         if (logSize > 0) row {
             UiActionRow("Delete Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
@@ -167,7 +167,7 @@ private fun MicrophoneRow() {
         fun choose(key: String?) { VoicePrefs.setMic(context, key); open = false }
         val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
         UiRow("Automatic", copy = false, trailing = { if (pick == null) check() }) { choose(null) }
-        mics.forEach { m -> UiRow(m.name, detail = if (m.call) "Phone-call audio quality." else null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
+        mics.forEach { m -> UiRow(m.name, detail = null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
     }
 }
 

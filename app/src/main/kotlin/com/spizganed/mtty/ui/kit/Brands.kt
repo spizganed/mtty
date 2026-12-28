@@ -249,10 +249,10 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
  */
 internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus, open: Boolean = false): android.graphics.Bitmap {
     val color = if (open) UiTokens.dark.accented(AppTheme.accent).accent else when (status) {
-        ChatStatus.NeedsYou, ChatStatus.Limit -> UiTokens.dark.accent
+        ChatStatus.NeedsYou -> UiTokens.dark.accent
         ChatStatus.Done -> UiTokens.dark.green
         ChatStatus.Failed -> Color(0xFFFF8A80)
-        ChatStatus.Working -> UiTokens.dark.secondary
+        ChatStatus.Working, ChatStatus.Limit -> UiTokens.dark.secondary
         ChatStatus.Idle -> return face
     }
     val out = face.copy(android.graphics.Bitmap.Config.ARGB_8888, true)

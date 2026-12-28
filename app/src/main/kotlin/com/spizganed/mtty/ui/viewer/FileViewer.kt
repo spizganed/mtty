@@ -428,7 +428,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = bodyAlpha.value }) {
         when (shownKind) {
             0 -> ImagePreview(mttyd, f.path)
-            1 -> UiNote("This file is not text: ${sizeText(f.size)}. Open it from the Files app.")
+            1 -> UiNote("Not a text file (${sizeText(f.size)}).")
             2 -> Column(Modifier.fillMaxSize().verticalScroll(mdScroll).padding(horizontal = UiTokens.margin)) {
                 MarkdownDocument(f.text); Spacer(Modifier.height(ListFoot))
             }
@@ -480,13 +480,13 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     }
     if (goTo) GoToLine(lines.size, onDismiss = { goTo = false }) { n -> goTo = false; rangeStart = n - 1; rangeEnd = null }
     if (leave) UiAlert(
-        { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Your edits of ${f.path.substringAfterLast('/')} are not saved.") },
+        { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Edits to ${f.path.substringAfterLast('/')} are not saved.") },
         confirm = { UiAlertButton("Discard", destructive = true) { leave = false; editing = false } },
         dismiss = { UiAlertButton("Keep Editing") { leave = false } },
     )
     if (conflict && editing) UiAlert(
         { conflict = false }, title = { Text("The File Changed") },
-        text = { Text("${f.path.substringAfterLast('/')} changed on disk after you opened it. Overwrite saves your text over it. Copy and Reload keeps your text on the clipboard and shows the new file.") },
+        text = { Text("File changed on disk. Overwrite it, or copy and reload?") },
         confirm = { UiAlertButton("Overwrite", destructive = true) { conflict = false; save(force = true) } },
         dismiss = {
             UiAlertButton("Copy and Reload") {

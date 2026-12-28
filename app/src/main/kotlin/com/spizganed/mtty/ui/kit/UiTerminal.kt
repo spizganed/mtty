@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
@@ -58,7 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -177,31 +175,6 @@ internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf
  * The open sessions in the order of the drawer, by [ChatStatus]. Inside a rank the order of mttyd stays (the order they opened).
  */
 internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s -> chatStatus(s, s.name in unread) }
-
-/**
- * The button of a drawer row that closes the chat: its agent ends, and the chat stays in the list. The first tap arms it, the second does it, so
- * a stray tap does not end a working agent.
- */
-@Composable
-internal fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
-    val p = uiPaletteOf()
-    val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, UiMotion.fade(), label = "closeInk")
-    Box(
-        Modifier.pressScale().heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
-        contentAlignment = Alignment.Center,
-    ) {
-        val inSpec = UiMotion.fade<Float>()
-        val outSpec = UiMotion.fade<Float>()
-        androidx.compose.animation.AnimatedContent(armed, label = "closeArm", transitionSpec = {
-            androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
-        }) { on ->
-            if (on) Text("Close", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
-            else Icon(UiIcons.Close, null, Modifier.size(20.dp), tint = ink)
-        }
-    }
-}
 
 /**
  * The round "More" button at the end of a session bar: a menu with the actions that do not need a button of their own.

@@ -261,7 +261,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
             Spacer(Modifier.height(UiTokens.gap))
         }
         if (!editing && !asBars) UsageRings(shownBars, usage, waiting, memory)
-        else if (shownBars.isNotEmpty()) UiGroup(footer = if (editing) "Drag a row to move it. The first one that shows is on the usage button." else null) {
+        else if (shownBars.isNotEmpty()) UiGroup {
             shownBars.forEachIndexed { i, b ->
                 row {
                     val lifted = dragKey == b.key
@@ -464,7 +464,7 @@ internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () ->
     UiAlert(
         onDismiss = onDismiss,
         title = { Text("This chat went idle") },
-        text = { Text("It is long (~${tokens(context)} tokens), so the next message uses more of your plan than usual.", softWrap = true) },
+        text = { Text("~${tokens(context)} tokens: next message uses more of your plan.", softWrap = true) },
         confirm = { UiAlertButton("Continue Here", main = true, onClick = onResume) },
         dismiss = { UiAlertButton("New Chat", onClick = onFresh) },
     )

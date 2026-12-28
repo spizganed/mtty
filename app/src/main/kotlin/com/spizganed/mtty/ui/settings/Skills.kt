@@ -40,11 +40,10 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
     // Loading, empty and the list cross-fade.
     androidx.compose.animation.Crossfade(if (s == null) 0 else if (s.list.isEmpty()) 1 else 2, animationSpec = UiMotion.fade(), label = "skillsState") { _ ->
     if (s == null) UiSkeletonRows()
-    else if (s.list.isEmpty()) UiNote(if (s.shared) "No skills of its own. The Claude Code skills work here too: type /name." else "No skills.")
+    else if (s.list.isEmpty()) UiNote("No skills.")
     else Column { s.list.groupBy { it.group }.forEach { (group, list) ->
         UiGroup(
             header = group,
-            footer = "The Claude Code skills work here too: type /name.".takeIf { s.shared && group == s.list.last().group },
         ) {
             list.forEach { k ->
                 row {
@@ -83,7 +82,7 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String, onRemoved: (
             row { InvocationChoice("The agent and /${k.name}", "The agent starts it when the task fits the description.", !k.commandOnly) { set(mttyd, harness, k, false) } }
             row { InvocationChoice("Only /${k.name}", "The agent never starts it on its own.", k.commandOnly) { set(mttyd, harness, k, true) } }
         }
-    } else UiNote("Type /${k.name} to start it yourself. Changed ${ago(k.modified)}.")
+    } else UiNote("/${k.name} · changed ${ago(k.modified)}")
     UiGroup {
         row { UiActionRow("Edit file", icon = UiIcons.Pen) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
         row { UiActionRow("Remove", icon = Icons.Rounded.Delete, destructive = true) { asking = true } }

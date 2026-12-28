@@ -169,7 +169,6 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             }
             if (s.saving) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { WorkingSpinner() } else SignInField("API key", true, onSend)
             s.error?.let { Text(it, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error) }
-            Text("Stored in your Linux system, readable only by you.", style = UiTokens.footnote, color = p.secondary)
         }
         SignInStep.Done -> Column(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.CheckCircle, null, Modifier.size(48.dp), tint = p.green)

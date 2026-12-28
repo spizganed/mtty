@@ -128,9 +128,16 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(result) }
 
     val keys by app.keys.vault.keys.collectAsState()
-    UiGroup(footer = listOfNotNull("Set a password to protect your accounts.".takeIf { signIns && !password }, "Without a password the keys in mtty are left out.".takeIf { keys.isNotEmpty() && !password }).joinToString(" ").ifEmpty { null }) {
-        row { UiToggleRow("Every night", "While charging", nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
-        row { UiToggleRow("Include sign-ins", "Logins and keys", signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
+    val risk = when {
+        password -> null
+        signIns && keys.isNotEmpty() -> "No password: sign-ins are exposed, mtty keys left out."
+        signIns -> "No password: your sign-ins are exposed."
+        keys.isNotEmpty() -> "No password: mtty keys are left out."
+        else -> null
+    }
+    UiGroup(footer = risk) {
+        row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
+        row { UiToggleRow("Include sign-ins", null, signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
         row {
             UiExpandRow("Password", if (password) "Set" else "None", open == "password", { open = if (open == "password") null else "password" }, icon = UiIcons.Lock) {
                 PasswordPart(password, enabled = !job.busy) { p -> PhoneBackup.setPassword(context, p); password = p != null; open = null }
@@ -152,9 +159,13 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         }
         row {
             var on by remember(job) { mutableStateOf(PhoneBackup.copies(context, CopyTo.Drive)) }
-            UiRow("Google Drive", icon = Icons.Rounded.Cloud, copy = false, detail = if (on) PhoneBackup.copyState(context, CopyTo.Drive) else null, value = if (!on) "Off" else copied(context, CopyTo.Drive), enabled = idle && distro != null) {
-                if (on) { PhoneBackup.setCopies(context, CopyTo.Drive, false); on = false }
-                else BackupJob.start(app, "Starting…", canCancel = true) { PhoneBackup.signInToDrive(app) { url -> app.mainExecutor.execute { openLink(context, url) } } }
+            UiExpandRow("Google Drive", copyLine(context, CopyTo.Drive, on), open == "drive", { open = if (open == "drive") null else "drive" }, icon = Icons.Rounded.Cloud) {
+                Column(Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap)) {
+                    UiButton(if (on) "Turn Off" else "Turn On", prominent = !on, enabled = idle && distro != null) {
+                        if (on) { PhoneBackup.setCopies(context, CopyTo.Drive, false); on = false }
+                        else BackupJob.start(app, "Starting…", canCancel = true) { PhoneBackup.signInToDrive(app) { url -> app.mainExecutor.execute { openLink(context, url) } } }
+                    }
+                }
             }
         }
     }
@@ -235,7 +246,7 @@ private fun InsidePart(app: App, signIns: Boolean) {
             PhoneBackup.setUnticked(app, unticked)
         }
     }
-    if (scan.workLeft > 0) UiRow("${scan.workLeft} key files excluded", detail = "Enable Include sign-ins to keep them.", copy = false, icon = UiIcons.Warning)
+    if (scan.workLeft > 0) UiRow("${scan.workLeft} key files excluded", detail = "Turn on Include sign-ins to keep them.", copy = false, icon = UiIcons.Warning)
     scan.left.groupBy({ it.second }, { it.first }).forEach { (why, paths) ->
         val shown = openWhy == why.name
         UiRow(why.label, value = "${paths.size} left out", copy = false, detailLines = if (shown) MOST else 1,

@@ -387,12 +387,11 @@ private fun ServiceEditScreen(
                 row { UiToggleRow("Start with app", checked = autostart, icon = Icons.Rounded.RocketLaunch) { autostart = it } }
                 row { UiToggleRow("Auto-restart", checked = restart, icon = Icons.Rounded.Refresh) { restart = it } }
             }
-            UiGroup(header = "Environment", footer = "One NAME=value per line.") {
+            UiGroup(header = "Environment") {
                 row { UiField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
             }
             why?.let { UiNote(it, error = !(isNew && command.isBlank())) }
             if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 exposes server to network.", error = true)
-            if (running && !isNew) UiNote("Applies after restart.")
             Spacer(Modifier.height(Space.xxl))
         }
     }
@@ -440,7 +439,7 @@ internal fun HermesPage(mttyd: Mttyd, onAgent: () -> Unit) {
         if (state == SvcState.Failed) row { UiFailedRow("Hermes Gateway Log", rememberServiceLog(services, id)) }
         if (entry != null && (state == SvcState.Failed || entry.error != null)) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, entry) } }
     }
-    UiGroup(header = "Needs", footer = "Connects Hermes to Telegram, Discord and other chat apps. Run the command once in a terminal to pick them.") {
+    UiGroup(header = "Needs") {
         row { UiRow("Hermes", icon = UiIcons.Helper, value = if (installed) "Installed" else "Not installed", chevron = true, onClick = onAgent) }
         row {
             UiRow(HERMES_SETUP, copy = false, mono = true, trailing = {

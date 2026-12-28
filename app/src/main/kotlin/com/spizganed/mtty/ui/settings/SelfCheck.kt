@@ -104,7 +104,7 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     val fix: (String) -> Unit = { to ->
         if (to == ENGINE) { restarting = true; scope.launch { app.userland.restartMttyd()?.let { mttyd.open(it) }; restarting = false; round++ } } else onOpen(to)
     }
-    UiGroup(footer = "No names, files, or keys in report.") {
+    UiGroup {
         row { UiRow(if (!done) "Checking…" else if (bad == 0) "All good" else if (bad == 1) "1 issue" else "$bad issues", copy = false, trailing = if (done) null else ({ UiSpinner() })) }
         row { UiActionRow("Check Again", icon = Icons.Rounded.Refresh, enabled = done && !restarting) { round++ } }
         row {

@@ -19,7 +19,7 @@ class ChatStatusTest {
     @Test fun helpersKeepAChatWorking() {
         val h = s.copy(helpers = 2)
         assertEquals(ChatStatus.Working, chatStatus(h, unread = true))
-        assertEquals("2 subagents working", statusWords(h, ChatStatus.Working))
+        assertEquals("2 subagents", statusWords(h, ChatStatus.Working))
     }
 
     @Test fun aReplyIsNewsUntilItIsSeen() {

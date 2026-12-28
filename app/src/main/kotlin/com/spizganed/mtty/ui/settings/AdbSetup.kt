@@ -197,7 +197,7 @@ internal fun AdbSettings() {
     ResumeCheck { devOn = adb.developerOptions() }
     fun open(action: String) = Logs.tryLog("adb", "open $action") { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     val working = step == AdbSetup.Step.Waiting || step == AdbSetup.Step.Code || step == AdbSetup.Step.Pairing || step == AdbSetup.Step.Connecting
-    UiGroup(footer = "Uses local port 5555 until restart.") {
+    UiGroup {
         row {
             UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" },
                 trailing = if (connected == true) ({ InstalledMark() }) else null)
@@ -209,7 +209,7 @@ internal fun AdbSettings() {
                 value = if (devOn) "On" else "Off", chevron = !devOn) { if (!devOn) open(Settings.ACTION_DEVICE_INFO_SETTINGS) }
         }
         row {
-            UiRow("Wi-Fi", detail = "Needed once for pairing.", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
+            UiRow("Wi-Fi", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
         }
     }
     val detail = when (val s = step) {
@@ -221,7 +221,7 @@ internal fun AdbSettings() {
         AdbSetup.Step.Done -> "Connected until restart."
         is AdbSetup.Step.Failed -> s.why
     }
-    UiGroup(header = "Set Up", footer = "Turn on Wireless debugging after restart.") {
+    UiGroup(header = "Set Up") {
         row {
             UiRow(if (connected == true) "Pair Again" else "Pair", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {

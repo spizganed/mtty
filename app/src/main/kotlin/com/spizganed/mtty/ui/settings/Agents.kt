@@ -185,7 +185,8 @@ private fun jobLine(a: Agent) = plainLogLine(a.line).ifBlank { if (a.busy == "in
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
 private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemove: () -> Unit) {
-    UiGroup(footer = a.about.takeIf { !a.installed }) {
+    // What it costs to use it, before the install.
+    UiGroup(footer = a.about.split(". ").firstOrNull { it.startsWith("Needs") }?.takeIf { !a.installed }) {
         row { UiRow("Version", value = if (a.installed) version else "Not installed") }
         row {
             if (a.busy != null) UiRow(if (a.busy == "install") "Installing" else "Removing", detail = plainLogLine(a.line), detailLines = 1, trailing = { WorkingSpinner() })
@@ -245,7 +246,7 @@ private fun DefaultModel(mttyd: Mttyd, agent: String, launch: LaunchPrefs, onMod
     val options = listOf<Pair<Pair<String, String>?, String>>(null to "Last used") +
         listOfNotNull(picked).filter { k -> picks.none { (h, m) -> h == k.first && m.id == k.second } }.map { it to (modelShownName(it.second, lists[it.first]?.list) ?: it.second) } +
         picks.map { (h, m) -> (h to m.id) to modelName(m.name) + if (named) " · ${sourceLabel(h, m)}" else "" }
-    UiGroup(header = "Models", footer = lists[agent]?.takeIf { it.list.isEmpty() }?.let { it.info.ifBlank { "The first chat brings the model list." } }) {
+    UiGroup(header = "Models", footer = lists[agent]?.takeIf { it.list.isEmpty() }?.info?.takeIf { it.isNotBlank() }) {
         row {
             PickListRow("Default model", options, picked, Icons.Rounded.Psychology) { k ->
                 launch.setAgentDefault(agent, k?.let { (h, id) -> AgentDefault(id, h, d?.effort?.takeIf { it in levels(h, id) }) })

@@ -255,7 +255,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.AgentPicker(mttyd: M
     val harness = choice.harness
     Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
     // No agent installed (mttyd has answered).
-    if (agents.isNotEmpty() && chips.isEmpty()) UiNote("No agent is installed yet. Install one in Settings, Agents.")
+    if (agents.isNotEmpty() && chips.isEmpty()) UiNote("No agent installed. Add one in Settings.")
     else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = UiTokens.gap)) { choice.pickAgent(it, launch.agentDefault(it)) }
     if (harness == "claude" && claudeAccounts.size > 1) {
         UiGroup(header = "Account") {
@@ -441,7 +441,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
     val picks = sources.flatMap { h -> models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
     if (harness == "pi" && models["pi"]?.list.orEmpty().isEmpty()) {
-        UiNote("No model yet. Set a provider key in Settings, Cloud providers.")
+        UiNote("No model yet. Add a provider key in Settings.")
     }
     val model = choice.model
     // The default of the agent: "Reset default" at the end of the Model header while the pick is the default; else a row

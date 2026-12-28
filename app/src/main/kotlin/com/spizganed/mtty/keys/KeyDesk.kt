@@ -63,7 +63,7 @@ class KeyDesk(
             }))
             "run" -> {
                 val names = words(m.opt("names")).distinct().ifEmpty { throw KeyError("Name a key first.") }
-                val keys = names.map { n -> vault.find(n) ?: throw KeyError("There is no key with the name ${plainWords(n, FROM_MAX)}. List the names, or ask for it.") }
+                val keys = names.map { n -> named(n) ?: throw KeyError("There is no key with the name ${plainWords(n, FROM_MAX)}. List the names, or ask for it.") }.distinctBy { it.name }
                 keys.firstOrNull { k -> k.fields.all { it.ssh } }?.let { throw KeyError("${it.name} is an SSH key: it gives signatures only. Run ssh or git, they find it by themselves.") }
                 val direct = m.optBoolean("direct", false)
                 val stays = !direct && staysInMtty(keys)
@@ -92,6 +92,13 @@ class KeyDesk(
             }
             else -> throw KeyError("mtty does not know this request.")
         }
+    }
+
+    /** The key that a program means with [name]: its exact name, else the only one with it in another case, else the only one of this service or variable. */
+    private fun named(name: String): StoredKey? = vault.find(name) ?: vault.keys.value.let { all ->
+        all.filter { it.name.equals(name, ignoreCase = true) }
+            .ifEmpty { all.filter { k -> k.service.equals(name, ignoreCase = true) || k.fields.any { !it.ssh && it.variable.equals(name, ignoreCase = true) } } }
+            .singleOrNull()
     }
 
     /** A list of texts, or one text. */

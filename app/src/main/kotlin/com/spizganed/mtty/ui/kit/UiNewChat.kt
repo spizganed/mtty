@@ -261,7 +261,7 @@ internal fun newChat(
                 }
                 if (news.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        news.forEach { s -> androidx.compose.runtime.key(s.name) { OpenChatCard(s, chatStatus(s, s.name in unread)) { onOpen(s.name) } } }
+                        news.forEach { s -> androidx.compose.runtime.key(s.name) { OpenChatRow(s, chatStatus(s, s.name in unread)) { onOpen(s.name) } } }
                     }
                     Spacer(Modifier.height(Space.xl))
                 }
@@ -303,7 +303,7 @@ internal fun newChat(
             FolderList(
                 projects, lastChat, project, other, allFolders,
                 onPick = ::take, onOther = { browse = true },
-                onRepos = { reposOf = it }, footer = "Hold a folder to remove or trash it.",
+                onRepos = { reposOf = it },
                 branch = (branchPick ?: branches?.current).takeIf { branches != null && branches.list.size > 1 }, onBranch = { branchOpen = true },
                 onHold = { held = it },
             )
@@ -353,7 +353,7 @@ internal fun newChat(
     if (askDirty) {
         UiAlert(
             onDismiss = { askDirty = false }, title = { Text("This folder has unsaved changes") },
-            text = { Text("Switch here: the changes stay in the files if they do not clash with $branchPick. Separate copy: this chat gets its own folder and the changes stay on ${branches?.current}.") },
+            text = { Text("Switch here takes the changes along. A copy leaves them.") },
             confirm = { UiAlertButton("Switch here", main = true) { askDirty = false; useBranch("checkout") } },
             dismiss = { UiAlertButton("Separate copy") { askDirty = false; useBranch("worktree") } },
         )

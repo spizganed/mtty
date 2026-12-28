@@ -257,6 +257,21 @@ class KeyVaultTest {
         assertTrue(answers.none { secret in it.toString() || "PRIVATE" in it.toString() })
     }
 
+    @Test fun runFindsAKeyByAnotherNameOnlyWhenOneFits() {
+        fun put(name: String) = vault.put(KeyDraft(name, "github", listOf(KeyField("Token", "GITHUB_TOKEN") to name.toByteArray())))
+        put("GitHub - Token")
+        fun run(vararg n: String) = ask("run", "names" to JSONArray(n.toList()), "direct" to true)!!
+        fun found(vararg n: String) = handed(run(*n)).getJSONArray("keys").let { a -> List(a.length()) { a.getJSONObject(it).getString("name") } }
+        for (n in listOf("github - token", "github", "GITHUB_TOKEN")) assertEquals(listOf("GitHub - Token"), found(n))
+        assertEquals(listOf("GitHub - Token"), found("github", "GitHub - Token"))
+        put("Work")
+        for (n in listOf("github", "GITHUB_TOKEN")) assertFalse(run(n).getBoolean("ok"))
+        assertEquals(listOf("Work"), found("work"))
+        put("WORK")
+        assertEquals(listOf("Work"), found("Work"))
+        assertFalse(run("work").getBoolean("ok"))
+    }
+
     @Test fun gitGetsALoginForItsHostOnly() {
         fun put(name: String, service: String, vararg v: Triple<String, Boolean, String>) = vault.put(KeyDraft(name, service, v.map { (n, s, t) -> KeyField(n, n, s) to t.toByteArray() }))
         put("Hub", "github", Triple("GITHUB_TOKEN", true, "hub-token"))

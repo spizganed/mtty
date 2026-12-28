@@ -52,7 +52,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 - Every project lives in `~/projects`. mttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/mtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
-- The menu drawer has the one list of chats: open ones (title, agent, folder, state; the x closes one: its agent ends) and closed ones, newest first. A tap opens a closed chat again. New and Search are at the top of the menu drawer. Settings, the pinned tools (Terminal is one) and More are at its foot.
+- The menu drawer has the one list of chats: open ones (title, agent, folder, state; hold one to close it: its agent ends) and closed ones, newest first. A tap opens a closed chat again. New and Search are at the bottom of the menu drawer, over the tools. Settings, the pinned tools (Terminal is one) and More are at its foot.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
 - `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Quit".
 

@@ -44,7 +44,7 @@ internal fun shownModels(all: List<String>, picked: List<String>, query: String)
 internal fun OwnProviders(mttyd: Mttyd, onEdit: (OwnProvider?) -> Unit) {
     val answer by mttyd.providers.list.collectAsState()
     LaunchedEffect(Unit) { mttyd.providers.load() }
-    UiGroup(header = "Your own providers", footer = "For OpenCode, pi and Oh My Pi.") {
+    UiGroup(header = "Your own providers") {
         answer?.list.orEmpty().forEach { o ->
             row {
                 UiRow(o.name, copy = false, icon = Icons.Rounded.Cloud, chevron = true, detailLines = 1,
@@ -85,7 +85,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
         UiField(url, { url = it }, field, label = { Text("Address") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
         UiField(key, { key = it.trim() }, field, label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            placeholder = { Text(if (old?.keySet == true) "Saved (…${old.last4.orEmpty()}). Paste a new one to replace it" else "Paste it here, or leave it empty") },
+            placeholder = { Text(if (old?.keySet == true) "Saved (…${old.last4.orEmpty()}), leave empty to keep" else "Optional") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
     }
     val waiting = asked && found == null
@@ -117,7 +117,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
     }
     if (old != null) UiGroup { row { UiActionRow("Remove ${old.name}", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(
-        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("Its key and its models go from OpenCode, pi and Oh My Pi. Chats stay.") },
+        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("Removes its key and models. Chats stay.") },
         { UiAlertButton("Remove", destructive = true, main = true) { removing = false; sent = true; client.remove(id) } }, { UiAlertButton("Cancel") { removing = false } },
     )
 }

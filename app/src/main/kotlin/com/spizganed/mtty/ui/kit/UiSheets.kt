@@ -134,7 +134,7 @@ internal fun LimitSheet(limit: UsageLimit, session: Session, mttyd: Mttyd, onDis
             row {
                 UiToggleRow(
                     title = "Resume automatically",
-                    detail = if (limit.willHandOff) "Starts a fresh chat with a summary of this one when usage resets." else "Continues in this chat when usage resets.",
+                    detail = if (limit.willHandOff) "Starts a new chat with a summary." else "Continues in this chat.",
                     checked = limit.wait,
                 ) { on ->
                     mttyd.send("limit-wait", "session" to session.name, "on" to on, "resetsAt" to limit.resetsAt)
@@ -148,7 +148,7 @@ internal fun LimitSheet(limit: UsageLimit, session: Session, mttyd: Mttyd, onDis
                         icon = null,
                         options = LIMIT_MODES.map { it.second },
                         selected = selectedLabel,
-                        detail = "Auto stays here while cache is warm, or starts a new chat if cold.",
+                        detail = null,
                     ) { picked ->
                         val wire = LIMIT_MODES.firstOrNull { it.second == picked }?.first ?: "auto"
                         mttyd.send("limit-wait", "session" to session.name, "mode" to wire)
@@ -453,7 +453,7 @@ internal fun UiModels(
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        if (!quick && onRestart != null) UiGroup(footer = "Commands do not start. The agent stops and starts again, and the chat goes on.") {
+        if (!quick && onRestart != null) UiGroup(footer = "Restarts the agent; running commands stop.") {
             row { UiActionRow("Restart Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
         }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[if (window.startsWith("claude_")) "claude" else window].orEmpty() || selected(it, usage?.modelId)) }
@@ -481,9 +481,8 @@ internal fun UiModels(
             if (models == null) {
                 UiNote("Loading")
             } else if (choices.isNotEmpty()) {
-                val claudeFooter = "Claude Code sets this as default for new chats.".takeIf { claude && part == "model" }
                 val currentModel = choices.firstOrNull { selected(it, usage?.modelId) }?.let { modelName(it.name) } ?: usage?.model?.let(::modelName) ?: "Default"
-                UiGroup(footer = claudeFooter) {
+                UiGroup {
                     row {
                         UiExpandRow("Model", currentModel, part == "model", { toggle("model") }, Icons.Rounded.AutoAwesome) {
                             if (choices.size > 10) {
@@ -514,7 +513,7 @@ internal fun UiModels(
                     val next = (idx + delta).coerceIn(0, levels.lastIndex)
                     if (next != idx) pick = levels[next]
                 }
-                UiGroup(footer = "The next message reads the whole chat again: it uses more of your limit.".takeIf { claude && pick != effort }) {
+                UiGroup(footer = "Next message re-reads the chat (uses more limit).".takeIf { claude && pick != effort }) {
                     row {
                         Row(
                             Modifier.fillMaxWidth()
@@ -540,9 +539,7 @@ internal fun UiModels(
             }
             return@Column
         }
-        if (showAccount) UiGroup(
-            footer = "The chat moves when the answer ends.".takeIf { part == "account" },
-        ) {
+        if (showAccount) UiGroup {
             // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
             row {
                 UiExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
@@ -557,7 +554,7 @@ internal fun UiModels(
         }
         // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
         if (onMove != null && others.isNotEmpty()) {
-            UiGroup(footer = "Starts a new chat with these messages. This one stays.".takeIf { part == "move" }) {
+            UiGroup {
                 row {
                     UiExpandRow("Continue with Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
                         others.forEach { a ->

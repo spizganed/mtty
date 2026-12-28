@@ -513,9 +513,9 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
                     row { UiToggleRow("Show in side menu", null, "desktop" in rememberPins(prefs), icon = UiIcons.Desktop) { pinTool(prefs, "desktop", it) } }
                     row { UiToggleRow("Start when opened", null, startOnOpen, icon = Icons.Rounded.PlayArrow) { startOnOpen = it; prefs.edit().putBoolean(DesktopLaunch.START_ON_OPEN, it).apply() } }
                 }
-                UiGroup(header = "Screen", footer = "Applies on next start.") {
+                UiGroup(header = "Screen") {
                     row { UiChoiceRow("Size", Icons.Rounded.ZoomIn, DesktopLook.SIZES.map { it.first }, DesktopLook.SIZES.first { it.second == look.size }.first) { l -> set(look.copy(size = DesktopLook.SIZES.first { it.first == l }.second)) } }
-                    row { UiChoiceRow("Sharpness", Icons.Rounded.HighQuality, DesktopLook.WIDTHS.map { it.first }, DesktopLook.WIDTHS.firstOrNull { it.second == look.width }?.first, detail = "Lower is faster and cooler.") { l -> set(look.copy(width = DesktopLook.WIDTHS.first { it.first == l }.second)) } }
+                    row { UiChoiceRow("Sharpness", Icons.Rounded.HighQuality, DesktopLook.WIDTHS.map { it.first }, DesktopLook.WIDTHS.firstOrNull { it.second == look.width }?.first) { l -> set(look.copy(width = DesktopLook.WIDTHS.first { it.first == l }.second)) } }
                 }
             }
         }
@@ -944,7 +944,7 @@ fun ToolsSettings() {
                     UiRow(
                         m.label, onClick = if (failed == m.id && busy == null) ({ install(m) }) else null,
                         icon = androidx.compose.material.icons.Icons.Rounded.Android,
-                        detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
+                        detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} · ${m.sizeMb} MB" },
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()

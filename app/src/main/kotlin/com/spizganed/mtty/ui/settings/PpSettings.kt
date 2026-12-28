@@ -47,7 +47,7 @@ internal fun PpSettings(onAdb: () -> Unit) {
     UiGroup(footer = "Needs Always-on ADB.") {
         row { UiRow("Always-on ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" }, icon = Icons.Rounded.Android, chevron = true, onClick = onAdb) }
     }
-    UiGroup(header = "Permissions", footer = "Guarded asks before tapping or screenshotting.") {
+    UiGroup(header = "Permissions") {
         row {
             UiChoiceRow("Screen", Icons.Rounded.Smartphone, listOf("Hidden only", "Mine too"), if (now.anyScreen) "Mine too" else "Hidden only", detail = "Mine too lets agents tap your screen.") { save(now.copy(anyScreen = it == "Mine too")) }
         }
@@ -59,7 +59,7 @@ internal fun PpSettings(onAdb: () -> Unit) {
         }
     }
     val apps = (now.allow + asked).distinct()
-    if (!now.anyApp && apps.isNotEmpty()) UiGroup(header = "Requested Apps", footer = "Allowed from any folder.") {
+    if (!now.anyApp && apps.isNotEmpty()) UiGroup(header = "Requested Apps") {
         apps.forEach { id -> row { UiToggleRow(id, null, id in now.allow) { on -> save(now.copy(allow = if (on) now.allow + id else now.allow - id)); if (!on && id !in asked) asked = asked + id } } }
     }
 }

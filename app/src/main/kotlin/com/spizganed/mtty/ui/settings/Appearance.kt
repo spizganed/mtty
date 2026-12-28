@@ -107,7 +107,7 @@ private fun LookRows() {
             UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label) { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
         row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
-            UiToggleRow("Soft black", "Reduces scroll smearing.", AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
+            UiToggleRow("Soft black", null, AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
         } }
         row { AccentRow() }
     }
@@ -120,7 +120,7 @@ private fun LookRows() {
     UiGroup(header = "Chat") {
         row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
-        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Ran\" or \"Bash\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
+        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = null) { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
             UiToggleRow("Collapse thinking", null, fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
@@ -170,7 +170,7 @@ internal fun LinuxSoundRow() {
     val now by sound.state.collectAsState()
     UiToggleRow(
         "Linux sound",
-        when { on && now.state == "installing" -> "Installing…"; on && now.state == "failed" -> now.error ?: "Failed to start."; else -> "Other apps ask first." },
+        when { on && now.state == "installing" -> "Installing…"; on && now.state == "failed" -> now.error ?: "Failed to start."; else -> null },
         on, icon = UiIcons.Volume,
     ) { sound.enable(it) }
 }

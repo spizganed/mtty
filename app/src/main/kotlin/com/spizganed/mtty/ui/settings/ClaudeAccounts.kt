@@ -67,7 +67,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
-            text = { Text("Signs this account out and deletes its chats on this phone. Close its chats first.") },
+            text = { Text("Signs out and deletes its chats on this phone.") },
             confirmButton = {
                 UiAlertButton("Remove", destructive = true) { mttyd.accountSetup.removeClaude(a.id); removing = null }
             },

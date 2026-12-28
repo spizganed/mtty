@@ -284,7 +284,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     }
     // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
     UiPage("Keys row") {
-        UiGroup(footer = "Up to $MAX_KEYS keys. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " Row is full." else "") {
+        UiGroup(footer = if (!room) "Row is full." else null) {
             row { Box(Modifier.padding(UiTokens.gap)) { KeyGrid(prefs) } }
         }
         UiGroup(header = "Size") {
@@ -305,7 +305,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 }
             }
         }
-        UiGroup(header = "Key Combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
+        UiGroup(header = "Key Combo") {
             row { Box(Modifier.padding(UiTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
             row { UiRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
             row {
@@ -320,7 +320,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 }
             }
         }
-        UiGroup(header = "Text Key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
+        UiGroup(header = "Text Key", footer = "\\e Esc, \\t Tab, \\r Enter") {
             row { Box(Modifier.padding(UiTokens.gap)) { UiField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
             row { Box(Modifier.padding(UiTokens.gap)) { UiField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
             row { UiActionRow("Add", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }

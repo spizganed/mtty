@@ -170,10 +170,9 @@ internal fun KeyImportPage(
                     val on = idx in selected
                     UiRow(
                         d.name,
-                        detail = draftSubtitle(d),
+                        detail = null,
                         copy = false,
                         enabled = !busy,
-                        detailLines = 1,
                         leading = { KeyMark(d.service) },
                         trailing = {
                             Icon(
@@ -226,10 +225,4 @@ internal fun KeyImportPage(
             }
         }
     }
-}
-
-private fun draftSubtitle(d: KeyDraft): String = when {
-    d.fields.any { it.first.ssh } -> "SSH key"
-    d.fields.size > 1 -> "${d.fields.size} fields"
-    else -> KeyKinds.of(d.service).title
 }

@@ -189,9 +189,9 @@ internal fun ColumnScope.GuideQuestion(step: GuideStep, onOpenSettings: ((String
         GuideStep.Keep -> {
             if (onOpenSettings != null) {
                 UiGroup {
-                    row { UiRow("Voice mode", "Talk to agents out loud.", icon = UiIcons.Voice, chevron = true, copy = false) { onOpenSettings("Voice") } }
-                    row { UiRow("mtty Remote", "Use mtty from a PC browser.", icon = UiIcons.Laptop, chevron = true, copy = false) { onOpenSettings("Browser") } }
-                    row { UiRow("Look", "Theme and accent color.", icon = UiIcons.Look, chevron = true, copy = false) { onOpenSettings("Appearance") } }
+                    row { UiRow("Voice mode", null, icon = UiIcons.Voice, chevron = true, copy = false) { onOpenSettings("Voice") } }
+                    row { UiRow("mtty Remote", null, icon = UiIcons.Laptop, chevron = true, copy = false) { onOpenSettings("Browser") } }
+                    row { UiRow("Look", null, icon = UiIcons.Look, chevron = true, copy = false) { onOpenSettings("Appearance") } }
                 }
             }
             GuidePermissions()
@@ -238,38 +238,38 @@ private fun ColumnScope.GuidePermissions() {
     }
     UiGroup(header = "Needed") {
         if (Build.VERSION.SDK_INT >= 33) row {
-            UiRow("Notifications", "Alerts when agents need you.", icon = Icons.Rounded.Notifications, copy = false, trailing = state(notify) { askNotify() })
+            UiRow("Notifications", null, icon = Icons.Rounded.Notifications, copy = false, trailing = state(notify) { askNotify() })
         }
         row {
-            UiRow("No battery limit", "Keeps agents running in background.", icon = Icons.Rounded.BatteryFull, copy = false, trailing = state(battery) {
+            UiRow("No battery limit", null, icon = Icons.Rounded.BatteryFull, copy = false, trailing = state(battery) {
                 openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             })
         }
         if (Build.VERSION.SDK_INT >= 37) row {
-            UiRow("Local network", "Reach router, PC, and Wi-Fi ADB.", icon = Icons.Rounded.Router, copy = false, trailing = state(local) { askLocal() })
+            UiRow("Local network", null, icon = Icons.Rounded.Router, copy = false, trailing = state(local) { askLocal() })
         }
     }
-    UiGroup(header = "Optional") {
+    UiGroup(header = "Optional", footer = "Agents can use what you allow.") {
         row {
-            UiRow("Microphone", "Voice input and voice mode.", icon = UiIcons.Mic, copy = false, trailing = state(mic) { askMic() })
+            UiRow("Microphone", null, icon = UiIcons.Mic, copy = false, trailing = state(mic) { askMic() })
         }
         row {
-            UiRow("Location", "Lets agents read phone location.", icon = Icons.Rounded.LocationOn, copy = false, trailing = state(location) {
+            UiRow("Location", null, icon = Icons.Rounded.LocationOn, copy = false, trailing = state(location) {
                 askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             })
         }
         if (Build.VERSION.SDK_INT >= 30) row {
-            UiRow("All files", "Lets agents read phone storage.", icon = Icons.Rounded.SdStorage, copy = false, trailing = state(files) {
+            UiRow("All files", null, icon = Icons.Rounded.SdStorage, copy = false, trailing = state(files) {
                 openSystemPage(context, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
             })
         }
         row {
-            UiRow("Install apps", "Lets agents install built APKs.", icon = Icons.Rounded.InstallMobile, copy = false, trailing = state(installs) {
+            UiRow("Install apps", null, icon = Icons.Rounded.InstallMobile, copy = false, trailing = state(installs) {
                 openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
             })
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) row {
-            UiRow("Exact alarms", "Runs scheduled chats on time.", icon = UiIcons.Clock, copy = false, trailing = state(alarms) {
+            UiRow("Exact alarms", null, icon = UiIcons.Clock, copy = false, trailing = state(alarms) {
                 openSystemPage(context, ScheduleAlarm.settingsIntent(context))
             })
         }
@@ -304,10 +304,10 @@ private fun GuideSignIn(mttyd: Mttyd) {
     val name = a?.name ?: agentLabel(id)
     val signed = a?.signedIn == true
     val free = id == FREE_AGENT
-    UiGroup(footer = if (a?.installed != true) "Shows in New Chat when ready." else null) {
+    UiGroup {
         row {
             UiInfoRow(
-                name, detail = when { a == null -> "Getting ready…"; a.busy != null -> a.line.ifBlank { "Installing…" }; a.installed -> if (signed) "Signed in" else if (free) "Ready, no account needed." else "Installed"; else -> "Not installed" },
+                name, detail = when { a == null -> "Getting ready…"; a.busy != null -> a.line.ifBlank { "Installing…" }; a.installed -> if (signed) "Signed in" else if (free) "Ready" else "Installed"; else -> "Not installed" },
                 leading = brandOfHarness(id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
                 loading = a == null || a.busy != null, error = a?.error,
                 actions = if (a != null && !a.installed && a.busy == null && asked) listOf(RowAction("Install Again", Icons.Rounded.Download) { mttyd.agentSetup.install(id) }) else emptyList(),

@@ -8,7 +8,6 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.ui.draw.drawWithCache
@@ -177,6 +176,13 @@ object UiTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
+    /** Ours: the fill and edge of a chat that needs you, and the dimmed inks of past chats in the side menu. */
+    const val NEEDS_FILL = 0.09f
+    const val NEEDS_EDGE = 0.24f
+    const val PAST_MARK = 0.55f
+    const val PAST_TITLE = 0.72f
+    /** Font scale from which chat titles wrap to two lines and terminal pills take a full row. */
+    const val LARGE_FONT_SCALE = 1.3f
     /** Ours: settings that wait for a download ([UiEnabled]), as a switch that is off limits. */
     const val OFF = 0.4f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
@@ -185,6 +191,8 @@ object UiTokens {
     val bigNumber = title2.let { it.copy(fontSize = it.fontSize * 2, lineHeight = it.lineHeight * 2) }
     val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp) // 0: else the 0.5 sp of Material stays
+    /** The title of an open chat in a list. */
+    val chatRow = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
     val subhead = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
     val footnote = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
     val caption1 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
@@ -236,6 +244,12 @@ object UiTokens {
     val compactRow: Dp = 48.dp
     /** The mark at the start of a compact row. */
     val compactMark: Dp = 20.dp
+    /** The side menu flat rows: horizontal inset, leading mark slot, open/past agent marks, and status dot. */
+    val menuRowPad: Dp = 10.dp
+    val menuMarkSlot: Dp = 22.dp
+    val menuMark: Dp = 18.dp
+    val pastMark: Dp = 15.dp
+    val statusDot: Dp = 7.dp
     /** The project icon before the project name in a detail line or a bar subtitle (the size of the brand mark there). */
     val detailIcon: Dp = 14.dp
     /** The width of a glass edge on a small part (a key of the keys row). */
@@ -753,19 +767,19 @@ internal fun uiFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calcul
  * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button.
  */
 @Composable
-internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", focus: androidx.compose.ui.focus.FocusRequester? = null, clear: Boolean = true) {
+internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", fill: Color = uiPaletteOf().label.copy(alpha = 0.08f)) {
     val p = uiPaletteOf()
-    Row(modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.pill).background(fill).padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text(placeholder, style = UiTokens.body, color = p.secondary)
             androidx.compose.foundation.text.BasicTextField(
-                query, onQuery, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = placeholder }, singleLine = true,
+                query, onQuery, Modifier.fillMaxWidth().semantics { contentDescription = placeholder }, singleLine = true,
                 textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             )
         }
-        if (clear && query.isNotEmpty()) UiClear { onQuery("") }
+        if (query.isNotEmpty()) UiClear { onQuery("") }
     }
 }
 
@@ -1031,7 +1045,7 @@ private fun UiFailedRun(e: HistoryEntry) {
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
         Text("Failed", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = MaterialTheme.colorScheme.error)
-        UiGroup(footer = "The agent stopped before its first turn. Fix the cause, then start a new chat.") {
+        UiGroup(footer = "Stopped before its first turn. Start a new chat.") {
             row { UiRow(e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd} · ${ago(e.modified)}", copy = false) }
             row { UiRow(e.failed.orEmpty(), destructive = true, copy = false) }
         }

@@ -38,7 +38,7 @@ internal fun RewindDialog(l: RewindLook, onRewind: () -> Unit, onDismiss: () -> 
                 l.now == null -> Text("Looking at the files…")
                 l.count == 0 -> Text("The files are the same as before this message.")
                 else -> Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Text("Files revert to before this message. The chat stays, and you can undo.")
+                    Text("Reverts files to before this message. Chat stays.")
                     rewindParts(l).forEach { (title, names) ->
                         Column {
                             Text(title, style = UiTokens.subhead, color = p.label)

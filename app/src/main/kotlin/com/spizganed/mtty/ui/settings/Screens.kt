@@ -163,10 +163,10 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     UiGroup {
         row {
             UiRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
-                detail = if (notify) null else "Allow so you don't miss finished jobs.", chevron = true, detailLines = 1) { openSystem(false) }
+                detail = null, chevron = true, detailLines = 1) { openSystem(false) }
         }
     }
-    UiGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Allow bubbles in Android to use this." else null) {
+    UiGroup(header = "Bubbles") {
         row { UiToggleRow("Chat bubbles", null, bubblesOn, icon = UiIcons.Chat) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
         if (bubblesOn && !allowed) row { UiActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
     }
@@ -186,15 +186,15 @@ private fun SafetyPage(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.rewind.askPrefs() }
     UiGroup {
         rewindPrefs?.let { now ->
-            row { UiToggleRow("Protect other folders", "Blocks edits, not reading. New chats only.", now.guard, icon = UiIcons.Lock) { mttyd.rewind.setGuard(it) } }
+            row { UiToggleRow("Protect other folders", null, now.guard, icon = UiIcons.Lock) { mttyd.rewind.setGuard(it) } }
             row { UiToggleRow("File checkpoints", "Git folders only, kept 14 days.", now.checkpoints, icon = UiIcons.Rewind) { mttyd.rewind.setCheckpoints(it) } }
             row {
                 UiChoiceRow("Step limit", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
-                    detail = "Not in terminal chats.") { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
+                    detail = "Not in terminal chats.".takeIf { now.stepLimit > 0 }) { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
             }
         }
         row {
-            UiChoiceRow("Auto-deny subagent requests", UiIcons.Clock, SUBAGENT_TIMEOUTS.map { it.second }, selectedTimeout, detail = "Not in terminal chats.") { label ->
+            UiChoiceRow("Auto-deny subagent requests", UiIcons.Clock, SUBAGENT_TIMEOUTS.map { it.second }, selectedTimeout, detail = null) { label ->
                 val mins = SUBAGENT_TIMEOUTS.firstOrNull { it.second == label }?.first ?: 0
                 timeoutMins = mins
                 prefs.edit().putInt("subagent_perm_timeout_mins", mins).apply()
@@ -244,7 +244,7 @@ private fun RestartMttydRow() {
     }
     val failed = log
     if (failed != null) UiFailedRow("Engine Log", failed, again = "Restart") { restart() }
-    else UiRow("Restart engine", detail = "Your chats keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) { restart() }
+    else UiRow("Restart engine", detail = null, icon = Icons.Rounded.Refresh, value = state, detailLines = 1) { restart() }
 }
 
 private const val RESTARTING = "Restarting…"
@@ -465,14 +465,14 @@ fun SettingsScreen(
                     val ink = uiPaletteOf().label
                     fun mark(b: String): (@Composable () -> Unit)? = if (hasBrandIcon(b)) ({ BrandIcon(b, ink, 24.dp) }) else null
                     val claudeRow = "claude" in installedAgents || agents.isEmpty()
-                    if (claudeRow || "opencode" in installedAgents) UiGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
+                    if (claudeRow || "opencode" in installedAgents) UiGroup(header = "Agents") {
                         if (claudeRow) row {
                             val on = claudeAccounts.count { it.signedIn }
                             UiRow("Claude Code", copy = false, leading = mark("claude"), chevron = true,
                                 detail = if (claudeAccounts.isEmpty()) "No account yet" else "$on of ${claudeAccounts.size} accounts signed in", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.Claude) }
                         }
                         if ("opencode" in installedAgents) row {
-                            UiRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
+                            UiRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = null, detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
                         }
                     }
                 }
@@ -504,7 +504,7 @@ fun SettingsScreen(
                 SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
                 SettingsPage.Windows -> {
                     val shell by launch.shell.collectAsState()
-                    if (shells.isNotEmpty()) UiGroup(header = "Shell", footer = "Agents always use bash.") {
+                    if (shells.isNotEmpty()) UiGroup(header = "Shell") {
                         row {
                             Box(Modifier.padding(UiTokens.gap)) {
                                 val ordered = shells.sortedBy { it != Defaults.SHELL }
@@ -538,7 +538,7 @@ fun SettingsScreen(
                     LaunchedEffect(Unit) { mttyd.harness.value.forEach { mttyd.send("models", "harness" to it) } }
                     var open by remember { mutableStateOf(modelsOf?.let(::modelSources).orEmpty().take(1).toSet()) } // the list of one agent shows at once
                     val listed = models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }
-                    if (listed.isEmpty()) UiNote("No models yet. An agent gives its list when its first chat starts.")
+                    if (listed.isEmpty()) UiNote("No models yet. Start a chat first.")
                     listed.forEach { (harness, m) ->
                         ModelsGroup(harness, m, hidden[harness].orEmpty(), harness in open, { open = if (harness in open) open - harness else open + harness }) { onToggle(harness, it) }
                     }
@@ -731,7 +731,7 @@ internal fun TailscaleSettings() {
                 app.services.refreshFeatures()
             }
         }
-        UiGroup(footer = "Joins your tailnet, about 30 MB.") {
+        UiGroup {
             row {
                 if (busy) UiRow("Install Tailscale", line, icon = I.Download, detailLines = 1, trailing = { UiSpinner() })
                 else if (failed) UiFailedRow("Tailscale Install Log", installLog, again = "Install") { install() }
@@ -748,7 +748,7 @@ internal fun TailscaleSettings() {
         status?.state == "NeedsLogin" -> "Needs sign-in"
         else -> status?.state ?: ""
     }
-    UiGroup(footer = "Linux uses proxy socks5://127.0.0.1:$TS_SOCKS.") {
+    UiGroup {
         row {
             UiToggleRow("Run Tailscale", runState, wanted, icon = UiIcons.Tunnel) { on ->
                 wanted = on
@@ -841,11 +841,11 @@ private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAl
         (!topLabs || brandOfModel(model.id + " " + model.name) in TOP_LABS) && (!hideLegacy || !isLegacyModel(model))
     }
     val on = m.list.count { it.id !in hidden }
-    val footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ").takeIf { shownAll }
+    val footer = m.info.takeIf { shownAll && it.isNotBlank() && it.length <= 60 }
     UiGroup(footer = footer) {
         row {
             UiRow(
-                harnessLabel(harness), copy = false, detail = if (shownAll) "Tap to hide the list" else "Tap to show all ${m.list.size} models", value = "$on on", detailLines = 1,
+                harnessLabel(harness), copy = false, detail = if (shownAll) null else "${m.list.size} models", value = "$on on", detailLines = 1,
                 leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
                 trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary) },
                 onClick = onOpen,
@@ -858,8 +858,8 @@ private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAl
                 }
             }
             if (curated) {
-                row { UiToggleRow("Top labs", "Anthropic, OpenAI, Google, DeepSeek, xAI, Meta, Qwen, Mistral", topLabs) { topLabs = it; prefs.edit().putBoolean(MODELS_TOP_LABS, it).apply() } }
-                row { UiToggleRow("Hide legacy", "Leave out older model lines", hideLegacy) { hideLegacy = it; prefs.edit().putBoolean(MODELS_HIDE_LEGACY, it).apply() } }
+                row { UiToggleRow("Top labs", null, topLabs) { topLabs = it; prefs.edit().putBoolean(MODELS_TOP_LABS, it).apply() } }
+                row { UiToggleRow("Hide legacy", null, hideLegacy) { hideLegacy = it; prefs.edit().putBoolean(MODELS_HIDE_LEGACY, it).apply() } }
             }
         }
         if (shownAll) list.forEach { model ->

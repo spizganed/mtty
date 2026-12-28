@@ -73,7 +73,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         )
         val list = accounts
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-        UiGroup(header = "Signed In", footer = "Free models need no account.") {
+        UiGroup(header = "Signed In") {
             when {
                 list == null -> row { UiEnter { UiRow("Loading providers", trailing = { WorkingSpinner() }) } }
                 none -> row { UiRow("Not signed in to any provider", enabled = false) }

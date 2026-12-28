@@ -24,6 +24,136 @@ for f in $(git ls-files "$src/*.kt"); do
   case " $fontok " in *" $n "*) continue ;; esac
   grep -n 'fontSize = ' "$f" | while IFS= read -r l; do echo "ui-lint: $n:$l (use a UiTokens style)"; done
 done > /tmp/ui-lint.$$.out
+
+# String literals over 60 characters in UiNote(...), footer =, or row detail/subtitle fail.
+python3 -I - "$src" <<'PY' >> /tmp/ui-lint.$$.out || echo "ui-lint: the check of long texts did not run" >> /tmp/ui-lint.$$.out
+import os, re, subprocess, sys
+
+src = sys.argv[1]
+LIMIT = 60
+# Short allow list: (file basename, prefix of the string literal) for lines that must stay.
+ALLOW = [
+    ("Screens.kt", "Agents belong to their makers:"),
+]
+
+files = subprocess.check_output(["git", "ls-files", f"{src}/ui/*.kt"], text=True).splitlines()
+
+# Match a Kotlin double-quoted string literal (possibly concatenated with + across lines).
+STR_RE = re.compile(r'"((?:[^"\\]|\\.)*)"(?:\s*\+\s*\n?\s*"((?:[^"\\]|\\.)*)")*')
+
+def unescape(s):
+    return re.sub(r'\\(.)', r'\1', s)
+
+def full_string(m):
+    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(0))
+    return unescape("".join(parts))
+
+def visible_len(s):
+    # Count Kotlin string interpolations as short placeholders so code expressions do not inflate length.
+    s = re.sub(r'\$\{[^}]*\}', 'xxxx', s)
+    s = re.sub(r'\$[a-zA-Z_]\w*', 'xxxx', s)
+    return len(s)
+
+def allowed(fname, text):
+    return any(fname == f and text.startswith(p) for f, p in ALLOW)
+
+def line_of(text, pos):
+    return text.count("\n", 0, pos) + 1
+
+def check_arg(fname, content, start_pos, kind):
+    # Scan from start_pos up to the end of the argument (balanced parens/braces at depth 0, stopping at ',' or ')').
+    depth = 0
+    in_str = False
+    esc = False
+    i = start_pos
+    n = len(content)
+    while i < n:
+        ch = content[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+        i += 1
+    chunk = content[start_pos:i]
+    for m in STR_RE.finditer(chunk):
+        val = full_string(m)
+        vlen = visible_len(val)
+        if vlen > LIMIT and not allowed(fname, val):
+            ln = line_of(content, start_pos + m.start())
+            snippet = val.replace("\n", " ")[:70]
+            print(f'ui-lint: {fname}:{ln}: {kind} over {LIMIT} chars ({vlen}): "{snippet}..."')
+
+def second_arg_start(content, open_paren):
+    depth = 0
+    in_str = False
+    esc = False
+    i = open_paren + 1
+    n = len(content)
+    while i < n:
+        ch = content[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    return None
+                depth -= 1
+            elif ch == "," and depth == 0:
+                j = i + 1
+                while j < n and content[j] in " \t\r\n":
+                    j += 1
+                # Skip if named argument (e.g., icon =, trailing =).
+                if re.match(r'[a-zA-Z_]\w*\s*=', content[j:j+30]):
+                    return None
+                return j
+        i += 1
+    return None
+
+NAMED_RE = re.compile(r'\b(footer|detail|subtitle)\s*=\s*')
+NOTE_RE = re.compile(r'\bUiNote\s*\(')
+ROW_RE = re.compile(r'\b(?:UiRow|UiToggleRow|UiInfoRow)\s*\(')
+
+for path in files:
+    if not os.path.isfile(path):
+        continue
+    fname = os.path.basename(path)
+    with open(path, encoding="utf-8") as fh:
+        content = fh.read()
+    # Strip // line comments before scanning? Keep positions exact by replacing comment chars with spaces.
+    clean = re.sub(r'//[^\n]*', lambda m: ' ' * len(m.group(0)), content)
+    for m in NOTE_RE.finditer(clean):
+        check_arg(fname, clean, m.end(), "UiNote")
+    for m in NAMED_RE.finditer(clean):
+        check_arg(fname, clean, m.end(), m.group(1))
+    for m in ROW_RE.finditer(clean):
+        pos = second_arg_start(clean, m.end() - 1)
+        if pos is not None:
+            check_arg(fname, clean, pos, "row detail")
+PY
+
 cat /tmp/ui-lint.$$.out
 problems=$((problems + $(wc -l < /tmp/ui-lint.$$.out)))
 rm -f /tmp/ui-lint.$$.out

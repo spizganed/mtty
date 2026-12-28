@@ -87,7 +87,7 @@ internal fun McpListPage(mttyd: Mttyd, harness: String, onEdit: (String) -> Unit
     s.error?.let { UiNote(it, error = true) }
     if (!s.supported) { UiNote("This agent has no MCP page."); return }
     val (own, given) = s.servers.partition { it.from == null }
-    UiGroup(header = "Yours", footer = "Changes apply to new chats.") {
+    UiGroup(header = "Yours") {
         own.forEach { k ->
             row { UiRow(k.name, detail = k.summary().ifBlank { null }, detailLines = 1, copy = false, trailing = { UiSwitch(k.enabled) { mttyd.toggleMcp(harness, k.name, it) } }) { onEdit(k.name) } }
         }
@@ -120,7 +120,7 @@ private val KeyValueSaver = androidx.compose.runtime.saveable.Saver<androidx.com
 /** A list of key and value rows. A saved row keeps its key; an untouched value shows "Keep existing". */
 @Composable
 private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, items: MutableList<KeyValue>) {
-    UiGroup(header = header, footer = if (items.any { it.existing }) "Saved values stay hidden. Leave a value empty to keep it." else null) {
+    UiGroup(header = header) {
         items.forEach { e ->
             row {
                 Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
@@ -202,12 +202,12 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         }
     }
     if (local) {
-        UiGroup(header = "Program", footer = "One argument on each line.") {
+        UiGroup(header = "Program") {
             row {
                 Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
                     UiField(command, { command = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && targetBad, placeholder = { Text("Command, for example npx") })
                     Spacer(Modifier.height(Space.sm))
-                    UiField(args, { args = it }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Arguments") })
+                    UiField(args, { args = it }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Arguments, one per line") })
                 }
             }
         }
@@ -299,7 +299,7 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
         else -> modelShownName(v, models[harness]?.list) ?: v
     }
 
-    UiNote(c.error ?: "Changes apply to new chats.", error = c.error != null)
+    c.error?.let { UiNote(it, error = true) }
     UiGroup {
         c.fields.forEach { f ->
             val value = f.value as? String

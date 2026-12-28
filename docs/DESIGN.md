@@ -41,7 +41,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 ## Navigation
 - The app opens on a new chat (`UiChat` with no session, `UiNewChat.kt`) and continues into the chat after Send. No example, preset or recent chips. New Chat inherits the current chat's folder; a closed chat reopens in place.
 - `UiFrame` wraps every page: top pages get `UiMenuIconButton` (two lines, never X, status-colored dot for `menuNews`), subpages get Back.
-- Side menu (`SideMenu.kt`): shares one motion value with the page (menu slides over, page scales down and dims). Single `ChatList`, no section headers; hold menu offers only actions a tap does not do. Foot (`MenuTools`) has one row of tools (two optional, off by default), up to 6 labeled buttons per row (icon-only if more), Usage as a live ring, and More for the rest + Edit Tools.
+- Side menu (`SideMenu.kt`): shares one motion value with the page (menu slides over, page scales down and dims). Single flat `ChatList` on `content`: no cards, headers or close buttons; the line above closed chats is the only divider. Terminals are pills, two in a row (one with a large font). Accent only for a chat that needs you; the chat on screen has a `control` fill. Hold menu offers only actions a tap does not do. Search and New Chat stand at the bottom, over the tools; with the keyboard up the search stands on it and the tools hide. Foot (`MenuTools`) has one row of tools (two optional, off by default), up to 6 labeled buttons per row (icon-only if more), Usage as a live ring, and More for the rest + Edit Tools.
 - Pickers (`ui/kit/Picker.kt`): nobody types a path or a model.
 - Bottom bar (`UiBottomBar`, off by default): chat always first, then up to 5 tools per set (`NavLayout`). 1:1 swipe (`PageSlide`) yields to horizontal scrollers first; `UiNav` owns the active page; sheets and full screens hide it (`CoversBottomBar`). The terminal stays beneath other pages without resizing.
 - One screen where possible: quick looks (usage, model, servers, subagents, folder) are sheets (`UiSheet`); only long pages (Settings, file viewer, Usage Stats) are screens.
@@ -86,7 +86,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 
 ## Chats and their state
 - `ChatStatus` (Needs you, Working, Failed, Done, At the limit, Idle) is the single source of truth across side menu, new chat, chat bar, bubbles and alerts. Never word a state in a screen.
-- Open chats (`OpenChatCard`, status ring) and past chats (`PastChatRow`, single line) never look alike. Show-more rows have no box.
+- Open chats (`OpenChatRow`: title, status word with folder, `StatusMark` at the end) and past chats (`PastChatRow`: dim, one line, time at the end) never look alike. A search adds a line to a past chat: its folder, or the text that matched. The status ring (`ChatFace`) is only for faces with no words (`ChatStrip`).
 - One chat list; tapping any chat opens it. "Close Chat" stops the agent and keeps the chat in the list.
 - Bubbles mirror the status ring; an unfolded bubble gets a thick solid accent ring (`Notify.unfolded`).
 - Alerts fire only when the chat is not visible and clear when no longer true or the end is seen (`Notify.seen`). A turn with running subagents or a queued message is not done.

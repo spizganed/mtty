@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,16 +82,26 @@ private fun KeyCard(a: KeyAsk) {
         Modifier.fillMaxWidth().clip(Corners.medium).background(p.group).border(1.dp, p.edge, Corners.medium).padding(UiTokens.margin),
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
-        Text(keyAskTitle(a), style = UiTokens.headline, color = p.label)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(keyAskTitle(a), Modifier.weight(1f), style = UiTokens.headline, color = p.label)
+            a.staysInMtty?.let { stays ->
+                val tint = if (stays) p.green else p.accent
+                Row(
+                    Modifier.clip(Corners.pill).background(p.control).padding(horizontal = Space.sm, vertical = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    Icon(if (stays) UiIcons.Lock else UiIcons.Warning, null, Modifier.size(12.dp), tint = tint)
+                    Text(if (stays) "Stays in mtty" else "Given to command", style = UiTokens.caption1, color = tint)
+                }
+            }
+        }
         Text(keyAskWords(a), style = UiTokens.footnote, color = p.secondary)
         a.command?.let { c ->
             Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).clip(Corners.small).background(p.content).border(1.dp, p.edge, Corners.small).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
         }
-        a.staysInMtty?.let { stays ->
-            Text(if (stays) "Stays in mtty" else "Given to the command", style = UiTokens.footnote, color = p.secondary)
-        }
         if (form != null) Column(Modifier.heightIn(max = UiTokens.menuTitle).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-            form.fields.forEach { f -> KeyFieldInput(f, { f.text = it }, f::take) }
+            form.fields.forEach { f -> KeyFieldInput(f, { f.text = it }, onFile = f::take) }
         }
         val full = form != null && form.fields.any { it.full }
         fun give(keep: Boolean) { if (armed && form != null) desk.give(a, form.draft(), keep) }

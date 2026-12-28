@@ -118,7 +118,7 @@ private fun Stats(h: UsageHistory) {
     if (h.hours.isNotEmpty()) Hours(h.hours)
     Places(h)
     if (all.unpriced > 0) Text(
-        "${tokens(all.unpriced)} new tokens are of models with no public price. They cost nothing here.",
+        "${tokens(all.unpriced)} tokens have no public price.",
         Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), style = UiTokens.footnote, color = p.secondary,
     )
 }
@@ -134,7 +134,7 @@ private fun Hero(all: UsageTotals, days: Int) {
     ) {
         Text("At API prices", style = UiTokens.subhead, color = p.secondary)
         Text(dollars(all.dollars), style = UiTokens.title2.atSize(44f), color = p.accentText, maxLines = 1)
-        Text("${dollars(all.dollars / days)} a day. Your plan does not bill this.", style = UiTokens.footnote, color = p.secondary)
+        Text("${dollars(all.dollars / days)}/day (API rate estimate)", style = UiTokens.footnote, color = p.secondary)
     }
     Spacer(Modifier.height(UiTokens.gap))
 }
