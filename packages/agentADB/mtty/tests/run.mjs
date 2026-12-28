@@ -1,6 +1,6 @@
 // Protocol tests for mtty's mttyd. Usage: node tests/run.mjs [path to the mttyd folder]
 // MTTYD_BIN=<binary> is the mttyd to test (go build -C mttyd-go); MTTY_ONLY=<regex> runs only the matching tests.
-// They run an isolated mttyd (new HOME, other port, own tmux socket). They never touch your real login or sessions.
+// They run an isolated mttyd (new HOME, other port). They never touch your real login or sessions.
 import { resolve } from 'node:path';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';

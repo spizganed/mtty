@@ -51,7 +51,7 @@ The words of a message are its steps: `ask`, `askedit`, `slow N`, `quiet N`, `ed
 MTTYD_BIN=<binary> node tests/claude-canary.mjs [path/to/mttyd folder]
 ```
 
-Run it after each update of Claude Code. It uses the login of `~/.claude-b` in an isolated `HOME` and the model Haiku. It is out of date: its first part tests terminal cards and reads a tmux pane, which mttyd does not have, so it stops there. The checks after that (slash command list, a chat only turn with its permission card, a large picture, a phone tool call, the report) do not run.
+Run it after each update of Claude Code. It uses the login of `~/.claude-b` in an isolated `HOME` and the model Haiku. It checks the slash command list of a terminal window, a chat only turn with its permission card, a large picture, a phone tool call and the report.
 
 ## `tests/run.mjs`: protocol tests for mttyd
 

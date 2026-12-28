@@ -1,5 +1,5 @@
 // Starts an isolated mttyd and gives a small client for its WebSocket protocol.
-// The mttyd gets a new empty HOME, its own port and its own tmux socket (MTTY_SOCK), so it never touches a real mttyd or its sessions.
+// The mttyd gets a new empty HOME, and its own port, so it never touches a real mttyd or its sessions.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,10 +33,9 @@ export async function startSecond(client) {
 export async function startMttyd({ dir, port = 20000 + Math.floor(Math.random() * 20000), files = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'litterbox-'));
   for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(home, path)), { recursive: true }); writeFileSync(join(home, path), text); }
-  const sock = `litterbox-${port}`;
   // ~/bin of the new home comes first: a test can put a stand-in for an agent there.
   // MTTY_LINK_DIR: mttyd puts its mtty-* links there, not in the real /usr/local/bin of this system.
-  const env = { ...process.env, HOME: home, PATH: `${home}/bin:${process.env.PATH}`, MTTY_PORT: String(port), MTTY_SOCK: sock, MTTY_LINK_DIR: `${home}/bin` };
+  const env = { ...process.env, HOME: home, PATH: `${home}/bin:${process.env.PATH}`, MTTY_PORT: String(port), MTTY_LINK_DIR: `${home}/bin` };
   // MTTYD_BIN: the mttyd binary (go build -C mttyd-go). It finds its shell hooks and helpers in MTTYD_DIR.
   const bin = process.env.MTTYD_BIN;
   if (!bin) throw new Error('Set MTTYD_BIN to a build of mttyd-go');
@@ -85,7 +84,6 @@ export async function startMttyd({ dir, port = 20000 + Math.floor(Math.random() 
     async stop() {
       ws.close();
       child.kill();
-      spawn('tmux', ['-L', sock, 'kill-server'], { stdio: 'ignore' }); // only the socket of this run
       spawn('pkill', ['-f', `mtty-ptyhost ${home}/`], { stdio: 'ignore' }); // the PTY host of this run outlives mttyd
       await new Promise(r => setTimeout(r, 300));
       rmSync(home, { recursive: true, force: true });
