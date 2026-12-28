@@ -73,6 +73,10 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- mtty Remote no longer gets slower the longer a reply streams. A message sent while the agent writes keeps its place, and a file goes to the chat where you picked it.
+- An open dialog no longer stays over another chat, and a cut-off swipe no longer leaves the side menu half open.
+- The password of the key proxy is hidden in the output of a command, and the page with the backup password takes no screenshots.
+- A copy of the backup to your PC keeps the old one until the new one is in place.
 - Runs of other agents that an agent started no longer fill the list of chats.
 - A run that hits its agent's usage limit shows as failed, not as done.
 - Two messages sent close together left the second one hanging under the chat. The usage in an open chat or bubble stays up to date, also between replies.

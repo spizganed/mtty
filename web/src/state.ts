@@ -350,12 +350,14 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
 
 /** No turn runs. A message that the agent got and never wrote down goes to its place, not under each new reply. Its line can still come (put). */
 function settle(s: string) {
-  const lost = (rows: Row[], r: Row) => isMine(r) && r.sent === "sent" && rows.slice(rows.findIndex(x => x.id === r.after) + 1).some(x => x.kind === "reply" && x.id !== "live")
+  // The row before it can be gone: a live row gets another id when it ends. Then the time says the place.
+  const place = (rows: Row[], r: Row) => { const i = rows.findIndex(x => x.id === r.after); return (i >= 0 || !r.after ? i : rows.findLastIndex(x => !isMine(x) && !!x.ts && x.ts <= (r.ts ?? Infinity))) + 1 }
+  const lost = (rows: Row[], r: Row) => isMine(r) && r.sent === "sent" && rows.slice(place(rows, r)).some(x => x.kind === "reply" && x.id !== "live")
   if (!data.rows[s]?.some(r => lost(data.rows[s], r))) return
   set("rows", s, produce(rows => {
     for (const r of rows.filter(r => lost(rows, r))) {
       rows.splice(rows.indexOf(r), 1)
-      let at = rows.findIndex(x => x.id === r.after) + 1
+      let at = place(rows, r)
       while (rows[at]?.after && rows[at].after === r.after) at++ // sent before it
       rows.splice(at, 0, { ...r, id: `settled-${r.cid}` })
     }
@@ -426,7 +428,7 @@ export function say(text: string, files: string[] = [], cid = id()) {
   if (at >= 0) set("rows", s, at, { sent: "sending", why: undefined })
   else set("rows", s, r => [...(r ?? []), row])
   waiting.set(cid, s)
-  if (!send("send", { session: s, text, files, cid })) mark(s, cid, "failed", "The phone is not connected.")
+  if (!send("send", { session: s, text, files, cid })) { waiting.delete(cid); return mark(s, cid, "failed", "The phone is not connected.") }
   // The same cid is never sent twice, so a lost answer ends in a Try again that is safe.
   setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "The phone did not answer.") }, 30_000)
 }

@@ -385,7 +385,7 @@ class Services(private val context: Context, private val userland: Userland) {
         list.value = parsed
         // An entry that left the file stops, unless its process is already gone.
         for ((id, p) in procs.toList()) {
-            if (parsed.none { it.id == id }) { stop(id); procs.remove(id) }
+            if (parsed.none { it.id == id }) stop(id) // stopNow takes it out of procs: it needs the process
             else if (!p.isAlive) procs.remove(id)
         }
         // A start or a crash wait in progress keeps its state: a new read of the file must not reset it.

@@ -571,7 +571,7 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
     val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
     return items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
-        val fg = session.busy && session.prompt == null && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
+        val fg = session.busy && session.prompt == null && !t.subagent && !asksUser(t) && toolRunning(t) && t.input["run_in_background"] != "true"
         val fgMonitor = fg && isMonitorTool(t)
         val fgLong = fg && idx > lastCallIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
@@ -590,7 +590,7 @@ internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long 
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
         when {
             t.name == "ScheduleWakeup" && idx > lastTurnIdx -> taskExpiryMs(t, now)?.takeIf { it > now }
-            session.busy && idx > lastCallIdx && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
+            session.busy && idx > lastCallIdx && !t.subagent && !asksUser(t) && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
                 t.ts + LONG_TOOL_MS
             else -> null
         }
@@ -611,8 +611,11 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     "ScheduleWakeup" -> t.input["reason"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
     "CronCreate" -> cronSchedule(t).ifBlank { "Scheduled job" }
     "Bash" -> shellName(t)
-    else -> t.name
+    else -> t.name.substringAfterLast("__").replace('_', ' ').replaceFirstChar(Char::uppercase)
 }
+
+/** Tools that wait for the user: their card says it, they are no task that runs. */
+private fun asksUser(t: ChatItem.Tool) = t.name == "AskUserQuestion" || t.name.startsWith("mcp__mtty__ask_")
 
 /** The look of what runs now, under the title bar at the start ([RunningPill]): a mark that moves, then words. */
 @Composable

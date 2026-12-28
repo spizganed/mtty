@@ -299,7 +299,12 @@ private fun SubagentStatus(entry: SubagentEntry) {
  * Back closes it.
  */
 @Composable
-fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
+fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) =
+    // Its own title bar: the dialogs of the chat under it keep their place.
+    androidx.compose.runtime.CompositionLocalProvider(LocalDialogSpots provides remember { DialogSpots() }) { SubagentPage(tool, onClose) }
+
+@Composable
+private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
     // A screen over the chat: the shared menu button of the home hides while it shows.
     val mttyd = LocalMttyd.current ?: return
     val answer by mttyd.subagent.collectAsState()

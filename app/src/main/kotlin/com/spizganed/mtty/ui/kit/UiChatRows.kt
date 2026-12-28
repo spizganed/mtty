@@ -465,7 +465,7 @@ internal fun UiChatItem(
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
-                SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
+                SelectionContainer { Text(thought(item.text), Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
             } }
         }
         is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolStep(item, p, held)
@@ -492,7 +492,7 @@ internal fun UiChatItem(
 @Composable
 internal fun UiThinkingStep(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette, flat: Boolean = false) {
     var open by remember(item.key) { mutableStateOf(false) }
-    val text = item.text.trim().ifBlank { "Thinking" }
+    val text = thought(item.text)
     val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
     val peek = if (live) lines.takeLast(THINK_LIVE_LINES).joinToString("\n") else lines.firstOrNull().orEmpty()
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "thinkChevron")
@@ -514,6 +514,9 @@ internal fun UiThinkingStep(item: ChatItem.Thinking, live: Boolean, p: UiTokens.
         }
     }
 }
+
+/** The words of a thought. Some models write their headings as Markdown: the text is plain, so the marks go. */
+private fun thought(text: String) = text.replace("**", "").trim().ifBlank { "Thinking" }
 
 /** The lines of a live thinking that a folded strip shows. */
 private const val THINK_LIVE_LINES = 2

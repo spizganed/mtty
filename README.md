@@ -9,11 +9,13 @@
 `mtty` runs a real Linux userland on Android (no root required) paired with a fast Go daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
 
 <p align="center">
-  <img src="docs/img/chat.png" width="24%" alt="An agent tests the calculator app on a hidden screen">
-  <img src="docs/img/voice.png" width="24%" alt="Voice settings: speech and voice run on the phone">
-  <img src="docs/img/drawer.png" width="24%" alt="Connected OLED side menu">
-  <img src="docs/img/appearance.png" width="24%" alt="Highly customizable Look settings with live chat preview">
+  <img src="docs/img/chat.png" width="24%" alt="Claude Code builds a coffee timer and hands work to Codex and Antigravity">
+  <img src="docs/img/question.png" width="24%" alt="Claude Code asks two questions with answers to tap">
+  <img src="docs/img/agentadb-chat.png" width="24%" alt="Codex tests the calculator app on a hidden screen and shows its results">
+  <img src="docs/img/keys.png" width="24%" alt="An agent asks for a key: it goes into mtty, not into the chat">
 </p>
+
+<p align="center"><sub>Real chats on a phone: Claude Code builds a coffee timer and hands work to Codex and Antigravity, asks what comes next, Codex tests an app on a hidden screen, and an agent asks for a key.</sub></p>
 
 <p align="center">
   <a href="https://spizganed.github.io/mtty/">Watch the demo video &amp; website</a> ·
@@ -24,18 +26,29 @@
 
 ## Key Features
 
-*   **Multi-Agent ACP Harness & Live Subagents:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up subagents from other agents, watch their steps live, stop them, or message them while they work.
-*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, Simple/Detailed density, compact/full tool steps, and plain-word or tool-name labels.
-*   **Navigation Bar:** Swipe between the main pages with your finger. In **Settings → Navigation**, put your shortcuts in order, add sets, and pick how you change chats (hold the menu button, swipe the title, or chat tabs under the title bar).
-*   **Terminal:** Your own keys row, text size, cursor, scroll-back and more in **Settings → Linux & Terminal → Terminal**. A tap on the title has search, copy all and close.
-*   **Keys:** Keep tokens, logins and SSH keys encrypted in mtty (**Settings → Keys**). Agents use them without seeing them.
-*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (NVIDIA Parakeet), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
-*   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
-*   **Native Linux Userland (`fastroot`):** Run Ubuntu directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
-*   **mtty Remote:** Use mtty in the browser of your PC over https, at home or through Tailscale. The browser warns once, because mtty makes its own certificate.
-*   **Unified Chat & Connected Drawer:** A new chat stays on the same screen when you send, next to a finger-driven OLED side menu.
-*   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you reopen a cold, high-context chat.
-*   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with an optional JDK module.
+**Agents**
+
+*   **Ten agents, one app:** Claude Code, Codex, Antigravity, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes and DeepSeek, each through its own CLI and its own sign-in. Each one keeps the last model and effort you used.
+*   **Agents that hand work to each other:** Claude Code can let Codex review and Antigravity write the docs, side by side. You watch their steps live, message them, or stop them.
+*   **Keys (the keyring):** Tokens, logins and SSH keys live encrypted in mtty, and agents use them without seeing them. See [below](#keys-agents-use-them-without-seeing-them).
+*   **agentADB:** Your agent opens an Android app on a **hidden second screen**, taps through it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
+*   **You stay in charge:** Five permission modes behind one button, questions with answers to tap, a step limit, a guard for your other projects, and file checkpoints to rewind what a turn changed.
+*   **Limits in sight:** 5-hour and weekly limits, context, cost and a year of usage. mtty warns before a big chat with a cold cache costs you.
+
+**Phone**
+
+*   **Voice mode and dictation:** Talk to your agent hands-free, with speech and voice on the phone. See [below](#voice-mode).
+*   **Works while you do not look:** Chats go on with the screen off. Alerts, chat bubbles and home screen widgets bring you back, and scheduled chats start by themselves.
+*   **mtty Remote:** Your chats, terminals and servers in the browser of your PC over https, at home or through Tailscale. The browser warns once, because mtty makes its own certificate.
+*   **Looks like you want:** OLED, Dark or Light, any accent color, outlines, text and UI scale, three motion levels, and a live preview for all of it (**Settings → Look**). Swipe anywhere for the side menu, and put your own tools in the bottom bar.
+
+**Linux**
+
+*   **Real Ubuntu, no root:** `apt`, `git`, `node`, compilers and a full terminal with your own key rows, on [`fastroot`](https://github.com/spizganed/fastroot). Update its packages with one button.
+*   **Servers:** A website, a bot or an API that keeps running. Start, stop and open it from its page or right in the chat. See [below](#servers).
+*   **KDE Plasma desktop** with one tap, sound of Linux programs, and Tailscale.
+*   **Backup:** One file with your projects, chats and settings, encrypted if you set a password. Every night if you like, with copies to your PC or Google Drive. No PC is needed to restore it.
+*   **Android builds on the phone:** An optional module with the JDK and the SDK.
 
 ---
 
@@ -46,6 +59,25 @@
     *   Grant notification and battery permissions so `mttyd` stays alive with the screen off.
     *   The picked agent installs by itself. Sign in there, or when its first chat asks.
 3.  **Start Coding:** Pick a project folder and agent on the home screen and send your first prompt.
+
+---
+
+## Keys: agents use them without seeing them
+
+An agent needs your GitHub token to push, and once the token is in the chat it is in the model, the log and the history. In mtty it never gets there.
+
+<p align="center">
+  <img src="docs/img/keys.png" width="30%" alt="Key needed: Only Now, Keep in mtty or No">
+</p>
+
+*   **Encrypted on the phone,** with a key from the Android key store.
+*   **One command at a time.** mtty hands the key to the command that needs it and hides it in the output.
+*   **Web keys do not even enter Linux.** For services such as GitHub, OpenAI or Cloudflare the command gets a placeholder. mtty puts the real key into the request, and only for that service.
+*   **SSH keys sign, they never leave the app.**
+*   **You decide.** "Ask Each Time" shows you the command first. An agent that needs a new key asks with a card, and what you type stays out of the chat. A key that you paste into a message by accident is noticed before it is sent.
+*   **Bring your own:** import from Bitwarden, 1Password, KeePass or a CSV file.
+
+It protects you from leaks and careless agents. It is no wall against a program that attacks you on purpose: all Linux programs run as the same app.
 
 ---
 
@@ -62,6 +94,7 @@ An agent that writes an Android app cannot see it. It builds, says "done", and y
 *   **You set the limits.** Settings → Linux & Terminal → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default. An agent that reaches for plain `adb` is sent to `pp`, or to you.
 
 <p align="center">
+  <img src="docs/img/agentadb-chat.png" width="30%" alt="Codex checks four calculations in the calculator app and shows a table and a picture">
   <img src="docs/img/agentadb.png" width="30%" alt="Settings, agentADB: which screen and which apps agents may use">
 </p>
 
@@ -69,9 +102,24 @@ It is part of mtty: nothing to install. **It needs Always-on ADB once** (Setting
 
 ---
 
+## Servers
+
+Ask an agent to keep something running, or add it yourself: a folder as a website, or any command. mtty starts it with the app if you like, restarts it after a crash, and shows its address, its log and its buttons. Your other devices reach it through Tailscale.
+
+<p align="center">
+  <img src="docs/img/server.png" width="30%" alt="The page of a running server: Open, Stop, Restart, its address and its settings">
+</p>
+
+---
+
 ## Voice mode
 
 Put the phone down and talk to your agent. Your words show while you speak, and the answer comes aloud.
+
+<p align="center">
+  <img src="docs/img/voice.png" width="30%" alt="Voice settings: Doosha, the volume, and how long mtty waits before it sends">
+  <img src="docs/img/appearance.png" width="30%" alt="Look settings with a live chat preview">
+</p>
 
 *   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (221 MB, Settings → Voice), no audio leaves the phone.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.

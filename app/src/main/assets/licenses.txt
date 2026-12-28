@@ -1,7 +1,7 @@
 mtty ships code of these projects. Each block names the projects, then the licence text.
 
 ============================================================
-AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), OkHttp and Okio (Square), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), mtty-term and fastroot (spizganed), sherpa-onnx (k2-fsa)
+AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), OkHttp and Okio (Square), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), mtty-term, fastroot and Doosha (spizganed), sherpa-onnx (k2-fsa)
 ============================================================
 
 Apache License
@@ -253,7 +253,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ============================================================
-Parakeet TDT CTC 110M (NVIDIA), CC BY 4.0, as int8 ONNX by k2-fsa
+Parakeet TDT CTC 110M (NVIDIA), CC BY 4.0, converted to int8 ONNX
 ============================================================
 
 Creative Commons Attribution 4.0 International

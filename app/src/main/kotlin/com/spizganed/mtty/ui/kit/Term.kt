@@ -70,16 +70,16 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     val shift = MutableStateFlow(false)
     /** The modifiers ("ctrl", "alt", "shift") that a double tap locked: they hold until the next tap. */
     val locked = MutableStateFlow(emptySet<String>())
-    private var latchedAt = 0L
+    private val latchedAt = HashMap<String, Long>()
 
     /** A tap on Ctrl, Alt or Shift of the keys: it holds for the next key, a second tap at once locks it, any later tap lets it go. */
     fun latch(name: String) {
         val flow = when (name) { "ctrl" -> ctrl; "alt" -> alt; else -> shift }
         val now = android.os.SystemClock.uptimeMillis()
-        val lock = flow.value && name !in locked.value && now - latchedAt < android.view.ViewConfiguration.getDoubleTapTimeout()
+        val lock = flow.value && name !in locked.value && now - (latchedAt[name] ?: 0L) < android.view.ViewConfiguration.getDoubleTapTimeout()
         locked.value = if (lock) locked.value + name else locked.value - name
         flow.value = lock || !flow.value
-        latchedAt = now
+        latchedAt[name] = now
     }
 
     /** The scroll state of the view's own history (rows up from the bottom, history size). A PTY host session scrolls here, not in tmux. */

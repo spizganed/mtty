@@ -30,7 +30,7 @@ internal fun UbuntuPage(mttyd: Mttyd) {
     var all by remember { mutableStateOf(false) }
     LaunchedEffect(connected) { if (connected) mttyd.agentSetup.refreshSystem() }
     // Also after an update: the list is short then.
-    LaunchedEffect(connected, system.running) { if (connected && !system.running && inUse == Distro.Ubuntu) mttyd.agentSetup.checkPackages(false) }
+    LaunchedEffect(connected, system.running, inUse) { if (connected && !system.running && inUse == Distro.Ubuntu) mttyd.agentSetup.checkPackages(false) }
     val ubuntu = inUse == Distro.Ubuntu
     inUse?.let { d ->
         val list = packages?.first.orEmpty()

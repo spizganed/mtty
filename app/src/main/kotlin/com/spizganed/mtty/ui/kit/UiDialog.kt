@@ -66,7 +66,11 @@ internal val LocalDialogSpots = staticCompositionLocalOf<DialogSpots?> { null }
 @Composable
 fun UiDialog(visible: Boolean, onDismiss: () -> Unit, at: DialogAt = DialogAt.Middle, content: @Composable () -> Unit) = Cover(visible, onDismiss) { part ->
     val spots = LocalDialogSpots.current
-    @Suppress("NAME_SHADOWING") val at = if (spots == null) DialogAt.Middle else at
+    @Suppress("NAME_SHADOWING") val at = when {
+        // Not laid out yet, or voice mode in the place of the message box.
+        spots == null || at == DialogAt.Bar && spots.bar <= 0f || at == DialogAt.Box && spots.box <= 0f -> DialogAt.Middle
+        else -> at
+    }
     val density = LocalDensity.current
     var ground by remember { mutableStateOf(Rect.Zero) }
     // The room that the title bar or the message box takes. It follows the keyboard: the message box moves with it.

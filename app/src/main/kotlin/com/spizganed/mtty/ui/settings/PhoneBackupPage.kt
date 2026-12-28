@@ -201,6 +201,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
                     Text(if (known) "Stops all chats and replaces matching files." else "Cannot read this file.")
+                    if (kind.password) SecureWindow()
                     if (kind.password) UiField(
                         typed, { typed = it; restoreError = null }, Modifier.fillMaxWidth(), placeholder = { Text("Password") }, singleLine = true, isError = restoreError != null,
                         supportingText = restoreError?.let { e -> { Text(e) } }, visualTransformation = PasswordVisualTransformation(),
@@ -231,6 +232,7 @@ private fun copyLine(context: Context, to: CopyTo, on: Boolean) = if (!on) "Off"
 
 @Composable
 private fun PasswordPart(set: Boolean, enabled: Boolean, onSet: (String?) -> Unit) {
+    SecureWindow()
     var text by remember { mutableStateOf("") }
     val short = text.isNotEmpty() && text.length < Backup.MIN_PASS
     Column(Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {

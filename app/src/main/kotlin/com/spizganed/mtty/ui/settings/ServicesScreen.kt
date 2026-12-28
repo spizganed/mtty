@@ -59,6 +59,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,8 +132,8 @@ internal fun ServicesScreen(
     when {
         pg.entry != null -> {
             val s = pg.entry
-            val usedPorts = all.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
-            ServiceEditScreen(s, editingNew, all.map { it.id }.toSet() + HERMES_ID, usedPorts, running = services.state(s.id).let { it == SvcState.Running || it == SvcState.Starting }, onSave = { if (services.save(it)) { detailOf = it.id; editing = null } }, onBack = { editing = null })
+            val usedPorts = all.filter { editingNew || it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
+            ServiceEditScreen(s, editingNew, all.map { it.id }.toSet() + HERMES_ID, usedPorts, running = !editingNew && services.state(s.id).let { it == SvcState.Running || it == SvcState.Starting }, onSave = { if (services.save(it)) { detailOf = it.id; editing = null } }, onBack = { editing = null })
         }
         pg.depth == 1 -> list.firstOrNull { it.id == pg.id }?.let { s ->
             ServiceDetail(
@@ -405,14 +407,17 @@ private fun Addresses(app: App, s: SvcEntry, port: Int, copy: (String) -> Unit) 
 /** What to run. A pick fills the form; nothing is saved until the user saves it. */
 @Composable
 private fun PresetPicker(usedPorts: Set<Int>, onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
     UiAlert(
         onDismiss = onClose, wide = true, dismiss = null,
         title = { Text("Add Server") },
         text = {
             Column {
                 UiRow("Website From a Folder", leading = { ServerBadge(SvcKind.Web) }, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
-                    val port = freePort(usedPorts)
-                    onPick(SvcEntry("web", "", siteCommand(port, false), "", port, false, true, emptyMap()))
+                    scope.launch {
+                        val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { freePort(usedPorts) }
+                        onPick(SvcEntry("web", "", siteCommand(port, false), "", port, false, true, emptyMap()))
+                    }
                 }
                 UiRow("Command or Script", leading = { ServerBadge(SvcKind.Script) }, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
                     onPick(SvcEntry("service", "", "", "/root", null, false, false, emptyMap()))

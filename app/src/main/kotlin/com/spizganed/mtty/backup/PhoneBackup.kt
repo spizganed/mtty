@@ -475,7 +475,7 @@ object PhoneBackup {
         val dir = (if (folder.startsWith("/")) "/" else "") + parts.joinToString("/")
         val at = if (dir.isEmpty()) "" else "$dir/"
         val batch = parts.indices.map { "-mkdir " + s((if (folder.startsWith("/")) "/" else "") + parts.take(it + 1).joinToString("/")) } +
-            listOf("put ${s("$BOUND/$file")} ${s("$at$file$PART")}", "-rm ${s("$at$file")}", "rename ${s("$at$file$PART")} ${s("$at$file")}", "-rm ${s("$at$other")}")
+            listOf("put ${s("$BOUND/$file")} ${s("$at$file$PART")}", "-rm ${s("$at$file$OLD")}", "-rename ${s("$at$file")} ${s("$at$file$OLD")}", "rename ${s("$at$file$PART")} ${s("$at$file")}", "-rm ${s("$at$file$OLD")}", "-rm ${s("$at$other")}")
         return "printf '%s\\n' ${batch.joinToString(" ") { q(it) }} | sftp -b - -o BatchMode=yes -o ConnectTimeout=12 -o ServerAliveInterval=15 -o StrictHostKeyChecking=accept-new -o ${q("User=$user")} ${q(if (':' in host) "[$host]" else host)} 2>&1"
     }
 

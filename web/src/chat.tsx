@@ -1,5 +1,5 @@
 // The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Composer } from "./composer"
 import { REVEAL } from "./gen"
@@ -246,8 +246,10 @@ function smooth(text: () => string, live: () => boolean) {
   const [n, setN] = createSignal(live() && !reduced() ? 0 : Infinity)
   createEffect(() => {
     const goal = text().length
-    if (n() >= goal || reduced()) return
-    let id = 0, last = performance.now(), at = Math.min(n(), goal)
+    // Untracked: its own steps must not start the effect again, or each frame adds one more loop.
+    const from = untrack(n)
+    if (from >= goal || reduced()) return
+    let id = 0, last = performance.now(), at = from
     const step = (now: number) => {
       at += ((now - last) / 1000) * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
       last = now

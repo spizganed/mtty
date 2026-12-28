@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -325,12 +326,14 @@ private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean, slide: PageSlid
                 }
                 val v = speed.calculateVelocity().x
                 if (hand == Hand.Menu) {
+                    hand = Hand.Child
                     val open = if (wasOpen) -dx < panel * MENU_CLOSE_SHARE && v > -fling else dx >= far && v > -fling || dx >= far / 2 && v >= fling
                     menu.go(open, v / panel)
                 }
                 if (hand == Hand.Pages) { hand = Hand.Child; slide?.letGo(v / size.width) }
             } finally {
-                // The touch was cut off (another window took it): the pages must not stay between two places.
+                // The touch was cut off (another window took it): the menu and the pages must not stay between two places.
+                if (hand == Hand.Menu) menu.go(wasOpen)
                 if (hand == Hand.Pages) slide?.letGo(0f)
             }
         }
@@ -342,7 +345,7 @@ private const val QUICK_ROWS = 6
 
 /** The chats of the quick list: the ones that need you first, not the one on screen. */
 @Composable
-private fun quickChats(sessions: List<Session>, current: String?): List<Session> = activeOrder(sessions.filter { it.name != current }, unreadSessions()).take(QUICK_ROWS)
+private fun quickChats(sessions: List<Session>, current: String?): List<Session> = activeOrder(sessions.filter { it.name != current }, unreadSessions()).take(minOf(QUICK_ROWS, ((windowHeightDp() - QUICK_ABOVE) / quickRow()).toInt() - 1).coerceAtLeast(1))
 
 /**
  * The open chats under the menu button, while it is held: slide to one and let go. Let go on the button, and the list stays for a tap.
@@ -372,7 +375,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             val s = chats.getOrNull(i)
             val on = menu.under == i
             Row(
-                Modifier.fillMaxWidth().height(QUICK_ROW).background(if (on) p.control else androidx.compose.ui.graphics.Color.Transparent)
+                Modifier.fillMaxWidth().height(quickRow()).background(if (on) p.control else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable(role = Role.Button) { go(i) }.padding(horizontal = Space.md),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
             ) {
@@ -392,11 +395,16 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             }
         }
     }
-    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { QUICK_ROW.toPx() }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { quickRow().toPx() }
     LaunchedEffect(menu, chats.size, rowPx) { menu.quickRow = { y -> if (y < 0) null else (y / rowPx).toInt().takeIf { it <= chats.size } } }
 }
 
 private val QUICK_ROW = 56.dp
+/** The bars over and under the list: in landscape only the rows that fit show. */
+private val QUICK_ABOVE = 120.dp
+/** A row of the quick list: higher with a large font. */
+@Composable
+private fun quickRow() = QUICK_ROW * LocalDensity.current.fontScale.coerceAtLeast(1f)
 private val QUICK_WIDTH = 280.dp
 
 /**
@@ -433,7 +441,14 @@ internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Sessio
     // Twice: the tab grows to its full width after the first scroll, and also when the chat gets its title.
     LaunchedEffect(here, sessions.getOrNull(here)?.title) {
         if (here < 0) return@LaunchedEffect
-        repeat(2) { list.animateScrollToItem((here - 1).coerceAtLeast(0)); kotlinx.coroutines.delay(Motion.SCREEN.toLong()) }
+        repeat(2) {
+            list.animateScrollToItem((here - 1).coerceAtLeast(0))
+            // The tab before it can push it out at the end: then only as far as all of it shows.
+            val info = list.layoutInfo
+            val over = info.visibleItemsInfo.firstOrNull { it.index == here }?.let { it.offset + it.size - (info.viewportEndOffset - info.afterContentPadding) }
+            if (over == null) list.animateScrollToItem(here) else if (over > 0) list.animateScrollBy(over.toFloat())
+            kotlinx.coroutines.delay(Motion.SCREEN.toLong())
+        }
     }
     // In the order they opened: a tab does not jump when its state changes.
     androidx.compose.foundation.lazy.LazyRow(

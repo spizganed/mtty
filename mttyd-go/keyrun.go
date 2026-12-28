@@ -245,6 +245,11 @@ func keyRun(names, command []string, direct bool) int {
 		}
 		defer hold.Close()
 		env = append(env, penv...)
+		if u, err := url.Parse(v.Proxy.URL); err == nil { // its password is in HTTPS_PROXY: a program that prints its environment shows it
+			if pass, ok := u.User.Password(); ok {
+				mask.secret(pass, "proxy")
+			}
+		}
 	}
 	cmd := exec.Command(path)
 	cmd.Args = command

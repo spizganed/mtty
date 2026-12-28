@@ -146,8 +146,8 @@ internal fun UiChat(
     val session = sessions.firstOrNull { it.name == name }
     KeepDraft(state, if (fresh != null) NEW_CHAT_DRAFT else session?.chat)
     // Select Text and Quote of a message. The picked text stays while its dialog slides out.
-    var picked by remember { mutableStateOf("") }
-    var picking by remember { mutableStateOf(false) }
+    var picked by remember(name) { mutableStateOf("") }
+    var picking by remember(name) { mutableStateOf(false) }
     // The state of the chat and its rows come in separate messages: the chat counts as idle after a moment, and at once when it opens idle.
     val idleNow = session != null && !session.busy && session.prompt == null
     var idle by remember(name) { mutableStateOf(idleNow) }
@@ -213,7 +213,7 @@ internal fun UiChat(
     val commands = mttyd.commands.collectAsState().value.takeIf { fresh == null }.orEmpty()
     val usage = mttyd.usage.collectAsState().value.takeIf { fresh == null }
     val models by mttyd.models.collectAsState()
-    var modelOpen by remember { mutableStateOf(false) }
+    var modelOpen by remember(name) { mutableStateOf(false) }
     var menuOpen by remember(name) { mutableStateOf(false) }
     var renaming by remember(name) { mutableStateOf(false) }
     val attachments = state.attachments
@@ -241,10 +241,10 @@ internal fun UiChat(
     // Voice mode from a new chat: the chat starts with no message, then the voice starts in it.
     LaunchedEffect(name, session?.ready) { if (fresh == null && session?.ready == true && VoiceFirst.take()) startVoice() }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
-    var shellsOpen by remember { mutableStateOf(false) }
+    var shellsOpen by remember(name) { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
     // A tap on an image opens the viewer on every image of the chat.
-    var viewing by remember { mutableStateOf<String?>(null) }
+    var viewing by remember(name) { mutableStateOf<String?>(null) }
     // A send pins the chat: it follows the end again (UiChatRows).
     var pinned by state.uiScroll::pinned
     SideEffect { voice.onSent = { pinned = true } }
@@ -255,9 +255,9 @@ internal fun UiChat(
     var bottomBar by remember { mutableStateOf(BarHeights.bottom) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { BarHeights.top = topBar; BarHeights.bottom = bottomBar } }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
-    var usageOpen by remember { mutableStateOf(false) }
+    var usageOpen by remember(name) { mutableStateOf(false) }
     // A send to a large chat whose prompt cache expired asks first (ColdCacheDialog). The answer holds for this expiry.
-    var coldResume by remember { mutableStateOf<ColdResume?>(null) }
+    var coldResume by remember(name) { mutableStateOf<ColdResume?>(null) }
     var coldAsked by remember(name) { mutableStateOf<Long?>(null) }
     // The plan usage comes from mttyd's poll: ask for a fresh answer when the screen opens.
     LaunchedEffect(usageOpen) { if (usageOpen) { mttyd.send("usage-refresh") } }
@@ -308,7 +308,7 @@ internal fun UiChat(
             longTick++
         }
         val shells = remember(done, session, longTick) { backgroundTasks(done, session) }
-        var serversOpen by remember { mutableStateOf(false) }
+        var serversOpen by remember(name) { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (UiSessionTop).
         run {
@@ -687,12 +687,14 @@ internal fun SideDock(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose
     var high by remember { mutableStateOf(prefs.getFloat(DOCK_HIGH, 0f)) }
     val settle = UiMotion.settle<Float>()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(top = top, bottom = bottom, start = UiTokens.margin, end = UiTokens.margin)) {
-        fun roomX() = (constraints.maxWidth - dock.width).coerceAtLeast(1).toFloat()
-        fun roomY() = (constraints.maxHeight - dock.height).coerceAtLeast(1).toFloat()
+        // The keyboard or a turn of the phone changes the room in the middle of a drag: the drag reads the newest.
+        val area by androidx.compose.runtime.rememberUpdatedState(constraints)
+        fun roomX() = (area.maxWidth - dock.width).coerceAtLeast(1).toFloat()
+        fun roomY() = (area.maxHeight - dock.height).coerceAtLeast(1).toFloat()
         Column(
             Modifier.offset { androidx.compose.ui.unit.IntOffset((side.value * roomX()).toInt(), (high * roomY()).toInt()) }
                 .onSizeChanged { dock = it }
-                .pointerInput(constraints) {
+                .pointerInput(Unit) {
                     fun drop() {
                         val to = if (side.value < 0.5f) 0f else 1f
                         prefs.edit().putFloat(DOCK_SIDE, to).putFloat(DOCK_HIGH, high).apply()
@@ -720,7 +722,8 @@ internal fun DockButton(label: String, status: ChatStatus, onClick: () -> Unit, 
     Box(Modifier.pressScale().size(UiTokens.dockButton).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         StatusRing(status, UiTokens.hit) { mark() }
         if (count != null) Text(
-            "$count", Modifier.align(Alignment.TopEnd).clip(Corners.pill).background(statusColor(status)).widthIn(min = UiTokens.compactMark).padding(horizontal = Space.xs),
+            // Inside the round edge of the dock: in the corner it was cut.
+            "$count", Modifier.align(Alignment.Center).offset(Space.md, Space.md).clip(Corners.pill).background(statusColor(status)).widthIn(min = UiTokens.compactMark).padding(horizontal = Space.xs),
             style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = p.content,
         )
     }

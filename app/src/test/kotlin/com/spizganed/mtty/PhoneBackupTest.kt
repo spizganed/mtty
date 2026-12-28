@@ -365,7 +365,7 @@ class PhoneBackupTest {
         for (l in listOf("git", "@openai/codex@0.1.2", "libstdc++6", "foo:arm64", "black==24.1")) assertTrue(PhoneBackup.PACKAGE.matches(l))
         val c = PhoneBackup.pcCommand("pc", "me", "back up/it's", "x.zip", "x.tar.gz")!!.replace(Regex("\\| sftp.*"), "")
         assumeTrue(has("bash"))
-        assertEquals(listOf("-mkdir \"back up\"", "-mkdir \"back up/it's\"", "put \"/mnt/mtty-backup/x.zip\" \"back up/it's/x.zip.part\"", "-rm \"back up/it's/x.zip\"", "rename \"back up/it's/x.zip.part\" \"back up/it's/x.zip\"", "-rm \"back up/it's/x.tar.gz\""),
+        assertEquals(listOf("-mkdir \"back up\"", "-mkdir \"back up/it's\"", "put \"/mnt/mtty-backup/x.zip\" \"back up/it's/x.zip.part\"", "-rm \"back up/it's/x.zip.old\"", "-rename \"back up/it's/x.zip\" \"back up/it's/x.zip.old\"", "rename \"back up/it's/x.zip.part\" \"back up/it's/x.zip\"", "-rm \"back up/it's/x.zip.old\"", "-rm \"back up/it's/x.tar.gz\""),
             sh(tmp.root, "bash", "-c", c).second.trim().lines())
     }
 }

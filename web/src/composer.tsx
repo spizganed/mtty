@@ -13,7 +13,7 @@ export interface Attached { id: number; name: string; path?: string }
 let attached = 0
 
 /** The field, the files and Send. `left` and `right`: the pills of the caller. It takes files that are dropped anywhere on the page or pasted. */
-export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[]) => void; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
+export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[], chat?: string) => void; chat?: string; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
   let field!: HTMLTextAreaElement, pick!: HTMLInputElement
   const [over, setOver] = createSignal(false)
   const [at, setAt] = createSignal(0)
@@ -27,11 +27,13 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
   onMount(() => focusSelf(field))
   createEffect(on(() => p.draft, d => { setAt(0); if (!d.startsWith("/")) setHidden(false); field.style.height = "0"; field.style.height = `${Math.min(field.scrollHeight, 220)}px` }))
   const add = (list: Iterable<File>) => {
+    // The chat of the upload: another one can be on screen when it ends.
+    const chat = p.chat
     for (const f of list) {
       // By id: the store gives a proxy back, which is never the object that went in.
       const item: Attached = { id: ++attached, name: f.name || "file" }
-      p.onFiles(now => [...now, item])
-      void upload(f).then(path => p.onFiles(now => (path ? now.map(x => (x.id === item.id ? { ...item, path } : x)) : now.filter(x => x.id !== item.id))))
+      p.onFiles(now => [...now, item], chat)
+      void upload(f).then(path => p.onFiles(now => (path ? now.map(x => (x.id === item.id ? { ...item, path } : x)) : now.filter(x => x.id !== item.id)), chat))
     }
   }
   const go = () => { if (ready()) { p.onSend(); focusSelf(field) } }
@@ -89,7 +91,7 @@ export function Composer() {
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>
     <Box
-      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} onFiles={f => setFiles(key(), f(files[key()] ?? []))}
+      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} chat={key()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
       placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? OUTSIDE : s()!.login ? "Sign in on the phone first" : data.commands[name()!]?.length ? "Type / for commands" : "Message…"}
       commands={name() ? data.commands[name()!] : undefined}
       canSendEmpty={!name()}
