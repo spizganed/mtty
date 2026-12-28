@@ -326,6 +326,7 @@ fun UiMenuItem(
 ) {
     // Body text, a 20 dp icon and the hit height: the Material item (17 sp semibold, 48 dp, wide padding) was too big for a menu.
     val p = uiPaletteOf()
+    @Suppress("NAME_SHADOWING") val destructive = destructive || saysNo(label)
     val red = MaterialTheme.colorScheme.error
     Row(
         Modifier.fillMaxWidth().widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH).heightIn(min = UiTokens.rowHeight).clickable(role = Role.Button, onClick = onClick)
@@ -503,6 +504,7 @@ fun UiDownloadHead(name: String, line: String, button: String?, part: Float?, er
 @Composable
 fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, info: String? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
+    @Suppress("NAME_SHADOWING") val destructive = destructive || saysNo(label)
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
     Row(
@@ -523,8 +525,9 @@ fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean =
 fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     // A change of state (Start to Stop, enabled to disabled) fades: the fill and ink move, the label and icon cross fade.
-    val quietRed = destructive && small
-    val kind = if (go) ButtonKind.Go else if (prominent) ButtonKind.Main else if (destructive && !small) ButtonKind.Danger else ButtonKind.Plain
+    val no = !destructive && saysNo(label)
+    val quietRed = destructive && small || no
+    val kind = if (go) ButtonKind.Go else if (no) ButtonKind.Plain else if (prominent) ButtonKind.Main else if (destructive && !small) ButtonKind.Danger else ButtonKind.Plain
     val ink by androidx.compose.animation.animateColorAsState(if (quietRed && enabled) MaterialTheme.colorScheme.error else buttonColors(kind, enabled).second, UiMotion.fade(), label = "buttonInk")
     Box(
         modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(UiMotion.PRESS_PILL)

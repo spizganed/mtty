@@ -127,7 +127,7 @@ private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, i
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         UiField(e.name, { e.name = it.trim() }, Modifier.weight(1f), readOnly = e.existing, singleLine = true, placeholder = { Text(keyLabel) })
                         Spacer(Modifier.width(Space.sm))
-                        UiIconButton(UiIcons.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) })
+                        UiIconButton(UiIcons.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) }, tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(Space.sm))
                     UiField(

@@ -302,7 +302,7 @@ private fun TabPill(label: String, icon: androidx.compose.ui.graphics.vector.Ima
         if (onClose != null) Box(
             Modifier.size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $name" },
             contentAlignment = Alignment.Center,
-        ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) }
+        ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.pillIcon), tint = MaterialTheme.colorScheme.error) }
     }
 }
 

@@ -74,7 +74,7 @@ function ChatRow(p: { agent: string; title: string; words: string; said?: Status
         <span class="grow"><b><Swap text={p.title} /></b><small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.said ?? p.status}${p.status === "idle" ? " seen" : ""}`} text={p.words} /> · </Show>{p.folder}</small></span>
         <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><i /></Show></span>
       </button>
-      <Show when={p.onClose}><Button kind="bar" class="small" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>
+      <Show when={p.onClose}><Button kind="bar" class="small no" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>
     </div>
   )
 }
@@ -83,7 +83,7 @@ function TermPill(p: { s: Session; onPick: () => void }) {
   return (
     <div class="term-pill" classList={{ here: p.s.name === current() }}>
       <button type="button" aria-current={p.s.name === current() ? "page" : undefined} title={p.s.path.replace("/root", "~")} onClick={p.onPick}><Show when={p.s.window !== "shell"} fallback={<Icon name="Terminal" size={14} />}><Mark agent={p.s.window} size={14} /></Show><span class="grow">{(p.s.title !== p.s.path && p.s.title) || (p.s.window === "shell" ? p.s.path.replace("/root", "~") || "Terminal" : p.s.name)}</span></button>
-      <Button kind="bar" class="small" label="Close Shell" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
+      <Button kind="bar" class="small no" label="Close Shell" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
     </div>
   )
 }

@@ -132,7 +132,7 @@ private fun ToolEditor(title: String?, ids: List<String>, tools: List<MenuTool>,
         title?.let {
             Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Text(it, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
-                UiIconButton(Icons.Rounded.DeleteOutline, "Remove $it", onRemove)
+                UiIconButton(Icons.Rounded.DeleteOutline, "Remove $it", onRemove, tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Space.sm).height(UI_BOTTOM_BAR_HEIGHT)) {

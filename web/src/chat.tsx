@@ -81,7 +81,7 @@ function SessionMenu() {
     <>
       <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
-        <MenuItem icon="Close" text="Close Chat" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
+        <MenuItem icon="Close" text="Close Chat" bad onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
       </Popup>
     </>
   )
@@ -216,8 +216,8 @@ function Mine(p: { r: Row }) {
       <div class="meta mine">
         <Show when={reaction()}><span ref={el => enter(el, [{ scale: 0 }, { scale: 1 }], "press")} class="reaction">{reaction()}</span></Show>
         <Switch>
-          <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
-          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
+          <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
+          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
         </Switch>
       </div>
@@ -531,7 +531,7 @@ function Form(p: { questions: FormQuestion[]; armed: boolean; answer: (a: Record
           </fieldset>
         )}</For>
       </div>
-      <div class="ask-buttons"><Button disabled={!p.armed} onClick={() => p.answer(null)}>Skip</Button><Button kind="main" disabled={!p.armed || !answers()} onClick={() => p.answer(answers())}>Send</Button></div>
+      <div class="ask-buttons"><Button class="no" disabled={!p.armed} onClick={() => p.answer(null)}>Skip</Button><Button kind="main" disabled={!p.armed || !answers()} onClick={() => p.answer(answers())}>Send</Button></div>
     </>
   )
 }

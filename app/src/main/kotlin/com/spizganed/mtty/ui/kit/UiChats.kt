@@ -86,7 +86,7 @@ internal fun ChatList(
                 UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { menuOf = null; app.pins.toggle(Pins.of(s)) }
                 if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
                 if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { menuOf = null; close(); nav.newChat(s.path) }
-                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", UiIcons.Close, destructive = shell) { menuOf = null; nav.close?.invoke(s); if (s.name == current) close() }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", UiIcons.Close, destructive = true) { menuOf = null; nav.close?.invoke(s); if (s.name == current) close() }
             }
         }
     }

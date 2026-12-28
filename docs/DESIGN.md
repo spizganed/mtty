@@ -30,6 +30,7 @@ Rules of the look and feel. Changing a token, dialog, navigation rule or shared 
 - Bar buttons have no border and no fill except on touch.
 - Buttons use flat, solid colors by role (`ButtonKind`, `buttonColors`): light grey for main action (Open, Save, Allow), accent for agent actions (Send, New Chat), red for Stop/Delete, green for starting a server, grey for the rest. No tint, no rim. Dark surfaces use deep fills with white ink, never bright slabs. Two big buttons stand side by side. A small destructive button in a list is grey with red ink.
 - `Hue` (`ui/kit/Ui.kt`: Blue, Teal, Green, Amber, Red, Pink, Violet) tells things apart: permission modes (`modeHue`), effort parts, task kinds, terminal keys. The icons of Settings, and menus stay grey (user, 2026-12-28), only a destructive row is red. It is never a state: state uses `green`, `blue`, `accent` and `error`.
+- What says no, closes or ends something is red everywhere: a label that starts with Cancel, Stop, Skip, Discard or No gets red words by itself (`saysNo`), Close Chat, Remove and Delete say `destructive`. In an alert the red Cancel stays on grey, only the act itself is filled red. Close on an info dialog stays plain.
 - Color is never the only sign: pair it with a mark or word.
 - The server list and server page have round action buttons (`CircleButton`, a circle in the color of its `ButtonKind`).
 - Dialogs are solid over a dark scrim. The message box and floating controls are solid (`Modifier.glass`): nothing shines through.

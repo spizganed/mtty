@@ -101,7 +101,7 @@ private fun Devices(pcs: List<WebPc>, onRemove: (String) -> Unit) {
             row {
                 UiRow(
                     pc.name, if (pc.open) "Connected" else "Used ${ago(pc.seen)}", icon = UiIcons.Laptop, copy = false, detailColor = if (pc.open) uiPaletteOf().green else null,
-                    trailing = { UiIconButton(Icons.Rounded.DeleteOutline, "Remove ${pc.name}", { asking = pc }) },
+                    trailing = { UiIconButton(Icons.Rounded.DeleteOutline, "Remove ${pc.name}", { asking = pc }, tint = androidx.compose.material3.MaterialTheme.colorScheme.error) },
                 )
             }
         }

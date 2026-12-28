@@ -173,9 +173,9 @@ export function Dialog(p: { title: string; onClose: () => void; children: JSX.El
   )
 }
 
-export function MenuItem(p: { icon?: IconName; text: string; detail?: string; on?: boolean; onPick: () => void }) {
+export function MenuItem(p: { icon?: IconName; text: string; detail?: string; on?: boolean; bad?: boolean; onPick: () => void }) {
   return (
-    <Button kind="row" onClick={p.onPick} aria-pressed={p.on}>
+    <Button kind="row" class={p.bad ? "no" : ""} onClick={p.onPick} aria-pressed={p.on}>
       <Show when={p.icon}><Icon name={p.icon!} size={20} /></Show>
       <span class="grow"><span>{p.text}</span><Show when={p.detail}><small>{p.detail}</small></Show></span>
       <Show when={p.on}><Icon name="Check" size={18} class="on" /></Show>

@@ -81,7 +81,7 @@ function RewindDialog() {
   const close = () => setLook(null)
   return (
     <Show when={look()}>
-      <Dialog title={ready() ? `Rewind ${count() === 1 ? "1 file" : `${count()} files`}?` : "Rewind Files"} onClose={close} buttons={<><Button onClick={close}>{ready() ? "Cancel" : "Close"}</Button><Show when={ready()}><Button kind="main" onClick={() => { send("rewind", { session: current(), id: look()!.id, now: look()!.now }); close() }}>Rewind</Button></Show></>}>
+      <Dialog title={ready() ? `Rewind ${count() === 1 ? "1 file" : `${count()} files`}?` : "Rewind Files"} onClose={close} buttons={<><Button class={ready() ? "no" : ""} onClick={close}>{ready() ? "Cancel" : "Close"}</Button><Show when={ready()}><Button kind="main" onClick={() => { send("rewind", { session: current(), id: look()!.id, now: look()!.now }); close() }}>Rewind</Button></Show></>}>
         <Switch fallback={<p>Reverts files to before this message. Chat stays.</p>}>
           <Match when={look()!.error}><p>{look()!.error}</p></Match>
           <Match when={!look()!.now}><p>Looking at the files…</p></Match>

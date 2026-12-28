@@ -45,7 +45,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else null,
                     trailing = {
                         if (!a.signedIn) UiButton("Sign In", small = true) { signing = a }
-                        if (a.id != "main") UiIconButton(androidx.compose.material.icons.Icons.Rounded.Delete, "Remove ${a.name}", { removing = a })
+                        if (a.id != "main") UiIconButton(androidx.compose.material.icons.Icons.Rounded.Delete, "Remove ${a.name}", { removing = a }, tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
                     },
                 )
             }

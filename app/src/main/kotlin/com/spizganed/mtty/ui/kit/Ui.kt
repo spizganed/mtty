@@ -1277,14 +1277,24 @@ internal fun AlertDialog(
     UiAlert(onDismissRequest, title, text, confirmButton, dismissButton)
 }
 
+private val SAYS_NO = Regex("^(Cancel|Abort|Stop|Skip|Deny|Discard)\\b|^No(,|$)")
+
+/**
+ * True for a [label] that says no or ends something ("Cancel", "Stop", "No, keep planning"). Every shared button, menu item and action row shows it in
+ * red by itself. What closes or deletes (Close Chat, Remove) still says `destructive`.
+ */
+internal fun saysNo(label: String) = SAYS_NO.containsMatchIn(label)
+
 /**
  * A button of an alert (Apple): a full-width label in a [UiAlert] slot, in the colour of its [ButtonKind].
  */
 @Composable
 fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
-    val kind = if (destructive) ButtonKind.Danger else if (main) ButtonKind.Main else ButtonKind.Plain
-    val ink by androidx.compose.animation.animateColorAsState(buttonColors(kind, enabled).second, UiMotion.fade(), label = "alertInk")
+    // Beside a filled red Delete, a red Cancel stays grey with red words: the two never look the same.
+    val no = !destructive && saysNo(label)
+    val kind = if (destructive) ButtonKind.Danger else if (main && !no) ButtonKind.Main else ButtonKind.Plain
+    val ink by androidx.compose.animation.animateColorAsState(if (no && enabled) MaterialTheme.colorScheme.error else buttonColors(kind, enabled).second, UiMotion.fade(), label = "alertInk")
     Box(
         Modifier.fillMaxWidth().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
             .uiButtonSurface(kind, enabled)

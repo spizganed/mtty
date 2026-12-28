@@ -60,7 +60,7 @@ export default function Term(p: { name: string; menu: () => void }) {
         <div class="bar-title"><h1><Swap text={(s()?.title !== s()?.path && s()?.title) || (s()?.window === "shell" ? "Terminal" : agentName(s()?.window ?? ""))} /></h1><p>{s()?.path.replace("/root", "~")}</p></div>
         <Button kind="bar" class="letter" label="Smaller text" onClick={() => grow(-1)}><small>A</small></Button>
         <Button kind="bar" class="letter" label="Larger text" onClick={() => grow(1)}>A</Button>
-        <Button kind="bar" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>
+        <Button kind="bar" class="no" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>
       </header>
       <div class="term-box" ref={box} />
     </section>
