@@ -36,7 +36,7 @@ internal fun BrowserSettings(mttyd: Mttyd) {
     val state by mttyd.web.state.collectAsState()
     LaunchedEffect(Unit) { mttyd.web.ask() }
     val s = state ?: return
-    UiGroup(footer = "A paired device gets full access to mtty.") {
+    UiGroup {
         val print = s.print?.let { " Its fingerprint starts with $it." }.orEmpty()
         row {
             UiToggleRow(
