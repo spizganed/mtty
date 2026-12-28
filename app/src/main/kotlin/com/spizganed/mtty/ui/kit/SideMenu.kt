@@ -1,11 +1,5 @@
 package com.spizganed.mtty.ui.kit
 
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandHorizontally
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
@@ -25,6 +19,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -61,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -354,21 +351,21 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             val s = chats.getOrNull(i)
             val on = menu.under == i
             Row(
-                Modifier.fillMaxWidth().height(QUICK_ROW).background(if (on) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
+                Modifier.fillMaxWidth().height(QUICK_ROW).background(if (on) p.control else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable(role = Role.Button) { go(i) }.padding(horizontal = Space.md),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
             ) {
-                val ink = if (on) p.accentText else p.label
                 if (s != null) {
                     val status = chatStatus(s, s.name in unread)
-                    ChatFace(s.window, s.path.takeIf { s.window != SHELL }, status, size = UiTokens.composerButton)
-                    Column {
-                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.subhead, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = if (status == ChatStatus.Idle) p.secondary else statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { AgentMark(s.window, p.label, UiTokens.menuMark) }
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.chatRow, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    StatusMark(status)
                 } else {
-                    Box(Modifier.size(UiTokens.composerButton), contentAlignment = Alignment.Center) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
-                    Text("New Chat", style = UiTokens.subhead, color = p.accentText)
+                    Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.menuMark), tint = p.accentText) }
+                    Text("New Chat", style = UiTokens.chatRow, color = p.accentText)
                 }
             }
         }
@@ -422,17 +419,16 @@ internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Sessio
     }
 }
 
-/** What the menu holds: the search (a button until it is used) and New Chat, the one list of chats ([ChatList]), and the tools ([MenuTools]). */
+/** What the menu holds: the one list of chats ([ChatList]), and in reach of the thumb the search, New Chat and the tools ([MenuTools]). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, list: LazyListState, onTab: (Session) -> Unit) {
     val p = uiPaletteOf()
     val mttyd = (LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    val field = remember { FocusRequester() }
+    var typing by remember { mutableStateOf(false) }
     val keys = LocalFocusManager.current
-    fun search(on: Boolean) { searching = on; if (!on) { query = ""; keys.clearFocus() } }
-    BackHandler(searching) { search(false) }
+    BackHandler(query.isNotEmpty()) { query = ""; keys.clearFocus() }
     Column(
         Modifier.fillMaxSize().background(p.content)
             .drawBehind {
@@ -447,32 +443,25 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            // The search unfolds from its button over the name, and folds back into it.
-            Box(Modifier.weight(1f).heightIn(min = UiTokens.hit), contentAlignment = Alignment.CenterStart) {
-                androidx.compose.animation.AnimatedVisibility(!searching, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        LogoHead(UiTokens.compactMark.value.toInt(), p.label)
-                        Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    searching, Modifier.align(Alignment.CenterEnd),
-                    enter = expandHorizontally(UiMotion.drawerClose(), Alignment.End) + fadeIn(UiMotion.fade()), exit = shrinkHorizontally(UiMotion.drawerClose(), Alignment.End) + fadeOut(UiMotion.fade()),
-                ) {
-                    UiSearchField(query, { query = it }, placeholder = "Search chats", focus = field, clear = false)
-                    LaunchedEffect(Unit) { field.requestFocus() }
-                }
-            }
-            UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", { search(!searching) })
+            LogoHead(UiTokens.compactMark.value.toInt(), p.label)
+            Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.sm),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            // A new search starts at its first hit, also when the list was far down.
+            UiSearchField(query, { query = it; list.requestScrollToItem(0) }, Modifier.weight(1f).onFocusChanged { typing = it.hasFocus }, fill = p.control)
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(ButtonKind.Agent)
                     .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = buttonColors(ButtonKind.Agent).second) }
+            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.compactMark), tint = buttonColors(ButtonKind.Agent).second) }
         }
-        ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
-        MenuTools(mttyd, nav, page, menu::close)
+        // The keyboard takes their place: the search stands on it, and the hits have the room.
+        UiReveal(!(typing && WindowInsets.isImeVisible)) { MenuTools(mttyd, nav, page, menu::close) }
     }
 }
 

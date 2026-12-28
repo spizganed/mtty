@@ -221,14 +221,15 @@ export function chatStatus(s: Session, unread: boolean): Status {
   if (s.limit) return "limit"
   return unread ? (s.failed ? "failed" : "done") : "idle"
 }
+export const OUTSIDE = "Running outside mtty"
 export function statusWords(s: Session, status: Status): string {
   switch (status) {
     case "needs": return s.prompt ? "Needs you" : s.login ? "Sign in on the phone" : "Paused"
-    case "working": return s.busy ? "Working" : s.helpers === 1 ? "1 subagent working" : `${s.helpers} subagents working`
+    case "working": return s.busy ? "Working" : s.helpers === 1 ? "1 subagent" : `${s.helpers} subagents`
     case "failed": return "Failed"
     case "done": return "Done"
     case "limit": return "At the limit"
-    default: return "Ready"
+    default: return ""
   }
 }
 

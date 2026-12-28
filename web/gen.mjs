@@ -44,7 +44,7 @@ const type = name => {
   const [, s, l] = find(ui, new RegExp(`val ${name} = TextStyle\\(fontSize = (\\d+)\\.sp, lineHeight = (\\d+)\\.sp`), `the type ${name}`)
   return `${s}px/${l}px`
 }
-const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "bar-icon": dp("barIcon"),
+const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "r-row": dp("buttonRadius"), "mark-slot": dp("menuMarkSlot"), "row-inset": dp("menuRowPad"), dot: dp("statusDot"), "state-mark": dp("detailIcon"), "bar-icon": dp("barIcon"),
   "composer-button": dp("composerButton"), "capsule-min": dp("capsuleMin"), "card-gap": dp("cardGap"), "pill-icon": dp("pillIcon"), "tool-icon": dp("toolIcon"),
   "r-small": shape("small"), "r-medium": shape("medium"), "r-large": shape("large"), "r-group": dp("groupRadius"), "r-sheet": dp("sheetRadius"), "r-composer": dp("composerRadius") }
 
@@ -74,7 +74,8 @@ writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from 
 :root[data-theme="light"] { ${vars(themes.light, errors.light)} color-scheme: light; }
 :root {
   ${Object.entries(px).map(([k, v]) => `--${k}: ${v}px;`).join(" ")}
-  ${["title2", "headline", "body", "subhead", "footnote", "caption1", "caption2"].map(t => `--t-${t}: ${type(t)};`).join(" ")}
+  ${["title2", "headline", "body", "chatRow", "subhead", "footnote", "caption1", "caption2"].map(t => `--t-${kebab(t)}: ${type(t)};`).join(" ")}
+  --needs-fill: ${size("NEEDS_FILL") * 100}%; --needs-edge: ${size("NEEDS_EDGE") * 100}%; --past-mark: ${size("PAST_MARK")}; --past-title: ${size("PAST_TITLE") * 100}%; --selected: ${size("SELECTED") * 100}%;
   --press-button: ${size("PRESS_BUTTON")}; --press-pill: ${size("PRESS_PILL")}; --press-card: ${size("PRESS_CARD")};
   --fade: ${ms("SMALL")}ms ease;
   ${Object.entries(springs).map(([k, s]) => `--${k}: ${s.ms}ms ${s.curve};`).join("\n  ")}

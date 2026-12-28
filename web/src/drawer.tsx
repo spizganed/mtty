@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 import { type Past, type Session, current, data, found, go, newTerminal, page, send, session, setFound, show, terminal, wake } from "./state"
 import { Button, Dialog, Icon, Mark, Swap, rise } from "./ui"
-import { chatStatus, statusWords, when } from "./words"
+import { OUTSIDE, type Status, chatStatus, statusWords, when } from "./words"
 
 const SHORT = 20
 const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["look", "Look", "Look"]] as const
@@ -21,6 +21,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
     const more = found()?.q === q().trim() ? found()!.list.filter(f => !live.has(f.id) && !list.some(h => h.id === f.id)) : []
     return [...list, ...more]
   })
+  const closed = () => past().filter(h => !h.external)
   let timer = 0
   createEffect(() => {
     const text = q().trim()
@@ -32,22 +33,27 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   return (
     <nav class="drawer" aria-label="Chats">
       <header><Button kind="bar" label="Close menu" onClick={p.close}><Icon name="Menu" /></Button><b class="grow">mtty Remote</b><Button kind="bar" label="New terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" /></Button></header>
-      <div class="places"><For each={PAGES}>{([id, text, icon]) => <button type="button" aria-current={page() === id ? "page" : undefined} onClick={() => { show(id); p.onDone() }}><Icon name={icon} size={20} />{text}</button>}</For></div>
       <div class="list">
-        <Show when={open().length}><h2>Open <span>{open().length}</span></h2><For each={open()}>{s => <OpenCard s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></Show>
-        <Show when={terminals().length}><h2 class="quiet">Terminals</h2><For each={terminals()}>{s => <TermRow s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></Show>
-        <Show when={past().length}><h2 class="quiet">Earlier</h2>
-          <For each={all() || needle() ? past() : past().slice(0, SHORT)}>{h => (
-            <button type="button" class="past" onClick={() => pick(h)}><Mark agent={h.harness} size={18} /><span class="grow">{h.title}</span><small>{h.project ? `${h.project} · ` : ""}<span classList={{ fresh: new Date(h.modified).toDateString() === new Date().toDateString() }}>{when(h.modified)}</span></small></button>
+        <For each={open()}>{s => {
+          const status = () => chatStatus(s, !!data.unread[s.name])
+          return <ChatRow agent={s.window} title={s.title || s.name} words={s.external ? OUTSIDE : statusWords(s, status())} status={status()} outside={!!s.external} folder={s.project ?? s.path} here={s.name === current()} onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} />
+        }}</For>
+        <For each={past().filter(h => h.external)}>{h => <ChatRow agent={h.harness} title={h.title} words={OUTSIDE} status="idle" outside folder={h.project ?? h.cwd} onPick={() => pick(h)} />}</For>
+        <Show when={terminals().length}><div class="terms"><For each={terminals()}>{s => <TermPill s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></div></Show>
+        <Show when={closed().length}>
+          <Show when={open().length || terminals().length || past().length > closed().length}><hr /></Show>
+          <For each={all() || needle() ? closed() : closed().slice(0, SHORT)}>{h => (
+            <button type="button" class="past" onClick={() => pick(h)}><span class="slot"><Mark agent={h.harness} size={15} /></span><span class="grow">{h.title}</span><small>{when(h.modified)}</small></button>
           )}</For>
-          <Show when={!all() && !needle() && past().length > SHORT}><button type="button" class="past more" onClick={() => setAll(true)}><Icon name="Down" size={16} /><span>Show All</span></button></Show>
+          <Show when={!needle() && closed().length > SHORT}><button type="button" class="past more" aria-expanded={all()} onClick={() => setAll(!all())}><span class="slot"><Icon name="Down" size={16} class="turn" /></span><span>{all() ? "Show Less" : `Show All ${closed().length}`}</span></button></Show>
         </Show>
         <Show when={needle() && !open().length && !past().length && !terminals().length}><p class="note">Nothing found.</p></Show>
       </div>
       <footer>
-        <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.key === "Escape" && setQ("")} placeholder="Search chats" /></label>
-        <Button kind="main" class="square" label="New Chat" onClick={() => { go(null); p.onDone() }}><Icon name="NewChat" size={20} /></Button>
+        <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.key === "Escape" && setQ("")} placeholder="Search" aria-label="Search chats" /></label>
+        <Button kind="main" class="round" label="New Chat" onClick={() => { go(null); p.onDone() }}><Icon name="NewChat" size={20} /></Button>
       </footer>
+      <div class="places"><For each={PAGES}>{([id, text, icon]) => <button type="button" aria-current={page() === id ? "page" : undefined} onClick={() => { show(id); p.onDone() }}><Icon name={icon} size={20} />{text}</button>}</For></div>
       <Show when={big()}>{b => (
         <Dialog title="Open Big Chat?" onClose={() => setBig(null)} buttons={<><Button onClick={() => setBig(null)}>Cancel</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Open</Button></>}>
           <p>It has about {Math.round(b().tokens / 1000)}k tokens. Your first message sends all of them again at the full price.</p>
@@ -57,23 +63,24 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   )
 }
 
-function OpenCard(p: { s: Session; onPick: () => void }) {
-  const status = () => chatStatus(p.s, !!data.unread[p.s.name])
+/** An open chat, or one that runs outside mtty: the mark, the title, the state with the folder, and the state as a mark. */
+function ChatRow(p: { agent: string; title: string; words: string; status: Status; folder: string; outside?: boolean; here?: boolean; onPick: () => void; onClose?: () => void }) {
   return (
-    <div ref={rise} class="chat-card" classList={{ here: p.s.name === current() }}>
-      <button type="button" class="open-main" aria-current={p.s.name === current() ? "page" : undefined} onClick={p.onPick}>
-        <span class={`face st-${status()}`} classList={{ on: status() === "working" }}><Mark agent={p.s.window} size={22} /></span>
-        <span class="grow"><b><Swap text={p.s.title || p.s.name} /></b><small><Swap class={`st st-${status()}`} text={statusWords(p.s, status())} /> · {p.s.project ?? p.s.path}</small></span>
+    <div ref={rise} class="chat-row" classList={{ here: p.here, needs: p.status === "needs", outside: p.outside }}>
+      <button type="button" class="open-main" aria-current={p.here ? "page" : undefined} onClick={p.onPick}>
+        <span class="slot"><Mark agent={p.agent} size={18} /></span>
+        <span class="grow"><b><Swap text={p.title} /></b><small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.status}`} text={p.words} /> · </Show>{p.folder}</small></span>
+        <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><i /></Show></span>
       </button>
-      <Button kind="bar" class="small" label="Close Chat" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
+      <Show when={p.onClose}><Button kind="bar" class="small" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>
     </div>
   )
 }
 
-function TermRow(p: { s: Session; onPick: () => void }) {
+function TermPill(p: { s: Session; onPick: () => void }) {
   return (
-    <div class="term-row" classList={{ here: p.s.name === current() }}>
-      <button type="button" class="past" aria-current={p.s.name === current() ? "page" : undefined} onClick={p.onPick}><Show when={p.s.window !== "shell"} fallback={<Icon name="Terminal" size={18} />}><Mark agent={p.s.window} size={18} /></Show><span class="grow">{(p.s.title !== p.s.path && p.s.title) || (p.s.window === "shell" ? "Terminal" : p.s.name)}</span><small>{p.s.path.replace("/root", "~")}</small></button>
+    <div class="term-pill" classList={{ here: p.s.name === current() }}>
+      <button type="button" aria-current={p.s.name === current() ? "page" : undefined} title={p.s.path.replace("/root", "~")} onClick={p.onPick}><Show when={p.s.window !== "shell"} fallback={<Icon name="Terminal" size={14} />}><Mark agent={p.s.window} size={14} /></Show><span class="grow">{(p.s.title !== p.s.path && p.s.title) || (p.s.window === "shell" ? p.s.path.replace("/root", "~") || "Terminal" : p.s.name)}</span></button>
       <Button kind="bar" class="small" label="Close terminal" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
     </div>
   )

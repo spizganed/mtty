@@ -8,14 +8,15 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.DoneAll
@@ -35,9 +36,9 @@ import androidx.compose.ui.unit.dp
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The one list of chats, in the side menu ([SideMenu]): the pinned chats, the open chats, then the closed chats,
- * newest first. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
- * agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
+ * The one list of chats, in the side menu ([SideMenu]), flat and with no headers: the pinned chats, the open chats, the chats outside mtty,
+ * the terminals, then under a line the closed chats, newest first. A chat that is open shows only once. [query] filters all of them by
+ * title, folder and agent; "codex: text" keeps one agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
  * A tap opens a chat, also a closed one ([close] closes the drawer first). A hold opens its menu.
  * No row swipes: a drag across moves the menu.
  */
@@ -53,73 +54,81 @@ internal fun ChatList(
     val pins by app.pins.keys.collectAsState()
     LaunchedEffect(Unit) { mttyd.send("history") }
     var menuOf by remember { mutableStateOf<String?>(null) }
-    // The open chat whose close button waits for the second tap.
-    var armed by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf<HistoryEntry?>(null) }
     var continueOf by remember { mutableStateOf<HistoryEntry?>(null) }
     val cq = remember(query) { chatQuery(query) }
-    val q = query.trim()
     val unread = unreadSessions()
     // The name too: a chat with no title shows its name in the row.
     fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() ||
         listOf(s.title, s.name, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
     // All earlier chats show, and how many search results show before "Show More".
     var all by remember { mutableStateOf(false) }
-    var limit by remember(q) { mutableStateOf(HISTORY_PAGE) }
-    // The chats that need you come first. A pinned one shows in Pinned.
-    val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
-    val (pinnedLive, shown) = remember(live, pins) { live.partition { Pins.of(it) in pins } }
+    var limit by remember(cq) { mutableStateOf(HISTORY_PAGE) }
+    // The chats that need you come first.
+    val (shells, chats) = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread).partition { it.window == SHELL } }
+    val (pinnedLive, live) = remember(chats, pins) { chats.partition { Pins.of(it) in pins } }
+    val terminals = remember(shells, pins) { shells.sortedByDescending { Pins.of(it) in pins } }
     val openChats = remember(sessions) { sessions.mapNotNull { it.chat }.toSet() }
     val search = rememberHistorySearch(mttyd, history, cq, open = openChats)
     val pinnedEarlier = remember(search.matches, pins) { search.matches.filter { it.id in pins } }
+    val (outside, earlier) = remember(search, pins) { search.byTime(pins).partition { it.external } }
     val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
-    val reopen: (HistoryEntry) -> Unit = { e -> close(); nav?.resume?.invoke(e) }
-    val shut: (Session) -> Unit = { s -> nav?.close?.invoke(s); if (s.name == current) close() }
-    val row: @Composable (Session, Boolean, Modifier) -> Unit = { s, pinned, m ->
+    val row: @Composable (Session, Modifier) -> Unit = { s, m ->
         val new = s.name in unread && s.name != current
         val shell = s.window == SHELL
+        val pinned = Pins.of(s) in pins
+        val hold = { menuOf = s.name }
+        val open = { close(); if (s.name != current) onOpen(s) }
         Box(m) {
-            OpenChatCard(
-                s, chatStatus(s, new), current = s.name == current, pinned = pinned,
-                trailing = if (nav == null) null else ({
-                    DrawerClose(s.title.ifBlank { s.name }, armed == s.name) { if (armed == s.name) { armed = null; shut(s) } else armed = s.name }
-                }),
-                onLongClick = { menuOf = s.name },
-            ) { close(); if (s.name != current) onOpen(s) }
+            if (shell) TerminalPill(s, chatStatus(s, new), s.name == current, pinned, hold, open)
+            else OpenChatRow(s, chatStatus(s, new), s.name == current, pinned, hold, open)
             UiDropdownMenu(menuOf == s.name, { menuOf = null }) {
                 UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { menuOf = null; app.pins.toggle(Pins.of(s)) }
                 if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
                 if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { menuOf = null; close(); nav.newChat(s.path) }
-                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", UiIcons.Close, destructive = shell) { menuOf = null; shut(s) }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", UiIcons.Close, destructive = shell) { menuOf = null; nav.close?.invoke(s); if (s.name == current) close() }
             }
         }
     }
-    // The actions of an earlier chat, at its row (a hold). A tap opens it, so the menu does not.
-    val pastMenu: @Composable (HistoryEntry) -> Unit = { e ->
-        UiDropdownMenu(held === e, { held = null }) {
-            UiMenuItem(if (e.id in pins) "Unpin" else "Pin", Icons.Rounded.PushPin) { held = null; app.pins.toggle(e.id) }
-            if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { held = null; close(); nav.newChat(e.cwd) }
-            if (installed.any { it != e.harness }) UiMenuItem("Continue with…", Icons.AutoMirrored.Rounded.ArrowForward) { held = null; continueOf = e }
-        }
-    }
-    LazyColumn(
-        modifier.fillMaxWidth(), list,
-        contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = Space.xs, bottom = Space.md),
-    ) {
-        items(pinnedLive, key = { "pin-${it.name}" }) { row(it, true, uiItem().padding(bottom = Space.xs)) }
-        itemsIndexed(pinnedEarlier, key = { _, it -> "pin-${it.harness}:${it.id}" }) { i, e ->
-            val now = System.currentTimeMillis()
-            Box(uiItem().boxRow(i == 0, i == pinnedEarlier.lastIndex)) {
-                PastChatRow(e.harness, e.title, historyFolder(e.cwd), pinned = true, time = groupTime(e.modified, now), fresh = isToday(e.modified, now), onLongClick = { held = e }) { reopen(e) }
-                pastMenu(e)
+    // An earlier chat. A search shows why it is there: the folder, or the text of its messages ([hit]). A tap opens it, so the menu does not.
+    val past: @Composable (HistoryEntry, SearchHit?, Modifier) -> Unit = { e, hit, m ->
+        Box(m) {
+            PastChatRow(
+                e, e.id in pins, detail = hit?.snippet?.ifBlank { null } ?: historyFolder(e.cwd).takeIf { cq.text.isNotEmpty() }, note = hit?.count?.takeIf { it > 1 }?.let { "$it hits" },
+                onLongClick = { held = e },
+            ) { close(); nav?.resume?.invoke(e) }
+            UiDropdownMenu(held === e, { held = null }) {
+                UiMenuItem(if (e.id in pins) "Unpin" else "Pin", Icons.Rounded.PushPin) { held = null; app.pins.toggle(e.id) }
+                if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { held = null; close(); nav.newChat(e.cwd) }
+                if (installed.any { it != e.harness }) UiMenuItem("Continue with…", Icons.AutoMirrored.Rounded.ArrowForward) { held = null; continueOf = e }
             }
         }
-        val pinnedAny = pinnedLive.size + pinnedEarlier.size > 0
-        if (pinnedAny && shown.isNotEmpty()) item(key = "open") { ChatsDivider(uiItem()) }
-        items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem().padding(bottom = Space.xs)) }
-        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Tap the pen above.") }
-        historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = reopen, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
-            all = all, onAll = { all = !all }, divider = pinnedAny || shown.isNotEmpty(), menu = pastMenu)
+    }
+    val key = { e: HistoryEntry -> "${e.harness}:${e.id}" }
+    val perRow = if (largeFont()) 1 else 2
+    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        items(pinnedLive, key = { "pin-${it.name}" }) { row(it, uiItem()) }
+        items(pinnedEarlier, key = { "pin-${key(it)}" }) { past(it, null, uiItem()) }
+        items(live, key = { "live-${it.name}" }) { row(it, uiItem()) }
+        items(outside, key = key) { past(it, null, uiItem()) }
+        items(terminals.chunked(perRow), key = { "term-${it.first().name}" }) { line ->
+            Row(uiItem().padding(horizontal = Space.xs), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { line.forEach { row(it, Modifier.weight(1f)) } }
+        }
+        val above = chats.size + pinnedEarlier.size + outside.size + terminals.size > 0
+        if (history == null) item(key = "h-loading") { UiSkeletonRows() }
+        else if (!above && earlier.isEmpty() && search.inText.isEmpty()) item(key = "h-none") {
+            UiNote(if (query.isBlank()) "No chats yet. Tap the pen below." else if (cq.text.length >= 2) "No chat matches \"${cq.text}\"." else "No chat matches.")
+        }
+        if (above && earlier.size + search.inText.size > 0) item(key = "s-history") { ChatsDivider(uiItem()) }
+        val searching = cq.text.isNotEmpty()
+        val shown = earlier.take(if (searching) limit else if (all) earlier.size else EARLIER)
+        items(shown, key = key) { past(it, null, uiItem()) }
+        if (searching && earlier.size > shown.size) item(key = "h-more") { MoreRow("Show ${minOf(HISTORY_PAGE, earlier.size - shown.size)} More", false, uiItem()) { limit += HISTORY_PAGE } }
+        if (!searching && earlier.size > EARLIER) item(key = "h-all") { MoreRow(if (all) "Show Less" else "Show All ${earlier.size}", all, uiItem()) { all = !all } }
+        items(search.inText, key = { "text:${key(it.entry)}" }) { past(it.entry, it, uiItem()) }
+        if (search.more && search.inText.isNotEmpty()) item(key = "in-text-more") {
+            Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(horizontal = UiTokens.menuRowPad, vertical = Space.sm), style = UiTokens.footnote, color = p.secondary)
+        }
     }
     continueOf?.let { e ->
         ContinueIn(mttyd, e, installed.filter { it != e.harness }, onDone = { started -> continueOf = null; if (started) { close(); nav?.openNew?.invoke {} } })

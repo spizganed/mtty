@@ -1,7 +1,5 @@
 package com.spizganed.mtty.ui.kit
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.draw.drawWithContent
 import com.spizganed.mtty.*
 import com.spizganed.mtty.daemon.*
 
@@ -11,12 +9,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +36,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,7 +78,7 @@ fun chatStatus(s: Session, unread: Boolean): ChatStatus = when {
 /** The words of a status. An idle chat has none: it shows its time. */
 fun statusWords(s: Session, status: ChatStatus): String? = when (status) {
     ChatStatus.NeedsYou -> if (s.prompt != null) "Needs you" else if (s.login != null) "Sign in" else "Paused"
-    ChatStatus.Working -> if (s.busy) "Working" else if (s.helpers == 1) "1 subagent working" else "${s.helpers} subagents working"
+    ChatStatus.Working -> if (s.busy) "Working" else if (s.helpers == 1) "1 subagent" else "${s.helpers} subagents"
     ChatStatus.Failed -> "Failed"
     ChatStatus.Done -> "Done"
     ChatStatus.Limit -> "At the limit"
@@ -84,7 +89,8 @@ fun statusWords(s: Session, status: ChatStatus): String? = when (status) {
 internal fun statusColor(status: ChatStatus): Color {
     val p = uiPaletteOf()
     return when (status) {
-        ChatStatus.NeedsYou, ChatStatus.Limit -> p.accentText
+        ChatStatus.NeedsYou -> p.accentText
+        ChatStatus.Working -> p.label
         ChatStatus.Done -> p.green
         ChatStatus.Failed -> MaterialTheme.colorScheme.error
         else -> p.secondary
@@ -92,14 +98,14 @@ internal fun statusColor(status: ChatStatus): Color {
 }
 
 /**
- * The face of an open chat: the icon of its project (else the mark of its agent) in a round tile, with the status as a ring round
- * it, as on its bubble: an arc that turns while it works, a full ring in the status colour when it needs you, is done or failed.
+ * The face of an open chat over the message box ([ChatStrip]): the mark of its agent in a round tile, with the status as a ring round it,
+ * as on its bubble: an arc that turns while it works, a full ring in the status colour when it needs you, is done or failed.
  */
 @Composable
 internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: Dp = 40.dp) {
     val p = uiPaletteOf()
     StatusRing(status, size) {
-        Box(Modifier.size(size - 8.dp).clip(CircleShape).background(p.label.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) { AgentMark(harness, p.label, size * 0.45f) }
+        Box(Modifier.size(size - Space.sm).clip(CircleShape).background(p.label.copy(alpha = UiTokens.BUTTON_OFF)), contentAlignment = Alignment.Center) { AgentMark(harness, p.label, size * 0.45f) }
         // The project at the corner, as Android puts the app on a bubble.
         Box(Modifier.align(Alignment.BottomEnd)) { ProjectIconAt(path, size * 0.4f) }
     }
@@ -109,11 +115,11 @@ internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: 
 @Composable
 internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxScope.() -> Unit) {
     val p = uiPaletteOf()
-    val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else if (status == ChatStatus.Working) p.accent else statusColor(status), UiMotion.fade(), label = "ring")
+    val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else statusColor(status), UiMotion.fade(), label = "ring")
     val turn = if (status == ChatStatus.Working && !Motion.off()) rememberMarkClock(true, Motion.PULSE) else null
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
-            val w = 2.dp.toPx()
+            val w = Space.xxs.toPx()
             val at = Offset(w / 2, w / 2)
             val area = Size(this.size.width - w, this.size.height - w)
             if (status == ChatStatus.Working) {
@@ -125,6 +131,15 @@ internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxSc
     }
 }
 
+/** The status at the end of a row, beside its words: a dot, an arc that turns while it works, or a laptop for a chat outside mtty. Idle: nothing. */
+@Composable
+internal fun StatusMark(status: ChatStatus, external: Boolean = false) {
+    val p = uiPaletteOf()
+    if (external) Icon(UiIcons.Laptop, null, Modifier.size(UiTokens.detailIcon), tint = p.secondary)
+    else if (status == ChatStatus.Working) StatusRing(status, UiTokens.detailIcon) {}
+    else if (status != ChatStatus.Idle) Box(Modifier.size(UiTokens.statusDot).clip(CircleShape).background(if (status == ChatStatus.NeedsYou) p.accent else statusColor(status)))
+}
+
 /** The mark of the agent [harness], or the terminal for a shell. */
 @Composable
 internal fun AgentMark(harness: String?, tint: Color, size: Dp, useTint: Boolean = false) {
@@ -133,113 +148,111 @@ internal fun AgentMark(harness: String?, tint: Color, size: Dp, useTint: Boolean
     else Icon(UiIcons.Terminal, null, Modifier.size(size), tint = tint)
 }
 
-/**
- * An open chat in a list: a sleek row with its [ChatFace], the title, the status in its colour with the folder, and the start of the last
- * reply ([quote]). A chat that needs you has an accent tint and edge; [current] highlights the chat on screen with [UiTokens.Palette.bubble].
- * [trailing]: a button at the end.
- */
+/** One flat row of a list of chats: [mark] in its slot, the title (two lines with a large font), [line] under it and [end] at the end. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun OpenChatCard(
-    s: Session, status: ChatStatus, modifier: Modifier = Modifier, current: Boolean = false, pinned: Boolean = false, quote: String? = null,
-    trailing: (@Composable RowScope.() -> Unit)? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+private fun ChatRow(
+    mark: @Composable () -> Unit, title: String, style: TextStyle, ink: Color, pinned: Boolean, modifier: Modifier,
+    onLongClick: (() -> Unit)?, onClick: () -> Unit, line: @Composable () -> Unit, end: @Composable () -> Unit,
 ) {
-    val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.fieldRadius)
-    val bg by animateColorAsState(
-        when {
-            current -> p.bubble
-            status == ChatStatus.NeedsYou -> p.accent.copy(alpha = UiTokens.TINT_OFF)
-            else -> p.group
-        },
-        UiMotion.fade(), label = "chatBg",
-    )
-    val edge by animateColorAsState(
-        when {
-            status == ChatStatus.NeedsYou -> p.accent.copy(alpha = 0.5f)
-            current -> p.accent.copy(alpha = UiTokens.FILL)
-            else -> Color.Transparent
-        },
-        UiMotion.fade(), label = "chatEdge",
-    )
-    val shell = s.window == SHELL
-    val time = s.replyAt.takeIf { it > 0 }?.let { historyTime(it, System.currentTimeMillis()) }
-    val words = if (s.external) OUTSIDE_LABEL else statusWords(s, status) ?: time ?: if (shell) "Shell" else "Ready"
     Row(
-        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(shape).background(bg)
-            .then(if (edge.alpha > 0f) Modifier.border(UiTokens.sheetBorderWidth, edge, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = UiTokens.rowHeight)
-            .padding(start = Space.sm, end = if (trailing != null) Space.xxs else Space.md, top = Space.xs, bottom = Space.xs),
+        modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClick?.let { "Options" })
+            .heightIn(min = UiTokens.hit).padding(horizontal = UiTokens.menuRowPad, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        ChatFace(s.window, s.path.takeIf { !shell }, status, size = 32.dp)
+        Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { mark() }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-                Text(s.title.ifBlank { if (shell) s.name else "New Chat" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().secondary)
+                Text(title, style = style, color = ink, maxLines = if (largeFont()) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val strong = status != ChatStatus.Idle
-                UiSwapText(words, UiTokens.footnote.copy(fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal), statusColor(status))
-                folderName(s.path)?.let { Text(" · $it", style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(SPACES, " "), Modifier.padding(top = Space.xxs), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            line()
         }
-        trailing?.invoke(this)
+        end()
     }
 }
 
-/** A past chat in a list: one line of the box of the past chats ([boxRow]), so it never looks like an open chat. A tap wakes it. [note]: the words at the end, then [time], in the accent when it is of today ([fresh]). */
-@OptIn(ExperimentalFoundationApi::class)
+/** The font of the phone is so large that a title needs two lines, and a terminal the whole width. */
 @Composable
-internal fun PastChatRow(
-    harness: String, title: String, note: String, modifier: Modifier = Modifier, noteColor: Color? = null, pinned: Boolean = false, detail: String? = null,
-    time: String? = null, fresh: Boolean = false,
-    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
-) {
+internal fun largeFont() = LocalDensity.current.fontScale >= UiTokens.LARGE_FONT_SCALE
+
+@Composable
+private fun QuietLine(text: String) = Text(text, style = UiTokens.caption1, color = uiPaletteOf().secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+/**
+ * An open chat: the mark of its agent, the title, its status with the folder, and the [StatusMark]. Only a chat that needs you has the
+ * accent; the chat on screen ([current]) has a quiet fill.
+ */
+@Composable
+internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = false, pinned: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
-    Row(
-        modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = UiTokens.rowHeight).padding(horizontal = Space.md),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
-    ) {
-        AgentMark(harness, p.secondary, UiTokens.pillIcon)
-        if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-        Column(Modifier.weight(1f)) {
-            Text(title.ifBlank { "Chat" }, style = UiTokens.subhead, color = p.label.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        Row {
-            Text(note, style = UiTokens.caption1, color = noteColor ?: p.secondary, maxLines = 1)
-            time?.let { Text(" · ", style = UiTokens.caption1, color = p.secondary); Text(it, style = UiTokens.caption1, color = if (fresh) p.accentText else p.secondary, maxLines = 1) }
-        }
-    }
+    val needs = status == ChatStatus.NeedsYou
+    val shape = RoundedCornerShape(UiTokens.buttonRadius)
+    val fill by animateColorAsState(
+        when { needs -> p.accent.copy(alpha = UiTokens.NEEDS_FILL); current -> p.control; else -> p.control.copy(alpha = 0f) }, UiMotion.fade(), label = "chatFill",
+    )
+    val edge by animateColorAsState(p.accent.copy(alpha = if (needs) UiTokens.NEEDS_EDGE else 0f), UiMotion.fade(), label = "chatEdge")
+    val words = if (s.external) OUTSIDE_LABEL else statusWords(s, status)
+    ChatRow(
+        { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
+        s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" },
+        if (current || needs) UiTokens.chatRow.copy(fontWeight = FontWeight.SemiBold) else UiTokens.chatRow, p.label, pinned,
+        Modifier.pressScale(UiMotion.PRESS_CARD).clip(shape).background(fill).border(UiTokens.sheetBorderWidth, edge, shape).semantics { selected = current },
+        onLongClick, onClick,
+        line = {
+            val folder = folderName(s.path)
+            if (words != null) Row {
+                UiSwapText(words, if (s.external) UiTokens.caption1 else UiTokens.caption1.copy(fontWeight = if (status == ChatStatus.Working) FontWeight.Medium else FontWeight.SemiBold), if (s.external) p.secondary else statusColor(status))
+                if (folder != null) QuietLine(" · $folder")
+            } else QuietLine(listOfNotNull(folder, s.replyAt.takeIf { it > 0 }?.let { historyTime(it, System.currentTimeMillis()) }).joinToString(" · "))
+        },
+        end = { StatusMark(status, s.external) },
+    )
 }
 
 /**
- * One row of a box in a lazy list: the box is one card with a line round it, and a hairline between its rows. [first] and [last] have
- * the round corners.
+ * A closed chat: quiet, with its time at the end, or [note] in its place. [detail]: a line under the title. One that runs outside mtty
+ * ([HistoryEntry.external]) looks open.
  */
 @Composable
-internal fun Modifier.boxRow(first: Boolean, last: Boolean): Modifier {
+internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note: String?, onLongClick: () -> Unit, onClick: () -> Unit) {
     val p = uiPaletteOf()
-    val r = UiTokens.fieldRadius
-    val shape = RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp, bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp)
-    return clip(shape).background(p.group).drawWithContent {
-        drawContent()
-        val w = UiTokens.sheetBorderWidth.toPx()
-        val out = r.toPx() * 2
-        // The outline of the whole box, of which this row shows its part.
-        val top = if (first) w / 2 else -out
-        val bottom = if (last) size.height - w / 2 else size.height + out
-        drawRoundRect(p.edge, Offset(w / 2, top), Size(size.width - w, bottom - top), androidx.compose.ui.geometry.CornerRadius(r.toPx() - w / 2), Stroke(w))
-        if (!last) { val h = UiTokens.hairline.toPx(); drawRect(p.separator, Offset(Space.md.toPx(), size.height - h), Size(size.width - 2 * Space.md.toPx(), h)) }
+    ChatRow(
+        { AgentMark(e.harness, if (e.external) p.secondary else p.secondary.copy(alpha = UiTokens.PAST_MARK), if (e.external) UiTokens.menuMark else UiTokens.pastMark, useTint = true) },
+        e.title.ifBlank { "Chat" }, if (e.external) UiTokens.chatRow else UiTokens.subhead, if (e.external) p.label else p.label.copy(alpha = UiTokens.PAST_TITLE), pinned,
+        Modifier.clip(Corners.small), onLongClick, onClick,
+        line = { (if (e.external) "${e.whenText()} · ${historyFolder(e.cwd)}" else detail)?.let { QuietLine(it) } },
+        end = {
+            if (e.external) StatusMark(ChatStatus.Idle, external = true)
+            else if (e.failed != null) Text(e.whenText(), style = UiTokens.caption1, color = MaterialTheme.colorScheme.error)
+            else Text(note ?: groupTime(e.modified, System.currentTimeMillis()), style = UiTokens.caption1, color = p.secondary, maxLines = 1)
+        },
+    )
+}
+
+/** An open terminal: a pill with its name, as high to the touch as a row. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinned: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    val fill by animateColorAsState(if (current) p.label.copy(alpha = UiTokens.SELECTED).compositeOver(p.group) else p.group, UiMotion.fade(), label = "pillFill")
+    Box(
+        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
+            .combinedClickable(remember { MutableInteractionSource() }, null, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Options").semantics { selected = current },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clip(Corners.small).background(fill).heightIn(min = UiTokens.composerButton).padding(horizontal = UiTokens.menuRowPad),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Icon(if (pinned) Icons.Rounded.PushPin else UiIcons.Terminal, if (pinned) "Pinned terminal" else "Terminal", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
+            Text(s.title.ifBlank { s.name }, Modifier.weight(1f), style = UiTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.semantics { statusWords(s, status)?.let { contentDescription = it } }) { StatusMark(status) }
+        }
     }
 }
 
-/** The line between two groups of chats. */
+/** The one line between the open chats and the closed ones. */
 @Composable
 internal fun ChatsDivider(modifier: Modifier = Modifier) =
-    Box(modifier.fillMaxWidth().padding(vertical = Space.sm), contentAlignment = Alignment.Center) { Box(Modifier.width(UiTokens.hit).height(2.dp).clip(Corners.pill).background(uiPaletteOf().edge)) }
-
-private val SPACES = Regex("\\s+")
+    Box(modifier.fillMaxWidth().padding(horizontal = UiTokens.menuRowPad, vertical = Space.sm).height(UiTokens.hairline).background(uiPaletteOf().separator))
