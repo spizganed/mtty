@@ -39,7 +39,22 @@ private const val MODELS_SHOWN = 30
 internal fun shownModels(all: List<String>, picked: List<String>, query: String): List<String> =
     picked + all.filter { it !in picked && it.contains(query.trim(), ignoreCase = true) }.take(MODELS_SHOWN)
 
-/** The user's own OpenAI-compatible providers, on the accounts page of OpenCode. [onEdit] opens the form: null adds one. */
+/** A server whose address mtty knows: from its official docs. */
+internal class ProviderPreset(val name: String, val url: String, val format: String = "openai")
+
+internal val PROVIDER_PRESETS = listOf(
+    ProviderPreset("Groq", "https://api.groq.com/openai/v1"),
+    ProviderPreset("OpenRouter", "https://openrouter.ai/api/v1"),
+    ProviderPreset("Mistral", "https://api.mistral.ai/v1"),
+    ProviderPreset("DeepSeek", "https://api.deepseek.com"),
+    ProviderPreset("Ollama", "http://localhost:11434/v1"),
+    ProviderPreset("LM Studio", "http://localhost:1234/v1"),
+)
+
+/** The words of the Format choice; the protocol has them in small letters. */
+private val FORMATS = listOf("OpenAI", "Anthropic")
+
+/** The user's own providers, on the accounts page of OpenCode. [onEdit] opens the form: null adds one. */
 @Composable
 internal fun OwnProviders(mttyd: Mttyd, onEdit: (OwnProvider?) -> Unit) {
     val answer by mttyd.providers.list.collectAsState()
@@ -65,6 +80,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
     var name by remember { mutableStateOf(old?.name.orEmpty()) }
     var url by remember { mutableStateOf(old?.baseUrl.orEmpty()) }
     var key by remember { mutableStateOf("") }
+    var format by remember { mutableStateOf(old?.format ?: "openai") }
     var picked by remember { mutableStateOf(old?.models.orEmpty()) }
     var typed by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf(false) }
@@ -76,13 +92,25 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
     val answer by client.list.collectAsState()
     LaunchedEffect(Unit) { client.models.value = null; client.test.value = null }
     LaunchedEffect(answer, sent) { if (sent) answer?.let { if (it.error == null) onClose() else sent = false } }
-    val changed = !sent && (name != old?.name.orEmpty() || url != old?.baseUrl.orEmpty() || key.isNotEmpty() || picked != old?.models.orEmpty())
+    val changed = !sent && (name != old?.name.orEmpty() || url != old?.baseUrl.orEmpty() || key.isNotEmpty() || format != (old?.format ?: "openai") || picked != old?.models.orEmpty())
     val leave = discardGuard(changed, onClose)
     val full = name.isNotBlank() && url.isNotBlank() && picked.isNotEmpty()
     val field = Modifier.fillMaxWidth()
+    if (old == null) UiGroup(header = "Presets") {
+        row {
+            Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+                UiSegmented(PROVIDER_PRESETS.map { it.name }, PROVIDER_PRESETS.firstOrNull { it.url == url && it.format == format }?.name, copy = false) { pick ->
+                    val s = PROVIDER_PRESETS.first { it.name == pick }
+                    name = s.name; url = s.url; format = s.format
+                    picked = emptyList(); asked = false; testing = false; client.models.value = null; client.test.value = null
+                }
+            }
+        }
+    }
+    UiGroup { row { UiChoiceRow("Format", null, FORMATS, FORMATS.first { it.lowercase() == format }) { format = it.lowercase(); client.models.value = null; asked = false; testing = false } } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         UiField(name, { name = it }, field, label = { Text("Name") }, placeholder = { Text("For example My Server") }, singleLine = true)
-        UiField(url, { url = it }, field, label = { Text("Address") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true,
+        UiField(url, { url = it }, field, label = { Text("Address") }, placeholder = { Text(if (format == "anthropic") "https://api.example.com" else "https://api.example.com/v1") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
         UiField(key, { key = it.trim() }, field, label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             placeholder = { Text(if (old?.keySet == true) "Saved (…${old.last4.orEmpty()}), leave empty to keep" else "Optional") },
@@ -90,7 +118,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
     }
     val waiting = asked && found == null
     UiGroup(header = "Models") {
-        row { UiActionRow(if (waiting) "Asking the server" else "Get Models", icon = Icons.Rounded.Download, enabled = url.isNotBlank() && !waiting) { asked = true; client.fetchModels(id, url, key) } }
+        row { UiActionRow(if (waiting) "Asking the server" else "Get Models", icon = Icons.Rounded.Download, enabled = url.isNotBlank() && !waiting) { asked = true; client.fetchModels(id, url, key, format) } }
         row {
             Row(Modifier.padding(horizontal = UiTokens.gap, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 UiField(typed, { typed = it }, Modifier.weight(1f), placeholder = { Text("Search, or type a model id") }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
@@ -107,13 +135,13 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
     found?.error?.let { UiNote(it, error = true) }
     val busy = testing && tested == null
     UiGroup {
-        row { UiActionRow(if (busy) "Testing" else "Test", icon = Icons.Rounded.PlayArrow, enabled = url.isNotBlank() && picked.isNotEmpty() && !busy) { testing = true; client.test(id, url, key, picked.first()) } }
+        row { UiActionRow(if (busy) "Testing" else "Test", icon = Icons.Rounded.PlayArrow, enabled = url.isNotBlank() && picked.isNotEmpty() && !busy) { testing = true; client.test(id, url, key, format, picked.first()) } }
     }
     tested?.takeIf { testing }?.let { UiNote(it.text, error = !it.ok) }
     if (!sent) answer?.takeIf { it.op != "providers" }?.error?.let { UiNote(it, error = true) }
     Row(Modifier.fillMaxWidth().padding(vertical = UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         UiButton("Cancel", Modifier.weight(1f)) { leave() }
-        UiButton(if (sent) "Saving" else "Save", Modifier.weight(1f), prominent = true, enabled = full && !sent) { sent = true; client.save(id, name.trim(), url.trim(), key, picked) }
+        UiButton(if (sent) "Saving" else "Save", Modifier.weight(1f), prominent = true, enabled = full && !sent) { sent = true; client.save(id, name.trim(), url.trim(), key, format, picked) }
     }
     if (old != null) UiGroup { row { UiActionRow("Remove ${old.name}", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(

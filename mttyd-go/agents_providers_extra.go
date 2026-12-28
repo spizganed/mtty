@@ -42,7 +42,7 @@ const (
 	apBadURL   = "Enter the base URL, for example https://api.example.com/v1."
 	apNotHTTPS = "Use https. Plain http works only for this phone and for addresses of your own network."
 	apKeyAgain = "Paste the key again: the address changed, and a saved key only goes to its own address."
-	apNotAPI   = "The server answers, but not like an OpenAI-compatible API. Check the base URL."
+	apNotAPI   = "The server answers, but not like an API of this format. Check the base URL and the format."
 )
 
 var (
@@ -1422,7 +1422,7 @@ func (h *Hub) apOrchestratorSave(planner, executor *string) (Msg, error) {
 	return h.apOrchestratorState(), nil
 }
 
-// ---- Custom OpenAI-compatible providers ----
+// ---- Own providers: servers with the OpenAI or the Anthropic API ----
 
 func apBaseURL(raw string) (string, error) {
 	url := strings.TrimRight(strings.TrimSpace(raw), "/")
@@ -1488,6 +1488,16 @@ func apBaseURL(raw string) (string, error) {
 		return "", errors.New(apNotHTTPS)
 	}
 	return url, nil
+}
+
+// apFormatURL is apBaseURL for one format. An Anthropic address is kept without /v1: pi and Oh My Pi want it so, and mtty
+// adds it for OpenCode and for its own calls.
+func apFormatURL(raw string, anthropic bool) (string, error) {
+	url, err := apBaseURL(raw)
+	if err != nil || !anthropic {
+		return url, err
+	}
+	return apBaseURL(strings.TrimSuffix(strings.TrimSuffix(url, "/messages"), "/v1"))
 }
 
 func apIsPrivateHost(host string) bool {
@@ -1666,7 +1676,7 @@ func (h *Hub) apOmpObject() (string, map[string]any, bool) {
 	return yml, obj, true
 }
 
-func apPiEntry(id, url string, models []string, hasKey, omp bool) map[string]any {
+func apPiEntry(id, url string, models []string, hasKey, omp, anthropic bool) map[string]any {
 	apiKey := "none"
 	if hasKey {
 		if omp {
@@ -1679,22 +1689,29 @@ func apPiEntry(id, url string, models []string, hasKey, omp bool) map[string]any
 	for _, m := range models {
 		ms = append(ms, map[string]any{"id": m})
 	}
-	return map[string]any{
+	e := map[string]any{
 		"baseUrl": url,
 		"api":     "openai-completions",
 		"apiKey":  apiKey,
 		"models":  ms,
 	}
+	if anthropic {
+		e["api"] = "anthropic-messages"
+		if omp {
+			e["auth"] = "apiKey" // else Oh My Pi shapes its requests like a Claude sign-in
+		}
+	}
+	return e
 }
 
-func (h *Hub) apWritePi(id string, url string, models []string, hasKey bool, remove bool) []string {
+func (h *Hub) apWritePi(id string, url string, models []string, hasKey, anthropic, remove bool) []string {
 	defer clearModelCache()
 	done := []string{}
 	piFile := filepath.Join(h.apPiDir(), "models.json")
 	if obj, err := apReadObject(piFile); err == nil {
 		var val any
 		if !remove {
-			val = apPiEntry(id, url, models, hasKey, false)
+			val = apPiEntry(id, url, models, hasKey, false, anthropic)
 		}
 		if apSetEntry(obj, "providers", id, val) == nil && apWriteJSONObject(piFile, obj) == nil {
 			done = append(done, "pimono")
@@ -1703,13 +1720,20 @@ func (h *Hub) apWritePi(id string, url string, models []string, hasKey bool, rem
 	if ymlFile, obj, ok := h.apOmpObject(); ok {
 		var val any
 		if !remove {
-			val = apPiEntry(id, url, models, hasKey, true)
+			val = apPiEntry(id, url, models, hasKey, true, anthropic)
 		}
 		if apSetEntry(obj, "providers", id, val) == nil && apWriteJSONObject(ymlFile, obj) == nil {
 			done = append(done, "pi")
 		}
 	}
 	return done
+}
+
+func apFormat(anthropic bool) string {
+	if anthropic {
+		return "anthropic"
+	}
+	return "openai"
 }
 
 func (h *Hub) apProviderView(id string, v map[string]any) Msg {
@@ -1724,6 +1748,7 @@ func (h *Hub) apProviderView(id string, v map[string]any) Msg {
 		"baseUrl": v["baseUrl"],
 		"models":  v["models"],
 		"agents":  v["agents"],
+		"format":  apFormat(v["format"] == "anthropic"),
 		"keySet":  key != "",
 		"last4":   last4,
 	}
@@ -1824,7 +1849,8 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 			return "", errors.New("Enter a name.")
 		}
 	}
-	url, err := apBaseURL(m.Str("baseUrl"))
+	anthropic := m.Str("format") == "anthropic"
+	url, err := apFormatURL(m.Str("baseUrl"), anthropic)
 	if err != nil {
 		return "", err
 	}
@@ -1890,6 +1916,9 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 		entry[k] = v
 	}
 	entry["npm"] = "@ai-sdk/openai-compatible"
+	if anthropic {
+		entry["npm"] = "@ai-sdk/anthropic"
+	}
 	entry["name"] = name
 
 	options := map[string]any{}
@@ -1899,8 +1928,13 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 		}
 	}
 	options["baseURL"] = url
+	if anthropic {
+		options["baseURL"] = url + "/v1"
+	}
 	if key != nil {
 		options["apiKey"] = fmt.Sprintf("{env:%s}", apEnvName(id))
+	} else if anthropic {
+		options["apiKey"] = "none" // else the SDK sends the ANTHROPIC_API_KEY of the user to this server, or refuses to start
 	} else {
 		delete(options, "apiKey")
 	}
@@ -1926,12 +1960,13 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 	if err := apWriteJSONObject(h.apOpenCodeFile(), oc); err != nil {
 		return "", err
 	}
-	agents := append([]string{"opencode"}, h.apWritePi(id, url, models, key != nil, false)...)
+	agents := append([]string{"opencode"}, h.apWritePi(id, url, models, key != nil, anthropic, false)...)
 	reg[id] = map[string]any{
 		"name":    name,
 		"baseUrl": url,
 		"models":  models,
 		"agents":  agents,
+		"format":  apFormat(anthropic),
 	}
 	if err := apWriteJSONObject(h.apRegistryFile(), reg); err != nil {
 		return "", err
@@ -1964,7 +1999,7 @@ func (h *Hub) apProviderRemove(id string) error {
 			}
 		}
 	}
-	h.apWritePi(id, "", nil, false, true)
+	h.apWritePi(id, "", nil, false, false, true)
 	if err := h.apSetEnvKey(apEnvName(id), nil); err != nil {
 		return err
 	}
@@ -1972,7 +2007,7 @@ func (h *Hub) apProviderRemove(id string) error {
 	return apWriteJSONObject(h.apRegistryFile(), reg)
 }
 
-func apHTTPCall(url string, key *string, body any, timeout time.Duration) (int, string, error) {
+func apHTTPCall(url string, key *string, anthropic bool, body any, timeout time.Duration) (int, string, error) {
 	// One call, one connection: an idle one would keep its goroutines for good. A proxy would see the key of a plain http
 	// request to the own network.
 	tr := &http.Transport{DisableKeepAlives: true}
@@ -2003,8 +2038,15 @@ func apHTTPCall(url string, key *string, body any, timeout time.Duration) (int, 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if anthropic {
+		req.Header.Set("anthropic-version", "2023-06-01")
+	}
 	if key != nil && *key != "" {
-		req.Header.Set("Authorization", "Bearer "+*key)
+		if anthropic {
+			req.Header.Set("x-api-key", *key) // as the agents send it
+		} else {
+			req.Header.Set("Authorization", "Bearer "+*key)
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -2034,10 +2076,12 @@ func apHTTPCall(url string, key *string, body any, timeout time.Duration) (int, 
 	return resp.StatusCode, string(data), nil
 }
 
-func apRefusal(status int) string {
+func apRefusal(status int, anthropic bool) string {
 	switch {
 	case status == 401 || status == 403:
 		return "The server refused the key. Check the key and paste it again."
+	case status == 404 && anthropic:
+		return "Nothing is at this address. Check the base URL and the format."
 	case status == 404:
 		return "Nothing is at this address. Check the base URL: it often ends with /v1."
 	case status >= 300 && status <= 399:
@@ -2051,13 +2095,17 @@ func apRefusal(status int) string {
 	}
 }
 
-func apFetchModels(url string, key *string, timeout time.Duration) ([]string, error) {
-	status, text, err := apHTTPCall(url+"/models", key, nil, timeout)
+func apFetchModels(url string, key *string, anthropic bool, timeout time.Duration) ([]string, error) {
+	list := url + "/models"
+	if anthropic {
+		list = url + "/v1/models?limit=1000" // it gives 20 without a limit
+	}
+	status, text, err := apHTTPCall(list, key, anthropic, nil, timeout)
 	if err != nil {
 		return nil, err
 	}
 	if status != 200 {
-		return nil, errors.New(apRefusal(status))
+		return nil, errors.New(apRefusal(status, anthropic))
 	}
 	var v any
 	if err := json.Unmarshal([]byte(text), &v); err != nil {
@@ -2104,13 +2152,17 @@ func apFetchModels(url string, key *string, timeout time.Duration) ([]string, er
 	return ids, nil
 }
 
-func apTestProvider(url string, key *string, model string, timeout time.Duration) error {
+func apTestProvider(url string, key *string, anthropic bool, model string, timeout time.Duration) error {
 	body := map[string]any{
 		"model":      model,
 		"messages":   []map[string]any{{"role": "user", "content": "Hi"}},
 		"max_tokens": 1,
 	}
-	status, text, err := apHTTPCall(url+"/chat/completions", key, body, timeout)
+	path, answer := "/chat/completions", "choices"
+	if anthropic {
+		path, answer = "/v1/messages", "content"
+	}
+	status, text, err := apHTTPCall(url+path, key, anthropic, body, timeout)
 	if err != nil {
 		return err
 	}
@@ -2118,7 +2170,7 @@ func apTestProvider(url string, key *string, model string, timeout time.Duration
 	if status == 200 {
 		var v map[string]any
 		if json.Unmarshal([]byte(text), &v) == nil {
-			if _, ok := v["choices"]; ok {
+			if _, ok := v[answer]; ok {
 				return nil
 			}
 		}
@@ -2130,12 +2182,13 @@ func apTestProvider(url string, key *string, model string, timeout time.Duration
 	if (status == 400 || status == 404 || status == 422) && strings.Contains(low, "model") {
 		return errors.New("The server has no model with this name.")
 	}
-	return errors.New(apRefusal(status))
+	return errors.New(apRefusal(status, anthropic))
 }
 
 func (h *Hub) apProviderRequest(t string, m Msg) Msg {
+	anthropic := m.Str("format") == "anthropic"
 	urlKey := func() (string, *string, error) {
-		url, err := apBaseURL(m.Str("baseUrl"))
+		url, err := apFormatURL(m.Str("baseUrl"), anthropic)
 		if err != nil {
 			return "", nil, err
 		}
@@ -2151,7 +2204,7 @@ func (h *Hub) apProviderRequest(t string, m Msg) Msg {
 		if err != nil {
 			return Msg{"t": t, "error": err.Error()}
 		}
-		models, err := apFetchModels(u, k, apListTimeout)
+		models, err := apFetchModels(u, k, anthropic, apListTimeout)
 		if err != nil {
 			return Msg{"t": t, "error": err.Error()}
 		}
@@ -2162,7 +2215,7 @@ func (h *Hub) apProviderRequest(t string, m Msg) Msg {
 		if err != nil {
 			return Msg{"t": t, "ok": false, "text": err.Error()}
 		}
-		if err := apTestProvider(u, k, m.Str("model"), apTestTimeout); err != nil {
+		if err := apTestProvider(u, k, anthropic, m.Str("model"), apTestTimeout); err != nil {
 			return Msg{"t": t, "ok": false, "text": err.Error()}
 		}
 		return Msg{"t": t, "ok": true, "text": "It works. The server answered."}
