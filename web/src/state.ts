@@ -217,7 +217,7 @@ function merge(s: string, items: Item[], reset: boolean) {
   const pictures: Pictures = []
   if (reset) {
     // Messages that mttyd does not know yet stay at the end.
-    const mine = (data.rows[s] ?? []).filter(r => isMine(r) && r.sent !== "sent" && !items.some(i => i.cid === r.cid))
+    const mine = (data.rows[s] ?? []).filter(r => isMine(r) && r.sent !== "sent" && !items.some(i => i.cid === r.cid || i.cids?.includes(r.cid)))
     const rows: Row[] = []
     for (const i of items) put(rows, i, pictures)
     flush(rows, pictures)
@@ -303,6 +303,8 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
         keys.set(i.id, rows[mine].key)
         rows[mine] = { ...row, key: rows[mine].key, images: row.images!.length ? row.images : rows[mine].images }
       } else add(row)
+      // One line of two messages: the bubble of the second goes.
+      if (i.cids) for (let n = rows.length - 1; n >= 0; n--) if (isMine(rows[n]) && i.cids.includes(rows[n].cid)) rows.splice(n, 1)
       break
     }
     case "text": case "thinking": {

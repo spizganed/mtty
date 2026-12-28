@@ -48,7 +48,8 @@ type planPolls struct {
 	fileMu   sync.Mutex // over each change of limits.json
 	mu       sync.Mutex
 	accounts map[string]*planState
-	due      time.Time // the next reset of the rows that the Usage page got; zero: none
+	others   map[string]Msg // the last row of an agent that nobody polls: Codex, Antigravity
+	due      time.Time      // the next reset of the rows that the Usage page got; zero: none
 	retries  int
 }
 
@@ -199,17 +200,21 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 	done := make(chan struct{})
 	s.busy = done
 	h.spawn("plan limits", func() {
-		status, data := 0, Msg(nil)
+		status, data, news := 0, Msg(nil), false
 		defer func() { // also after a panic: the account must not wait for ever
 			now := time.Now()
 			if status == http.StatusOK && data != nil {
 				h.keepLimits(a.Harness, data, now.UnixMilli())
 			}
 			p.mu.Lock()
-			defer p.mu.Unlock()
+			news = data != nil && sigOf(data) != sigOf(s.data)
 			s.step(status, data, now)
 			s.busy = nil
 			close(done)
+			p.mu.Unlock()
+			if news {
+				h.tellAccounts()
+			}
 		}()
 		status, data = fetchPlanUsage(a.Dir)
 	})
@@ -309,10 +314,7 @@ func (h *Hub) tellReset(now time.Time) {
 	}
 	h.spawn("usage after a reset", func() {
 		h.refreshPlans(false)
-		m := Msg{"t": "usage-all", "list": h.usageRows()}
-		for _, c := range asked {
-			_ = c.SendJSON(m)
-		}
+		h.tellAccounts()
 	})
 }
 
@@ -345,6 +347,50 @@ func (h *Hub) refreshPlans(force bool) {
 			return
 		}
 	}
+}
+
+// withPlan puts the last poll into the usage of a chat, when it is newer than what the chat heard itself (at, ms): Claude Code
+// tells its limits only while it answers.
+func (h *Hub) withPlan(harness string, usage any, at int64) any {
+	u, ok := usage.(Msg)
+	if !ok {
+		return usage
+	}
+	h.plans.mu.Lock()
+	defer h.plans.mu.Unlock()
+	data := h.plans.others[harness]
+	if p := h.plans.accounts[harness]; p != nil {
+		if data = p.data; p.stale || p.at <= at {
+			return u
+		}
+	}
+	for _, k := range []string{"fiveHour", "sevenDay", "windows"} {
+		if v := data[k]; v != nil {
+			u[k] = v
+		}
+	}
+	return u
+}
+
+// tellAccounts sends the limits of all accounts to the links that asked for them once.
+func (h *Hub) tellAccounts() {
+	asked := h.clientList(func(c *Client) bool { return c.usageAll.Load() })
+	m := Msg{"t": "usage-all", "list": h.usageRows()}
+	for _, c := range asked {
+		_ = c.SendJSON(m)
+	}
+}
+
+// planAfterTurn reads the limits of an agent that tells them only elsewhere: Codex in its chat file, Antigravity by a command.
+func (h *Hub) planAfterTurn(harness string) {
+	switch harness {
+	case "antigravity":
+		h.apAgyUsage(false)
+	case "codex":
+	default:
+		return
+	}
+	h.tellAccounts()
 }
 
 // planRow puts the live limits of its account into a row of the Usage page. With no answer yet the kept ones stay.

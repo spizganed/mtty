@@ -18,12 +18,13 @@ type waitingCid struct {
 }
 
 // cidMatcher gives a user line of a transcript the id (`cid`) of the app message that made it: the app replaces the bubble by
-// the id, not by the words. The first line with the words takes it, and keeps it in each later read.
+// the id, not by the words. An agent can join messages that came close together into one line: the line then has all their ids (`cids`).
+// The first line with the words takes it, and keeps it in each later read.
 type cidMatcher struct {
 	mu      sync.Mutex
 	waiting map[string][]waitingCid // by session
 	order   [][2]string             // session and line, oldest first
-	lines   map[[2]string]string
+	lines   map[[2]string][]string
 }
 
 func cidWords(t string) string { return strings.ToLower(strings.Join(strings.Fields(t), " ")) }
@@ -35,7 +36,7 @@ func (c *cidMatcher) sent(session, cid, text string, at int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.waiting == nil {
-		c.waiting, c.lines = map[string][]waitingCid{}, map[[2]string]string{}
+		c.waiting, c.lines = map[string][]waitingCid{}, map[[2]string][]string{}
 	}
 	l := slices.DeleteFunc(c.waiting[session], func(w waitingCid) bool { return w.cid == cid })
 	l = append(l, waitingCid{cid, cidWords(text), at})
@@ -75,8 +76,8 @@ func (c *cidMatcher) mark(session string, items []Msg) {
 			continue
 		}
 		key := [2]string{session, jstr(it["id"])}
-		cid := c.lines[key]
-		if cid == "" {
+		cids := c.lines[key]
+		if cids == nil {
 			words, l := cidWords(jstr(it["text"])), c.waiting[session]
 			ts, dated := it["ts"].(int64)
 			i := slices.IndexFunc(l, func(w waitingCid) bool {
@@ -86,14 +87,22 @@ func (c *cidMatcher) mark(session string, items []Msg) {
 			if i < 0 {
 				continue
 			}
-			cid = l[i].cid
-			c.waiting[session] = slices.Delete(l, i, i+1)
-			c.lines[key] = cid
+			for i >= 0 {
+				cids, words = append(cids, l[i].cid), strings.TrimSpace(strings.TrimPrefix(words, l[i].words))
+				l = slices.Delete(l, i, i+1)
+				i = slices.IndexFunc(l, func(w waitingCid) bool {
+					return w.words != "" && (words == w.words || strings.HasPrefix(words, w.words+" "))
+				})
+			}
+			c.waiting[session], c.lines[key] = l, cids
 			if c.order = append(c.order, key); len(c.order) > cidsKept {
 				delete(c.lines, c.order[0])
 				c.order = c.order[1:]
 			}
 		}
-		it["cid"] = cid
+		it["cid"] = cids[0]
+		if len(cids) > 1 {
+			it["cids"] = cids
+		}
 	}
 }

@@ -788,6 +788,8 @@ func TestChatExtraHandlers(t *testing.T) {
 		same(t, ask, []any{codex["harness"], codex["fiveHour"], codex["sevenDay"], codex["windows"]}, []any{"codex",
 			map[string]any{"used_percentage": 12.5, "resets_at": float64(soon)}, nil, []any{map[string]any{"label": "30 days", "used_percentage": 0.0, "resets_at": nil}}})
 	}
+	same(t, "a Codex chat shows them too", h.withPlan("codex", Msg{"fiveHour": nil}, 0).(Msg)["fiveHour"] != nil, true)
+	same(t, "an agent with no limits", h.withPlan("pi", Msg{"fiveHour": nil}, 0).(Msg)["fiveHour"], nil)
 	size := l.ask(Msg{"t": "chat-size", "harness": "codex", "id": id}, "chat-size")
 	same(t, "chat size", []any{size["tokens"], size["exact"], size["window"]}, []any{90.0, true, 1000.0})
 }

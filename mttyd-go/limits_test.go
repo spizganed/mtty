@@ -436,6 +436,15 @@ func TestUserLineTakesItsCid(t *testing.T) {
 		}
 		same(t, "cids", got, []any{nil, "c1", "c2", "c4", nil})
 	}
+	// Two messages sent close together become one line of the transcript.
+	c.sent("s", "c5", "before 4.0", now.UnixMilli())
+	c.sent("s", "c6", "and https", now.UnixMilli())
+	c.sent("s", "c7", "later", now.UnixMilli())
+	joined := []Msg{{"kind": "user", "id": "u5", "text": "before 4.0\nand https", "ts": now.UnixMilli()}}
+	for range 2 {
+		c.mark("s", joined)
+		same(t, "a joined line", []any{joined[0]["cid"], joined[0]["cids"], len(c.waiting["s"])}, []any{"c5", []string{"c5", "c6"}, 1})
+	}
 	c.forget("s")
 	same(t, "a closed chat leaves nothing", []int{len(c.order), len(c.lines), len(c.waiting["s"])}, []int{0, 0, 0})
 }

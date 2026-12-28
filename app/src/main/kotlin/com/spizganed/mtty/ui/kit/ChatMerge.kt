@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import org.json.JSONArray
+import com.spizganed.mtty.daemon.SETTLED
 import org.json.JSONObject
 
 /**
@@ -17,7 +18,8 @@ import org.json.JSONObject
  * sets them.
  */
 internal sealed interface ChatEntry {
-    data class User(val item: ChatItem.User, val cid: String?) : ChatEntry
+    /** [cids]: the messages that the agent joined into this one line. */
+    data class User(val item: ChatItem.User, val cid: String?, val cids: List<String> = emptyList()) : ChatEntry
     data class Text(val id: String, val text: String, val ts: Long?, val pics: Map<String, String> = emptyMap()) : ChatEntry
     data class Think(val item: ChatItem.Thinking) : ChatEntry
     data class Notice(val item: ChatItem.Notice) : ChatEntry
@@ -35,7 +37,7 @@ private fun JSONObject.ts() = optLong("ts").takeIf { it > 0 }
 
 /** Decodes one item. Null for a kind this app does not know. A missing field throws, as the merge did before. */
 internal fun chatEntry(o: JSONObject): ChatEntry? = when (o.getString("kind")) {
-    "user" -> helperNote(o.getString("id"), o.getString("text"), o.ts())?.let { ChatEntry.Notice(it) } ?: ChatEntry.User(ChatItem.User(o.getString("id"), withoutVoiceNote(o.getString("text")), o.ts()), o.text("cid"))
+    "user" -> helperNote(o.getString("id"), o.getString("text"), o.ts())?.let { ChatEntry.Notice(it) } ?: ChatEntry.User(ChatItem.User(o.getString("id"), withoutVoiceNote(o.getString("text")), o.ts()), o.text("cid"), o.optJSONArray("cids")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
     "text" -> ChatEntry.Text(o.getString("id"), o.getString("text"), o.ts(), o.optJSONObject("pics")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty())
     "thinking" -> ChatEntry.Think(ChatItem.Thinking(o.getString("id"), o.getString("text"), o.ts()))
     "notice" -> ChatEntry.Notice(ChatItem.Notice(
@@ -109,7 +111,10 @@ internal class ChatMerger(
 
     fun merge(e: ChatEntry, reset: Boolean = false) {
         when (e) {
-            is ChatEntry.User -> user(e.item, e.cid, reset)
+            is ChatEntry.User -> {
+                user(e.item, e.cid, reset)
+                if (e.cids.size > 1) for (i in list.indices.reversed()) list[i].let { if (it is ChatItem.User && it.id != e.item.id && (isPending(it) || isSettled(it)) && it.cid in e.cids) removeAt(i) }
+            }
             is ChatEntry.Text -> text(e.id, e.text, e.ts, e.pics)
             is ChatEntry.Think -> think(e.item)
             // Claude Code writes the end of a task twice (in its queue and as a message): one line is enough.
@@ -133,6 +138,34 @@ internal class ChatMerger(
         }
     }
 
+    /**
+     * No turn runs. A bubble that the agent got before its last reply, and that has no line in the chat, goes to its place in time: at
+     * the end it would hang under each new reply. Its line can still come: it takes the place ([user]).
+     */
+    fun settle() {
+        while (true) {
+            val i = pendingBubbles().firstOrNull { at ->
+                val b = list[at] as ChatItem.User
+                b.send == Send.Sent && queuedOf(b) == null && b.ts != null && list.any { it is ChatItem.Reply && (it.ts ?: 0) > b.ts }
+            } ?: return
+            val b = list[i] as ChatItem.User
+            removeAt(i)
+            add(list.indexOfFirst { !isPending(it) && (time(it) ?: 0) > b.ts!! }, b.copy(id = SETTLED + b.id.removePrefix(PENDING)))
+        }
+    }
+
+    private fun time(x: ChatItem): Long? = when (x) {
+        is ChatItem.User -> x.ts
+        is ChatItem.Reply -> x.ts
+        is ChatItem.Tool -> x.ts
+        is ChatItem.Thinking -> x.ts
+        is ChatItem.Image -> x.ts
+        is ChatItem.Notice -> x.ts
+        else -> null
+    }
+
+    private fun isSettled(x: ChatItem) = x is ChatItem.User && x.id.startsWith(SETTLED)
+
     private fun user(user: ChatItem.User, cid: String?, reset: Boolean) {
         // A prompt that a Stop gave back to the chat box is not a bubble when its late transcript line comes.
         val back = takenBack
@@ -144,7 +177,8 @@ internal class ChatMerger(
         // queue. A failed bubble stays: the agent did not get it. A queued bubble stays too: the queue shows it again, and
         // the line that took its key made a second row with that key (a crash of the list).
         // mttyd names the cid of the message that made the line: that bubble, and no guess. An older mttyd names none.
-        val sent = if (same >= 0) null else pendingBubbles().let { pending ->
+        val settled = if (same >= 0) null else list.indexOfFirst { isSettled(it) && (it as ChatItem.User).let { b -> if (cid != null) b.cid == cid else words(b.text) == words(user.text) } }.takeIf { it >= 0 }
+        val sent = if (same >= 0) null else settled ?: pendingBubbles().let { pending ->
             if (cid != null) pending.firstOrNull { (list[it] as ChatItem.User).cid == cid }
             else pending.firstOrNull { words((list[it] as ChatItem.User).text) == words(user.text) }
                 ?: if (reset) null else pending.firstOrNull { queuedOf(list[it]) == null }

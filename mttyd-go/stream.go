@@ -680,7 +680,7 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	s := &ps.stream
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, w := s.usage(), s.working(time.Now(), retries)
+	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(time.Now(), retries)
 	out := []streamMsg{
 		{"usage", sigOf(u), Msg{"t": "usage", "session": ps.name, "usage": u}},
 		{"working", sigOf(w), Msg{"t": "working", "session": ps.name, "working": w}},
@@ -761,6 +761,7 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	if limits != nil && h.isClaude(ps.window) {
 		h.spawn("plan limits", func() { h.keepLimits(ps.window, limits, limitsAt) })
 	}
+	h.spawn("plan limits", func() { h.planAfterTurn(ps.window) })
 	h.BroadcastSessions() // the limit and its wait changed
 	if goesOn {
 		return
@@ -811,7 +812,7 @@ func (h *Hub) usageOf(session string) any {
 	}
 	ps.stream.mu.Lock()
 	defer ps.stream.mu.Unlock()
-	return ps.stream.usage()
+	return h.withPlan(ps.window, ps.stream.usage(), ps.stream.limitsAt)
 }
 
 // runningDelegates counts the helpers of a session that still work.

@@ -402,6 +402,9 @@ data class Queued(val id: String, val text: String, val cid: String? = null, val
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
+
+/** A bubble that the agent got and did not write into its chat ([com.spizganed.mtty.ui.kit.ChatMerger.settle]). */
+internal const val SETTLED = "settled-"
 /** The id prefix of a bubble that shows a queued message of another window (no bubble of this app has its cid). */
 internal const val QUEUED = "${PENDING}q-"
 
@@ -1243,8 +1246,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid"), o.text("failed"), o.optJSONArray("files")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty()) } }
                 showQueued()
             }
-            "working" -> working.value = m.optJSONObject("working")?.let { s ->
-                Working(s.text("detail"))
+            "working" -> {
+                working.value = m.optJSONObject("working")?.let { s -> Working(s.text("detail")) }
+                if (working.value == null && chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) }) applyChat(emptyList(), false, null)
             }
             "usage" -> usage.value = withModelName(m.optJSONObject("usage")?.let { u ->
                 Usage(
@@ -1335,13 +1339,15 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 it.marksSubagents = marksSubagents
             }
         } else {
-            val start = if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
+            val start = if (reset) chat.value.filterIsInstance<ChatItem.User>().filter { it.id.startsWith(PENDING) || it.id.startsWith(SETTLED) }
+                .map { if (it.id.startsWith(SETTLED)) it.copy(id = PENDING + it.id.removePrefix(SETTLED)) else it } else chat.value
             merger(start).also {
                 activeMerger = it
                 activeMergerSession = w
             }
         }
         for (e in list) merge.merge(e, reset = reset)
+        if (working.value == null) merge.settle()
         takenBackText = merge.takenBack
         val items = merge.items
         if (BuildConfig.DEBUG && list.size > 20) android.util.Log.d("Perf", "chat merge: ${list.size} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")

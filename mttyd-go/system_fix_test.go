@@ -194,6 +194,12 @@ func TestSystemPlanLimits(t *testing.T) {
 	b, _ := json.Marshal(row["windows"])
 	same(t, "row", []any{row["stale"], string(b)}, []any{false, `[{"label":"Sonnet (7 days)","resets_at":null,"used_percentage":12},{"label":"Fable (7 days)","resets_at":null,"used_percentage":10}]`})
 
+	seen := func(at int64) Msg {
+		return h.withPlan("claude", Msg{"fiveHour": nil, "sevenDay": "own"}, at).(Msg)
+	}
+	same(t, "a chat gets the newer poll", []any{seen(1)["fiveHour"] != nil, seen(1)["sevenDay"]}, []any{true, "own"})
+	same(t, "a chat that heard more keeps its own", seen(time.Now().Add(time.Hour).UnixMilli())["fiveHour"], nil)
+
 	old := time.Now().Add(-time.Hour).Truncate(time.Second)
 	_ = os.Chtimes(file, old, old)
 	h.askPlans(false)

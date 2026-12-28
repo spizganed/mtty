@@ -37,6 +37,7 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- Two messages sent close together left the second one hanging under the chat. The usage in an open chat or bubble stays up to date, also between replies.
 - Subagents that still work were missing for a while when you opened a long chat.
 - The output files of chats grew without end. They shrink after each turn, and go when a chat closes.
 - Antigravity and other agents showed Sign In although you were signed in. A network error no longer counts as signed out.

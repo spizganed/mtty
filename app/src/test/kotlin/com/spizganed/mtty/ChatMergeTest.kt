@@ -50,6 +50,26 @@ class ChatMergeTest {
         assertEquals("${PENDING}c1", m.items[3].key)
     }
 
+    @Test fun aLineOfTwoMessagesTakesBothBubbles() {
+        val line = user("u1", "a\nb", "c1").put("cids", org.json.JSONArray(listOf("c1", "c2")))
+        for (reset in listOf(false, true)) {
+            val m = ChatMerger(listOf(pending("c1", "a"), pending("c2", "b"), pending("c3", "c"))).all(line, reset = reset)
+            assertEquals(listOf("u1", "${PENDING}c3"), m.items.map { it.id })
+        }
+    }
+
+    @Test fun aBubbleWithNoLineSettles() {
+        val m = ChatMerger(listOf(ChatItem.Reply("r0", "old", 1), pending("c1", "a").copy(ts = 5), pending("c2", "b").copy(ts = 20)))
+        m.settle()
+        assertEquals(listOf("r0", "${PENDING}c1", "${PENDING}c2"), m.items.map { it.id }) // no reply after them
+        m.all(text("r1", "new").put("ts", 10))
+        m.settle()
+        assertEquals(listOf("r0", "settled-c1", "r1", "${PENDING}c2"), m.items.map { it.id })
+        m.all(user("u1", "a", "c1")) // its line comes late
+        assertEquals(listOf("r0", "u1", "r1", "${PENDING}c2"), m.items.map { it.id })
+        assertEquals("${PENDING}c1", m.items[1].key)
+    }
+
     @Test fun aResetDoesNotGuessABubble() {
         val m = ChatMerger(listOf(pending("q1", "usage update"))).all(user("u1", "older"), tool("t1"), user("u2", "go"), reset = true)
         assertEquals(listOf("u1", "t1", "u2", "${PENDING}q1"), m.items.map { it.id })

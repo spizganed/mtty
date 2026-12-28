@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -1720,6 +1721,14 @@ func (h *Hub) usageRows() []Msg {
 		}
 	}
 
+	h.plans.mu.Lock()
+	h.plans.others = map[string]Msg{}
+	for _, row := range list {
+		if row["agent"] != "claude" {
+			h.plans.others[row.Str("harness")] = maps.Clone(row)
+		}
+	}
+	h.plans.mu.Unlock()
 	h.noteReset(list, time.Now())
 	return list
 }
