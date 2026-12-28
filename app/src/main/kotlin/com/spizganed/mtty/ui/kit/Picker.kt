@@ -297,7 +297,7 @@ internal fun FolderList(
     val pickedProject = projects.firstOrNull { pr -> !other && (pr.path == picked || pr.repos.any { it.path == picked }) }
     val shortList = !all.value && projects.size > FOLDERS_SHORT + 1
     val listed = if (shortList) (projects.take(FOLDERS_SHORT) + listOfNotNull(pickedProject)).distinct() else projects
-    UiGroup(header = "Folder", footer = footer) {
+    UiGroup(footer = footer) {
         listed.forEach { pr ->
             row {
                 val repo = pr.repos.firstOrNull { !other && it.path == picked }

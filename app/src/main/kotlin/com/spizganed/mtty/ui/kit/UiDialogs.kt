@@ -467,7 +467,7 @@ internal fun UiModels(
     LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.xs).verticalScroll(rememberScrollState())) {
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[if (window.startsWith("claude_")) "claude" else window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)

@@ -233,18 +233,6 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
     UsageFrame(
         sheet, "Usage",
         onBack = onClose,
-        actions = {
-            UiIconButton(
-                if (editing) Icons.Rounded.Check else UiIcons.Pen,
-                if (editing) "Done" else "Customize",
-                { editing = !editing },
-                tint = if (editing || !sheet) null else p.secondary,
-                prominent = editing,
-                iconSize = if (sheet) UiTokens.compactMark else UiTokens.barIcon,
-            )
-        },
-        // The big ring leaves the corner free; a list needs the room.
-        over = !editing && !asBars,
     ) {
         if (bars.none { it.key != "memory" }) UiNote("This agent reports no limits.")
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -340,6 +328,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                 USAGE_PARTS.forEach { (key, label) -> row { UiToggleRow(label, checked = key !in hidden) { UsageLook.toggle(context, key) } } }
             }
             UiGroup { row { UiToggleRow("Number in the usage button", checked = showPct) { UsageClockPct.save(context, it) } } }
+            UiButton("Done", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), prominent = true) { editing = false }
             return@UsageFrame
         }
         // The usage of every account, with no chat (UsageAllPage).
@@ -348,6 +337,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
         UiGroup {
             row { UiRow("Usage Stats", icon = Icons.Rounded.BarChart, chevron = true) { stats = true } }
             row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } }
+            row { UiRow("Customize", icon = UiIcons.Pen) { editing = true } }
         }
         if (stats) UsageStatsPage((context.applicationContext as App).mttyd) { stats = false }
         if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
@@ -422,16 +412,11 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
     Spacer(Modifier.height(UiTokens.gap))
 }
 
-/** Over a chat the usage is a [sheet] with no title: the chat stays under it, and the [actions] stand in the corner, [over] the content when it leaves room. Over the terminal it is a page of its own window. */
+/** Over a chat the usage is a dialog with no title ([sheet]): the chat stays under it. Over the terminal it is a page of its own. */
 @Composable
-private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, over: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    if (!sheet) { UiPage(title, onBack = onBack, actions = actions, content = content); return }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.margin)) {
-        Box(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(top = if (over) 0.dp else UiTokens.hit - Space.md), content = content)
-            Row(Modifier.align(Alignment.TopEnd).offset(y = -Space.sm)) { actions() }
-        }
-    }
+private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!sheet) { UiPage(title, onBack = onBack, content = content); return }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = Space.xs), content = content)
 }
 
 /** One Usage row body: the clock ticks here, so only the countdown, the pace and the bar recompose each second. */
