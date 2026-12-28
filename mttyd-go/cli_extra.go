@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -1508,7 +1509,7 @@ func startDelegate(o dlgOpts) (*dlgRun, error) {
 			"head": dlgHead(o.prompt), "promptHash": dlgHash(o.prompt),
 			"model": orNil(model), "effort": orNil(effort), "cwd": o.cwd,
 			"done": false, "stopped": false, "waiting": nil, "error": nil, "startedAt": nowMs(), "endedAt": nil,
-			"pid": self, "runner": self, "runnerStart": selfStart, "result": "", "resultFile": nil}}
+			"chat": nil, "pid": self, "runner": self, "runnerStart": selfStart, "result": "", "resultFile": nil}}
 	dlgSave(o.root, o.session, r.meta)
 	// The first bubble of the subagent screen is the task.
 	r.append(dlgLine(o.cwd, "user", Msg{"role": "user", "content": o.prompt}, ""))
@@ -1671,6 +1672,15 @@ func (r *dlgRun) setModel(model, effort string) {
 	}
 }
 
+// setChat keeps the chat id of the agent's own store as soon as it names it. It needs mu.
+func (r *dlgRun) setChat(id string) {
+	if id = strings.TrimSpace(id); id == "" || r.meta.Str("chat") == id {
+		return
+	}
+	r.meta["chat"] = id
+	dlgSaveRun(r.o.root, r.o.session, r.meta)
+}
+
 func (r *dlgRun) setWaiting(label string) {
 	r.mu.Lock()
 	same := r.meta.Str("waiting") == label
@@ -1701,6 +1711,9 @@ func (r *dlgRun) tail() []string {
 	}
 	if file != r.tailFile {
 		r.tailFile, r.tailOff, r.tailRest = file, 0, nil
+		if r.kind == "pi" {
+			r.setChat(filepath.Base(file))
+		}
 	}
 	f, err := os.Open(file)
 	if err != nil {
@@ -1832,6 +1845,7 @@ func (r *dlgRun) onLine(line string) {
 	switch typ {
 	case "system":
 		r.setModel(o.Str("model"), o.Str("effort"))
+		r.setChat(o.Str("session_id"))
 	case "stream_event":
 		// The live text: the reply when the transcript has none (pi writes its session file on its own schedule).
 		e, _ := o["event"].(map[string]any)
@@ -1869,9 +1883,17 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 		if o.Str("subtype") == "init" {
 			r.mu.Lock()
 			r.setModel(o.Str("model"), "")
+			r.setChat(o.Str("session_id"))
 			r.mu.Unlock()
 		}
 	case "result":
+		if sid := o.Str("session_id"); sid != "" {
+			r.mu.Lock()
+			if r.meta.Str("chat") == "" {
+				r.setChat(sid)
+			}
+			r.mu.Unlock()
+		}
 		if t := strings.TrimSpace(o.Str("result")); t != "" {
 			r.clearWaiting()
 			r.mu.Lock()
@@ -1887,6 +1909,9 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 func (r *dlgRun) turnEnded(err string) {
 	r.pull()
 	r.mu.Lock()
+	if last := strings.TrimSpace(cmp.Or(r.reply, r.live)); err == "" && limitReply(last, time.Now()) {
+		err = last
+	}
 	said, seq := r.said, r.seq
 	if r.said = false; said {
 		answer := r.reply

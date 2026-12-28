@@ -90,6 +90,13 @@ func limitInfo(text string, now time.Time) (reset int64, ok bool) {
 	return 0, true
 }
 
+// limitReply is true for a limit that the agent said as its reply, in a turn that it calls good (Antigravity). A normal
+// answer about limits is not one: it has no warning sign at its start, or it is long.
+func limitReply(reply string, now time.Time) bool {
+	_, limit := limitInfo(reply, now)
+	return limit && strings.HasPrefix(reply, "⚠") && len(reply) < 300
+}
+
 // limitView is what the stream says of a limit at one moment.
 type limitView struct {
 	busy     bool

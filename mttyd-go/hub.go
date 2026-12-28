@@ -401,8 +401,9 @@ type Hub struct {
 	missed    missedAlerts
 	screens   screenViews
 	open      openState
-	dlgRows   sync.Map   // session -> dlgSeen
-	dlgScans  sync.Map   // session -> *delegateScan
+	dlgRows   sync.Map // session -> dlgSeen
+	dlgScans  sync.Map // session -> *delegateScan
+	dlgHist   dlgHistoryCache
 	notesMu   sync.Mutex // one writer of the agent notes
 	rewoundMu sync.Mutex
 	rewound   map[string]string // session -> the checkpoint of the files that its agent knows (noteRewind)

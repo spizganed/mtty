@@ -8,6 +8,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## 4.0.0
 
+I am really proud of this whole project. It is amazing to me what it has become, and I have learned so much while making it. Thank you to everyone who tried mtty and found it useful!
+
 New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
@@ -26,6 +28,7 @@ New
 - Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
 
 Changed
+- The side menu is one flat list with no boxes: only a chat that needs you has a color behind it. Terminals are small pills, and Search and New Chat are at the bottom, near your thumb. Hold a chat to close it.
 - Settings is one list with a page for each thing, and far less text. Updates has its own page, and Donate is at the top.
 - Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A running step has an hourglass that turns over.
 - Buttons are flat and solid, each with a colour for what it does. The thinking wave is new.
@@ -39,6 +42,8 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- Runs of other agents that an agent started no longer fill the list of chats.
+- A run that hits its agent's usage limit shows as failed, not as done.
 - Two messages sent close together left the second one hanging under the chat. The usage in an open chat or bubble stays up to date, also between replies.
 - Commands that agents ran with a time limit could hang for ever: Ubuntu 26.04 has a bug in its new "timeout". mtty uses the older one.
 - Another app on the phone could catch the token of the agents. It now opens only their tools.

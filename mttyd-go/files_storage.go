@@ -830,6 +830,9 @@ func (h *Hub) openChatIDs() map[string]bool {
 		if id, _ := chatIDOf(s.JSONLFile).(string); id != "" {
 			out[id] = true
 		}
+		if s.Resume != "" {
+			out[s.Resume] = true
+		}
 	}
 	return out
 }

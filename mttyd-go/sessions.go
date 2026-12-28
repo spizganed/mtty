@@ -642,6 +642,9 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	}
 	old := h.sessionByName(replaces)
 	info, open := h.reserveChat(want, o.resume, replaces)
+	if o.resume != "" {
+		h.noteResumedChat(o.resume)
+	}
 	if open {
 		if strings.TrimSpace(text) != "" || len(files) > 0 {
 			if _, why := h.userMessage(info.Name, m); why != "" {

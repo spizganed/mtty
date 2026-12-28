@@ -195,6 +195,8 @@ type historyEntry struct {
 	harness  string
 	cwd      string
 	title    string
+	firstMsg string  // first user message, before any AI title override (not sent)
+	started  float64 // epoch ms when the chat began, when known (not sent)
 	modified float64
 	file     string // empty for sqlite-only entries
 	failed   string // the error of a run that never had a turn
@@ -380,6 +382,13 @@ func readChatHead(f chatFile) (historyEntry, bool) {
 			return true
 		}
 		payload, _ := v["payload"].(map[string]any)
+		if e.started == 0 {
+			if ts, ok := parseISOMs(jstr(v["timestamp"])); ok {
+				e.started = float64(ts)
+			} else if ts, ok := parseISOMs(jstr(payload["timestamp"])); ok {
+				e.started = float64(ts)
+			}
+		}
 		if e.cwd == "" {
 			if e.cwd, _ = v["cwd"].(string); e.cwd == "" {
 				e.cwd, _ = payload["cwd"].(string)
@@ -390,13 +399,19 @@ func readChatHead(f chatFile) (historyEntry, bool) {
 			script = true
 			return false
 		}
-		if e.title == "" {
-			e.title = oneLine(firstUserText(f.kind, v, payload), 120)
+		if e.firstMsg == "" {
+			if text := firstUserText(f.kind, v, payload); text != "" {
+				e.firstMsg = oneLine(text, 250)
+				e.title = oneLine(text, 120)
+			}
 		}
-		return e.cwd == "" || e.title == ""
+		return e.cwd == "" || e.firstMsg == ""
 	})
 	if script || e.cwd == "" || e.title == "" {
 		return e, false
+	}
+	if e.started == 0 {
+		e.started = f.modMs
 	}
 	if f.kind == kindClaude {
 		if t := claudeTitle(f.path); t != "" {
@@ -511,7 +526,7 @@ func (h *Hub) hermesChats() []historyEntry {
 	if err != nil {
 		return nil
 	}
-	rows, err := db.Query(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at),
+	rows, err := db.Query(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at), s.started_at,
 		(SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' AND m.content <> '' ORDER BY m.id LIMIT 1)
 		FROM sessions s WHERE s.created_source IN ('cli', 'acp') AND s.cwd IS NOT NULL AND s.message_count > 0
 		ORDER BY 4 DESC LIMIT ?`, historyMax)
@@ -523,12 +538,20 @@ func (h *Hub) hermesChats() []historyEntry {
 	for rows.Next() {
 		var id, cwd string
 		var title, first sql.NullString
-		var at sql.NullFloat64
-		if rows.Scan(&id, &cwd, &title, &at, &first) != nil {
+		var at, started sql.NullFloat64
+		if rows.Scan(&id, &cwd, &title, &at, &started, &first) != nil {
 			continue
 		}
 		if t := oneLine(hideVoice(cmp.Or(title.String, first.String)), 120); t != "" {
-			out = append(out, historyEntry{id: id, harness: "hermes", cwd: cwd, title: t, modified: at.Float64 * 1000})
+			out = append(out, historyEntry{
+				id:       id,
+				harness:  "hermes",
+				cwd:      cwd,
+				title:    t,
+				firstMsg: oneLine(hideVoice(first.String), 250),
+				started:  cmp.Or(started.Float64, at.Float64) * 1000,
+				modified: at.Float64 * 1000,
+			})
 		}
 	}
 	return out
@@ -557,23 +580,38 @@ func (h *Hub) scanOpenCodeHistory() []historyEntry {
 		if rows.Scan(&id, &dir, &title, &up, &cr) != nil || !reOCSessionID.MatchString(id) || dir.String == "" || title.String == "" {
 			continue
 		}
-		out = append(out, historyEntry{id: id, harness: "opencode", cwd: dir.String, title: oneLine(hideVoice(title.String), 120), modified: cmp.Or(up.Float64, cr.Float64)})
+		clean := hideVoice(title.String)
+		out = append(out, historyEntry{
+			id:       id,
+			harness:  "opencode",
+			cwd:      dir.String,
+			title:    oneLine(clean, 120),
+			firstMsg: oneLine(clean, 250),
+			started:  cmp.Or(cr.Float64, up.Float64),
+			modified: cmp.Or(up.Float64, cr.Float64),
+		})
 	}
 	return out
 }
 
 // buildHistory is the History list, newest first.
 func (h *Hub) buildHistory(limit int) []Msg {
+	idx := h.delegateHistoryIndex()
+	open := h.openChatIDs()
 	var entries []historyEntry
 	for _, f := range h.chatFiles() {
 		if len(entries) >= limit {
 			break
 		}
-		if e, ok := chatHead(f); ok {
+		if e, ok := chatHead(f); ok && !h.isDelegateHidden(idx, open, e) {
 			entries = append(entries, e)
 		}
 	}
-	entries = slices.Concat(entries, h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats())
+	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats()) {
+		if !h.isDelegateHidden(idx, open, e) {
+			entries = append(entries, e)
+		}
+	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].modified > entries[j].modified })
 	entries = entries[:min(len(entries), limit)]
 
@@ -645,8 +683,13 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 	if n := ceUTF16Len(q); n < 2 || n > 200 {
 		return hits, false
 	}
+	idx := h.delegateHistoryIndex()
+	open := h.openChatIDs()
 	titles := h.savedTitles()
 	add := func(e historyEntry, snip string, count int) {
+		if h.isDelegateHidden(idx, open, e) {
+			return
+		}
 		if t, _ := titles[e.id].(string); t != "" {
 			e.title = t
 		}
@@ -673,7 +716,7 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 			wg.Go(func() {
 				defer h.guard("search")
 				e, ok := chatHead(f)
-				if !ok {
+				if !ok || h.isDelegateHidden(idx, open, e) {
 					return
 				}
 				snip, count := searchJSONLFile(f, q, match)
@@ -704,7 +747,8 @@ func (h *Hub) searchHermes(q string, add func(historyEntry, string, int)) {
 	if err != nil {
 		return
 	}
-	rows, err := db.Query(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, m.content
+	rows, err := db.Query(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, s.started_at, m.content,
+		(SELECT content FROM messages m2 WHERE m2.session_id = s.id AND m2.role = 'user' AND m2.content <> '' ORDER BY m2.id LIMIT 1)
 		FROM messages m JOIN sessions s ON s.id = m.session_id
 		WHERE s.created_source IN ('cli', 'acp') AND m.role IN ('user', 'assistant') AND m.content LIKE ? ESCAPE '\'
 		GROUP BY s.id ORDER BY at DESC LIMIT 20`, likeText(q))
@@ -714,13 +758,21 @@ func (h *Hub) searchHermes(q string, add func(historyEntry, string, int)) {
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var cwd, title, content sql.NullString
-		var at sql.NullFloat64
-		if rows.Scan(&id, &cwd, &title, &at, &content) != nil {
+		var cwd, title, content, first sql.NullString
+		var at, started sql.NullFloat64
+		if rows.Scan(&id, &cwd, &title, &at, &started, &content, &first) != nil {
 			continue
 		}
 		if snip := makeSnippet(hideVoice(content.String), q, 90); snip != "" {
-			add(historyEntry{id: id, harness: "hermes", cwd: cwd.String, title: hideVoice(title.String), modified: at.Float64 * 1000}, snip, 1)
+			add(historyEntry{
+				id:       id,
+				harness:  "hermes",
+				cwd:      cwd.String,
+				title:    hideVoice(title.String),
+				firstMsg: oneLine(hideVoice(first.String), 250),
+				started:  cmp.Or(started.Float64, at.Float64) * 1000,
+				modified: at.Float64 * 1000,
+			}, snip, 1)
 		}
 	}
 }
@@ -735,9 +787,9 @@ func (h *Hub) searchOpenCode(q string, add func(historyEntry, string, int)) {
 	// The text rows first, then the titles. The LIKE can also hit a key or a tool call: the snippet decides.
 	inner := jsonInner(q)
 	queries := []struct{ sql, like string }{
-		{"SELECT s.id, s.directory, s.title, s.time_updated AS at, m.data FROM session_message m JOIN " + table + ` s ON s.id = m.session_id
+		{"SELECT s.id, s.directory, s.title, s.time_updated AS at, s.time_created, m.data FROM session_message m JOIN " + table + ` s ON s.id = m.session_id
 			WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND m.type IN ('user', 'assistant') AND m.data LIKE ? ESCAPE '\' ORDER BY at DESC, m.rowid DESC LIMIT 2000`, inner},
-		{"SELECT id, directory, title, time_updated AS at, NULL FROM " + table + ` WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ? ESCAPE '\' ORDER BY at DESC LIMIT 20`, q},
+		{"SELECT id, directory, title, time_updated AS at, time_created, NULL FROM " + table + ` WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ? ESCAPE '\' ORDER BY at DESC LIMIT 20`, q},
 	}
 	for _, query := range queries {
 		rows, err := db.Query(query.sql, likeText(query.like))
@@ -747,8 +799,8 @@ func (h *Hub) searchOpenCode(q string, add func(historyEntry, string, int)) {
 		for n := 0; n < 20 && rows.Next(); {
 			var id string
 			var dir, title, data sql.NullString
-			var at sql.NullFloat64
-			if rows.Scan(&id, &dir, &title, &at, &data) != nil || seen[id] {
+			var at, cr sql.NullFloat64
+			if rows.Scan(&id, &dir, &title, &at, &cr, &data) != nil || seen[id] {
 				continue
 			}
 			snip := ""
@@ -762,7 +814,16 @@ func (h *Hub) searchOpenCode(q string, add func(historyEntry, string, int)) {
 			}
 			seen[id] = true
 			n++
-			add(historyEntry{id: id, harness: "opencode", cwd: dir.String, title: hideVoice(title.String), modified: at.Float64}, snip, 1)
+			clean := hideVoice(title.String)
+			add(historyEntry{
+				id:       id,
+				harness:  "opencode",
+				cwd:      dir.String,
+				title:    clean,
+				firstMsg: oneLine(clean, 250),
+				started:  cmp.Or(cr.Float64, at.Float64),
+				modified: cmp.Or(at.Float64, cr.Float64),
+			}, snip, 1)
 		}
 		rows.Close()
 	}
@@ -1101,6 +1162,7 @@ func (h *Hub) agyChats() (out []historyEntry) {
 		}
 		ms, _ := parseISOMs(at.String)
 		e.modified = float64(ms)
+		e.started = e.modified
 		out = append(out, e)
 	}
 	return out
@@ -1414,4 +1476,323 @@ func (h *Hub) hermesUsage(since time.Time) usageDays {
 func jsonInt64(v any) int64 {
 	f, _ := v.(float64)
 	return int64(f)
+}
+
+// ---- hiding runs of mtty-delegate from History ----
+
+const (
+	dlgMatchWindowMs   = 2 * 60 * 1000
+	dlgContinueGraceMs = 60 * 1000
+)
+
+type dlgHistRun struct {
+	id        string
+	harness   string // harnessFamily
+	chat      string
+	cwd       string // filepath.Clean
+	head      string // oneLine(..., 200)
+	startedAt int64
+	endedAt   int64
+	done      bool
+	live      Msg   // the meta of a run with no end: its processes may be gone
+	wrote     int64 // when that meta was written
+}
+
+// over is when the run ended, or 0 while it works. A run that died with no end ended at its last write.
+func (r *dlgHistRun) over() int64 {
+	switch {
+	case r.done:
+		return r.endedAt
+	case dlgIsDead(r.live):
+		return r.wrote
+	}
+	return 0
+}
+
+type dlgDirCache struct {
+	stamp int64 // ModTime().UnixNano()
+	fresh bool  // written within 2s of scan; re-check next time
+	runs  []*dlgHistRun
+}
+
+type dlgHistoryIndex struct {
+	byChat map[[2]string]*dlgHistRun
+	old    []*dlgHistRun
+	oldByH map[string]bool
+	found  sync.Map // {harness, chat id} -> *dlgHistRun of old, nil when none fits
+}
+
+type dlgHistoryCache struct {
+	mu        sync.Mutex
+	rootStamp int64
+	dirs      map[string]dlgDirCache
+	index     *dlgHistoryIndex
+	resumed   map[string]int64
+}
+
+func harnessFamily(harness string) string {
+	if isClaudeHarness(harness) {
+		return kindClaude
+	}
+	return harness
+}
+
+func cleanCwd(cwd string) string {
+	if cwd = strings.TrimSpace(cwd); cwd == "" {
+		return ""
+	}
+	return filepath.Clean(cwd)
+}
+
+func parseDelegateMetaFile(path string) *dlgHistRun {
+	m := dlgRead(path)
+	if m == nil {
+		return nil
+	}
+	h := strings.TrimSpace(m.Str("harness"))
+	if h == "" {
+		return nil
+	}
+	r := &dlgHistRun{
+		id:        m.Str("id"),
+		harness:   harnessFamily(h),
+		chat:      strings.TrimSpace(m.Str("chat")),
+		cwd:       cleanCwd(m.Str("cwd")),
+		head:      oneLine(m.Str("head"), 200),
+		startedAt: jsonInt64(m["startedAt"]),
+		endedAt:   jsonInt64(m["endedAt"]),
+		done:      truthyVal(m["done"]),
+	}
+	if !r.done {
+		if st, err := os.Stat(path); err == nil {
+			r.live, r.wrote = m, st.ModTime().UnixMilli()
+		}
+	}
+	// A run that has the key but no id never got a chat from its agent: it must not take one by its words.
+	if _, has := m["chat"]; has && r.chat == "" {
+		return nil
+	}
+	return r
+}
+
+func readDelegateDirRuns(dir string) []*dlgHistRun {
+	list, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []*dlgHistRun
+	for _, e := range list {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".meta.json") {
+			continue
+		}
+		if r := parseDelegateMetaFile(filepath.Join(dir, e.Name())); r != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (h *Hub) delegateHistoryIndex() *dlgHistoryIndex {
+	root := h.delegatesRoot()
+	st, err := os.Stat(root)
+	if err != nil {
+		return &dlgHistoryIndex{}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return &dlgHistoryIndex{}
+	}
+	rootStamp := st.ModTime().UnixNano()
+
+	h.dlgHist.mu.Lock()
+	defer h.dlgHist.mu.Unlock()
+	if h.dlgHist.dirs == nil {
+		h.dlgHist.dirs = map[string]dlgDirCache{}
+	}
+	changed := h.dlgHist.index == nil || h.dlgHist.rootStamp != rootStamp
+	present := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		present[name] = true
+		dirPath := filepath.Join(root, name)
+		fi, err := os.Stat(dirPath)
+		if err != nil {
+			continue
+		}
+		stamp := fi.ModTime().UnixNano()
+		prev, ok := h.dlgHist.dirs[name]
+		if !ok || prev.stamp != stamp || prev.fresh {
+			h.dlgHist.dirs[name] = dlgDirCache{
+				stamp: stamp,
+				fresh: time.Since(fi.ModTime()) < 2*time.Second,
+				runs:  readDelegateDirRuns(dirPath),
+			}
+			changed = true
+		}
+	}
+	for name := range h.dlgHist.dirs {
+		if !present[name] {
+			delete(h.dlgHist.dirs, name)
+			changed = true
+		}
+	}
+	if changed {
+		idx := &dlgHistoryIndex{
+			byChat: map[[2]string]*dlgHistRun{},
+			oldByH: map[string]bool{},
+		}
+		for _, dc := range h.dlgHist.dirs {
+			for _, r := range dc.runs {
+				if r.chat != "" {
+					k := [2]string{r.harness, r.chat}
+					if prev := idx.byChat[k]; prev == nil || !r.done || prev.done && r.endedAt > prev.endedAt {
+						idx.byChat[k] = r
+					}
+				} else if r.cwd != "" && r.startedAt > 0 && r.head != "" {
+					idx.old = append(idx.old, r)
+					idx.oldByH[r.harness] = true
+				}
+			}
+		}
+		h.dlgHist.rootStamp = rootStamp
+		h.dlgHist.index = idx
+	}
+	return h.dlgHist.index
+}
+
+func (h *Hub) noteResumedChat(id string) {
+	if id == "" {
+		return
+	}
+	h.dlgHist.mu.Lock()
+	if h.dlgHist.resumed == nil {
+		h.dlgHist.resumed = map[string]int64{}
+	}
+	h.dlgHist.resumed[id] = nowMs()
+	h.dlgHist.mu.Unlock()
+}
+
+func (h *Hub) resumedChatAt(id string) int64 {
+	h.dlgHist.mu.Lock()
+	at := h.dlgHist.resumed[id]
+	h.dlgHist.mu.Unlock()
+	return at
+}
+
+func headMatches(firstMsg, title, head string) bool {
+	if head == "" {
+		return false
+	}
+	if firstMsg != "" && strings.HasPrefix(firstMsg, head) {
+		return true
+	}
+	if title != "" && strings.HasPrefix(title, head) {
+		return true
+	}
+	return false
+}
+
+// agyStartAndFirst reads the first USER_INPUT step of an Antigravity transcript.
+// Only called when an old antigravity delegate run without `chat` matches the folder.
+func agyStartAndFirst(home, id string) (startMs int64, firstMsg string) {
+	f, err := os.Open(agyLog(home, id))
+	if err != nil {
+		return 0, ""
+	}
+	defer f.Close()
+	eachLine(io.LimitReader(f, 256*1024), func(line []byte) bool {
+		var v map[string]any
+		if json.Unmarshal(line, &v) != nil || v["type"] != "USER_INPUT" {
+			return true
+		}
+		if text := agyRequest(jstr(v["content"])); text != "" {
+			firstMsg = oneLine(text, 250)
+			if ts, ok := parseISOMs(jstr(v["created_at"])); ok {
+				startMs = ts
+			}
+			return false
+		}
+		return true
+	})
+	return startMs, firstMsg
+}
+
+func (x *dlgHistoryIndex) matchOld(home string, e historyEntry) *dlgHistRun {
+	fam := harnessFamily(e.harness)
+	cwd := cleanCwd(e.cwd)
+	if cwd == "" {
+		return nil
+	}
+	key := [2]string{fam, e.id}
+	if r, checked := x.found.Load(key); checked {
+		return r.(*dlgHistRun)
+	}
+
+	var cands []*dlgHistRun
+	for _, r := range x.old {
+		if r.harness == fam && r.cwd == cwd {
+			cands = append(cands, r)
+		}
+	}
+	if len(cands) == 0 {
+		return nil
+	}
+
+	startMs := int64(e.started)
+	firstMsg := e.firstMsg
+	title := oneLine(e.title, 250)
+	if fam == "antigravity" && firstMsg == "" {
+		if ts, msg := agyStartAndFirst(home, e.id); msg != "" {
+			firstMsg = msg
+			if ts > 0 {
+				startMs = ts
+			}
+		}
+	}
+
+	var matched *dlgHistRun
+	if startMs > 0 {
+		for _, r := range cands {
+			diff := startMs - r.startedAt
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > dlgMatchWindowMs {
+				continue
+			}
+			if headMatches(firstMsg, title, r.head) {
+				matched = r
+				break
+			}
+		}
+	}
+
+	x.found.Store(key, matched)
+	return matched
+}
+
+func (h *Hub) delegateContinued(run *dlgHistRun, chatID string, modMs int64) bool {
+	if at := h.resumedChatAt(chatID); at > 0 && at >= run.startedAt {
+		return true
+	}
+	end := run.over()
+	return end > 0 && modMs > end+dlgContinueGraceMs
+}
+
+func (h *Hub) isDelegateHidden(idx *dlgHistoryIndex, open map[string]bool, e historyEntry) bool {
+	if idx == nil || (len(idx.byChat) == 0 && len(idx.old) == 0) || open[e.id] {
+		return false
+	}
+	fam := harnessFamily(e.harness)
+	run := idx.byChat[[2]string{fam, e.id}]
+	if run == nil && idx.oldByH[fam] {
+		run = idx.matchOld(h.home, e)
+	}
+	if run == nil {
+		return false
+	}
+	return !h.delegateContinued(run, e.id, int64(e.modified))
 }

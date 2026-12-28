@@ -176,7 +176,7 @@ func (h *Hub) acpListedChats() (out []historyEntry) {
 			if title == "" {
 				title = "Chat from outside mtty"
 			}
-			out = append(out, historyEntry{id: id, harness: harness, cwd: jstr(s["cwd"]), title: title, modified: float64(at)})
+			out = append(out, historyEntry{id: id, harness: harness, cwd: jstr(s["cwd"]), title: title, started: float64(at), modified: float64(at)})
 		}
 	}
 	return out

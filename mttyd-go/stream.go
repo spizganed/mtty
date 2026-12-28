@@ -335,8 +335,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 			s.paused, s.pausing = s.pausing, 0
 		}
 		s.err, s.errShown = "", false
-		if _, limit := limitInfo(s.reply, at); !end.failed && limit && strings.HasPrefix(s.reply, "⚠") && len(s.reply) < 300 {
-			// Antigravity says a limit as its reply, and calls the turn good.
+		if !end.failed && limitReply(s.reply, at) {
 			s.err, s.errShown, s.errAt, end.failed = s.reply, true, at.UnixMilli(), true
 		} else if end.failed {
 			s.err = cmp.Or(jstr(e["result"]), "The turn failed")
