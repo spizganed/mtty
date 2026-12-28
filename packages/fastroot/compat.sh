@@ -935,6 +935,138 @@ check busybox-like - 'ls /usr/local/bin/headscale >/dev/null && headscale versio
 check syncthing syncthing 'syncthing --version' 'syncthing'
 check syncthing-gui syncthing 'syncthing --no-browser --home "$W/st" --gui-address 127.0.0.1:28998 >/dev/null 2>&1 & p=$!; for i in 1 2 3 4 5 6 7 8; do sleep 5; c=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:28998/); [ "$c" = 200 ] && break; done; echo "gui=$c"; kill $p' 'gui=200'
 
+# Regression checks for hop scanner, readlinkat bounds, fake_access fid race, and fchownat EBADF.
+check hop-no-bl gcc 'cat > hb.c <<EOF
+#include <stdio.h>
+#include "scan.h"
+int main(void) { printf("%d %d %d %d %d", fr_dead_after(0x14000001u), fr_dead_after(0xd61f0000u), fr_dead_after(0xd65f03c0u), fr_dead_after(0x94000001u), fr_dead_after(0xd63f0000u)); return 0; }
+EOF
+gcc -I'"$D"' -o hb hb.c && ./hb' '^1 1 1 0 0$'
+check readlink-edge gcc 'cat > rle.c <<EOF
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#define E(x) (errno = 0, (x), errno)
+int main(void) { char b[64]; printf("%d %d %d %d", E(syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", b, -1L)), E(syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", b, 0L)), E(syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", b, 0x80000000L)), E(syscall(SYS_readlinkat, AT_FDCWD, "/proc/999999999999999999/exe", b, 64L))); return 0; }
+EOF
+gcc -o rle rle.c && ./rle' '^22 22 22 2$'
+check access-fid-race gcc 'cat > afr.c <<EOF
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static volatile int stop, bad;
+static void *t(void *a) { while (!stop) syscall(SYS_faccessat, AT_FDCWD, "/etc/passwd", R_OK, 0); return a; }
+int main(void) { if (setreuid(1000, 0)) return 1; pthread_t p; pthread_create(&p, 0, t, 0); for (int i = 0; i < 100000; i++) if (geteuid() != 0) __atomic_fetch_add(&bad, 1, 0); stop = 1; pthread_join(p, 0); printf("%d", bad); return 0; }
+EOF
+gcc -O2 -pthread -o afr afr.c && ./afr' '^0$'
+check fchownat-ebadf gcc 'cat > fce.c <<EOF
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int main(void) { errno = 0; long r = syscall(SYS_fchownat, 9999, "", 0, 0, AT_EMPTY_PATH); printf("%ld %d", r, errno); return 0; }
+EOF
+gcc -o fce fce.c && ./fce' '^-1 9$'
+check unlinkat-l2s-dirfd python3 'python3 -c "import os
+os.makedirs(\"ul/sub\")
+for d, n in ((\"ul\", b\"1\"), (\"ul/sub\", b\"2\")):
+    open(d + \"/.l2s.f.0002\", \"w\").write(d)
+    os.setxattr(d + \"/.l2s.f.0002\", \"user.fr.nlink\", n)
+    os.symlink(\".l2s.f.0002\", d + \"/f\")
+os.chdir(\"ul\")
+def c(p):
+    try: return os.getxattr(p, \"user.fr.nlink\").decode()
+    except OSError as e: return \"E\" + str(e.errno)
+fd = os.open(\"sub\", os.O_RDONLY)
+os.unlink(\"f\", dir_fd=fd)
+os.close(fd)
+a, b = c(\"sub/.l2s.f.0002\"), c(\".l2s.f.0002\")
+os.unlink(\"f\")
+print(a, b, c(\".l2s.f.0002\"), c(\"sub/.l2s.f.0002\"))"' '^1 1 E2 1 $'
+check fake-lock-fork gcc 'cat > flf.c <<EOF
+#define _GNU_SOURCE
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static volatile int stop;
+static void *t(void *a) { while (!stop) { int f = socket(AF_NETLINK, SOCK_RAW, 0); if (f >= 0) close(f); } return a; }
+int main(void) {
+  pthread_t p; pthread_create(&p, 0, t, 0); int bad = 0, bad2 = 0;
+  for (int i = 0; i < 150; i++) {
+    usleep(300); pid_t c = fork();
+    if (!c) { int f = socket(AF_NETLINK, SOCK_RAW, 0), g = socket(AF_NETLINK, SOCK_RAW, 0); _exit((f < 0 ? 1 : 0) | (g < 0 ? 2 : 0)); }
+    int s = 0; waitpid(c, &s, 0); s = WEXITSTATUS(s); bad += s & 1; bad2 += !!(s & 2);
+  }
+  stop = 1; pthread_join(p, 0); printf("%d %d", bad, bad2); return 0;
+}
+EOF
+gcc -O2 -pthread -o flf flf.c && ./flf' '^0 0$'
+check fchownat-atfdcwd gcc 'cat > fca.c <<EOF
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int main(void) { mkdir("fcad", 0755); chdir("fcad"); long r = syscall(SYS_fchownat, AT_FDCWD, "", 12, 34, AT_EMPTY_PATH); struct stat s; stat(".", &s); printf("%ld %d %d", r, s.st_uid, s.st_gid); return 0; }
+EOF
+gcc -o fca fca.c && ./fca' '^0 12 34$'
+check fake-lock-sig gcc 'cat > fls.c <<EOF
+#include <errno.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+static sigjmp_buf j; static int mode; static volatile int hb;
+static void h(int s) { (void)s; if (mode == 2) { int f = socket(AF_NETLINK, SOCK_RAW, 0); if (f < 0) hb++; else close(f); return; } siglongjmp(j, 1); }
+static int run(int m) {
+  mode = m; hb = 0; struct sigaction s = {.sa_handler = h}; sigaction(SIGALRM, &s, 0);
+  time_t t0 = time(0);
+  for (volatile int i = 0; i < 400 && time(0) - t0 < 10; i++) {
+    if (!sigsetjmp(j, 1)) {
+      struct itimerval it = {{0, 0}, {0, 100 + i * 7}}; setitimer(ITIMER_REAL, &it, 0);
+      for (int k = 0; k < 50; k++) { int f = socket(AF_NETLINK, SOCK_RAW, 0); if (f >= 0) close(f); }
+    }
+  }
+  struct itimerval z = {0}; setitimer(ITIMER_REAL, &z, 0);
+  int f = socket(AF_NETLINK, SOCK_RAW, 0), e = f < 0 ? errno : 0; if (f >= 0) close(f);
+  int g = socket(AF_NETLINK, SOCK_RAW, 0), e2 = g < 0 ? errno : 0; if (g >= 0) close(g);
+  return hb + e + e2;
+}
+int main(void) { printf("%d %d", run(1), run(2)); return 0; }
+EOF
+gcc -O2 -o fls fls.c && ./fls' '^0 0$'
+check readlink-null gcc 'cat > rln.c <<EOF
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int main(void) {
+  symlink("target", "rln-link");
+  errno = 0; long r1 = syscall(SYS_readlinkat, AT_FDCWD, "rln-link", (char *)0, 64L); int e1 = errno;
+  errno = 0; long r2 = syscall(SYS_readlinkat, AT_FDCWD, "rln-link", (char *)0, 4096L); int e2 = errno;
+  printf("%ld %d %ld %d", r1, e1, r2, e2); return 0;
+}
+EOF
+gcc -o rln rln.c && ./rln' '^-1 14 -1 14$'
+
 # No program of this run stays behind.
 for e in /proc/[0-9]*/exe; do case $(readlink "$e" 2>/dev/null) in "$W"/*) p=${e#/proc/}; kill -9 "${p%/exe}" 2>/dev/null ;; esac; done
 cd / && rm -rf "$W"

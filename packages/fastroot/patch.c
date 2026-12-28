@@ -77,7 +77,7 @@ static uint8_t *alloc_gap(uintptr_t lo, uintptr_t hi, size_t len) {
   }
   munmap(b, cap);
   if (!best) return NULL;
-  void *p = mmap((void *)best, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+  void *p = mmap((void *)best, len, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
   if (p == (void *)best) return p;
   if (p != MAP_FAILED) munmap(p, len);
   return NULL;
@@ -86,7 +86,7 @@ static uint8_t *alloc_near(uintptr_t lo, uintptr_t hi, size_t len) {
   for (int k = 0; k < 90; k++) {
     uintptr_t c[2] = {((lo - len) & ~(fr_pg - 1)) - ((uintptr_t)k << 20), ((hi + fr_pg - 1) & ~(fr_pg - 1)) + ((uintptr_t)k << 20)};
     for (int s = 0; s < 2; s++) {
-      void *p = mmap((void *)c[s], len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+      void *p = mmap((void *)c[s], len, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
       if (p == (void *)c[s]) return p;
       if (p != MAP_FAILED) munmap(p, len);
     }
@@ -361,13 +361,13 @@ static void patch_obj_(struct dl_phdr_info *info) {
     int j = i + 1;
     while (j < n && ((uintptr_t)sites[j] & ~(fr_pg - 1)) <= e) { if (so[j]) e = ((uintptr_t)sites[j] & ~(fr_pg - 1)) + fr_pg; j++; }
     size_t tl = e - a;
-    long t = raw_sc(222, 0, tl, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    long t = raw_sc(222, 0, tl, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (t < 0 && t > -4096) { dbg("no memory for the text copy\n"); return; }
     memcpy((void *)t, (void *)a, tl);
     for (int k = i; k < j; k++) if (so[k] && (uintptr_t)sites[k] < e) { *(uint32_t *)(t + ((uintptr_t)sites[k] - a)) = br(0x14000000, sites[k], (void *)so[k]); done++; }
-    if (raw_mprotect((void *)t, tl, PROT_READ | PROT_EXEC)) { dbg("copy rx failed\n"); return; }
+    if (raw_mprotect((void *)t, tl, PROT_READ | PROT_EXEC)) { dbg("copy rx failed\n"); raw_sc(215, t, tl, 0, 0, 0, 0); return; }
     __builtin___clear_cache((char *)t, (char *)t + tl);
-    if (raw_sc(216, t, tl, tl, 3 /* MAYMOVE|FIXED */, a, 0) != (long)a) { dbg("mremap failed\n"); return; }
+    if (raw_sc(216, t, tl, tl, 3 /* MAYMOVE|FIXED */, a, 0) != (long)a) { dbg("mremap failed\n"); raw_sc(215, t, tl, 0, 0, 0, 0); return; }
     i = j;
   }
   patched += done;

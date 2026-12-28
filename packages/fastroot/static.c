@@ -249,7 +249,7 @@ static const u32 *next_hop(const u32 *c, const u32 *lo, const u32 *end) {
   for (; c < end; c++) {
     if (*c != NOP || c < lo + 2 || c[-1] != NOP) continue;
     const u32 *f = c - 1; while (f > lo && *f == NOP) f--;
-    if (fr_no_fall(*f)) return c;
+    if (fr_dead_after(*f)) return c;
   }
   return 0;
 }
@@ -553,9 +553,9 @@ static unsigned char hb[64 + 64 * 56];
 static struct { u64 lo, hi, base, dev, ino; } lastp; /* the last file mapping that map_patch patched; base = addr - off */
 static int map_sites(u64 addr, u64 len, long fd, u64 off);
 static int map_patch(u64 addr, u64 len, long fd, u64 off) {
-  lastp.hi = 0;
+  lastp.hi = 0; lastp.ino = 0;
   int n = map_sites(addr, len, fd, off);
-  if (n > 0) { lastp.lo = addr; lastp.hi = addr + len; lastp.base = addr - off; }
+  if (n >= 0 && lastp.ino) { lastp.lo = addr; lastp.hi = addr + len; lastp.base = addr - off; }
   return n;
 }
 static int map_sites(u64 addr, u64 len, long fd, u64 off) {
@@ -580,6 +580,12 @@ static int map_sites(u64 addr, u64 len, long fd, u64 off) {
   lastp.dev = st.dev; lastp.ino = st.ino;
   char path[400], ip[400]; int use = 0, n = -1;
   u64 tlo = rlo[0] & ~(fr_pg - 1), tlen = ((rhi[0] + fr_pg - 1) & ~(fr_pg - 1)) - tlo;
+  u64 zkey = 0;
+  if (!want_all && total < (128UL << 10)) {
+    u64 v[] = {CACHE_MAGIC, st.dev, st.ino, (u64)st.size, (u64)st.mt, (u64)st.mtn, off, len};
+    zkey = fnv(fnv_want, v, sizeof v);
+    if (z0_has(zkey)) return 0;
+  }
   ip[0] = 0; img_at = 0;
   if (nr == 1 && total >= (64UL << 10) && total <= IMG_MAX && !want_all && tlo > 2 * IMG_GAP && img_ok()) {
     u64 v[] = {CACHE_MAGIC, st.dev, st.ino, (u64)st.size, (u64)st.mt, (u64)st.mtn, (u64)st.ct, (u64)st.ctn, off, len, (u64)fr_common};
@@ -589,17 +595,11 @@ static int map_sites(u64 addr, u64 len, long fd, u64 off) {
       img_at = tlo - IMG_GAP; /* patch_sites puts the stubs where the image has them */
     }
   }
-  u64 zkey = 0;
-  if (!want_all) {
+  if (!want_all && total >= (128UL << 10)) {
     u64 v[] = {CACHE_MAGIC, st.dev, st.ino, (u64)st.size, (u64)st.mt, (u64)st.mtn, off, len};
     u64 key = fnv(fnv_want, v, sizeof v);
-    if (total >= (128UL << 10)) {
-      use = cache_name(path, 'm', key);
-      if (use) n = cache_load(path, addr, rlo, rhi, nr);
-    } else {
-      zkey = key;
-      if (z0_has(zkey)) return 0;
-    }
+    use = cache_name(path, 'm', key);
+    if (use) n = cache_load(path, addr, rlo, rhi, nr);
   }
   if (n < 0) {
     n = 0;

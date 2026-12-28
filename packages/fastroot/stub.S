@@ -9,7 +9,7 @@
 //
 // fr_common: x17 = the return address into the stub, the stub frame at [sp].
 //  - A syscall that takes no path runs at once, with no stack use (clone, rt_sigreturn and futex are such calls).
-//  - mmap and mprotect (fr_tab with FR_KEXEC) go to the hook only when they can make a text: PROT_EXEC, or an mmap of a file.
+//  - mmap and mprotect (fr_tab with FR_KEXEC) go to the hook only when they can make a text: an mmap of a file, or an mprotect with PROT_EXEC.
 //  - fcntl goes to the hook only for F_DUPFD and F_DUPFD_CLOEXEC (a new fd: translate.c fd_note_dup).
 //  - A path call (fr_tab[x8]) gets a frame of 288 bytes on the stack of the caller: the flags, x17, x0..x15 for the hook, and x0..x15
 //    as the program gave them (they come back after the call: a real svc changes only x0). The hook runs on a stack
@@ -90,8 +90,7 @@ fr_common:
 	b 8b
 13:	tbnz x2, #2, 11f            // 4: mprotect with PROT_EXEC goes to the hook
 	b 8b
-10:	tbnz x2, #2, 11f            // 3: mmap with PROT_EXEC
-	tbz x3, #5, 11f             // or no MAP_ANONYMOUS: a file
+10:	tbz x3, #5, 11f             // 3: mmap of a file (no MAP_ANONYMOUS)
 	b 8b
 11:	sub sp, sp, #288
 	mrs x16, nzcv               // the condition flags of the program (its x16 is in the stub frame): the hook changes them
@@ -99,11 +98,7 @@ fr_common:
 	stp x0, x1, [sp, #16]
 	stp x2, x3, [sp, #32]
 	stp x4, x5, [sp, #48]
-	stp x6, x7, [sp, #64]
-	stp x8, x9, [sp, #80]
-	stp x10, x11, [sp, #96]
-	stp x12, x13, [sp, #112]
-	stp x14, x15, [sp, #128]
+	str x8, [sp, #80]
 	str x29, [sp, #144]         // for gdb (gdb/fastroot-gdb.py): the hook can change x29 while it runs
 	stp x0, x1, [sp, #160]      // the registers as the program gave them: the hook rewrites the copy above (a path in its scratch)
 	stp x2, x3, [sp, #176]
@@ -134,11 +129,7 @@ fr_common:
 	ldp x0, x1, [x17, #16]
 	ldp x2, x3, [x17, #32]
 	ldp x4, x5, [x17, #48]
-	ldp x6, x7, [x17, #64]
-	ldp x8, x9, [x17, #80]
-	ldp x10, x11, [x17, #96]
-	ldp x12, x13, [x17, #112]
-	ldp x14, x15, [x17, #128]
+	ldr x8, [x17, #80]
 	.globl fr_svc_hooked
 	.hidden fr_svc_hooked
 fr_svc_hooked:                  // fr_sys_chain (translate.c): a SIGSYS here gets the arguments of the program back from the frame

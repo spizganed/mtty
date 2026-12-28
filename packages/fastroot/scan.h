@@ -24,6 +24,9 @@ static inline int fr_writes_x8(uint32_t w) {
 // The code after this word is not reached from it (b, br, ret), or x8 is lost (bl, blr).
 static inline int fr_no_fall(uint32_t w) { return (w & 0x7c000000) == 0x14000000 || (w & 0xff9ffc1f) == 0xd61f0000; }
 
+// Unconditional control transfer with no fall-through (b, br, ret only; excludes bl and blr).
+static inline int fr_dead_after(uint32_t w) { return (w & 0xfc000000) == 0x14000000 || (w & 0xffbffc1f) == 0xd61f0000; }
+
 // code[j] is a "svc #0": the number from the "mov x8, #nr" before it, or -1 when x8 comes from a register.
 static inline long fr_site_nr(const uint32_t *code, size_t j) {
   for (size_t k = 1; k <= FR_LOOKBACK && k <= j; k++) {
