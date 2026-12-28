@@ -167,7 +167,7 @@ var (
 		{"gradle-logs", "Gradle daemon logs", "Logs of Gradle daemons, older than 1 day."},
 		{"claude-versions", "Old Claude Code versions", "Installed versions of Claude Code, except the one the claude command runs."},
 		{"claude-cli-cache", "Claude Code cache", "The cache of the Claude Code CLI (~/.cache/claude-cli-nodejs). It fills again."},
-		{"npm", "npm cache", "Downloaded npm packages and logs (~/.npm). npm downloads them again when needed."},
+		{"npm", "npm cache", "Downloaded npm packages and logs (~/.npm/_cacache, ~/.npm/_logs). npm downloads them again when needed."},
 		{"gradle-caches", "Gradle caches", "Downloaded dependencies of Gradle (~/.gradle/caches). The next build downloads them again."},
 		{"status-streams", "Old session streams", "Chat stream files in ~/.cache/mtty/status that no file touched for 1 day."},
 		{"claude-tmp", "Old Claude Code temp folders", "Session folders in /tmp/claude-0 that no file touched for 1 day."},
@@ -1166,9 +1166,10 @@ func (h *Hub) ssStorageCaches(c *Client, live func() bool, fresh bool) {
 	}
 
 	var found []Msg
+	used := h.usedInHome()
 	for _, g := range ssGlobalCaches {
 		p := filepath.Join(h.home, g.Rel)
-		if ssFileExists(p) {
+		if ssFileExists(p) && !usedBy(p, used) {
 			found = append(found, Msg{"path": p, "label": g.Label})
 		}
 	}
@@ -1340,6 +1341,25 @@ func (h *Hub) ssOpenSessionNames() []string {
 	return out
 }
 
+// usedInHome gives the paths in the home folder that a program has open or works in, and the command lines of all programs:
+// uvx and pnpm dlx run a script from their cache with no file of it open.
+func (h *Hub) usedInHome() []string {
+	used := heldPaths(h.home)
+	for _, pid := range ssSafeList("/proc") {
+		if pid[0] >= '0' && pid[0] <= '9' {
+			if b, err := os.ReadFile("/proc/" + pid + "/cmdline"); err == nil {
+				used = append(used, string(b))
+			}
+		}
+	}
+	return used
+}
+
+// usedBy: one of used ([Hub.usedInHome]) is dir or in it.
+func usedBy(dir string, used []string) bool {
+	return slices.ContainsFunc(used, func(x string) bool { return x == dir || strings.Contains(x, dir+"/") })
+}
+
 func (h *Hub) ssSafePaths(id string, openSessions []string) []string {
 	nowF := float64(time.Now().UnixMilli())
 	one := func(p string) []string {
@@ -1354,9 +1374,15 @@ func (h *Hub) ssSafePaths(id string, openSessions []string) []string {
 	case "claude-cli-cache":
 		return one(filepath.Join(h.home, ".cache/claude-cli-nodejs"))
 	case "npm":
-		return one(filepath.Join(h.home, ".npm"))
+		// Not all of ~/.npm: npx runs programs from _npx.
+		return append(one(filepath.Join(h.home, ".npm/_cacache")), one(filepath.Join(h.home, ".npm/_logs"))...)
 	case "gradle-caches":
-		return one(filepath.Join(h.home, ".gradle/caches"))
+		// A Gradle or Kotlin daemon has jars of it open.
+		p := filepath.Join(h.home, ".gradle/caches")
+		if usedBy(p, h.usedInHome()) {
+			return nil
+		}
+		return one(p)
 	case "claude-versions":
 		base := filepath.Join(h.home, ".local/share/claude/versions")
 		cur, err := filepath.EvalSymlinks(filepath.Join(h.home, ".local/bin/claude"))
@@ -1609,6 +1635,11 @@ func (h *Hub) ssHandleStorageDelete(c *Client, m Msg) {
 		inside, err := ssParentInside(root, p)
 		if err != nil || !inside {
 			c.SendError("mtty does not delete " + p + ".")
+			return
+		}
+
+		if slices.ContainsFunc(ssGlobalCaches, func(g ssGlobalCache) bool { return p == filepath.Join(h.home, g.Rel) }) && usedBy(p, h.usedInHome()) {
+			c.SendError("A program uses " + p + " now.")
 			return
 		}
 

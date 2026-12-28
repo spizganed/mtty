@@ -164,6 +164,49 @@ func TestCleanupTemp(t *testing.T) {
 	same(t, "a temp folder in a project", h.tempPaths(later), []string(nil))
 }
 
+// The caches that programs run from stay: npx servers, and what a program has open.
+func TestCleanupKeepsCachesInUse(t *testing.T) {
+	h, _ := cleanHub(t)
+	home := h.home
+	putAt(t, home+"/.npm/_cacache/a", "12345")
+	putAt(t, home+"/.npm/_logs/b", "123")
+	server := putAt(t, home+"/.npm/_npx/x/node_modules/server/index.js", "x")
+	npm := h.ssSafePaths("npm", nil)
+	same(t, "npm", npm, []string{home + "/.npm/_cacache", home + "/.npm/_logs"})
+	l := chatDial(t, h)
+	l.send(Msg{"t": "storage-clean", "id": "npm"})
+	l.wait("cleaned", func(m Msg) bool { return m["t"] == "storage-cleaned" })
+	same(t, "npx stays", []bool{pathExists(server), pathExists(npm[0]), pathExists(npm[1])}, []bool{true, false, false})
+
+	gradle := home + "/.gradle/caches"
+	jar := putAt(t, gradle+"/jars-9/a.jar", "x")
+	same(t, "gradle", h.ssSafePaths("gradle-caches", nil), []string{gradle})
+	f, err := os.Open(jar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "a daemon runs", len(h.ssSafePaths("gradle-caches", nil)), 0)
+	l.send(Msg{"t": "storage-delete", "path": gradle})
+	l.wait("refused", func(m Msg) bool { return m["t"] == "error" && strings.Contains(m.Str("error"), "uses") })
+	same(t, "the jar stays", pathExists(jar), true)
+	_ = f.Close()
+
+	// uvx: only the command line names the cache.
+	uv := home + "/.cache/uv"
+	putAt(t, uv+"/archive-v0/x", "x")
+	run := exec.Command("sh", "-c", "read _; :", uv+"/archive-v0/x")
+	in, err := run.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = run.Process.Kill(); _ = run.Wait() }()
+	same(t, "uv", []bool{usedBy(uv, h.usedInHome()), usedBy(gradle, h.usedInHome())}, []bool{true, false})
+}
+
 // Only what the page showed goes, and only while it still qualifies.
 func TestCleanupNeedsTheList(t *testing.T) {
 	h, tmp := cleanHub(t)
