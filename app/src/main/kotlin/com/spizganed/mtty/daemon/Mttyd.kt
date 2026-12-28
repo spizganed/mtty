@@ -1109,7 +1109,6 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
             "sessions" -> {
-                sessionsKnown.value = true
                 val parsed = (decoded as? DecodedPayload.Sessions) ?: decodeSessions(m)
                 val all = parsed.all
                 // A session the user just closed stays out of the list until mttyd confirms it is gone.
@@ -1120,6 +1119,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 chatCache.keys.retainAll(all.map { it.name }.toSet())
                 rowKeys.keys.retainAll(all.map { it.name }.toSet() + "")
                 sessions.value = all.filter { it.name !in closing }
+                sessionsKnown.value = true // after the list: who sees it true sees the list too
                 harness.value = parsed.harnesses
             }
             "status" -> {

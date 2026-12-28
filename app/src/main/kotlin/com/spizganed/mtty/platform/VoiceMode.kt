@@ -263,6 +263,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     /** Called when a spoken turn is sent so the chat can scroll to the new message. */
     var onSent: (() -> Unit)? = null
     private var player: DooshaStreamPlayer? = null
+    /** A new voice model came while voice mode ran: [stop] drops the player, which the running turn still holds. */
+    private var stale = false
     /** Reads both voices once for this frame into [out]. Each meter is a queue, so call once per frame. */
     fun hear(now: Long, out: VoiceLevels) {
         val u = ears.meter.read(now)
@@ -307,12 +309,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         state.value = VoiceState.LOADING
         val voice = player ?: DooshaStreamPlayer(context).also { player = it }
         idleRelease = { releasePlayerIfIdle() }
-        voiceReload = {
-            if (state.value == VoiceState.OFF) releasePlayerIfIdle()
-            else if (state.value != VoiceState.SPEAKING) {
-                player?.close(); player = DooshaStreamPlayer(context)
-            }
-        }
+        // The download calls it from its own thread.
+        voiceReload = { scope.launch { if (state.value == VoiceState.OFF) releasePlayerIfIdle() else stale = true } }
         hearing = false; sent = false; silent = false; words.value = ""; held = ""
         ears.muted = micOff.value
         val app = context.applicationContext as App
@@ -453,6 +451,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         words.value = ""; error.value = null
         state.value = VoiceState.OFF
         _active.value = false
+        if (stale) { stale = false; releasePlayerIfIdle(); return }
         releaseJob?.cancel()
         releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
     }

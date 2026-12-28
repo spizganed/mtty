@@ -368,6 +368,13 @@ object Notify {
     const val WIDGET_SERVICES_CODE = 6
     const val WIDGET_SCRIPTS_CODE = 7
     private const val KEYS_CODE = 8
+    private const val UPDATE_ID = 10 // 9 is the notice of AdbSetup
+
+    /** The update is on the phone and waits for the user. A tap opens [confirm], the screen of the Android installer. */
+    fun updateReady(context: Context, confirm: Intent) {
+        val tap = PendingIntent.getActivity(context, UPDATE_ID, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        post(context, UPDATE_ID, builder(context, ALERTS).setContentTitle("mtty update ready").setContentText("Tap to install.").setContentIntent(tap).setAutoCancel(true))
+    }
 
     /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
     fun backupFailed(context: Context, error: String) {

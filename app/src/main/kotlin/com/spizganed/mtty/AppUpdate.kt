@@ -146,7 +146,20 @@ object AppUpdate {
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
         r?.takeIf { it.code > installedCode && prefs.getString(KEY_ANNOUNCED, null) != it.tag }
-            ?.also { prefs.edit().putString(KEY_ANNOUNCED, it.tag).apply() }
+    }
+
+    /** The user answered the offer of [release], or its installer has it: the start check does not offer it again. */
+    fun announced(context: Context, release: Release) =
+        context.getSharedPreferences("mtty", Context.MODE_PRIVATE).edit().putString(KEY_ANNOUNCED, release.tag).apply()
+
+    /** The installer screen that waits until the app is on screen again. */
+    @Volatile internal var waiting: Intent? = null
+
+    /** Opens the installer screen [confirm]. Android blocks that from the background: then a notification has it, and [waiting] for the return of the user. */
+    internal fun confirm(context: Context, confirm: Intent) {
+        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if ((context.applicationContext as App).onScreen > 0) { waiting = null; context.startActivity(confirm) }
+        else { waiting = confirm; Notify.updateReady(context, confirm) }
     }
 
     /** The APK of a release and its dex metadata (null: the release has none, or its download failed). */
@@ -231,10 +244,7 @@ object AppUpdate {
     /** Opens the Android installer for [apk] alone. */
     internal fun installView(context: Context, apk: File) {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", apk)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        confirm(context, Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 }
 
@@ -245,17 +255,21 @@ private class UpdateUi {
     var error by mutableStateOf<String?>(null)
 }
 
+/** One for the process: a download goes on when Android makes the activity again. [AppUpdateOnStart] draws its dialog. */
+private val updateUi = UpdateUi()
+
 /** The update check when the app comes to the front, and its dialog: "mtty 1.2.0 Is Ready", the notes, Download or Not Now. */
 @Composable
 fun AppUpdateOnStart() {
     val context = LocalContext.current
-    val ui = remember { UpdateUi() }
+    val ui = updateUi
     val scope = rememberCoroutineScope()
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
-                scope.launch { AppUpdate.startCheck(context.applicationContext)?.let { ui.release = it } }
+                AppUpdate.waiting?.let { AppUpdate.confirm(context, it) }
+                if (ui.release == null) scope.launch { AppUpdate.startCheck(context.applicationContext)?.let { if (ui.release == null) ui.release = it } }
             }
         }
         lifecycle.addObserver(observer)
@@ -268,9 +282,9 @@ fun AppUpdateOnStart() {
 @Composable
 private fun UpdateDialog(ui: UpdateUi) {
     val release = ui.release ?: return
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val close = { ui.release = null; ui.progress = null; ui.error = null }
+    val context = LocalContext.current.applicationContext
+    val scope = (context as App).scope // not of the activity: the download outlives it
+    val close = { AppUpdate.announced(context, release); ui.release = null; ui.progress = null; ui.error = null }
     val downloading = ui.progress != null && ui.error == null
     AlertDialog(
         onDismissRequest = { if (!downloading) close() },
@@ -303,7 +317,7 @@ private fun UpdateDialog(ui: UpdateUi) {
                         runCatching { AppUpdate.download(context, release) { p -> scope.launch { ui.progress = p } } }
                     }
                     // The install session copies the files: off the main thread.
-                    apk.onSuccess { d -> withContext(Dispatchers.IO) { AppUpdate.install(context.applicationContext, d) }; close() }
+                    apk.onSuccess { d -> withContext(Dispatchers.IO) { AppUpdate.install(context, d) }; close() }
                         .onFailure { ui.error = it.message ?: "no answer" }
                 }
             }
@@ -318,7 +332,6 @@ internal fun UpdatesPage() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-    val ui = remember { UpdateUi() }
     var beta by remember { mutableStateOf(AppUpdate.betaChannel(context)) }
     var auto by remember { mutableStateOf(prefs.getBoolean(AppUpdate.KEY_AUTO, true)) }
     var newest by remember { mutableStateOf<AppUpdate.Release?>(null) }
@@ -340,7 +353,7 @@ internal fun UpdatesPage() {
     val newer = newest?.takeIf { it.code > AppUpdate.installedCode }
     UiGroup {
         row { UiRow("Version", value = BuildConfig.VERSION_NAME) }
-        newer?.let { r -> row { UiActionRow("Download ${r.version}", icon = Icons.Rounded.Download) { ui.release = r } } }
+        newer?.let { r -> row { UiActionRow("Download ${r.version}", icon = Icons.Rounded.Download) { updateUi.release = r } } }
         row {
             val log = failed
             if (log != null) UiFailedRow("Update Check", log, "Check the network.", "Check Again") { check() }
@@ -372,7 +385,6 @@ internal fun UpdatesPage() {
         UiGroup(header = "New in ${r.version}") { row { Box(Modifier.padding(UiTokens.margin)) { MarkdownDocument(r.notes) } } }
     }
     UiGroup { row { UiRow("All Releases", icon = Icons.Rounded.NewReleases, chevron = true) { openLink(context, "https://github.com/spizganed/mtty/releases") } } }
-    UpdateDialog(ui)
 }
 
 /** The line after Check Now, or null when [rel] is an update to offer. */
@@ -394,10 +406,10 @@ class InstallResultReceiver : android.content.BroadcastReceiver() {
             android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = (if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
-                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                AppUpdate.confirm(context, confirm)
             }
             // The user said no: nothing more.
-            android.content.pm.PackageInstaller.STATUS_SUCCESS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> {}
+            android.content.pm.PackageInstaller.STATUS_SUCCESS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> AppUpdate.waiting = null
             else -> {
                 Logs.w("AppUpdate", "install failed ($status): ${intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)}")
                 intent.getStringExtra(EXTRA_APK)?.let { File(it) }?.takeIf { it.isFile }?.let { AppUpdate.installView(context, it) }

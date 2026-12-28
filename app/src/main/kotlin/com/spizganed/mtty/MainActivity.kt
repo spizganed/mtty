@@ -487,7 +487,7 @@ private fun Main(
     AppUpdateOnStart()
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
-    var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a file that an agent named: the viewer opens it
+    var filesTarget by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = OpenedSaver) { mutableStateOf<Event.Opened?>(null) } // a file that an agent named: the viewer opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
@@ -501,7 +501,9 @@ private fun Main(
     // The terminal of the terminal page. It stays attached while the link follows a chat, so a page change never starts it again.
     var lastTerminal by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val terminalName = if (bar) frontTerminal(sessions, wanted, lastTerminal) else wanted
-    if (bar) androidx.compose.runtime.SideEffect { lastTerminal = terminalName }
+    // Before the first list of a new process there is no terminal to find: the saved one stays.
+    val sessionsKnown by mttyd.sessionsKnown.collectAsState()
+    if (bar && sessionsKnown) androidx.compose.runtime.SideEffect { lastTerminal = terminalName }
     val terminalSession = if (bar) sessions.firstOrNull { it.name == terminalName } else current
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing. With the bar on the terminal is a page
     // of Glass.
@@ -722,9 +724,9 @@ private fun Main(
     // Show chat), Glass shows again.
     // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
     val wantedHeadless = sessions.firstOrNull { it.name == wanted }?.headless == true
-    LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless, terminalName, uiOpening.value) {
+    LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless, terminalName, sessionsKnown, uiOpening.value) {
         // With the bar on, the page stays while it has a terminal or waits for one.
-        if (bar) { if (screen == Screen.Main && terminalName == null && !uiOpening.value) openPage(PAGE_CHAT) }
+        if (bar) { if (sessionsKnown && screen == Screen.Main && terminalName == null && !uiOpening.value) openPage(PAGE_CHAT) }
         else if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
         else if (screen == Screen.Main && wantedHeadless) { uiChat = wanted; screen = Screen.Glass }
     }
@@ -842,6 +844,12 @@ private fun Main(
     }
     }
 }
+
+/** Keeps the file of the viewer when Android makes the activity again. */
+internal val OpenedSaver = androidx.compose.runtime.saveable.listSaver<Event.Opened?, Any?>(
+    save = { o -> if (o == null) emptyList() else listOf(o.path, o.dir, o.line) },
+    restore = { Event.Opened(it[0] as String, it[1] as Boolean, it[2] as Int?) },
+)
 
 /** Takes every touch, so a screen over Main does not pass a tap through to the terminal under it. */
 internal fun Modifier.blockTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }

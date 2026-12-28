@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -216,6 +218,8 @@ internal fun UiChat(
     androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
     val voice = remember(mttyd) { com.spizganed.mtty.platform.VoiceMode(context, mttyd) }
     androidx.compose.runtime.DisposableEffect(voice) { onDispose { voice.destroy() } }
+    // The screen left the front (Home, a folded bubble, the screen off): the microphone closes. A permission dialog only pauses the screen.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { voice.stop(); dictation.destroy() }
     val voiceState by voice.state.collectAsState()
     val talking = voiceState != VoiceState.OFF && fresh == null
     // It belongs to one chat: another chat on screen ends it.
@@ -393,7 +397,7 @@ internal fun UiChat(
             UiReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${update.name} ${update.version} Ready", style = UiTokens.headline, color = p.label)
                 Text(
-                    if (updating) "Updating. The next chat uses the new version." else "This chat runs ${update.have}. The update applies to the next chat.",
+                    if (updating) "Updating. The next chat uses the new version." else "Running ${update.have}. Next chat uses the update.",
                     style = UiTokens.footnote, color = p.secondary,
                 )
                 if (!updating) Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
@@ -445,7 +449,7 @@ internal fun UiChat(
             }
             if (fresh == null) SoundBar(name)
             val strip = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, SwitchWays.STRIP) { SwitchWays.on(it, SwitchWays.STRIP) }
-            if (strip && onSwitch != null && sessions.any { it.name != name }) ChatStrip(sessions, name, ::switchTo)
+            if (strip && onSwitch != null && sessions.any { it.name != name }) Box(Modifier.width(IntrinsicSize.Max).glass(Corners.pill)) { ChatStrip(sessions, name, ::switchTo) }
             if (talking) VoicePanel(voice) else CompositionLocalProvider(LocalMotionSpeed provides AppTheme.chatSpeed) { UiComposer(
                 mttyd = mttyd, state = state, session = session, working = working,
                 commands = commands, usage = usage, models = models, dictation = dictation, p = p,
