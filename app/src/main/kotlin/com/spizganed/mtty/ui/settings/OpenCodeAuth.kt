@@ -11,10 +11,7 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,27 +30,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** A service OpenCode can connect to. [keyPage] is where a person gets a key or manages the account. */
+/** A provider OpenCode can connect to: [about] is what it takes. [keyPage] is where a person gets a key or manages the account. */
 private data class Service(val name: String, val about: String, val keyPage: String?)
 
 private val SERVICES = listOf(
-    Service("OpenCode Go", "The Go plan models. Paste the key of your OpenCode account.", "https://opencode.ai/auth"),
-    Service("OpenCode Console", "OpenCode Zen models. Sign in with your OpenCode account, or paste a service key.", "https://opencode.ai/console"),
-    Service("OpenAI", "Sign in with your ChatGPT plan, or paste an API key.", "https://platform.openai.com/api-keys"),
-    Service("GitHub Copilot", "Use your Copilot plan. You enter a code on the GitHub page.", "https://github.com/settings/copilot"),
-    Service("Anthropic", "Paste an API key.", "https://console.anthropic.com/settings/keys"),
-    Service("Google", "Paste a Gemini API key.", "https://aistudio.google.com/apikey"),
+    Service("OpenCode Go", "API key", "https://opencode.ai/auth"),
+    Service("OpenCode Console", "OpenCode account or API key", "https://opencode.ai/console"),
+    Service("OpenAI", "ChatGPT plan or API key", "https://platform.openai.com/api-keys"),
+    Service("GitHub Copilot", "Copilot plan", "https://github.com/settings/copilot"),
+    Service("Anthropic", "API key", "https://console.anthropic.com/settings/keys"),
+    Service("Google", "Gemini API key", "https://aistudio.google.com/apikey"),
 )
-
-private fun open(view: android.view.View, url: String) {
-    openLink(view.context, url)
-}
-
-private fun copy(view: android.view.View, label: String, text: String) {
-    view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
-    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-    android.widget.Toast.makeText(view.context, "$label copied", android.widget.Toast.LENGTH_SHORT).show()
-}
 
 /**
  * The OpenCode accounts page: the accounts that are connected, a row for each service, and the sign-in of one service. OpenCode
@@ -87,7 +73,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         )
         val list = accounts
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-        UiGroup(header = "Signed In", footer = "Free models need no account. Sign in to a provider for its models.") {
+        UiGroup(header = "Signed In", footer = "Free models need no account.") {
             when {
                 list == null -> row { UiEnter { UiRow("Loading providers", trailing = { WorkingSpinner() }) } }
                 none -> row { UiRow("Not signed in to any provider", enabled = false) }
@@ -100,10 +86,10 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         UiGroup(header = "Sign In") {
             SERVICES.forEach { sv -> row { UiRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
         }
-        UiGroup(header = "Other Provider", footer = "OpenCode supports ~300 providers. Type a name, such as Groq or Mistral.") {
+        UiGroup(header = "Other Provider") {
             row {
                 Row(Modifier.padding(horizontal = UiTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { UiField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Provider name") }, singleLine = true) }
+                    Box(Modifier.weight(1f)) { UiField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name, for example Groq") }, singleLine = true) }
                     Spacer(Modifier.width(8.dp))
                     UiButton("Sign In", enabled = other.isNotBlank()) { start(other.trim()) }
                 }

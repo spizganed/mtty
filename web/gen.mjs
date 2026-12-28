@@ -38,7 +38,7 @@ const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
 const vars = (p, error) => [...Object.entries(p), ["error", error]].map(([k, v]) => `--${kebab(k)}: ${v};`).join(" ")
 
 const dp = (name, text = ui) => Number(find(text, new RegExp(`val ${name}(?:: Dp)?(?: get\\(\\))? = ([\\d.]+)\\.dp`), name)[1])
-const shape = name => Number(find(theme, new RegExp(`val ${name} get\\(\\) = RoundedCornerShape\\((\\d+)\\.dp`), `the corner ${name}`)[1])
+const shape = name => Number(find(theme, new RegExp(`val ${name} = RoundedCornerShape\\((\\d+)\\.dp`), `the corner ${name}`)[1])
 const size = name => Number(find(ui, new RegExp(`const val ${name} = ([\\d.]+)f`), name)[1])
 const type = name => {
   const [, s, l] = find(ui, new RegExp(`val ${name} = TextStyle\\(fontSize = (\\d+)\\.sp, lineHeight = (\\d+)\\.sp`), `the type ${name}`)

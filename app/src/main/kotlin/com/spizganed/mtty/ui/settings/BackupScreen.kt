@@ -86,7 +86,7 @@ internal object BackupJob {
             state.value = try {
                 State(text = withContext(Dispatchers.IO) { work() })
             } catch (e: Exception) {
-                if (cancel) State(text = "Cancelled. No file was kept.")
+                if (cancel) State(text = "Canceled.")
                 else { Logs.e("Backup", label, e); State(text = e.message ?: e.toString(), failed = true) }
             }
         }
@@ -94,7 +94,7 @@ internal object BackupJob {
     }
 
     fun progress(text: String) {
-        if (cancel) throw IOException("Cancelled.")
+        if (cancel) throw IOException("Canceled.")
         state.update { it.copy(text = text) }
     }
 
@@ -170,14 +170,14 @@ internal fun BackupSettings() {
     val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
 
     fun backUp(tree: Uri, secret: CharArray?) {
-        BackupJob.start(app, "Writing the backup", canCancel = true) {
+        BackupJob.start(app, "Backing up…", canCancel = true) {
             val r = context.contentResolver
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val name = "mtty-${java.time.LocalDateTime.now().toString().take(16).replace(':', '-')}.mttybak"
             val file = DocumentsContract.createDocument(r, parent, "application/octet-stream", name)
-                ?: error("The folder does not take a new file. Pick another folder.")
+                ?: error("Cannot write to this folder.")
             val warn = try {
-                r.openOutputStream(file)!!.use { out -> Backup.export(context, out, secret) { BackupJob.progress("Writing the backup · ${mb(it)}") } }
+                r.openOutputStream(file)!!.use { out -> Backup.export(context, out, secret) { BackupJob.progress("Backing up · ${mb(it)}") } }
             } catch (e: Exception) {
                 Logs.tryLog("Backup", "delete of the half file") { DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
                 throw e
@@ -189,11 +189,11 @@ internal fun BackupSettings() {
         }
     }
     fun backUpToCloud(secret: CharArray?) {
-        BackupJob.start(app, "Writing the backup", canCancel = true) { CloudBackup.backUpNow(context, secret) { BackupJob.progress(it) } }
+        BackupJob.start(app, "Backing up…", canCancel = true) { CloudBackup.backUpNow(context, secret) { BackupJob.progress(it) } }
     }
     /** Just before a restore writes. An install writes the same folders. */
     fun stopForRestore() {
-        if (userland.running.value) throw IOException("Wait until the install ends, then restore.")
+        if (userland.running.value) throw IOException("Wait for the install to finish.")
         app.stopLinux()
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -231,11 +231,11 @@ internal fun BackupSettings() {
 
     // The status group: the last backup and the main action. A running job shows its progress here.
     val unfinished = remember(job) { Backup.unfinished(context) }
-    UiGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, sign-ins and settings. A new phone restores it with no download.") {
+    UiGroup {
         row {
             UiRow(
-                when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
-                detail = when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder for the backup file." },
+                when { job.busy -> job.text ?: "Working…"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
+                detail = when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder." },
                 icon = if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore,
                 copy = false,
                 trailing = if (job.busy) ({ UiSpinner() }) else null,
@@ -247,7 +247,7 @@ internal fun BackupSettings() {
             row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
         }
         if (!job.busy && !userland.halted && unfinished)
-            row { UiRow("The last restore did not finish", icon = Icons.Rounded.ErrorOutline, detail = "Old and new files are mixed. Restore the backup again.") }
+            row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
         // After a restore, also after one that failed while it wrote.
         if (!job.busy && userland.halted) {
             row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
@@ -257,10 +257,10 @@ internal fun BackupSettings() {
     val resultText = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null) { UiNote(resultText, error = job.failed) }
 
-    UiGroup(header = "Options", footer = if (encrypt) "You type the password when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your sign-ins and keys.") {
-        row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
+    UiGroup(header = "Options", footer = if (encrypt) null else "Unencrypted files expose your sign-ins and keys.") {
+        row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
-            UiToggleRow("Encrypt", "With a password. Recommended: the file holds your sign-ins.", encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
+            UiToggleRow("Encrypt", null, encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
@@ -277,9 +277,9 @@ internal fun BackupSettings() {
     // On: what runs now. Off: the last pick, while its places are still there.
     val to = when { small == SmallBackup.Mode.Auto && cloudAuto -> NightTo.Both; cloudAuto -> NightTo.Cloud; small == SmallBackup.Mode.Auto -> NightTo.Folder; else -> nightTo.takeIf { it in places } ?: places.firstOrNull() }
     val lastNight = maxOf(lastSmall, lastCloud)
-    UiGroup(header = "Every night", footer = "A small file with settings, chats and unpushed work, while the phone charges (the cloud also waits for Wi-Fi). No sign-ins and no keys: those are only in Back Up Now.") {
+    UiGroup(header = "Nightly", footer = "No sign-ins or keys; use Back Up Now.") {
         row {
-            UiToggleRow("Back up every night", if (to == null) "Pick a folder or a cloud first." else if (lastNight > 0) "Last ${backupTime(lastNight)}" else null, nightOn, icon = Icons.Rounded.NightsStay, enabled = to != null || nightOn) { on -> night(on, to ?: NightTo.Folder) }
+            UiToggleRow("Auto backup", if (to == null) "Pick a folder or cloud first." else if (lastNight > 0) "Last ${backupTime(lastNight)}" else null, nightOn, icon = Icons.Rounded.NightsStay, enabled = to != null || nightOn) { on -> night(on, to ?: NightTo.Folder) }
         }
         if (to != null && (places.size > 1 || to !in places)) row {
             Box {
@@ -291,22 +291,21 @@ internal fun BackupSettings() {
 
     UiGroup(
         header = "Cloud",
-        footer = if (!rcloneHere) "Cloud backup uses rclone in the Linux system. Set up a remote with rclone config in a terminal; mtty never reads its login."
-        else "Any rclone remote works. The newest ${CloudBackup.KEEP} files stay.",
+        footer = if (rcloneHere) "Keeps the newest ${CloudBackup.KEEP} files." else null,
     ) {
         if (!rcloneHere) row {
             UiActionRow("Install rclone", icon = Icons.Rounded.CloudUpload, enabled = distro != null && !job.busy) {
-                BackupJob.start(app, "Installing rclone") {
+                BackupJob.start(app, "Installing rclone…") {
                     CloudBackup.install(context) { BackupJob.progress("Installing rclone · ${it.take(80)}") }?.let { error(it) }
                     rcloneHere = true
-                    "rclone is installed."
+                    "rclone installed."
                 }
             }
         } else {
             val list = remotes
             row {
                 Box {
-                    UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote?.let { if (list != null && it !in list) "$it is gone" else it } ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
+                    UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote?.let { if (list != null && it !in list) "$it missing" else it } ?: if (list == null) "Checking…" else "None", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
                     UiDropdownMenu(remoteMenu, { remoteMenu = false }) {
                         list?.forEach { r -> UiMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) {
                             remote = r; CloudBackup.setRemote(context, r); remoteMenu = false
@@ -316,18 +315,18 @@ internal fun BackupSettings() {
             }
             row {
                 UiField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
-                    placeholder = { Text("Folder, for example ${CloudBackup.DEFAULT_DIR}") }, singleLine = true, enabled = !job.busy)
+                    placeholder = { Text(CloudBackup.DEFAULT_DIR) }, singleLine = true, enabled = !job.busy)
             }
-            row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
+            row { UiToggleRow("Sync repos", "~/projects (skips build caches)", cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
-                UiActionRow("Back Up to the Cloud Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
+                UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
                     if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)
                 }
             }
         }
     }
 
-    UiGroup(header = "Restore", footer = "A full or a nightly backup. All chats stop, files with the same name are replaced. Then tap Restart App.") {
+    UiGroup(header = "Restore") {
         row { UiActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 
@@ -338,23 +337,23 @@ internal fun BackupSettings() {
 
     restoreUri?.let { uri ->
         val blocked = when {
-            restoreKind == RestoreKind.Unreadable -> "The file cannot be read. Pick it again."
-            restoreKind == RestoreKind.Small && distro == null -> "Install a Linux system first, then restore the small backup."
+            restoreKind == RestoreKind.Unreadable -> "Cannot read this file."
+            restoreKind == RestoreKind.Small && distro == null -> "Install a Linux system first."
             else -> null
         }
         AlertDialog(
             onDismissRequest = { restoreUri = null },
-            title = { Text(if (restoreKind == RestoreKind.Small) "Restore This Small Backup?" else "Restore This Backup?") },
+            title = { Text(if (restoreKind == RestoreKind.Small) "Restore Small Backup?" else "Restore Backup?") },
             text = {
                 Column {
-                    Text(blocked ?: "All chats stop. Files with the same name are replaced.")
+                    Text(blocked ?: "Stops all chats and replaces matching files.")
                     when {
                         blocked != null -> {}
-                        restoreKind == RestoreKind.Small -> Text("Settings, agent files and chats go back into the Linux system. The file has no sign-ins and no keys: sign in to the agents again.", Modifier.padding(top = Space.sm))
-                        restoreKind == RestoreKind.Plain -> Text("This backup has no password.", Modifier.padding(top = Space.sm))
+                        restoreKind == RestoreKind.Small -> Text("No sign-ins or keys included.", Modifier.padding(top = Space.sm))
+                        restoreKind == RestoreKind.Plain -> Text("No password set.", Modifier.padding(top = Space.sm))
                         else -> UiField(
                             restorePass, { restorePass = it; restoreError = null }, Modifier.fillMaxWidth().padding(top = Space.lg),
-                            placeholder = { Text("Password of the backup") }, singleLine = true, isError = restoreError != null,
+                            placeholder = { Text("Password") }, singleLine = true, isError = restoreError != null,
                             supportingText = restoreError?.let { e -> { Text(e) } },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation(),
                         )
@@ -366,11 +365,11 @@ internal fun BackupSettings() {
                     val kind = restoreKind
                     val typedPass = restorePass
                     restoreUri = null
-                    if (kind == RestoreKind.Small) BackupJob.start(app, "Restoring the small backup") {
-                        val d = distro ?: error("Install a Linux system first, then restore the small backup.")
+                    if (kind == RestoreKind.Small) BackupJob.start(app, "Restoring…") {
+                        val d = distro ?: error("Install a Linux system first.")
                         val warn = SmallBackup.restore(context, d, { context.contentResolver.openInputStream(uri)!! }) { stopForRestore() }
-                        "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
-                    } else BackupJob.start(app, "Checking the backup") {
+                        "Restored. Restart the app." + (warn?.let { " $it" } ?: "")
+                    } else BackupJob.start(app, "Checking backup…") {
                         val secret = if (kind == RestoreKind.Plain) CharArray(0) else Backup.passphraseFor({ context.contentResolver.openInputStream(uri)!! }, typedPass)
                         val warn = try {
                             Backup.import(context, distro, { context.contentResolver.openInputStream(uri)!! }, secret, beforeWrite = { stopForRestore() }) { pass, n -> BackupJob.progress("$pass · ${mb(n)}") }
@@ -379,7 +378,7 @@ internal fun BackupSettings() {
                             if (e.message?.startsWith("Wrong password") == true) withContext(Dispatchers.Main) { restoreError = e.message; restorePass = typedPass; restoreKind = kind; restoreUri = uri }
                             throw e
                         }
-                        "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
+                        "Restored. Restart the app." + (warn?.let { " $it" } ?: "")
                     }
                 })
             },
@@ -389,7 +388,7 @@ internal fun BackupSettings() {
 }
 
 /** Where the backup of the night goes. */
-private enum class NightTo(val label: String) { Folder("The folder"), Cloud("The cloud"), Both("Both") }
+private enum class NightTo(val label: String) { Folder("Folder"), Cloud("Cloud"), Both("Both") }
 private const val NIGHT_TO = "backup.night"
 
 private enum class RestoreKind { Encrypted, Plain, Small, Unreadable }
@@ -410,17 +409,17 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
         title = { Text("Password") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("It encrypts the backup. Nobody can recover it.")
+                Text("Cannot be recovered.")
                 UiField(
                     pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Password") }, singleLine = true, visualTransformation = look, isError = short,
-                    trailingIcon = { UiIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the password" else "Show the password", { show = !show }) },
+                    trailingIcon = { UiIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password", { show = !show }) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
                 )
                 UiField(
-                    again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Password again") }, singleLine = true, visualTransformation = look, isError = differs,
+                    again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Confirm password") }, singleLine = true, visualTransformation = look, isError = differs,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    supportingText = if (differs) { { Text("The two differ.") } } else null,
+                    supportingText = if (differs) { { Text("Passwords do not match.") } } else null,
                 )
             }
         },

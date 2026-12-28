@@ -105,7 +105,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
     val totalBytes = items.sumOf { it.bytes }
     UiGroup(
         header = if (items.isEmpty()) "Clean Up" else "Clean Up · ${bytesText(totalBytes)}",
-        footer = cleaned?.let { "Freed ${bytesText(it.second)}." } ?: "Builds and installs make these again when they need them.",
+        footer = cleaned?.let { "Freed ${bytesText(it.second)}." },
     ) {
         if (items.isNotEmpty()) row {
             UiActionRow("Clean All · ${bytesText(totalBytes)}", icon = Icons.Rounded.DeleteSweep, destructive = true) {
@@ -124,13 +124,13 @@ internal fun StorageSpace(mttyd: Mttyd) {
         // The two states share one row and cross-fade; the group animates its size when rows leave.
         if (looking || items.isEmpty()) row {
             androidx.compose.animation.Crossfade(looking, animationSpec = UiMotion.fade(), label = "cleanState") { l ->
-                if (l) UiRow("Looking for more", trailing = { UiSpinner() }) else UiRow("Nothing to clean", icon = Icons.Rounded.Check)
+                if (l) UiRow("Scanning…", trailing = { UiSpinner() }) else UiRow("Nothing to clean", icon = Icons.Rounded.Check)
             }
         }
     }
 
     // The auto clean of /tmp (mttyd tmpclean.js): this Linux system never empties /tmp by a boot, so mttyd does it.
-    UiGroup(footer = "Each hour: files in /tmp unused for 6 h, Claude Code temp folders, logs of chats closed a week ago, apt downloads. Open files stay.") {
+    UiGroup(footer = "Clears unused temp files and old logs hourly.") {
         row {
             UiToggleRow(
                 "Auto Clean", checked = tmp?.off != true, busy = tmp == null || tmp?.running == true,
@@ -141,7 +141,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
 
     asking?.let { a ->
         AlertDialog(
-            onDismissRequest = { asking = null }, title = { Text(a.title) }, text = { Text("${a.detail}\nThis cannot be undone.") },
+            onDismissRequest = { asking = null }, title = { Text(a.title) }, text = { Text("${a.detail}\nCannot be undone.") },
             confirmButton = { UiAlertButton("Clean", destructive = true) { mttyd.storage.cleaned.value = null; a.go(); asking = null } },
             dismissButton = { UiAlertButton("Cancel") { asking = null } },
         )

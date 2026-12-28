@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -213,6 +214,7 @@ private fun volumeIcon(volume: Int) = when {
 internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier, onMute: (() -> Unit)? = null) {
     val p = uiPaletteOf()
     val view = LocalView.current
+    val on = LocalUiEnabled.current
     val now by rememberUpdatedState(volume)
     val set by rememberUpdatedState(onChange)
     fun pick(x: Float, width: Int) {
@@ -225,8 +227,8 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
     }
     Box(
         modifier.fillMaxWidth().height(UiTokens.hit).clip(Corners.pill).background(p.control)
-            .pointerInput(Unit) { detectTapGestures { pick(it.x, size.width) } }
-            .pointerInput(Unit) { detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width) } }
+            .pointerInput(on) { if (on) detectTapGestures { pick(it.x, size.width) } }
+            .pointerInput(on) { if (on) detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width) } }
             .drawBehind {
                 drawRect(p.accent.copy(alpha = 0.38f), size = Size(size.width * now / 100f, size.height))
                 val x = size.width * VoicePrefs.VOLUME_NORMAL / 100f
@@ -236,7 +238,7 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
             .semantics {
                 contentDescription = "Volume"
                 progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
-                setProgress { set(it.roundToInt().coerceIn(0, 100)); true }
+                if (on) setProgress { set(it.roundToInt().coerceIn(0, 100)); true } else disabled()
             },
     ) {
         Box(
@@ -275,7 +277,7 @@ private fun ModelAsk(voice: VoiceMode) {
 @Composable
 private fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
     val p = uiPaletteOf()
-    val still = Motion.reduced()
+    val still = Motion.off()
     val compact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
     val waveHeight = if (compact) UiTokens.voiceWaveCompact else UiTokens.voiceWave
     val engine = remember { VoiceVisualEngine() }

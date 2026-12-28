@@ -111,7 +111,7 @@ const LAYERS = [
   { wire: 'launch', label: 'ProcessBuilder → libfastroot-launch.so → mttyd' },
   { id: 'engine', name: 'Engine', note: 'no root, no ptrace', nodes: ['fastroot'] },
   { wire: 'sys', label: 'the distro’s own glibc loader · files/<distro>/' },
-  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45 · Arch', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
+  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
   { wire: 'net', label: 'each agent CLI talks to its own servers with its own login' },
   { id: 'net', name: 'The internet', note: 'each agent CLI keeps its own login', nodes: ['vendors'] },
 ];
@@ -119,7 +119,7 @@ const LAYERS = [
 const NODES = {
   ui: { name: 'Screens', files: 'MainActivity.kt · ui/settings/Screens.kt · ui/kit/Chat.kt · ui/kit/UiChat.kt', text: 'The chat, the terminal and Settings. Glass is the only style. UiChat.kt draws the chat; Chat.kt has Markdown, the image viewer and the usage bars.' },
   link: { name: 'Mttyd link', files: 'daemon/Mttyd.kt · OkHttp', text: 'One WebSocket to mttyd. It turns mttyd messages into state flows (chat, usage, sessions, working). A dropped link connects again after 2 s.' },
-  userland: { name: 'Userland', files: 'userland/Userland.kt · Pgp.kt · TarExtract.kt · platform/Owners.kt', text: 'Downloads the distro image, checks its signature or hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under fastroot.' },
+  userland: { name: 'Userland', files: 'userland/Userland.kt · Pgp.kt · TarExtract.kt · platform/Owners.kt', text: 'Downloads the Ubuntu image, checks its signature and hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under fastroot.' },
   term: { name: 'Terminal', files: 'ui/kit/Term.kt · packages/term/ (GhosttyTerminal, libghostty-vt)', text: 'Our own terminal view. The VT core is libghostty-vt through a JNI shim. It gets the bytes of its PTY host session over the link.' },
   services: { name: 'Services, backup', files: 'ui/settings/Services.kt · backup/Backup.kt', text: 'Runs the entries of ~/.config/mtty/services.toml in the Linux system, plus Tailscale as a built-in row. Backup writes one encrypted .mttybak file.' },
   api: { name: 'Phone tools', files: 'daemon/ApiCommand.kt', text: 'Answers mtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so mttyd passes these requests to it.' },
@@ -137,7 +137,7 @@ const NODES = {
 
 const FLOWS = [
   { id: 'start', name: 'App start', nodes: ['home', 'userland', 'fastroot', 'mttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
-    'App.kt starts LinkService. With no distro installed, the setup screen shows first.',
+    'App.kt starts LinkService. With no Linux system installed, the setup screen shows first.',
     'Userland.startMttyd() (DaemonProcess.kt) hashes assets/mttyd.tar with the overlay in ~/.config/mtty/mttyd. A new hash stops the old mttyd.',
     'It unpacks mttyd to /opt/mtty/mttyd and runs the mttyd binary under fastroot.',
     'It waits up to 15 s for the port and the token file. Then Mttyd.kt connects.',

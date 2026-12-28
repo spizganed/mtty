@@ -68,7 +68,7 @@ object ServicesToml {
         }
         close()
         val seen = mutableSetOf<String>()
-        return out.map { if (!seen.add(it.id)) it.copy(error = "Two entries have this name") else it }
+        return out.map { if (!seen.add(it.id)) it.copy(error = "Duplicate name") else it }
     }
 
     private fun build(id: String, f: Map<String, String>): SvcEntry {
@@ -79,8 +79,8 @@ object ServicesToml {
         val env = env(f["env"])
         val error = when {
             command.isBlank() -> "No command"
-            badPort -> "The port is not a number from 1 to 65535"
-            env == null -> "The environment line is not valid"
+            badPort -> "Port must be 1–65535"
+            env == null -> "Invalid environment line"
             else -> null
         }
         return SvcEntry(
@@ -474,7 +474,7 @@ class Services(private val context: Context, private val userland: Userland) {
         if (userland.serviceRunning(id)) {
             userland.killService(id)
             if (!userland.awaitServiceGone(id, GONE_MS)) {
-                setState(id, SvcState.Failed); setReason(id, "An old copy does not stop. Restart the app."); notifyState(); return
+                setState(id, SvcState.Failed); setReason(id, "Old process won't stop; restart app."); notifyState(); return
             }
         }
         stopped.remove(id)
@@ -557,21 +557,21 @@ class Services(private val context: Context, private val userland: Userland) {
                 // 126 and 127: the shell cannot run the command. Starting it again does not help.
                 code == 126 || code == 127 -> {
                     setState(id, SvcState.Failed)
-                    setReason(id, lastLine ?: "The command is not installed")
+                    setReason(id, lastLine ?: "Command not installed")
                 }
                 !wantsRestart -> {
                     setState(id, SvcState.Failed)
-                    setReason(id, "Stopped with exit $code" + (lastLine?.let { ": $it" } ?: ""))
+                    setReason(id, "Exit $code" + (lastLine?.let { ": $it" } ?: ""))
                 }
                 fails >= MAX_QUICK_FAILS -> {
                     setState(id, SvcState.Failed)
-                    setReason(id, "Crashed $fails times at once, so it stays off. Open Logs." )
+                    setReason(id, "Crashed $fails times; stayed off.")
                 }
                 else -> {
                     // Wait 2, 4, 8 or 16 s after quick crashes. The state stays Starting: the switch does not jump.
                     val wait = if (fails == 0) RESTART_MS else RESTART_MS shl (fails - 1)
                     setState(id, SvcState.Starting)
-                    setReason(id, "Crashed (exit $code). Starts again in ${wait / 1000} s.")
+                    setReason(id, "Exit $code; restarting in ${wait / 1000}s.")
                     notifyState()
                     Thread.sleep(wait)
                     if (id !in stopped) lane(id).execute { startNow(id, afterCrash = true) }
@@ -592,7 +592,7 @@ class Services(private val context: Context, private val userland: Userland) {
         val gone = userland.awaitServiceGone(id, GONE_MS)
         if (p != null && procs[id] === p) procs.remove(id)
         if (gone) setState(id, SvcState.Stopped)
-        else { setState(id, SvcState.Failed); setReason(id, "Does not stop. Restart the app.") }
+        else { setState(id, SvcState.Failed); setReason(id, "Won't stop; restart app.") }
         notifyState()
     }
 
@@ -749,7 +749,7 @@ class Services(private val context: Context, private val userland: Userland) {
             mtime = f.lastModified()
         } != null
         if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(context, "services.toml did not save. Check the free space.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, "Could not save. Check free space.", android.widget.Toast.LENGTH_LONG).show()
         }
         return ok
     }

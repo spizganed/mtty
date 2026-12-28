@@ -46,7 +46,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, settings pages).
   - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt` (Look), `VoiceSettings.kt` (Voice), `Guides.kt` (`AskAgentRows`), `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB), `PpSettings.kt` (the limits of agentADB).
   - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
-  - `BrowserSettings.kt` (mtty on your PC), `PhoneBackupPage.kt` (the backup page of the debug build), `BackupScreen.kt` (the older page, and `BackupJob` for both), `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `agents_providers_extra.go`).
+  - `BrowserSettings.kt` (mtty on your PC), `PhoneBackupPage.kt` (the backup page of the debug build), `BackupScreen.kt` (the older page, and `BackupJob` for both), `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the Ubuntu install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `agents_providers_extra.go`).
   - `FormGuard.kt` (Back asks before it drops typed text).
   - `Storage.kt` (Free up space, `StorageSpace`: free space, Clean Up with Clean All, Auto Clean).
 - **`daemon/`**:
@@ -56,11 +56,11 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `UnixSocket.kt` (the socket of mttyd for OkHttp), `WebClient.kt` (paired PCs), `SelfCheckClient.kt`, `ProviderClient.kt`.
 - **`userland/`**:
   - `Userland.kt`: facade, install state, command runner and `/proc` binds (`fakeProc`).
-  - `DistroInstaller.kt`: download, verify and unpack Linux distros.
+  - `DistroInstaller.kt`: download, verify, unpack and set up Ubuntu; the file mode fix.
   - `DaemonProcess.kt`: `mttyd` start, stop, `selfTest` and `phantomKill`.
   - `DesktopHost.kt`: desktop install, X/Xvfb start and stop.
   - `TailscaleHost.kt`: Tailscale install, daemon and `status`.
-  - `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Migration.kt` (renames earlier app folders once), `Tunnel.kt`.
+  - `Distros.kt` (the Linux System page), `TarExtract.kt`, `Pgp.kt`, `Migration.kt` (renames earlier app folders once), `Tunnel.kt`.
 - **`backup/`**:
   - `PhoneBackup.kt` (the new backup, page in the debug build only): settings, the place of the file, the run, the nightly `tick`, the copies to a PC and Google Drive, the restore of every form, the packages after it.
   - `BackupRules.kt` (what stays out and why, sign-ins by name, changed files of `/etc`), `BackupArchive.kt` (`TarWriter`, `AesZipOutput`, `AesZipInput`, `Manifest`, `BackupWalk`, the check of the finished file). Both run without Android: `PhoneBackupTest`.

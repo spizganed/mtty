@@ -41,9 +41,9 @@ internal fun AskAgentRows(vararg titles: String) {
     val ask = LocalAskAgent.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    UiGroup(footer = if (copied) "Copied. Start a chat and paste it." else null) {
+    UiGroup(footer = if (copied) "Copied, paste in a chat." else null) {
         titles.forEach { t ->
-            row { UiRow("Ask an agent to set up $t", icon = Icons.Rounded.AutoAwesome, chevron = ask != null, copy = false) {
+            row { UiRow("Ask agent: $t", icon = Icons.Rounded.AutoAwesome, chevron = ask != null, copy = false) {
                 val text = SETUP_PROMPTS.getValue(t)
                 if (ask != null) ask(text) else { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)); copied = true }
             } }

@@ -150,8 +150,8 @@ fun SchedulesSettings(mttyd: Mttyd) {
     ) { editorShown ->
     if (editorShown) lastEdit?.let { e -> Column { ScheduleEditor(e, installed, sending != null, refused, onSave = { refused = null; sending = it }) { editing = null } } }
     else Column {
-        UiGroup(footer = if (exact) "Runs on time even when mtty is closed. Open mtty once after a phone restart."
-            else "Without exact alarms, a notification asks you to open mtty. Open mtty once after a phone restart.") {
+        UiGroup(footer = if (exact) "Open mtty once after restart."
+            else "Exact alarms off. Open mtty after restart.") {
             row {
                 UiActionRow("New Schedule", icon = UiIcons.Clock, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)
@@ -164,8 +164,8 @@ fun SchedulesSettings(mttyd: Mttyd) {
             }
         }
         androidx.compose.animation.Crossfade(if (installed.isEmpty()) 0 else if (list?.isEmpty() == true) 1 else 2, animationSpec = UiMotion.fade(), label = "schedule-empty") { state ->
-        if (state == 0) UiNote("Install an agent first (Settings, Agents and accounts).")
-        else if (state == 1) UiNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
+        if (state == 0) UiNote("Install an agent first.")
+        else if (state == 1) UiNote("No scheduled chats yet.")
         else if (!list.isNullOrEmpty()) UiGroup(header = "Scheduled") {
             list!!.forEach { s ->
                 row {
@@ -211,7 +211,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
     val ground = uiPaletteOf().sheet
     fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).showOn(ground)
     val field = Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm)
-    UiGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
+    UiGroup(header = "Chat") {
         row { UiField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
         row {
             Box {
@@ -222,10 +222,10 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
                 }
             }
         }
-        row { UiField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
+        row { UiField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder (/root/projects)") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
         row { UiField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
     }
-    UiGroup(header = "When", footer = "Missed runs happen once when mtty opens.") {
+    UiGroup(header = "When", footer = "Missed runs fire on open.") {
         row {
             UiChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, (repeats.firstOrNull { it.first == s.repeat } ?: repeats[1]).second) { label ->
                 val r = repeats.first { it.second == label }.first
@@ -255,16 +255,16 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
         }
     }
     val why = when {
-        s.prompt.isBlank() -> "Type a prompt."
-        !s.cwd.startsWith("/") -> "The folder starts with /."
-        !timeOk -> if (s.repeat == "once") "Pick a time in the future." else "Check the time."
+        s.prompt.isBlank() -> "Enter a prompt."
+        !s.cwd.startsWith("/") -> "Folder must start with /."
+        !timeOk -> if (s.repeat == "once") "Pick a future time." else "Check the time."
         else -> null
     }
     why?.let { UiNote(it) }
     refused?.let { UiNote(it, error = true) }
     Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         UiButton("Cancel", Modifier.weight(1f), icon = UiIcons.Close, small = true) { leave() }
-        UiButton(if (sending) "Saving" else "Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok && !sending) { onSave(s) }
+        UiButton(if (sending) "Saving…" else "Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok && !sending) { onSave(s) }
     }
 }
 

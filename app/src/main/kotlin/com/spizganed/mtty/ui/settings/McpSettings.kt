@@ -8,18 +8,22 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.flow.filterNotNull
@@ -48,35 +53,29 @@ import org.json.JSONObject
 /** The agents that have these pages. */
 internal fun hasAgentConfig(harness: String) = harness == "claude" || harness == "antigravity"
 
-/** The MCP servers row of an agent page: the count, a tap opens the list. */
+/** A row that opens its choices, with a check on the picked one. A long list has a search and starts short. */
 @Composable
-internal fun AgentMcpRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
-    LaunchedEffect(harness) { mttyd.listMcp(harness) }
-    val all by mttyd.mcpServers.collectAsState()
-    val s = all?.takeIf { it.harness == harness }
-    if (s != null && !s.supported) return
-    UiGroup(footer = "Extra tools for the agent: a program on this phone, or a web address.") {
-        row { UiRow("MCP Servers", icon = UiIcons.Servers, value = s?.servers?.size?.toString(), chevron = true, onClick = onOpen) }
+internal fun <T> PickListRow(title: String, options: List<Pair<T, String>>, picked: T, icon: ImageVector? = null, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var all by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    UiExpandRow(title, options.firstOrNull { it.first == picked }?.second, open, { open = !open }, icon) {
+        if (options.size > 10) Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
+            UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search") }, singleLine = true)
+        }
+        val found = options.filter { query.isBlank() || it.second.contains(query.trim(), true) }
+        val short = if (all || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, o -> i < MODELS_SHORT || o.first == picked }
+        short.forEach { (value, name) ->
+            UiRow(name, copy = false, trailing = { if (value == picked) Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = uiPaletteOf().accent) }) {
+                if (value != picked) onPick(value)
+                open = false
+            }
+        }
+        if (short.size < found.size) UiActionRow("Show All ${found.size}", icon = Icons.Rounded.ExpandMore) { all = true }
     }
 }
 
-/** The CLI settings row of an agent page. */
-@Composable
-internal fun AgentConfigRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
-    val all by mttyd.agentConfig.collectAsState()
-    val c = all?.takeIf { it.harness == harness }
-    LaunchedEffect(harness) { mttyd.loadAgentConfig(harness) }
-    if (c != null && !c.supported) return
-    UiGroup(footer = "The settings file of the agent itself.") {
-        row { UiRow("CLI Settings", icon = Icons.Rounded.Tune, chevron = true, onClick = onOpen) }
-    }
-}
-
-private fun McpServer.summary(): String = when {
-    !enabled -> "Off"
-    transport == "stdio" -> listOfNotNull(command, args.joinToString(" ").ifBlank { null }).joinToString(" ")
-    else -> url.orEmpty()
-}
+private fun McpServer.summary(): String = if (transport == "stdio") (listOfNotNull(command) + args).joinToString(" ") else url.orEmpty()
 
 /** The MCP servers of [harness]. [onEdit] gets the server name; "" adds a new server. */
 @Composable
@@ -87,23 +86,19 @@ internal fun McpListPage(mttyd: Mttyd, harness: String, onEdit: (String) -> Unit
     if (s == null) { UiSkeletonRows(); return }
     s.error?.let { UiNote(it, error = true) }
     if (!s.supported) { UiNote("This agent has no MCP page."); return }
-    if (s.servers.isEmpty()) UiNote("No MCP servers yet. Add one to give the agent more tools.")
-    else UiGroup(footer = "A change applies to new chats. A running chat keeps its tools.") {
-        s.servers.forEach { k ->
-            row {
-                UiRow(
-                    k.name, detail = k.summary().ifBlank { null }, copy = false, chevron = !k.builtin,
-                    trailing = {
-                        UiPill(k.transport.uppercase())
-                        if (k.builtin) { Spacer(Modifier.width(Space.sm)); UiPill("Built-in") }
-                        else { Spacer(Modifier.width(Space.sm)); UiSwitch(k.enabled) { mttyd.toggleMcp(harness, k.name, it) } }
-                    },
-                    onClick = if (k.builtin) null else ({ onEdit(k.name) }),
-                )
-            }
+    val (own, given) = s.servers.partition { it.from == null }
+    UiGroup(header = "Yours", footer = "Changes apply to new chats.") {
+        own.forEach { k ->
+            row { UiRow(k.name, detail = k.summary().ifBlank { null }, detailLines = 1, copy = false, trailing = { UiSwitch(k.enabled) { mttyd.toggleMcp(harness, k.name, it) } }) { onEdit(k.name) } }
+        }
+        row { UiActionRow("Add Server", icon = Icons.Rounded.Add) { onEdit("") } }
+    }
+    // Read only: mtty adds its own, claude.ai has the connectors, and a project keeps its servers.
+    given.groupBy { it.from }.forEach { (from, list) ->
+        UiGroup(header = when (from) { "mtty" -> "From mtty"; "claude.ai" -> "Connectors on claude.ai"; else -> "Only in ${from.orEmpty().substringAfterLast('/').ifEmpty { "/" }}" }) {
+            list.forEach { k -> row { UiRow(k.name, copy = false) } }
         }
     }
-    UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add) { onEdit("") } } }
 }
 
 /** One env variable or header of the edit page: [existing] keys come from mttyd and show no value. */
@@ -172,9 +167,8 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     }
     LaunchedEffect(mttyd) { mttyd.events.collect { if (sending && it is Event.Failed) { refused = it.error; sending = false } } }
     if (s == null && name.isNotEmpty()) { UiSkeletonRows(); return }
-    val old = s?.servers?.firstOrNull { it.name == name }
+    val old = s?.servers?.firstOrNull { it.name == name && it.from == null }
     if (name.isNotEmpty() && old == null && !sending) { UiNote("This server is gone."); return }
-    if (old?.builtin == true) { UiNote("${old.name} is part of mtty. It cannot be changed here."); return }
 
     var newName by rememberSaveable(name) { mutableStateOf(name) }
     var transport by rememberSaveable(name) { mutableStateOf(old?.transport ?: "stdio") }
@@ -198,13 +192,17 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         row {
             Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
                 UiField(newName, { newName = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && nameBad, placeholder = { Text("Name") })
-                Spacer(Modifier.height(Space.sm))
-                UiSegmented(listOf("stdio", "http", "sse"), transport, copy = false) { transport = it }
+                // Antigravity gets only programs (acpMCPServers in mttyd).
+                if (harness != "antigravity") {
+                    Spacer(Modifier.height(Space.sm))
+                    val kinds = mapOf("stdio" to "Program", "http" to "HTTP", "sse" to "SSE")
+                    UiSegmented(kinds.values.toList(), kinds[transport], copy = false) { l -> transport = kinds.entries.first { it.value == l }.key }
+                }
             }
         }
     }
     if (local) {
-        UiGroup(header = "Program", footer = "The command that starts the server. One argument on each line.") {
+        UiGroup(header = "Program", footer = "One argument on each line.") {
             row {
                 Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
                     UiField(command, { command = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && targetBad, placeholder = { Text("Command, for example npx") })
@@ -240,16 +238,16 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     }
     if (old != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(
-        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("The agent loses these tools. Saved keys and values are deleted.") },
+        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("Its saved keys are deleted.") },
         { UiAlertButton("Remove", destructive = true, main = true) { removing = false; change { mttyd.removeMcp(harness, name) } } },
         { UiAlertButton("Cancel") { removing = false } },
     )
 }
 
 private val configTitles = mapOf(
-    "autoMemoryEnabled" to "Auto memory", "skipDangerousModePermissionPrompt" to "Skip bypass warning", "permissions" to "Permissions",
-    "enabledPlugins" to "Plugins", "plugins" to "Plugins", "theme" to "Theme", "effortLevel" to "Effort level", "model" to "Model",
-    "orchestrator" to "Orchestrator", "queuedMessages" to "Queued messages", "showTips" to "Show tips", "trustedWorkspaces" to "Trusted folders",
+    "autoMemoryEnabled" to "Auto memory", "skipDangerousModePermissionPrompt" to "No warning before Never ask", "permissions" to "Permissions",
+    "enabledPlugins" to "Plugins", "plugins" to "Plugins", "theme" to "Theme", "effortLevel" to "Effort level", "model" to "Model in the terminal",
+    "queuedMessages" to "Queued messages", "showTips" to "Show tips", "trustedWorkspaces" to "Trusted folders",
 )
 
 private fun ConfigField.title() = configTitles[key] ?: key
@@ -272,9 +270,9 @@ private fun TextAlert(title: String, initial: String, hint: String, saveLabel: S
 
 /** A list of strings: a row with Remove for each, and an Add row. */
 @Composable
-private fun StringListEditor(header: String, items: List<String>, hint: String, footer: String? = null, onChange: (List<String>) -> Unit) {
+private fun StringListEditor(header: String, items: List<String>, hint: String, onChange: (List<String>) -> Unit) {
     var adding by remember { mutableStateOf(false) }
-    UiGroup(header = header, footer = footer) {
+    UiGroup(header = header) {
         items.forEach { v ->
             row { UiRow(v, copy = false, mono = true, trailing = { UiButton("Remove", small = true, destructive = true) { onChange(items - v) } }) }
         }
@@ -289,56 +287,54 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
     LaunchedEffect(harness) { mttyd.loadAgentConfig(harness) }
     val all by mttyd.agentConfig.collectAsState()
     val c = all?.takeIf { it.harness == harness }
-    var pending by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
-    LaunchedEffect(c) { if (pending && c != null) { pending = false; saved = c.error == null } }
     if (c == null) { UiSkeletonRows(); return }
     if (!c.supported) { UiNote("This agent has no settings page."); return }
-    fun set(vararg v: Pair<String, Any?>) { saved = false; pending = true; mttyd.setAgentConfig(harness, v.toMap()) }
+    fun set(key: String, value: Any?) = mttyd.setAgentConfig(harness, mapOf(key to value))
     var editing by remember { mutableStateOf<ConfigField?>(null) }
-    var entry by remember { mutableStateOf<String?>(null) } // the key of a map value in [editing]
+    val models by mttyd.models.collectAsState()
+    LaunchedEffect(harness) { mttyd.send("models", "harness" to harness) }
+    fun name(f: ConfigField, v: String) = when {
+        f.key != "model" -> v.replace('-', ' ').replaceFirstChar { it.uppercase() }
+        harness == "claude" && '-' !in v -> "${v.replaceFirstChar { it.uppercase() }} (latest)"
+        else -> modelShownName(v, models[harness]?.list) ?: v
+    }
 
-    // One note on top keeps its place: the hint, "Saved" or the error.
-    UiNote(c.error ?: if (saved) "Saved." else "A change saves at once and applies to new chats. A running chat is not touched.", error = c.error != null)
-    val simple = c.fields.filter { it.type == "bool" || it.type == "string" }
-    if (simple.isNotEmpty()) UiGroup {
-        simple.forEach { f ->
+    UiNote(c.error ?: "Changes apply to new chats.", error = c.error != null)
+    UiGroup {
+        c.fields.forEach { f ->
+            val value = f.value as? String
             when {
-                // No value: the agent has its own default, which can be on. The switch alone would claim "off".
-                f.type == "bool" -> row { UiToggleRow(f.title(), detail = if (f.value == null) "Not set. The agent uses its default." else null, checked = f.value == true) { set(f.key to it) } }
-                f.options.isNotEmpty() -> row { UiChoiceRow(f.title(), null, f.options, f.value as? String) { set(f.key to it) } }
-                else -> row { UiRow(f.title(), value = (f.value as? String)?.ifBlank { null } ?: "Default", chevron = true) { entry = null; editing = f } }
+                // No value: the agent has its own default. Auto memory is on then.
+                f.type == "bool" -> row { UiToggleRow(f.title(), detail = if (f.value == null) "Default" else null, checked = f.value as? Boolean ?: (f.key == "autoMemoryEnabled")) { set(f.key, it) } }
+                f.type != "string" -> Unit
+                f.options.isNotEmpty() -> row {
+                    // A value that the list does not have (a theme of the user, an old model name) stays in it.
+                    PickListRow(f.title(), listOf<Pair<String?, String>>(null to "Default") + (listOfNotNull(value).filter { it !in f.options } + f.options).map { it to name(f, it) }, value) { set(f.key, it) }
+                }
+                else -> row { UiRow(f.title(), value = value?.ifBlank { null } ?: "Default", chevron = true) { editing = f } }
             }
         }
     }
-    c.fields.filter { it.type !in listOf("bool", "string") }.forEach { f ->
+    c.fields.forEach { f ->
         when (f.type) {
             "flags", "plugins" -> if (f.map().isNotEmpty()) UiGroup(header = f.title()) {
                 f.map().forEach { (k, on) ->
-                    row { UiRow(k, copy = false, trailing = { UiSwitch(on == true) { v -> set(f.key to f.map() + (k to v)) } }) }
+                    row { UiRow(k, copy = false, trailing = { UiSwitch(on == true) { v -> set(f.key, mapOf(k to v)) } }) }
                 }
             }
-            "list" -> StringListEditor(f.title(), f.list(), "Path", null) { set(f.key to it) }
-            "strings" -> if (f.map().isNotEmpty()) UiGroup(header = f.title()) {
-                f.map().forEach { (k, v) -> row { UiRow(k, value = v?.toString(), copy = false, chevron = true) { entry = k; editing = f } } }
-            }
+            "list" -> StringListEditor(f.title(), f.list(), "Path") { set(f.key, it) }
             "permissions" -> {
-                val m = f.map()
-                @Suppress("UNCHECKED_CAST") val allow = (m["allow"] as? List<String>) ?: emptyList()
-                @Suppress("UNCHECKED_CAST") val deny = (m["deny"] as? List<String>) ?: emptyList()
-                StringListEditor("Always Allow", allow, "Rule, for example Bash(git status:*)", "Tools that run with no question.") { set(f.key to mapOf("allow" to it, "deny" to deny)) }
-                StringListEditor("Always Deny", deny, "Rule, for example Bash(rm:*)", "Tools that never run.") { set(f.key to mapOf("allow" to allow, "deny" to it)) }
+                @Suppress("UNCHECKED_CAST") val allow = (f.map()["allow"] as? List<String>) ?: emptyList()
+                @Suppress("UNCHECKED_CAST") val deny = (f.map()["deny"] as? List<String>) ?: emptyList()
+                StringListEditor("Always Allow", allow, "Rule, for example Bash(git status:*)") { set(f.key, mapOf("allow" to it)) }
+                StringListEditor("Always Deny", deny, "Rule, for example Bash(rm:*)") { set(f.key, mapOf("deny" to it)) }
             }
         }
     }
-    if (c.hooks.isNotEmpty()) UiGroup(header = "Hooks", footer = "Read only. Edit hooks in the settings file.") {
+    if (c.hooks.isNotEmpty()) UiGroup(header = "Hooks (read only)") {
         c.hooks.forEach { (event, n) -> row { UiRow(event, value = "$n", copy = false) } }
     }
     editing?.let { f ->
-        val k = entry
-        val initial = if (k != null) f.map()[k]?.toString().orEmpty() else (f.value as? String).orEmpty()
-        TextAlert(if (k != null) k else f.title(), initial, if (k != null) "Value" else "Empty uses the default", "Save", { v ->
-            if (k != null) set(f.key to f.map() + (k to v)) else set(f.key to v.ifEmpty { null })
-        }) { editing = null; entry = null }
+        TextAlert(f.title(), (f.value as? String).orEmpty(), "Empty uses the default", "Save", { v -> set(f.key, v.ifEmpty { null }) }) { editing = null }
     }
 }

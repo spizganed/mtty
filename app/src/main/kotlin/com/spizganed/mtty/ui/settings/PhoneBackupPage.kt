@@ -72,7 +72,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     val last = remember(job) { PhoneBackup.last(context) }
     val idle = !job.busy && !app.userland.halted
 
-    fun backUp() { BackupJob.start(app, "Looking at your files", canCancel = true) { PhoneBackup.runAndCopy(app) } }
+    fun backUp() { BackupJob.start(app, "Scanning files…", canCancel = true) { PhoneBackup.runAndCopy(app) } }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.onFailure { Logs.w("Backup", "no lasting access to the folder", it) }
@@ -102,8 +102,8 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     UiGroup {
         row {
             UiRow(
-                when { job.busy -> job.text ?: "Working"; last > 0 -> "Last backup ${backupTime(last)}"; else -> "No backup yet" },
-                detail = when { distro == null -> "Install a Linux system, or restore a backup."; last > 0 -> "${sizeText(PhoneBackup.size(context))} in " + if (PhoneBackup.allFiles()) "Download/${PhoneBackup.FOLDER}" else "your folder"; else -> null },
+                when { job.busy -> job.text ?: "Working…"; last > 0 -> "Last backup ${backupTime(last)}"; else -> "No backup yet" },
+                detail = when { distro == null -> "Install a Linux system first."; last > 0 -> "${sizeText(PhoneBackup.size(context))} in " + if (PhoneBackup.allFiles()) "Download/${PhoneBackup.FOLDER}" else "your folder"; else -> null },
                 icon = Icons.Rounded.SettingsBackupRestore, copy = false, trailing = if (job.busy) ({ UiSpinner() }) else null,
             )
         }
@@ -113,21 +113,17 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
             if (last > 0) row { UiActionRow("Share", icon = Icons.Rounded.Share) { PhoneBackup.shareIntent(context)?.let { context.startActivity(it) } } }
         }
-        if (!job.busy && !app.userland.halted && unfinished) row { UiRow("The last restore did not finish", icon = Icons.Rounded.ErrorOutline, detail = "Old and new files are mixed. Restore the backup again.") }
+        if (!job.busy && !app.userland.halted && unfinished) row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
         PhoneBackup.notInstalled(context)?.let { names ->
-            row { UiRow("Not installed again", detail = names, icon = Icons.Rounded.ErrorOutline, detailLines = 6) }
+            row { UiRow("Not reinstalled", detail = names, icon = Icons.Rounded.ErrorOutline, detailLines = 6) }
         }
     }
     val result = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null) { UiNote(result, error = job.failed) }
 
-    UiGroup(footer = when {
-        !signIns -> null
-        password -> "The file opens your accounts. The password protects it."
-        else -> "Anyone who gets the file can use your accounts. Set a password."
-    }) {
-        row { UiToggleRow("Every night", "While the phone charges", nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
-        row { UiToggleRow("Include sign-ins", "Logins, keys and .env files", signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
+    UiGroup(footer = if (signIns && !password) "Set a password to protect your accounts." else null) {
+        row { UiToggleRow("Every night", "While charging", nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
+        row { UiToggleRow("Include sign-ins", "Logins and keys", signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
         row {
             UiExpandRow("Password", if (password) "Set" else "None", open == "password", { open = if (open == "password") null else "password" }, icon = UiIcons.Lock) {
                 PasswordPart(password, enabled = !job.busy) { p -> PhoneBackup.setPassword(context, p); password = p != null; open = null }
@@ -140,7 +136,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         }
     }
 
-    UiGroup(header = "Also copy to") {
+    UiGroup(header = "Copy to") {
         row {
             var on by remember(job) { mutableStateOf(PhoneBackup.copies(context, CopyTo.Pc)) }
             UiExpandRow("My PC", copyLine(context, CopyTo.Pc, on), open == "pc", { open = if (open == "pc") null else "pc" }, icon = UiIcons.Desktop) {
@@ -151,16 +147,16 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             var on by remember(job) { mutableStateOf(PhoneBackup.copies(context, CopyTo.Drive)) }
             UiRow("Google Drive", icon = Icons.Rounded.Cloud, copy = false, detail = if (on) PhoneBackup.copyState(context, CopyTo.Drive) else null, value = if (!on) "Off" else copied(context, CopyTo.Drive), enabled = idle && distro != null) {
                 if (on) { PhoneBackup.setCopies(context, CopyTo.Drive, false); on = false }
-                else BackupJob.start(app, "Getting ready", canCancel = true) { PhoneBackup.signInToDrive(app) { url -> app.mainExecutor.execute { openLink(context, url) } } }
+                else BackupJob.start(app, "Starting…", canCancel = true) { PhoneBackup.signInToDrive(app) { url -> app.mainExecutor.execute { openLink(context, url) } } }
             }
         }
     }
 
     UiGroup {
         here?.let { uri -> row { UiActionRow("Restore", icon = Icons.Rounded.History, enabled = idle) { picked = uri } } }
-        row { UiActionRow("Restore from a File", icon = UiIcons.Folder, enabled = idle) { pickFile.launch(arrayOf("*/*")) } }
+        row { UiActionRow("Restore From File", icon = UiIcons.Folder, enabled = idle) { pickFile.launch(arrayOf("*/*")) } }
         // Only for a phone where the older one still runs every night: there it can be turned off.
-        if (SmallBackup.mode(context) == SmallBackup.Mode.Auto || CloudBackup.auto(context)) row { UiRow("Old backup page", icon = Icons.Rounded.Save, chevron = true, onClick = onOld) }
+        if (SmallBackup.mode(context) == SmallBackup.Mode.Auto || CloudBackup.auto(context)) row { UiRow("Old Backup", icon = Icons.Rounded.Save, chevron = true, onClick = onOld) }
     }
 
     restore?.let { (uri, kind) ->
@@ -168,10 +164,10 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         val known = kind != PhoneBackup.Kind.Unknown
         AlertDialog(
             onDismissRequest = { restore = null },
-            title = { Text(if (known) "Restore This Backup?" else "This Is Not a Backup") },
+            title = { Text(if (known) "Restore Backup?" else "Invalid Backup") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                    Text(if (known) "All chats stop. Files with the same name are replaced, other files stay." else "mtty cannot read this file. Nothing changed.")
+                    Text(if (known) "Stops all chats and replaces matching files." else "Cannot read this file.")
                     if (kind.password) UiField(
                         typed, { typed = it; restoreError = null }, Modifier.fillMaxWidth(), placeholder = { Text("Password") }, singleLine = true, isError = restoreError != null,
                         supportingText = restoreError?.let { e -> { Text(e) } }, visualTransformation = PasswordVisualTransformation(),
@@ -182,7 +178,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             confirmButton = {
                 if (known) UiAlertButton("Restore", main = true, enabled = !kind.password || typed.isNotEmpty()) {
                     restore = null
-                    BackupJob.start(app, "Checking the backup") {
+                    BackupJob.start(app, "Checking backup…") {
                         try { PhoneBackup.restore(app, kind, { context.contentResolver.openInputStream(uri)!! }, typed) }
                         catch (e: java.io.IOException) {
                             // A wrong password changed nothing: the dialog opens again.
@@ -208,7 +204,7 @@ private fun PasswordPart(set: Boolean, enabled: Boolean, onSet: (String?) -> Uni
         // Shown as typed: a typo here would lock the backup for good.
         UiField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text(if (set) "New password" else "Password") }, singleLine = true, isError = short,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-            supportingText = { Text(if (short) "At least ${Backup.MIN_PASS} characters." else "Nobody can recover it. The backup is then a zip that 7-Zip opens.") })
+            supportingText = { Text(if (short) "At least ${Backup.MIN_PASS} characters." else "Cannot be recovered.") })
         UiButton("Set Password", enabled = enabled && text.length >= Backup.MIN_PASS && text == text.trim(), prominent = true) { onSet(text) }
         if (set) UiButton("Remove Password", enabled = enabled, destructive = true) { onSet(null) }
     }
@@ -222,7 +218,7 @@ private fun InsidePart(app: App, signIns: Boolean) {
     var openWhy by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(signIns) { found = null; found = withContext(Dispatchers.IO) { runCatching { PhoneBackup.look(app) } } }
     val scan = found?.getOrNull()
-    if (scan == null) { UiRow(if (found == null) "Looking at your files" else found?.exceptionOrNull()?.message ?: "Not found", copy = false, trailing = if (found == null) ({ UiSpinner() }) else null); return }
+    if (scan == null) { UiRow(if (found == null) "Scanning files…" else found?.exceptionOrNull()?.message ?: "Not found", copy = false, trailing = if (found == null) ({ UiSpinner() }) else null); return }
     val rows = remember(scan) { BackupArchive.rows(scan.folders) }
     // The first rows, and every one that is off: an unticked folder is always there to tick again.
     rows.filterIndexed { i, r -> i < SHOWN || r.first in unticked }.forEach { (path, bytes) ->
@@ -232,11 +228,11 @@ private fun InsidePart(app: App, signIns: Boolean) {
             PhoneBackup.setUnticked(app, unticked)
         }
     }
-    if (scan.workLeft > 0) UiRow("${scan.workLeft} key files in projects are left out", detail = "Turn on Include Sign-Ins to keep them.", copy = false, icon = UiIcons.Warning)
+    if (scan.workLeft > 0) UiRow("${scan.workLeft} key files excluded", detail = "Enable Include sign-ins to keep them.", copy = false, icon = UiIcons.Warning)
     scan.left.groupBy({ it.second }, { it.first }).forEach { (why, paths) ->
         val shown = openWhy == why.name
         UiRow(why.label, value = "${paths.size} left out", copy = false, detailLines = if (shown) MOST else 1,
-            detail = paths.take(MOST).joinToString(if (shown) "\n" else ", ") { it.removePrefix("root/") } + if (paths.size > MOST) "\n${paths.size - MOST} more: the list is in the backup" else "",
+            detail = paths.take(MOST).joinToString(if (shown) "\n" else ", ") { it.removePrefix("root/") } + if (paths.size > MOST) "\n+${paths.size - MOST} more" else "",
         ) { openWhy = if (shown) null else why.name }
     }
 }
@@ -257,20 +253,25 @@ private fun PcPart(app: App, on: Boolean, enabled: Boolean, onChange: (Boolean) 
         make = false
     }
     fun save() = PhoneBackup.setPc(app, host, user, folder)
+    // While the copy is on, an edit counts at once. An empty address or user stays unsaved.
+    LaunchedEffect(host, user, folder) { 
+        val saved = Triple(PhoneBackup.pcHost(app), PhoneBackup.pcUser(app), PhoneBackup.pcFolder(app))
+        if (on && host.isNotBlank() && user.isNotBlank() && Triple(host.trim(), user.trim(), folder.trim().trim('/')) != saved) save()
+    }
     Column(Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         val plain = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
-        UiField(host, { host = it }, Modifier.fillMaxWidth(), placeholder = { Text("Address or name of the PC") }, singleLine = true, keyboardOptions = plain)
-        UiField(user, { user = it }, Modifier.fillMaxWidth(), placeholder = { Text("User on the PC") }, singleLine = true, keyboardOptions = plain)
-        UiField(folder, { folder = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder on the PC") }, singleLine = true, keyboardOptions = plain)
-        UiButton(if (key == null) "Make a Key and Copy It" else "Copy the Key", enabled = enabled && !make) { make = true }
-        UiNote("The PC needs SSH on. Add the copied key to authorized_keys there.")
+        UiField(host, { host = it }, Modifier.fillMaxWidth(), placeholder = { Text("Host or IP") }, singleLine = true, keyboardOptions = plain)
+        UiField(user, { user = it }, Modifier.fillMaxWidth(), placeholder = { Text("User") }, singleLine = true, keyboardOptions = plain)
+        UiField(folder, { folder = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder") }, singleLine = true, keyboardOptions = plain)
+        UiButton(if (key == null) "Create & Copy Key" else "Copy Key", enabled = enabled && !make) { make = true }
+        UiNote("Requires SSH with this key in authorized_keys.")
         UiButton(if (on) "Turn Off" else "Turn On", prominent = !on, enabled = enabled && (on || host.isNotBlank() && user.isNotBlank())) {
             if (!on) save()
             PhoneBackup.setCopies(app, CopyTo.Pc, !on)
             onChange(!on)
-            if (!on && PhoneBackup.last(app) > 0) BackupJob.start(app, "Copying to your PC", canCancel = true) {
+            if (!on && PhoneBackup.last(app) > 0) BackupJob.start(app, "Copying to PC…", canCancel = true) {
                 PhoneBackup.copyAll(app)
-                PhoneBackup.copyState(app, CopyTo.Pc) ?: "Your PC has the backup."
+                PhoneBackup.copyState(app, CopyTo.Pc) ?: "Copied to PC."
             }
         }
     }

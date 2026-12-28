@@ -259,7 +259,7 @@ private const val REVEAL_STEP_MS = 40L
 
 @Composable
 internal fun smoothReveal(key: String, text: String, live: Boolean): String {
-    val still = Motion.reduced()
+    val still = Motion.off()
     val shown = remember(key) {
         val before = ChatMotionMemory.revealed(key)
         androidx.compose.runtime.mutableIntStateOf(if (still) text.length else before?.coerceAtMost(text.length) ?: if (live) 0 else text.length)
@@ -1328,14 +1328,10 @@ internal fun tokens(n: Long) = when {
 internal fun ChatTextScale(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scale = AppTheme.chatText.scale
-    // The terminal style sets every chat text in monospace.
-    val styled: @Composable () -> Unit = if (AppTheme.chatStyle == ChatStyle.Terminal) {
-        { androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), content) }
-    } else content
-    if (scale == 1f) styled()
+    if (scale == 1f) content()
     else {
         val scaled = remember(d, scale) { androidx.compose.ui.unit.Density(d.density, d.fontScale * scale) }
-        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, content = styled)
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, content = content)
     }
 }
 

@@ -1,5 +1,5 @@
 # Installs Firefox. An install.sh sources it. Debian has Firefox ESR. Ubuntu's firefox package is a snap, and snaps do
-# not run in mtty (no snapd): Mozilla's own apt repository has the real package (arm64 too). Other distros: their own package.
+# not run in mtty (no snapd): Mozilla's own apt repository has the real package (arm64 too).
 . /etc/os-release
 case "$ID" in
   debian) apt-get -y install --no-install-recommends firefox-esr ;;
@@ -11,13 +11,11 @@ case "$ID" in
     apt-get update
     # firefox-esr: Firefox 157 crashed its content processes under proot ("Shared memory PlatformHandle is not safe to map"). ESR runs.
     apt-get -y install --no-install-recommends firefox-esr ;;
-  fedora) dnf -y install firefox ;;
-  arch) pacman -S --noconfirm --needed firefox ;;
 esac
 # Policies for Firefox. No Android phone has video decode for it (no MediaCodec), so the CPU decodes. We hide the AV1 and VP9
 # codecs: YouTube then sends H.264, and ffmpeg decodes H.264 with the least CPU. We hide the sandbox bar (the sandbox cannot
 # run here) and install uBlock Origin (less to load, no ads).
-for d in /usr/lib/firefox-esr /usr/lib/firefox /usr/lib64/firefox; do
+for d in /usr/lib/firefox-esr /usr/lib/firefox; do
   [ -d "$d" ] || continue
   install -d "$d/distribution"
   cat > "$d/distribution/policies.json" <<'JSON'

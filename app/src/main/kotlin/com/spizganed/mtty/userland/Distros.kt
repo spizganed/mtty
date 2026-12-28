@@ -11,12 +11,7 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -25,16 +20,11 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,26 +36,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a confirm dialog of the Linux systems page asks for. */
+/** What a confirm dialog of the Linux System page asks for. */
 private sealed interface DistroAsk {
-    data class Install(val d: Distro) : DistroAsk
+    data object Install : DistroAsk
     data class Use(val d: Distro) : DistroAsk
     data class Remove(val d: Distro) : DistroAsk
     data class Copy(val from: Distro, val what: CopyWhat) : DistroAsk
 }
 
 /**
- * Settings, Advanced, Linux system: each distro side by side in its own folder. One is in use. Install another, switch to it
- * (all sessions end and the app starts again), remove one that is not in use, or copy files from one to the one in use.
+ * Settings, Advanced, Linux System: Ubuntu, its files and the fix of its file modes. A phone with an older system (Debian,
+ * Fedora, Arch) sees that one too, with the way to Ubuntu: install it, use it (all sessions end and the app starts again),
+ * copy the files, remove the old one.
  */
 @Composable
 internal fun ColumnScope.LinuxSystemsPanel() {
@@ -78,75 +66,59 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val log by userland.log.collectAsState()
     val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf<DistroAsk?>(null) }
-    var installing by remember { mutableStateOf<Distro?>(null) }
-    var fixing by remember { mutableStateOf<Distro?>(null) }
-    var fixDone by remember { mutableStateOf<Pair<Distro, String>?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
     var filesMissing by remember { mutableStateOf(false) }
     var copyNow by remember { mutableLongStateOf(0L) }
     // The clock of the copy: one tick a second, so the user sees that it runs.
     LaunchedEffect(CopyJob.busy) { while (CopyJob.busy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     // A remove or an install changes the state on disk: count to read it again.
     var changes by remember { mutableIntStateOf(0) }
-    val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
+    val systems = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) } }
+    val old = systems - Distro.Ubuntu
+    val idle = !running && !CopyJob.busy
 
-    UiGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
+    UiGroup(
+        footer = when {
+            filesMissing -> "No Files app found."
+            inUse in old -> "Ubuntu is now default; ${inUse?.label} keeps working."
+            else -> null
+        },
+    ) {
+        systems.forEach { d ->
+            row {
+                UiRow(d.label, copy = false, leading = brandMark(d.brand), detail = if (d == inUse) "In use" else null, trailing = {
+                    if (d == inUse) InstalledMark() else UiButton("Use", small = true, enabled = idle) { ask = DistroAsk.Use(d) }
+                })
+            }
+            if (d != inUse) row { UiActionRow("Remove ${d.label}", icon = Icons.Rounded.Delete, destructive = true, enabled = idle) { ask = DistroAsk.Remove(d) } }
+        }
+        if (Distro.Ubuntu !in systems) row { UiActionRow("Install Ubuntu", icon = Icons.Rounded.Download, enabled = idle) { ask = DistroAsk.Install } }
         row {
-            UiRow("Open in System Files", icon = UiIcons.Folder, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
+            UiRow("Open in Files", icon = UiIcons.Folder, chevron = true, enabled = inUse != null) {
                 filesMissing = !openSystemFiles(context, "linux")
             }
         }
     }
-
-    UiGroup(header = "Systems") {
-        Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->
-            val installed = d in installedSet
-            val now = d == inUse
-            row {
-                Column {
-                    UiRow(
-                        d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", copy = false, leading = brandMark(d.brand),
-                        detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
-                        onLongClick = if (installed && !now && !running && !CopyJob.busy) ({ ask = DistroAsk.Remove(d) }) else null,
-                        trailing = {
-                            val kind = when { now -> 0; installing == d && running -> 1; installed -> 2; else -> 3 }
-                            androidx.compose.animation.Crossfade(kind, animationSpec = UiMotion.fade(), label = "distroState") { k ->
-                                when (k) {
-                                    0 -> InstalledMark()
-                                    1 -> WorkingSpinner()
-                                    2 -> UiButton("Use", small = true, enabled = !running && !CopyJob.busy) { ask = DistroAsk.Use(d) }
-                                    else -> UiButton("Install", icon = Icons.Rounded.Download, small = true, enabled = !running) { ask = DistroAsk.Install(d) }
-                                }
-                            }
-                        },
-                    )
-                    val needsFix = installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }
-                    UiReveal(needsFix) { Column {
-                        UiNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
-                        Box(Modifier.padding(start = UiTokens.margin, bottom = UiTokens.gap)) {
-                            UiButton("Fix file modes", small = true, enabled = !running && !CopyJob.busy) {
-                                fixing = d; fixDone = null
-                                scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New chats use the new modes."; fixing = null }; changes++ }
-                            }
-                        }
-                    } }
-                    UiReveal((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                        Column(Modifier.padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
-                    }
-                    val doneText = rememberKept(fixDone?.takeIf { it.first == d }?.second)
-                    UiReveal(fixDone?.first == d) { UiNote(doneText) }
-                }
+    UiReveal(!running && remember(changes, running) { userland.needsModeFix() }) { Column {
+        UiNote("Fixes old file permissions. Downloads 35 MB.")
+        Box(Modifier.padding(start = UiTokens.margin, bottom = UiTokens.gap)) {
+            UiButton("Fix File Modes", small = true, enabled = idle) {
+                done = null
+                scope.launch { userland.fixModes()?.let { done = "Fixed $it files. Applies to new chats." }; changes++ }
             }
-            // Apple: a hidden action (the hold) also lives in the main interface.
-            if (installed && !now) row { UiActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !CopyJob.busy) { ask = DistroAsk.Remove(d) } }
         }
+    } }
+    // The install or the mode fix.
+    UiReveal(steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
+        Column(Modifier.padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
     }
-    val others = installedSet.filter { it != inUse }
-    val target = inUse
-    if (others.isNotEmpty() && target != null) {
-        others.forEach { from ->
-            UiGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
-                listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
-                    row { UiActionRow(label, enabled = !CopyJob.busy) { ask = DistroAsk.Copy(from, what) } }
+    val doneText = rememberKept(done)
+    UiReveal(done != null) { UiNote(doneText) }
+    if (inUse == Distro.Ubuntu && old.isNotEmpty()) {
+        old.forEach { from ->
+            UiGroup(header = "Copy from ${from.label}", footer = if (from == old.last()) "Installed packages are not copied." else null) {
+                listOf(CopyWhat.Everything to "Everything", CopyWhat.Projects to "Projects", CopyWhat.Logins to "Agent logins").forEach { (what, label) ->
+                    row { UiActionRow(label, enabled = idle) { ask = DistroAsk.Copy(from, what) } }
                 }
             }
         }
@@ -162,22 +134,20 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     }
     ask?.let { a ->
         val (title, text, ok) = when (a) {
-            is DistroAsk.Install -> Triple(
-                "Install ${a.d.label}?",
-                "It downloads about ${a.d.size} MB and installs the basic programs: 5 to 20 minutes. ${inUse?.label ?: "The system in use"} keeps working.",
+            DistroAsk.Install -> Triple(
+                "Install Ubuntu?",
+                "Downloads 35 MB, takes 5–20 min.",
                 "Install",
             )
             is DistroAsk.Use -> Triple(
                 "Use ${a.d.label}?",
-                "All chats stop, and the app restarts on ${a.d.label}. Its files, agents and sign-ins are separate: copy them here first if needed.",
-                "Use and restart",
+                "Stops all chats and restarts the app.",
+                "Use and Restart",
             )
-            is DistroAsk.Remove -> Triple("Remove ${a.d.label}?", "All its files are deleted, also the projects in it.", "Remove")
+            is DistroAsk.Remove -> Triple("Remove ${a.d.label}?", "Deletes all files and projects inside.", "Remove")
             is DistroAsk.Copy -> Triple(
-                when (a.what) { CopyWhat.Everything -> "Copy the whole setup?"; CopyWhat.Projects -> "Copy the projects?"; CopyWhat.Logins -> "Copy the agent logins?" },
-                "From ${a.from.label} into ${inUse?.label}. Files with the same name in ${inUse?.label} are replaced. Close chats first: a running agent can overwrite a copied file." +
-                    // A login refreshes its token on use, and the old token stops working: two systems with one login sign each other out.
-                    if (a.what != CopyWhat.Projects) " After the copy, use the agents only in ${inUse?.label}: the same login in two systems signs the other one out." else "",
+                when (a.what) { CopyWhat.Everything -> "Copy Everything?"; CopyWhat.Projects -> "Copy Projects?"; CopyWhat.Logins -> "Copy Agent Logins?" },
+                if (a.what != CopyWhat.Projects) "Overwrites matching files; shared logins sign out." else "Overwrites matching files in Ubuntu.",
                 "Copy",
             )
         }
@@ -189,7 +159,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 UiAlertButton(ok, destructive = a is DistroAsk.Remove, main = a !is DistroAsk.Remove) {
                     ask = null
                     when (a) {
-                        is DistroAsk.Install -> { installing = a.d; app.install(a.d) }
+                        DistroAsk.Install -> { done = null; app.install(Distro.Ubuntu) }
                         is DistroAsk.Use -> scope.launch {
                             withContext(Dispatchers.IO) {
                                 app.stopLinux()
@@ -197,16 +167,15 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             }
                             restartApp(context)
                         }
-                        is DistroAsk.Remove -> scope.launch { userland.remove(a.d)?.let { fixDone = a.d to it }; changes++ }
+                        is DistroAsk.Remove -> scope.launch { done = userland.remove(a.d); changes++ }
                         is DistroAsk.Copy -> {
-                            val to = inUse ?: return@UiAlertButton
                             CopyJob.busy = true
                             CopyJob.files = 0
                             CopyJob.started = System.currentTimeMillis(); copyNow = CopyJob.started
                             CopyJob.line = "Starting…"
                             app.scope.launch {
                                 var shown = 0L
-                                val error = userland.copyHome(a.from, to, a.what) { l ->
+                                val error = userland.copyHome(a.from, Distro.Ubuntu, a.what) { l ->
                                     // tar -v prints one name per file: count them, and show a name only 4 times a second.
                                     if (l.startsWith("Copying") || l == "Done") { CopyJob.line = l; return@copyHome }
                                     CopyJob.files++
@@ -219,10 +188,10 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                                     CopyJob.line = "Copied ${CopyJob.files} files. Checking…"
                                     val check = withContext(Dispatchers.IO) {
                                         val out = StringBuilder()
-                                        userland.runIn(to, "claude --version 2>&1 | head -1; ls -t .claude/projects/*/*.jsonl 2>/dev/null | head -1 | xargs -r stat -c 'Newest session: %y' | cut -c1-35") { out.appendLine(it) }
+                                        userland.runIn(Distro.Ubuntu, "claude --version 2>&1 | head -1; ls -t .claude/projects/*/*.jsonl 2>/dev/null | head -1 | xargs -r stat -c 'Newest session: %y' | cut -c1-35") { out.appendLine(it) }
                                         out.toString().trim()
                                     }
-                                    "Done: ${CopyJob.files} files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
+                                    "Done: ${CopyJob.files} files.\n" + (if (check.isBlank()) "Claude failed to start." else "Claude: $check")
                                 }
                             }
                         }
@@ -260,7 +229,7 @@ internal fun PhoneStorageToggle() {
         scope.launch { withContext(Dispatchers.IO) { app.stopLinux(); userland.phoneStorage = on }; restartApp(context) }
     }
     val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
-    UiToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage, icon = androidx.compose.material.icons.Icons.Rounded.SdStorage) { on ->
+    UiToggleRow("Phone storage", detail = "All files access for /sdcard.", checked = storage, icon = androidx.compose.material.icons.Icons.Rounded.SdStorage) { on ->
         if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
             try { askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))) }
             catch (_: android.content.ActivityNotFoundException) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }

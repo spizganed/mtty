@@ -9,28 +9,21 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
@@ -40,17 +33,19 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     var name by remember { mutableStateOf("") }
+    // The typed name stays until mttyd took it: a refused one can be changed.
+    var added by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(accounts) { if (accounts.any { it.name == added }) { name = ""; added = null } }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var signing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    UiGroup(footer = "More Claude subscriptions. Pick one in New Chat. Sign In opens the Claude sign-in page in your browser.") {
+    UiGroup {
         accounts.forEach { a ->
             row {
                 UiRow(
-                    a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
-                    trailing = when {
-                        !a.signedIn -> ({ UiButton("Sign In", small = true) { signing = a } })
-                        a.id != "main" -> ({ UiButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, small = true) { removing = a } })
-                        else -> null
+                    a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else null,
+                    trailing = {
+                        if (!a.signedIn) UiButton("Sign In", small = true) { signing = a }
+                        if (a.id != "main") UiIconButton(androidx.compose.material.icons.Icons.Rounded.Delete, "Remove ${a.name}", { removing = a })
                     },
                 )
             }
@@ -59,7 +54,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
             Row(Modifier.padding(horizontal = UiTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { UiField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
                 Spacer(Modifier.width(8.dp))
-                UiButton("Add", enabled = name.isNotBlank()) { mttyd.accountSetup.addClaude(name.trim()); name = "" }
+                UiButton("Add", enabled = name.isNotBlank()) { added = name.trim(); mttyd.accountSetup.addClaude(name.trim()) }
             }
         }
     }

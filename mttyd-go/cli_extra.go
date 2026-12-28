@@ -1500,13 +1500,14 @@ func startDelegate(o dlgOpts) (*dlgRun, error) {
 		}
 		return s
 	}
+	model, effort := delegateModel(o.harness, o.model, o.effort)
 	self := os.Getpid()
 	_, selfStart := procStat(self)
 	r := &dlgRun{o: o, kind: c.kind, source: c.source, log: filepath.Join(dir, o.id+".jsonl"),
 		finished: make(chan struct{}), done: make(chan dlgOutcome, 1),
 		meta: Msg{"id": o.id, "session": o.session, "harness": o.harness, "role": role,
 			"head": dlgHead(o.prompt), "promptHash": dlgHash(o.prompt),
-			"model": orNil(o.model), "effort": orNil(o.effort), "cwd": o.cwd,
+			"model": orNil(model), "effort": orNil(effort), "cwd": o.cwd,
 			"done": false, "stopped": false, "waiting": nil, "error": nil, "startedAt": nowMs(), "endedAt": nil,
 			"pid": self, "runner": self, "runnerStart": selfStart, "result": "", "resultFile": nil}}
 	dlgSave(o.root, o.session, r.meta)
@@ -1660,11 +1661,14 @@ func (r *dlgRun) append(lines ...string) {
 	_, _ = f.WriteString(strings.Join(lines, "\n") + "\n")
 }
 
-// setModel needs mu.
-func (r *dlgRun) setModel(m string) {
-	if m != "" && r.meta.Str("model") != m {
-		r.meta["model"] = m
-		dlgSaveRun(r.o.root, r.o.session, r.meta)
+// setModel keeps what the agent says of its model; "" is not known. It needs mu.
+func (r *dlgRun) setModel(model, effort string) {
+	model, effort = delegateModel(r.o.harness, model, effort)
+	for k, v := range map[string]string{"model": model, "effort": effort} {
+		if v != "" && r.meta.Str(k) != v {
+			r.meta[k] = v
+			dlgSaveRun(r.o.root, r.o.session, r.meta)
+		}
 	}
 }
 
@@ -1744,7 +1748,7 @@ func (r *dlgRun) pull() {
 			if t := blocksText(m["content"]); t != "" {
 				r.reply = t
 			}
-			r.setModel(m.Str("model"))
+			r.setModel(m.Str("model"), "")
 		default:
 			continue
 		}
@@ -1828,7 +1832,7 @@ func (r *dlgRun) onLine(line string) {
 	r.mu.Lock()
 	switch typ {
 	case "system":
-		r.setModel(o.Str("model"))
+		r.setModel(o.Str("model"), o.Str("effort"))
 	case "stream_event":
 		// The live text: the reply when the transcript has none (pi writes its session file on its own schedule).
 		e, _ := o["event"].(map[string]any)
@@ -1856,7 +1860,7 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 		r.clearWaiting()
 		m := dlgMessage(o)
 		r.mu.Lock()
-		r.setModel(m.Str("model"))
+		r.setModel(m.Str("model"), "")
 		if t := blocksText(m["content"]); typ == "assistant" && t != "" {
 			r.reply = t
 		}
@@ -1865,7 +1869,7 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 	case "system":
 		if o.Str("subtype") == "init" {
 			r.mu.Lock()
-			r.setModel(o.Str("model"))
+			r.setModel(o.Str("model"), "")
 			r.mu.Unlock()
 		}
 	case "result":

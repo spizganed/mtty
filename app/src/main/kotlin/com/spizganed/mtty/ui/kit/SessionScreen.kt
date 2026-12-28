@@ -270,16 +270,16 @@ internal fun findShellOf(sessions: List<Session>, chat: Session): Session? =
     sessions.firstOrNull { it.window == "shell" && (it.name == "${chat.name}-shell" || it.name.startsWith("${chat.name}-shell-")) }
 
 /** A new shell window in the folder of the chat [session]: the terminal of a chat-only window. The chat stays as it is. */
-internal fun openShellOf(link: Mttyd, session: Session) =
-    link.send("new", "cwd" to session.path, "harness" to "shell", "name" to "${session.name}-shell")
+internal fun openShellOf(link: Mttyd, session: Session, launch: LaunchPrefs) =
+    link.send("new", "cwd" to session.path, "harness" to "shell", "shell" to launch.shell.value, "name" to "${session.name}-shell")
 
 /** Opens an additional shell tab in the same folder/group as [current]. */
-internal fun openExtraShell(link: Mttyd, current: Session, sessions: List<Session>) {
+internal fun openExtraShell(link: Mttyd, current: Session, sessions: List<Session>, launch: LaunchPrefs) {
     val base = current.name.substringBefore("-shell")
     val existing = sessions.map { it.name }.toSet()
     var n = 2
     while ("$base-shell-$n" in existing) n++
-    link.send("new", "cwd" to current.path, "harness" to "shell", "name" to "$base-shell-$n")
+    link.send("new", "cwd" to current.path, "harness" to "shell", "shell" to launch.shell.value, "name" to "$base-shell-$n")
 }
 
 /**
@@ -424,7 +424,7 @@ internal fun ColumnScope.SessionColumnContent(
         onClose = { current?.name?.let(link::kill); host.onClosed() },
         onSearch = if (terminalOnScreen) ({ term.finding.value = true }) else null,
         onTab = onTab,
-        onNewTab = if (host.tabs && current?.window == "shell") ({ current?.let { openExtraShell(link, it, sessions) } }) else null,
+        onNewTab = if (host.tabs && current?.window == "shell") ({ current?.let { openExtraShell(link, it, sessions, launch) } }) else null,
         onCloseTab = link::kill,
         onZoom = term::zoomBy,
         onOpenApp = host.onOpenApp,

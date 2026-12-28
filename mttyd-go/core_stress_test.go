@@ -1421,7 +1421,7 @@ func TestCoreSettingsFiles(t *testing.T) {
 	}
 
 	r = h.agentConfigRequest(Msg{"harness": "claude", "set": map[string]any{"theme": "dark", "enabledPlugins": map[string]any{"p": true}}})
-	if b, _ := json.Marshal(r["fields"]); r["error"] != nil || !bytes.Contains(b, []byte(`{"key":"theme","type":"string","value":"dark"}`)) {
+	if b, _ := json.Marshal(r["fields"]); r["error"] != nil || !bytes.Contains(b, []byte(`"type":"string","value":"dark"}`)) {
 		t.Errorf("%v %s", r["error"], b)
 	}
 	if r = h.agentConfigRequest(Msg{"harness": "claude", "set": map[string]any{"apiKeyHelper": "sh"}}); r["error"] == nil {

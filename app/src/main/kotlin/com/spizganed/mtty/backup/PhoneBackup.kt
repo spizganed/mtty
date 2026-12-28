@@ -547,6 +547,8 @@ object PhoneBackup {
         val m = open().use { Manifest.read(BackupArchive.open(it, password).tar) } ?: throw IOException("This file is not a mtty backup.")
         if (m.format > Manifest.FORMAT) throw IOException("This backup is from a newer mtty. Update the app first.")
         val d = Distro.entries.firstOrNull { it.name == m.system } ?: throw IOException("This mtty has no ${m.system}. Update the app first.")
+        // It holds the homes and changed files of /etc, not a whole system: it needs the same system under it.
+        if (d != Distro.Ubuntu && !app.userland.isInstalled(d)) throw IOException("This backup needs ${d.label}, and mtty installs only Ubuntu now. Nothing changed. Open the file on a PC to copy your files out of it.")
         val tops = setOf(d.name.lowercase(), Manifest.OURS, "fonts")
         open().use { s ->
             val o = BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Checking the backup · ${it shr 20} MB") }, password)

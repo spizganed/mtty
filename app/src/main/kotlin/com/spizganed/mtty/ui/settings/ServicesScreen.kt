@@ -197,15 +197,15 @@ private fun ServiceList(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
-                UiNote("No servers yet. A server is a background program like a website or bot. Ask an agent to set one up.")
+                UiNote("No servers yet.")
                 UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
             } else Column {
-                if (broken.isNotEmpty()) UiGroup(header = "Needs a look") {
-                    broken.forEach { sv -> service(sv, sv.error ?: reasons[sv.id] ?: "It stopped with an error. Tap for the log.", red = true, lines = 2) }
+                if (broken.isNotEmpty()) UiGroup(header = "Failed") {
+                    broken.forEach { sv -> service(sv, sv.error ?: reasons[sv.id] ?: "Stopped with an error.", red = true, lines = 2) }
                 }
                 if (running.isNotEmpty()) UiGroup(
                     header = "Running · ${running.size}",
-                    footer = (if (memory > 0) "They use about ${bytesText(memory)} of RAM. " else "") + "Tap one for its log, address and settings.",
+                    footer = if (memory > 0) "${bytesText(memory)} RAM" else null,
                 ) {
                     running.forEach { sv ->
                         // A reason here says why it starts again.
@@ -246,7 +246,7 @@ private fun ServiceMark(s: SvcEntry, state: SvcState) {
     }
 }
 
-private const val TUNNEL_WHAT = "Reach this phone from your other devices"
+private const val TUNNEL_WHAT = "Access from other devices"
 
 /** The request to an agent to repair a service that failed. */
 internal fun fixRequest(s: SvcEntry, reason: String?) =
@@ -328,14 +328,14 @@ private fun ServiceDetail(
             // Tailscale: its own setup (sign-in, address and SSH) on this page.
             if (s.id == "tailscale") TailscaleSettings(embedded = true)
             UiGroup(header = "Settings") {
-                startedBy[s.id]?.let { chat -> row { UiRow("Started by the chat", icon = UiIcons.Chats, value = chat, copy = false) } }
+                startedBy[s.id]?.let { chat -> row { UiRow("Started by", icon = UiIcons.Chats, value = chat, copy = false) } }
                 if (s.port != null) row { UiRow("Address", icon = UiIcons.Servers, value = "127.0.0.1:${s.port}", copy = false) }
                 if (!s.feature) row { UiRow("Command", icon = UiIcons.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
                 if (!s.feature) row { UiRow("Folder", icon = UiIcons.Folder, value = s.cwd, copy = false) }
-                row { UiToggleRow("Start with the app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
-                if (!s.feature) row { UiToggleRow("Start again when it stops", "After a crash it waits longer each time.", s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
+                row { UiToggleRow("Start with app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
+                if (!s.feature) row { UiToggleRow("Auto-restart", checked = s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
             }
-            if (!s.feature) UiGroup(footer = "Stops the server, removes it from services.toml and deletes its log.") {
+            if (!s.feature) UiGroup {
                 row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
             }
             Spacer(Modifier.height(Space.xxl))
@@ -344,7 +344,7 @@ private fun ServiceDetail(
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${s.label}?") },
-        text = { Text("Stops the server and removes it from services.toml.") },
+        text = { Text("Stops the server and deletes its log.") },
         confirmButton = { UiAlertButton("Remove", destructive = true) { services.remove(s.id); removing = false; onRemoved() } },
         dismissButton = { UiAlertButton("Cancel") { removing = false } },
     )
@@ -363,11 +363,11 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
         title = { Text("Add Server") },
         text = {
             Column {
-                UiRow("Tunnel", icon = UiIcons.Tunnel, detail = "$TUNNEL_WHAT, with Tailscale.", chevron = true) { onFeature("tailscale") }
-                UiRow("Web server", icon = UiIcons.Servers, detail = "Serves the files of a folder on a port.", chevron = true) { onPick(web) }
-                UiRow("Hermes gateway", icon = UiIcons.Chats, detail = "Hermes in your chat apps. Needs Hermes and hermes gateway setup.", chevron = true) { onPick(hermes) }
-                UiRow("Run a script", icon = UiIcons.Terminal, detail = "A command that keeps running.", chevron = true) { onPick(script) }
-                UiRow("Custom", icon = Icons.Rounded.Tune, detail = "Fill in every field yourself.", chevron = true) { onPick(custom) }
+                UiRow("Tunnel", icon = UiIcons.Tunnel, detail = "Access via Tailscale", chevron = true) { onFeature("tailscale") }
+                UiRow("Web Server", icon = UiIcons.Servers, chevron = true) { onPick(web) }
+                UiRow("Hermes Gateway", icon = UiIcons.Chats, detail = "Requires Hermes", chevron = true) { onPick(hermes) }
+                UiRow("Script", icon = UiIcons.Terminal, chevron = true) { onPick(script) }
+                UiRow("Custom", icon = Icons.Rounded.Tune, chevron = true) { onPick(custom) }
             }
         },
         confirmButton = { UiAlertButton("Cancel", onClick = onClose) },
@@ -399,15 +399,15 @@ private fun ServiceEditScreen(
     val portNum = port.toIntOrNull()
     val portError = when {
         port.isEmpty() -> null
-        portNum == null || portNum !in 1024..65535 -> "Use a port from 1024 to 65535: Android blocks the lower ones."
-        portNum in usedPorts -> "${usedPorts[portNum]} uses this port already."
+        portNum == null || portNum !in 1024..65535 -> "Port must be 1024–65535."
+        portNum in usedPorts -> "Used by ${usedPorts[portNum]}."
         else -> null
     }
     val badEnv = env.lines().filter { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }
     val why = when {
-        command.isBlank() -> "Type the command."
+        command.isBlank() -> "Command required."
         portError != null -> portError
-        badEnv.isNotEmpty() -> "Each environment line is NAME=value, the name with only letters, digits and _: ${badEnv.first().take(30)}"
+        badEnv.isNotEmpty() -> "Invalid line: ${badEnv.first().take(30)}"
         else -> null
     }
     fun save() = onSave(s.copy(id = id, label = label.ifBlank { id }, command = command.trim(), cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
@@ -418,27 +418,27 @@ private fun ServiceEditScreen(
     val leave = discardGuard(changed, onBack)
     ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
-            UiGroup(header = "Server", footer = "The command runs in bash in the Linux system, in the folder.") {
+            UiGroup(header = "Server") {
                 row { UiField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
-                row { UiField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command, for example python3 -m http.server 8080") }, minLines = 2, isError = command.isBlank() && !isNew) }
-                row { UiField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder, /root when empty") }, singleLine = true) }
+                row { UiField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command") }, minLines = 2, isError = command.isBlank() && !isNew) }
+                row { UiField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder") }, singleLine = true) }
             }
-            UiGroup(header = "Port", footer = portError ?: "Optional. Adds an Open button for http://127.0.0.1:<port>/.") {
+            UiGroup(header = "Port", footer = portError) {
                 row {
-                    UiField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port, for example 8080") }, singleLine = true,
+                    UiField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port") }, singleLine = true,
                         isError = portError != null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
             }
-            UiGroup(header = "When It Runs") {
-                row { UiToggleRow("Start with the app", checked = autostart, icon = Icons.Rounded.RocketLaunch) { autostart = it } }
-                row { UiToggleRow("Start again when it stops", "After a crash it waits longer each time.", restart, icon = Icons.Rounded.Refresh) { restart = it } }
+            UiGroup(header = "Startup") {
+                row { UiToggleRow("Start with app", checked = autostart, icon = Icons.Rounded.RocketLaunch) { autostart = it } }
+                row { UiToggleRow("Auto-restart", checked = restart, icon = Icons.Rounded.Refresh) { restart = it } }
             }
-            UiGroup(header = "Environment", footer = "One NAME=value on each line.") {
+            UiGroup(header = "Environment", footer = "One NAME=value per line.") {
                 row { UiField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
             }
             why?.let { UiNote(it, error = !(isNew && command.isBlank())) }
-            if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 exposes the server to your network. Use 127.0.0.1 for this phone only.", error = true)
-            if (running && !isNew) UiNote("Server is running. Changes apply after restart.")
+            if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 exposes server to network.", error = true)
+            if (running && !isNew) UiNote("Applies after restart.")
             Spacer(Modifier.height(Space.xxl))
         }
     }
@@ -467,7 +467,7 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     // The newest line shows: the view follows the end while new lines come.
     LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
     val text = lines.joinToString("\n")
-    ScreenFrame("Log of ${s.label}", onBack, action = {
+    ScreenFrame("${s.label} Log", onBack, action = {
         Row {
             UiIconButton(Icons.Rounded.ContentCopy, "Copy", {
                 context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("log", text))
@@ -475,11 +475,11 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
             Spacer(Modifier.width(Space.sm))
             UiIconButton(Icons.Rounded.Share, "Share", {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, Logs.redact(text))
-                context.startActivity(android.content.Intent.createChooser(send, "Log of ${s.label}").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                context.startActivity(android.content.Intent.createChooser(send, "${s.label} Log").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             })
         }
     }) {
-        if (lines.isEmpty()) UiNote("No log lines yet.")
+        if (lines.isEmpty()) UiNote("No logs yet.")
         else Box(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).clip(Corners.large).background(LocalAppColors.current.terminal)) {
             Text(
                 text, Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(Space.md),

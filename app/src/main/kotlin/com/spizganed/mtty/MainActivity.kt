@@ -179,14 +179,17 @@ internal object Motion {
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) == 0f
     }
-    /** True when the system animations are off, or with Calm motion (Settings, Look). The streaming text does not fade. */
+    /** True when nothing may move: Motion is Off (Settings, Look), or the animations of the phone are off. */
     @Composable
-    fun reduced(): Boolean {
-        if (AppTheme.calm) return true
+    fun off(): Boolean {
+        if (AppTheme.motion == MotionLevel.Off) return true
         cachedReduced?.let { return it }
         val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
         return (android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f).also { cachedReduced = it }
     }
+    /** True with Motion Less too: no slides of whole screens, no rising text, no bounce. Short fades and the working marks stay. */
+    @Composable
+    fun reduced(): Boolean = AppTheme.motion != MotionLevel.Full || off()
     /** A new bubble: a spring with a small overshoot. */
     fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
 }
@@ -561,6 +564,7 @@ private fun Main(
     // The terminal screen of a chat or a shell. Back returns to Glass. Settings, Files and Glass cover it: TalkBack must not read it then.
     // The ground is the base theme ground, as the Glass shell over it.
     // The sessions drawer of the chat and the terminal bars: a new chat or shell and the home pages open over any screen.
+    var usageAll by remember { mutableStateOf(false) }
     val sessionNav = remember(mttyd, launch) {
         SessionNav(
             newChat = { folder ->
@@ -574,9 +578,16 @@ private fun Main(
                 mttyd.send("new", "harness" to "shell", *launch.fields())
                 screen = Screen.Glass
             },
+            terminal = {
+                val open = mttyd.sessions.value
+                val front = open.firstOrNull { it.name == uiChat }
+                val shell = front?.let { findShellOf(open, it) } ?: open.lastOrNull { it.window == "shell" }
+                if (shell != null) { mttyd.attach(shell.name); terminalWanted = true; screen = Screen.Main }
+                else { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()); screen = Screen.Glass }
+            },
             openNew = { start -> onStarted(); start(); screen = Screen.Glass },
             page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
-            // The Desktop row (Settings, Look): Settings, Advanced, Desktop starts it.
+            // Settings, Advanced, KDE Plasma starts it.
             desktop = {
                 DesktopLaunch.request.value = true
                 showSettings("Desktop")
@@ -588,8 +599,7 @@ private fun Main(
             resume = { e -> uiResume.value = e; screen = Screen.Glass },
             // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
             settings = showSettings,
-            // The Usage tile: the usage screen of the session in front, over any screen (SessionSheets).
-            usage = { window.usageOpen = true },
+            usage = { usageAll = true },
         )
     }
     // The terminal screen joins the composition the first time it shows, and then stays (a switch back to it is instant). At the
@@ -626,6 +636,7 @@ private fun Main(
     }
     traceEnd()
     SessionSheets(mttyd, window, wanted)
+    if (usageAll) UiTheme(keepAccent = true) { UsageAllPage(mttyd) { usageAll = false } }
 
     val screenBack = rememberBackPreview(screen != home, screen) { screen = home }
     // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass. A terminal window has no Glass chat,
@@ -654,14 +665,14 @@ private fun Main(
         shellOpened()
         val existing = findShellOf(sessions, s)
         if (existing != null) { mttyd.attach(existing.name); terminalWanted = true; screen = Screen.Main }
-        else sessionNav.openNew { openShellOf(mttyd, s) }
+        else sessionNav.openNew { openShellOf(mttyd, s, launch) }
     }
     AccessReminder { host.openSettings("Permissions") }
     val order = mttyd.harness.collectAsState().value
     val hidden by hiddenModels.map.collectAsState()
     val shells by mttyd.shells.collectAsState()
     // Settings is the last tab of Glass.
-    val settingsScreen: @Composable (() -> Unit) -> Unit = { menu ->
+    val settingsScreen: @Composable (() -> Unit, androidx.compose.ui.unit.Dp, (Boolean) -> Unit) -> Unit = { menu, bottomPad, onSubpage ->
         SettingsScreen(
             mttyd = mttyd,
             startPage = settingsStart,
@@ -676,6 +687,8 @@ private fun Main(
             onBack = { screen = home },
             listScroll = settingsScroll,
             onMenu = menu,
+            bottomBarHeight = bottomPad,
+            onSubpageChange = onSubpage,
             onStartUsed = { settingsStart = null },
             onExternalBack = { nav.back(sessions.map { it.name }.toSet()) },
         )
@@ -722,13 +735,13 @@ private fun Main(
                     if (s?.headless == true) {
                         val existing = findShellOf(sessions, s)
                         if (existing != null) { mttyd.attach(existing.name); terminalWanted = true; screen = Screen.Main }
-                        else sessionNav.openNew { openShellOf(mttyd, s) }
+                        else sessionNav.openNew { openShellOf(mttyd, s, launch) }
                     } else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
                 onSettings = showSettings,
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume, newChatFolder = newChatFolder,
                 servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
-            ) { menu -> settingsScreen(menu) } }
+            ) { menu, bottomPad, onSubpage -> settingsScreen(menu, bottomPad, onSubpage) } }
             Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
@@ -882,11 +895,11 @@ private fun Key(label: String, modifier: Modifier, latched: Boolean = false, hol
     val restEdge = p.edge
     val fill by androidx.compose.animation.animateColorAsState(
         when { latched -> p.accent.copy(alpha = UiTokens.FILL); pressed -> p.accent.copy(alpha = UiTokens.TINT); else -> cap },
-        tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
+        UiMotion.fade(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
     val edge by androidx.compose.animation.animateColorAsState(
         if (latched || pressed) p.accent else restEdge,
-        tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "keyEdge",
+        UiMotion.fade(if (pressed) Motion.PRESS else Motion.SMALL), label = "keyEdge",
     )
     val ink = if (latched) p.accentText else p.label
     Box(
@@ -947,7 +960,7 @@ internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     // The sheet slides in once it is composed, and slides out before it leaves the composition.
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     LaunchedEffect(Unit) { shown = true }
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect

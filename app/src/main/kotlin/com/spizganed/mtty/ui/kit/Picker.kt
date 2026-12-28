@@ -128,10 +128,12 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The choices of the last session started: the New session screen opens with them. Null: no choice yet. */
     val lastProject: String? get() = prefs.getString(LAST_PROJECT, null)
     val lastHarness: String? get() = prefs.getString(LAST_HARNESS, null)
-    val lastModel: String? get() = prefs.getString(LAST_MODEL, null)
+    val lastModel: String? get() = lastDefault.let { if (it != null) it.model else prefs.getString(LAST_MODEL, null) }
     /** The harness that served the last model: Claude Code and its Go variant list the same ids. */
-    val lastSource: String? get() = prefs.getString(LAST_SOURCE, null)
-    val lastEffort: String? get() = prefs.getString(LAST_EFFORT, null)
+    val lastSource: String? get() = lastDefault.let { if (it != null) it.source else prefs.getString(LAST_SOURCE, null) }
+    val lastEffort: String? get() = lastDefault.let { if (it != null) it.effort else prefs.getString(LAST_EFFORT, null) }
+    /** The default of the last agent wins over the model of the last chat. */
+    private val lastDefault get() = agentDefault(lastHarness ?: "claude")
 
     /** The Claude Code account of the last session: its harness ("claude", "claude_<id>"). The New session screen opens with it. */
     val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)

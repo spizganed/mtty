@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -945,7 +946,7 @@ func (m usageMap) add(key string, t usageTotals) {
 }
 
 // usageDay holds the totals of one local day by agent, model, folder and hour.
-type usageDay struct{ agents, models, projects, hours usageMap }
+type usageDay struct{ Agents, Models, Projects, Hours usageMap }
 
 type usageDays map[string]*usageDay
 
@@ -959,27 +960,69 @@ func (d usageDays) add(ms int64, agent, model, project string, t usageTotals) {
 		day = &usageDay{usageMap{}, usageMap{}, usageMap{}, usageMap{}}
 		d[key] = day
 	}
-	day.agents.add(agent, t)
-	day.models.add(model, t)
-	day.projects.add(project, t)
-	day.hours.add(itoa(at.Hour()), t)
+	day.Agents.add(agent, t)
+	day.Models.add(model, t)
+	day.Projects.add(project, t)
+	day.Hours.add(itoa(at.Hour()), t)
 }
 
 // usageFile is the reader of one transcript. It keeps its state between scans: a file that grew is read from where the last
 // scan stopped.
 type usageFile struct {
-	kind, agent string
-	ino         uint64
-	offset      int64
-	days        usageDays
+	Kind, Agent string
+	Ino         uint64
+	Offset      int64
+	Days        usageDays
 
-	cwd, model string
-	lastID     string // Claude Code writes one line for each block of a reply, all with the same usage
-	lastTotal  any    // Codex can repeat a token_count
+	Cwd, Model string
+	LastID     string // Claude Code writes one line for each block of a reply, all with the same usage
+	LastTotal  any    // Codex can repeat a token_count
 }
 
 // usageFiles: the readers of the transcripts, by path. scanMu guards it.
 var usageFiles = map[string]*usageFile{}
+
+// usageCache is usageFiles on disk, so a new mttyd reads only what is new. Prices holds what each model cost when it was
+// counted: with another price the count is old. scanMu guards usagePrices and usageDirty.
+type usageCache struct {
+	V      int
+	Files  map[string]*usageFile
+	Prices map[string]apiPrice
+}
+
+const usageCacheV = 1
+
+var (
+	usagePrices map[string]apiPrice
+	usageDirty  bool
+)
+
+func loadUsage(file string) {
+	var c usageCache
+	if !ceReadJSON(file, &c) || c.V != usageCacheV {
+		return
+	}
+	for path, u := range c.Files {
+		if u != nil && u.Days != nil {
+			usageFiles[path] = u
+		}
+	}
+	usagePrices = c.Prices
+}
+
+func saveUsage(file string) {
+	usagePrices = map[string]apiPrice{}
+	for _, u := range usageFiles {
+		for _, day := range u.Days {
+			for model := range day.Models {
+				usagePrices[model], _ = priceOf(model)
+			}
+		}
+	}
+	if ceWriteJSONAtomic(file, usageCache{usageCacheV, usageFiles, usagePrices}) == nil {
+		usageDirty = false
+	}
+}
 
 const kindAgy = "agy"
 
@@ -1055,8 +1098,16 @@ func (h *Hub) agyChats() (out []historyEntry) {
 func (h *Hub) buildUsageHistory(numDays int) Msg {
 	scanMu.Lock()
 	defer scanMu.Unlock()
-	if h.freshPrices() {
-		clear(usageFiles)
+	cache := filepath.Join(h.cacheDir, "usage-history.json")
+	if len(usageFiles) == 0 {
+		loadUsage(cache)
+	}
+	h.freshPrices()
+	for model, was := range usagePrices {
+		if now, _ := priceOf(model); !reflect.DeepEqual(now, was) {
+			clear(usageFiles)
+			break
+		}
 	}
 	now := time.Now()
 	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
@@ -1094,7 +1145,11 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 	for path := range usageFiles {
 		if _, err := os.Stat(path); err != nil {
 			delete(usageFiles, path)
+			usageDirty = true
 		}
+	}
+	if usageDirty {
+		saveUsage(cache)
 	}
 	all = append(all, h.openCodeUsage(since), h.hermesUsage(since))
 
@@ -1108,7 +1163,7 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 			if day == nil {
 				continue
 			}
-			for _, p := range []struct{ to, from usageMap }{{agents, day.agents}, {models, day.models}, {projects, day.projects}, {hours, day.hours}} {
+			for _, p := range []struct{ to, from usageMap }{{agents, day.Agents}, {models, day.Models}, {projects, day.Projects}, {hours, day.Hours}} {
 				for k, t := range p.from {
 					p.to.add(k, *t)
 				}
@@ -1129,31 +1184,33 @@ func readUsageFile(path, kind, agent string, fi os.FileInfo) usageDays {
 		ino = sys.Ino
 	}
 	u := usageFiles[path]
-	if u == nil || u.kind != kind || u.agent != agent || u.ino != ino || fi.Size() < u.offset {
-		u = &usageFile{kind: kind, agent: agent, ino: ino, days: usageDays{}}
+	if u == nil || u.Kind != kind || u.Agent != agent || u.Ino != ino || fi.Size() < u.Offset {
+		u = &usageFile{Kind: kind, Agent: agent, Ino: ino, Days: usageDays{}}
 		usageFiles[path] = u
+		usageDirty = true
 	}
-	if fi.Size() == u.offset {
-		return u.days
+	if fi.Size() == u.Offset {
+		return u.Days
 	}
-	if kind == kindAgy && u.cwd == "" { // brain/<id>/.system_generated/logs/transcript.jsonl
-		u.cwd = agyFolders[filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))]
+	if kind == kindAgy && u.Cwd == "" { // brain/<id>/.system_generated/logs/transcript.jsonl
+		u.Cwd = agyFolders[filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))]
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return u.days
+		return u.Days
 	}
 	defer f.Close()
 	// Only whole lines: the agent can be in the middle of the last one.
-	end := lastLineEnd(f, u.offset, fi.Size())
-	if end > u.offset {
-		eachLine(io.NewSectionReader(f, u.offset, end-u.offset), func(line []byte) bool {
+	end := lastLineEnd(f, u.Offset, fi.Size())
+	if end > u.Offset {
+		eachLine(io.NewSectionReader(f, u.Offset, end-u.Offset), func(line []byte) bool {
 			u.feed(line)
 			return true
 		})
-		u.offset = end
+		u.Offset = end
+		usageDirty = true
 	}
-	return u.days
+	return u.Days
 }
 
 // lastLineEnd is the offset after the last line end in f[from:size], or from.
@@ -1175,7 +1232,7 @@ func lastLineEnd(f *os.File, from, size int64) int64 {
 
 func (u *usageFile) feed(line []byte) {
 	var hit bool
-	switch u.kind {
+	switch u.Kind {
 	case kindCodex:
 		hit = bytes.Contains(line, []byte(`"token_count"`)) || bytes.Contains(line, []byte(`"turn_context"`))
 	case kindPi:
@@ -1201,17 +1258,17 @@ func (u *usageFile) feed(line []byte) {
 	usage, _ := msg["usage"].(map[string]any)
 	model, _ := msg["model"].(string)
 
-	switch u.kind {
+	switch u.Kind {
 	case kindClaude:
 		if c, _ := e["cwd"].(string); c != "" {
-			u.cwd = c
+			u.Cwd = c
 		}
 		id, _ := msg["id"].(string)
-		if e["type"] != "assistant" || usage == nil || !timed || model == "<synthetic>" || (id != "" && id == u.lastID) {
+		if e["type"] != "assistant" || usage == nil || !timed || model == "<synthetic>" || (id != "" && id == u.LastID) {
 			return
 		}
-		u.lastID = id
-		u.days.add(at, u.agent, model, u.cwd, usageTotals{
+		u.LastID = id
+		u.Days.add(at, u.Agent, model, u.Cwd, usageTotals{
 			Input:      jsonInt64(usage["input_tokens"]),
 			Output:     jsonInt64(usage["output_tokens"]),
 			CacheRead:  jsonInt64(usage["cache_read_input_tokens"]),
@@ -1224,19 +1281,19 @@ func (u *usageFile) feed(line []byte) {
 		if e["type"] == "turn_context" {
 			m, _ := payload["model"].(string)
 			c, _ := payload["cwd"].(string)
-			u.model, u.cwd = cmp.Or(m, u.model), cmp.Or(c, u.cwd)
+			u.Model, u.Cwd = cmp.Or(m, u.Model), cmp.Or(c, u.Cwd)
 			return
 		}
 		info, _ := payload["info"].(map[string]any)
 		last, _ := info["last_token_usage"].(map[string]any)
 		sum, _ := info["total_token_usage"].(map[string]any)
 		total := sum["total_tokens"]
-		if e["type"] != "event_msg" || payload["type"] != "token_count" || last == nil || !timed || (total != nil && total == u.lastTotal) {
+		if e["type"] != "event_msg" || payload["type"] != "token_count" || last == nil || !timed || (total != nil && total == u.LastTotal) {
 			return
 		}
-		u.lastTotal = total
+		u.LastTotal = total
 		cached := jsonInt64(last["cached_input_tokens"])
-		u.days.add(at, u.agent, u.model, u.cwd, usageTotals{
+		u.Days.add(at, u.Agent, u.Model, u.Cwd, usageTotals{
 			Input:      max(jsonInt64(last["input_tokens"])-cached, 0),
 			Output:     jsonInt64(last["output_tokens"]),
 			CacheRead:  cached,
@@ -1246,7 +1303,7 @@ func (u *usageFile) feed(line []byte) {
 	case kindPi:
 		if e["type"] == "session" {
 			c, _ := e["cwd"].(string)
-			u.cwd = cmp.Or(c, u.cwd)
+			u.Cwd = cmp.Or(c, u.Cwd)
 			return
 		}
 		if n, ok := msg["timestamp"].(float64); ok && !timed {
@@ -1259,7 +1316,7 @@ func (u *usageFile) feed(line []byte) {
 		if c, ok := usage["cost"].(map[string]any); ok {
 			cost, _ = c["total"].(float64)
 		}
-		u.days.add(at, u.agent, model, u.cwd, usageTotals{
+		u.Days.add(at, u.Agent, model, u.Cwd, usageTotals{
 			Input:      jsonInt64(usage["input"]),
 			Output:     jsonInt64(usage["output"]),
 			CacheRead:  jsonInt64(usage["cacheRead"]),
@@ -1274,7 +1331,7 @@ func (u *usageFile) feed(line []byte) {
 			return
 		}
 		model, _ := e["model"].(string)
-		u.days.add(at, u.agent, model, u.cwd, usageTotals{
+		u.Days.add(at, u.Agent, model, u.Cwd, usageTotals{
 			Input:     jsonInt64(e["input_tokens"]),
 			Output:    jsonInt64(e["output_tokens"]),
 			CacheRead: jsonInt64(e["cache_read_tokens"]),

@@ -19,6 +19,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -271,6 +272,7 @@ fun UiRow(
     compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
+    @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) UiTokens.compactRow else UiTokens.rowHeight)
@@ -374,6 +376,7 @@ fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, select
 fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: Boolean = false, icon: ImageVector? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val p = uiPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
+    @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
     val src = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight)
@@ -422,10 +425,46 @@ fun UiSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableInte
 @Composable
 fun UiSpinner(size: Dp = 20.dp) = CircleSpinner3D(size)
 
+/** False: the rows and controls under it take no touch ([UiEnabled]). */
+internal val LocalUiEnabled = androidx.compose.runtime.compositionLocalOf { true }
+
+/** Settings of something that is not on the phone yet: they stay in view, greyed out, until [on]. */
+@Composable
+fun UiEnabled(on: Boolean, content: @Composable () -> Unit) {
+    val alpha by animateFloatAsState(if (on) 1f else UiTokens.OFF, UiMotion.fade(), label = "enabled")
+    Column(Modifier.fillMaxWidth().graphicsLayer { this.alpha = alpha }) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalUiEnabled provides on, content = content)
+    }
+}
+
+/**
+ * The head of a page for something to download: its [mark], [name] and one [line]. Under it the download button with its size, or the progress
+ * ([part], 0 to 1) while it loads. [button] null: nothing to download.
+ */
+@Composable
+fun UiDownloadHead(name: String, line: String, button: String?, part: Float?, error: String? = null, onDownload: () -> Unit, mark: @Composable () -> Unit) {
+    val p = uiPaletteOf()
+    Column(Modifier.fillMaxWidth().padding(vertical = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        mark()
+        Text(name, style = UiTokens.title2, color = p.label)
+        Text(line, style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        UiReveal(error != null) { UiNote(rememberKept(error), error = true) }
+        UiReveal(part != null) {
+            val now by animateFloatAsState(part ?: 0f, UiMotion.settle(), label = "download")
+            Row(Modifier.fillMaxWidth().heightIn(min = UiTokens.hit), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                UiBar(now, Modifier.weight(1f), color = p.accent)
+                Text("${((part ?: 1f) * 100).toInt()}%", style = UiTokens.subhead, color = p.secondary)
+            }
+        }
+        UiReveal(part == null && button != null) { UiButton(rememberKept(button), Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.Download, prominent = true, onClick = onDownload) }
+    }
+}
+
 /** A row that is one action, its label in the label color or red (Apple: a button in a list). */
 @Composable
 fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = uiPaletteOf()
+    @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
     Row(
         Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -571,7 +610,7 @@ internal fun FadeDialog(
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     val fade = remember { androidx.compose.animation.core.Animatable(0f) }
-    val ms = if (Motion.reduced()) 0 else Motion.SMALL
+    val ms = if (Motion.off()) 0 else Motion.SMALL
     val slides = page && !Motion.reduced()
     // 1 = off the end edge, 0 = in place.
     val slide = remember { androidx.compose.animation.core.Animatable(if (slides) 1f else 0f) }

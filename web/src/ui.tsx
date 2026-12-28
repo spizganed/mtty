@@ -83,17 +83,22 @@ export function Swap(p: { text: string; class?: string }) {
   return <span ref={box} class={`swap ${p.class ?? ""}`}><span ref={now}>{p.text}</span></span>
 }
 
-/** The working mark of the app: five bars that move as a wave (drawTokenWave in WorkingMark.kt). The browser moves them beside the main thread, so they stay smooth while it works. */
+/** The working mark of the app: four bars with a calm crest (drawTokenWave in WorkingMark.kt). The browser moves them beside the main thread, so they stay smooth while it works. */
 const WAVE_MS = 2400, WAVE_STEPS = 48
 const wave = (i: number, turn: number) => {
-  const energy = Math.min(1, Math.max(0, (0.55 * Math.sin(6.2832 * (turn * 2 - i * 0.19)) + 0.45 * Math.sin(6.2832 * (turn + i * 0.31))) * 0.5 + 0.5)) * (1 - 0.18 * Math.abs(i - 2))
-  return { transform: `scaleY(${((2.4 + 7 * energy) / 9.4).toFixed(3)})`, opacity: 0.4 + 0.6 * Math.min(1, energy * 1.25) }
+  const u = 0.5 + 0.5 * Math.cos(6.2832 * (turn - i * 0.17 + 0.05))
+  const energy = u * u
+  const env = i === 0 || i === 3 ? 0.84 : 1
+  return {
+    transform: `scaleY(${((0.215 + 0.48 * energy * env) / 0.695).toFixed(3)})`,
+    backgroundColor: `color-mix(in srgb, var(--accent) ${Math.round(energy * 100)}%, rgb(110 118 129 / 0.6))`,
+  }
 }
-const WAVES = [0, 1, 2, 3, 4].map(i => Array.from({ length: WAVE_STEPS + 1 }, (_, k) => wave(i, k / WAVE_STEPS)))
+const WAVES = [0, 1, 2, 3].map(i => Array.from({ length: WAVE_STEPS + 1 }, (_, k) => wave(i, k / WAVE_STEPS)))
 export function Wave(p: { size?: number }) {
   let box!: HTMLSpanElement
-  onMount(() => [...box.children].forEach((b, i) => { if (reduced()) Object.assign((b as HTMLElement).style, wave(i, 0.35)); else b.animate(WAVES[i], { duration: WAVE_MS, iterations: Infinity }) }))
-  return <span ref={box} class="wave" style={{ width: `${p.size ?? 20}px`, height: `${p.size ?? 20}px` }} aria-hidden="true"><i /><i /><i /><i /><i /></span>
+  onMount(() => [...box.children].forEach((b, i) => { if (reduced()) Object.assign((b as HTMLElement).style, wave(i, 0.16)); else b.animate(WAVES[i], { duration: WAVE_MS, iterations: Infinity }) }))
+  return <span ref={box} class="wave" style={{ width: `${p.size ?? 20}px`, height: `${p.size ?? 20}px` }} aria-hidden="true"><i /><i /><i /><i /></span>
 }
 
 /** A part over the page beside `at`. It grows out of the corner that touches the button, and shrinks back into it. */

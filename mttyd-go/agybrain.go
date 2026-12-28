@@ -248,12 +248,15 @@ func (h *Hub) ceAgySubagent(sess SessionInfo, tool string) Msg {
 			look.tails[sub.id] = st
 		}
 		readNewChatItems(st)
-		var model any
-		if m := st.files[0].agy.model; m != "" {
+		var model, effort any
+		if m, e := delegateModel("antigravity", st.files[0].agy.model, ""); m != "" {
 			model = m
+			if e != "" {
+				effort = e
+			}
 		}
 		items := append([]Msg{}, st.items[max(len(st.items)-ceSubagentMaxHist, 0):]...)
-		return Msg{"found": true, "title": sub.role, "harness": "antigravity", "model": model, "effort": nil, "done": sub.done, "items": items}
+		return Msg{"found": true, "title": sub.role, "harness": "antigravity", "model": model, "effort": effort, "done": sub.done, "items": items}
 	}
 	return ceNoneSteps()
 }

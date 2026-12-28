@@ -22,7 +22,8 @@ The `caps` behind the cells are in `apCapsFor`.
 | Terminal mode | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | No terminal |
 | Chat only | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Skills page (Settings) | Yes, with "only by /name" | List (`~/.codex/skills`, `~/.agents/skills`), Claude skills by `/name` | List (`~/.config/opencode/skills`), Claude skills by `/name` | List (`~/.config/mtty/omp-agent/skills`, `~/.config/mtty/pi-agent/skills`) | List (`~/.hermes/skills`, in categories) | List (`~/.gemini/config/skills`, `~/.agents/skills`) | No | No |
-| Agent MCP and Settings | Yes (`~/.claude.json`, `~/.claude/settings.json`) | No | No | No | No | Yes (`agy-mcp.json`, `~/.gemini`) | No | No |
+| Default model and effort (Settings) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Agent MCP and Settings | Yes (`.claude.json` of each account, `~/.claude/settings.json`) | No | No | No | No | Yes (`agy-mcp.json`, programs only, `~/.gemini`) | No | No |
 | Phone tools (MCP `phone`) | Yes (`POST /mcp`) | Chat only (ACP MCP) | Chat only (ACP MCP) | No | Chat only (ACP MCP) | Chat only (ACP MCP) | Chat only (ACP MCP) | Chat only (ACP MCP) |
 | Image attach | Terminal paste, chat base64 | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Chat path |
 | Stop | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt, terminal Escape | Chat interrupt |

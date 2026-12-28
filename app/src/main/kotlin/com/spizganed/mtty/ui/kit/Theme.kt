@@ -74,15 +74,15 @@ object Space {
 }
 
 /**
- * The corner shapes of the app, scaled by the Corners choice of the user ([CornerStyle]). small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
+ * The corner shapes of the app, small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
  * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).
  */
 object Corners {
-    val small get() = RoundedCornerShape(10.dp * AppTheme.corners.scale)
-    val medium get() = RoundedCornerShape(16.dp * AppTheme.corners.scale)
-    val large get() = RoundedCornerShape(20.dp * AppTheme.corners.scale)
-    val extraLarge get() = RoundedCornerShape(28.dp * AppTheme.corners.scale)
-    val pill get() = if (AppTheme.corners == CornerStyle.Sharp) RoundedCornerShape(6.dp) else RoundedCornerShape(50)
+    val small = RoundedCornerShape(10.dp)
+    val medium = RoundedCornerShape(16.dp)
+    val large = RoundedCornerShape(20.dp)
+    val extraLarge = RoundedCornerShape(28.dp)
+    val pill = RoundedCornerShape(50)
 }
 
 /**
@@ -97,19 +97,14 @@ object Sizes {
     val tableColumnMin = 96.dp
 }
 
-/**
- * The font of the chat text: the normal font or monospace. The pref keeps the old names. The font only.
- */
-enum class ChatStyle(val label: String) { Bubbles("Normal"), Terminal("Monospace") }
-
 /** How the chat shows the tool steps of a turn: a run as one card that unfolds, or every step as its own card. */
 enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
 
 /** The size of the chat text. Compact fits more text on one screen. */
 enum class ChatText(val label: String, val scale: Float) { Small("Small", 0.8f), Compact("Compact", 0.87f), Normal("Normal", 1f), Large("Large", 1.15f) }
 
-/** How round the app is: [scale] is a factor on every corner radius, [button] the corner of a 44 dp bar button. */
-enum class CornerStyle(val label: String, val scale: Float, val button: androidx.compose.ui.unit.Dp) { Sharp("Sharp", 0.3f, 4.dp), Rounded("Rounded", 1f, 12.dp), Round("Round", 1.25f, 22.dp) }
+/** How much moves: [Motion.reduced] and [Motion.off] read it. */
+enum class MotionLevel(val label: String) { Full("Full"), Less("Less"), Off("Off") }
 
 /** The words of the tool steps: what happened ("Edited 2 files") or the tools ("2 steps · Edit ×2"). */
 enum class StepWords(val label: String) { Plain("Plain words"), Tools("Tool names") }
@@ -139,7 +134,6 @@ enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Lig
 object Defaults {
     val theme = ThemeMode.Oled
     val chatText = ChatText.Compact
-    val chatStyle = ChatStyle.Bubbles
     val toolSteps = ToolSteps.Compact
     val effortStyle = EffortStyle.Tag
     val uiScale = UiScale.Normal
@@ -159,8 +153,6 @@ object AppTheme {
         private set
     var chatText by mutableStateOf(Defaults.chatText)
         private set
-    var chatStyle by mutableStateOf(ChatStyle.Bubbles)
-        private set
     var toolSteps by mutableStateOf(Defaults.toolSteps)
         private set
     var effortStyle by mutableStateOf(Defaults.effortStyle)
@@ -168,8 +160,6 @@ object AppTheme {
     var uiScale by mutableStateOf(Defaults.uiScale)
         private set
     var accent by mutableStateOf(0)
-        private set
-    var corners by mutableStateOf(CornerStyle.Rounded)
         private set
     var replyStyle by mutableStateOf(ReplyStyle.Plain)
         private set
@@ -180,8 +170,7 @@ object AppTheme {
     /** The OLED ground is #0A0A0A, not pure black: the pixels stay on, so a scroll does not smear. */
     var softBlack by mutableStateOf(false)
         private set
-    /** Our own Reduce Motion ([Motion.reduced]). */
-    var calm by mutableStateOf(false)
+    var motion by mutableStateOf(MotionLevel.Full)
         private set
     val bottomBar = mutableStateOf(false)
     private var prefs: SharedPreferences? = null
@@ -192,7 +181,6 @@ object AppTheme {
         prefs = p
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
-        chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
         effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
@@ -200,12 +188,12 @@ object AppTheme {
         SpinnerStyle.entries.firstOrNull { it.name == p.getString("thinking_spinner", null) }?.let { activeSpinnerStyle.value = it }
         bottomBar.value = p.getBoolean("bottom_bar", false)
         accent = p.getInt(ACCENT, 0)
-        corners = CornerStyle.entries.firstOrNull { it.name == p.getString(CORNERS, null) } ?: CornerStyle.Rounded
         replyStyle = ReplyStyle.entries.firstOrNull { it.name == p.getString(REPLY_STYLE, null) } ?: ReplyStyle.Plain
         stepWords = StepWords.entries.firstOrNull { it.name == p.getString(STEP_WORDS, null) } ?: StepWords.Plain
         detail = DetailLevel.entries.firstOrNull { it.name == p.getString(DETAIL, null) } ?: DetailLevel.Simple
         softBlack = p.getBoolean(SOFT_BLACK, false)
-        calm = p.getBoolean(CALM, false)
+        // calm_motion: the switch of 3.9.0 and older.
+        motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
@@ -213,11 +201,10 @@ object AppTheme {
     fun pickChatText(t: ChatText) { chatText = t; prefs?.edit()?.putString(CHAT_TEXT, t.name)?.apply() }
 
     fun pickAccent(argb: Int) { accent = argb; prefs?.edit()?.putInt(ACCENT, argb)?.apply() }
-    fun pickCorners(c: CornerStyle) { corners = c; prefs?.edit()?.putString(CORNERS, c.name)?.apply() }
     fun pickReplyStyle(s: ReplyStyle) { replyStyle = s; prefs?.edit()?.putString(REPLY_STYLE, s.name)?.apply() }
     fun pickStepWords(w: StepWords) { stepWords = w; prefs?.edit()?.putString(STEP_WORDS, w.name)?.apply() }
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
-    fun pickCalm(on: Boolean) { calm = on; prefs?.edit()?.putBoolean(CALM, on)?.apply() }
+    fun pickMotion(m: MotionLevel) { motion = m; prefs?.edit()?.putString(MOTION, m.name)?.apply() }
 
     /** Sets the starting values of the level: the tool steps and their words, the thinking and the effort in the model pill. */
     fun pickDetail(d: DetailLevel) {
@@ -229,22 +216,19 @@ object AppTheme {
     }
 
     private const val ACCENT = "theme.accent"
-    private const val CORNERS = "theme.corners"
     private const val REPLY_STYLE = "chat.replyStyle"
     private const val STEP_WORDS = "chat.stepWords"
     private const val DETAIL = "detail"
     private const val SOFT_BLACK = "theme.softBlack"
-    private const val CALM = "calm_motion"
+    private const val MOTION = "motion"
     private const val MODE = "theme.mode"
     private const val CHAT_TEXT = "chat.text"
-    private const val CHAT_STYLE = "chat.style"
     private const val TOOL_STEPS = "chat.toolSteps"
     private const val EFFORT_STYLE = "effort_style"
     private const val UI_SCALE = "ui_scale"
     fun pickEffortStyle(e: EffortStyle) { effortStyle = e; prefs?.edit()?.putString(EFFORT_STYLE, e.key)?.apply() }
     fun pickUiScale(u: UiScale) { uiScale = u; prefs?.edit()?.putFloat(UI_SCALE, u.factor)?.apply() }
     fun pickToolSteps(t: ToolSteps) { toolSteps = t; prefs?.edit()?.putString(TOOL_STEPS, t.name)?.apply() }
-    fun pickChatStyle(s: ChatStyle) { chatStyle = s; prefs?.edit()?.putString(CHAT_STYLE, s.name)?.apply() }
 }
 
 /** The colours that the Material scheme has no name for. */

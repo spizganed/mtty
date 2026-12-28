@@ -56,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -77,29 +76,24 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var step by remember { mutableStateOf(guideStep(prefs)) }
-    // The pick is saved: after Android stops the app, the install goes on with it, not with the default.
-    var distro by remember { mutableStateOf(Distro.entries.firstOrNull { it.name == prefs.getString(FIRST_START_DISTRO, null) } ?: Distro.RECOMMENDED) }
     val failed = steps.any { it.state == Step.State.Failed } && !running
     fun go(to: GuideStep) { step = to; saveGuideStep(prefs, to) }
     // The app started again in the middle of the guide: the install goes on too.
-    LaunchedEffect(Unit) { if (step != GuideStep.Hello && !running && steps.isEmpty()) onInstall(distro, emptySet()) }
+    LaunchedEffect(Unit) { if (step != GuideStep.Hello && !running && steps.isEmpty()) onInstall(Distro.Ubuntu, emptySet()) }
     // Past the last question: only the progress is left.
-    if (step > GuideStep.Keep) { Install(steps, log, running) { onInstall(distro, emptySet()) }; return }
+    if (step > GuideStep.Keep) { Install(steps, log, running) { onInstall(Distro.Ubuntu, emptySet()) }; return }
     BackHandler(step > GuideStep.Hello) { go(GuideStep.entries[step.ordinal - 1]) }
-    val need = needMb(distro)
     val free = remember { freeMb(context) }
     GuideFrame(
         step, onBack = if (step > GuideStep.Hello) ({ go(GuideStep.entries[step.ordinal - 1]) }) else null, onSkip = null,
-        action = if (step == GuideStep.Hello) "Set Up" else "Next", enabled = step != GuideStep.Hello || running || free >= need,
-        onNext = { if (step == GuideStep.Hello && !running) onInstall(distro, emptySet()); go(GuideStep.entries[step.ordinal + 1]) },
+        action = if (step == GuideStep.Hello) "Set Up" else "Next", enabled = step != GuideStep.Hello || running || free >= NEED_MB,
+        onNext = { if (step == GuideStep.Hello && !running) onInstall(Distro.Ubuntu, emptySet()); go(GuideStep.entries[step.ordinal + 1]) },
         note = if (step == GuideStep.Hello) null else ({
             val now = steps.firstOrNull { it.state == Step.State.Running }
-            UiSwapText(if (failed) "The install stopped. Finish the questions, then try again." else "Setting up in the background" + (now?.let { ": ${it.name}" } ?: ""), UiTokens.footnote, if (failed) MaterialTheme.colorScheme.error else uiPaletteOf().secondary)
+            UiSwapText(if (failed) "Install stopped; finish to try again." else "Setting up" + (now?.let { ": ${it.name}" } ?: ""), UiTokens.footnote, if (failed) MaterialTheme.colorScheme.error else uiPaletteOf().secondary)
         }),
-    ) { s -> if (s == GuideStep.Hello) Hello(distro, need, free, running) { distro = it; prefs.edit().putString(FIRST_START_DISTRO, it.name).apply() } else GuideQuestion(s) }
+    ) { s -> if (s == GuideStep.Hello) Hello(free) else GuideQuestion(s) }
 }
-
-private const val FIRST_START_DISTRO = "first_start_distro"
 
 /** A setup page: black, in the safe area, the content scrolls, the main action is at the bottom. */
 @Composable
@@ -128,36 +122,17 @@ private fun Body(text: String, modifier: Modifier = Modifier) =
 /** Free space in the app's files, in MB. */
 private fun freeMb(context: Context) = context.filesDir.usableSpace shr 20
 
-/** MB the install needs: the download, the unpacked distro, the packages and Claude Code. */
-private fun needMb(d: Distro) = if (d == Distro.Arch) 3000 else 1000
+/** MB the install needs: the download, the unpacked system, the packages and Claude Code. */
+private const val NEED_MB = 1000
 
-/** What mtty does, in one sentence. The Linux system is a detail: Ubuntu, unless the user opens the choice. */
+/** What mtty does, in one sentence. */
 @Composable
-private fun Hello(distro: Distro, need: Int, free: Long, running: Boolean, onDistro: (Distro) -> Unit) {
-    var choose by remember { mutableStateOf(false) }
-    Body("AI agents that build things for you, right on this phone: websites, scripts, apps. You say what you want, they do the work.")
+private fun Hello(free: Long) {
+    Body("AI agents that build on your phone.")
     Spacer(Modifier.height(Space.lg))
     Body(
-        if (free >= need) "It needs about ${need / 1000} GB. You have ${free / 1000} GB."
-        else "It needs about ${need / 1000} GB, but only ${free / 1000} GB is free. Free some space, then open the app again.",
-    )
-    if (!running) {
-        Spacer(Modifier.height(Space.lg))
-        UiGroup { row { UiRow("Choose another system", "mtty uses ${distro.label}. Only change this if you know why.", copy = false, chevron = !choose) { choose = !choose } } }
-        UiReveal(choose) { UiGroup { Distro.ordered.filter { it.listed }.forEach { d -> row { DistroRow(d, d == distro) { onDistro(d) } } } } }
-    }
-}
-
-/** One choice of the Linux system: its mark, name and download size; the check shows the pick. */
-@Composable
-private fun DistroRow(d: Distro, on: Boolean, onPick: () -> Unit) {
-    val p = uiPaletteOf()
-    val check by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, UiMotion.settle(), label = "pick")
-    UiRow(
-        d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", detail = "${d.line} ${d.size} MB download.", copy = false,
-        leading = { BrandIcon(d.brand, p.label, UiTokens.rowIcon) },
-        trailing = { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron).alpha(check), tint = p.accent) },
-        onClick = onPick,
+        if (free >= NEED_MB) "Needs about ${NEED_MB / 1000} GB (${free / 1000} GB free)."
+        else "Needs ${NEED_MB / 1000} GB; only ${free / 1000} GB free.",
     )
 }
 
@@ -179,24 +154,24 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, access: Boolea
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
     fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = UiTokens.body, color = uiPaletteOf().secondary) else UiButton("Allow", small = true, onClick = open) }
-    UiGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off." + if (childRow && Build.VERSION.SDK_INT in 31..33 && !noLimit) " Android also stops the programs of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else "") {
-        if (Build.VERSION.SDK_INT >= 33) row { UiRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask() }) }
-        row { UiToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles, icon = UiIcons.Chat) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
+    UiGroup(header = "Keep agents running", footer = if (childRow && Build.VERSION.SDK_INT in 31..33 && !noLimit) "PC command: " + ChildLimit.commands.joinToString(", then ") else null) {
+        if (Build.VERSION.SDK_INT >= 33) row { UiRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, trailing = state(notify) { ask() }) }
+        row { UiToggleRow("Chat bubbles", checked = bubbles, icon = UiIcons.Chat) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
         row {
-            UiRow("No battery limit", icon = androidx.compose.material.icons.Icons.Rounded.BatteryFull, detail = "Android does not stop mtty.", trailing = state(battery) {
+            UiRow("No battery limit", icon = androidx.compose.material.icons.Icons.Rounded.BatteryFull, trailing = state(battery) {
                 openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             })
         }
         // Settings, Phone access links to its own child limit page instead.
         if (childRow && Build.VERSION.SDK_INT >= 34) row {
-            if (noLimit) UiRow("No limit on background programs", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Android stops none of the programs of mtty.", trailing = state(true) {})
-            else UiRow("No limit on background programs", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+            if (noLimit) UiRow("No process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, trailing = state(true) {})
+            else UiRow("No process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Enable \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
         }
     }
-    if (access) UiGroup(header = "Access for the Linux system and the agents") {
-        if (Build.VERSION.SDK_INT >= 37) row { UiRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal() }) }
+    if (access) UiGroup(header = "Access") {
+        if (Build.VERSION.SDK_INT >= 37) row { UiRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, trailing = state(local) { askLocal() }) }
         row { PhoneStorageToggle() }
-        row { UiRow("Install apps", icon = androidx.compose.material.icons.Icons.Rounded.InstallMobile, detail = "Agents install the apps they build.", trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
+        row { UiRow("Install apps", icon = androidx.compose.material.icons.Icons.Rounded.InstallMobile, trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
     }
 }
 
@@ -216,8 +191,8 @@ internal fun AccessReminder(onOpen: () -> Unit) {
     fun done() { prefs.edit().putBoolean("access.asked", true).apply(); show = false }
     AlertDialog(
         onDismissRequest = { done() },
-        title = { Text("Allow app installs") },
-        text = { Text("Agents can install the apps they build. Android asks on its own page.") },
+        title = { Text("Allow App Installs") },
+        text = { Text("Lets agents install apps they build.") },
         confirmButton = { UiAlertButton("Open Settings", main = true) { done(); onOpen() } },
         dismissButton = { UiAlertButton("Not Now") { done() } },
     )
@@ -239,7 +214,7 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
     val failed = steps.any { it.state == Step.State.Failed }
     SetupFrame(if (failed && !running) "Try Again" else null, onAction = onRetry) {
         Title("Installing")
-        Body("This takes 5 to 20 minutes. You can leave the app: the install goes on.")
+        Body("5–20 minutes, continues in the background.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             // The log box alone shows it.

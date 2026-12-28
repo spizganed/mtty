@@ -12,7 +12,6 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -64,7 +63,7 @@ fun TermSlider(term: Term, modifier: Modifier = Modifier) {
         val room = (trackPx - thumbPx).coerceAtLeast(1f)
         // The top is the oldest line. The bottom is the live screen.
         val read = (1f - rows.toFloat() / history.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val fraction by animateFloatAsState(dragFraction ?: read, if (dragFraction != null) snap() else tween(THUMB_MS), label = "thumb")
+        val fraction by animateFloatAsState(dragFraction ?: read, if (dragFraction != null) snap() else UiMotion.fade(THUMB_MS), label = "thumb")
         // The drag lives on through new output and a new height of the track: it reads the values of now.
         val fractionNow by rememberUpdatedState(fraction)
         val roomNow by rememberUpdatedState(room)

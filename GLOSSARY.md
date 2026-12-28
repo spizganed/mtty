@@ -29,7 +29,7 @@ A workspace made from a parent workspace so two chats can use two branches of on
 _Avoid_: copy, clone
 
 **Linux system**:
-One installed Linux userland, for example Debian or Ubuntu. The user picks the active one in Settings only.
+The installed Linux userland: Ubuntu. A phone can hold an older one (Debian, Fedora, Arch) beside it; the user picks the active one in Settings only.
 _Avoid_: distro, userland, container
 
 **Engine**:

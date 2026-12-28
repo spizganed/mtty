@@ -456,7 +456,7 @@ internal fun UiModels(
         if (!quick && onRestart != null) UiGroup(footer = "Commands do not start. The agent stops and starts again, and the chat goes on.") {
             row { UiActionRow("Restart Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
         }
-        val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
+        val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[if (window.startsWith("claude_")) "claude" else window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
         val hasEffort = quick && levels.isNotEmpty()

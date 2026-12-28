@@ -14,7 +14,7 @@ func TestDelegateCallIsACard(t *testing.T) {
 	bash := func(cmd string) []any { return card("Bash", map[string]any{"command": cmd}) }
 	none := []any{nil, nil, nil, nil, nil}
 	same(t, "flags", bash(`mtty-delegate antigravity --role "Voice advice" --model gemini-4-neon-medium --bg "Advice only.`+"\n"+`Use --effort low" 2>&1 | tail -5`),
-		[]any{true, "antigravity", "gemini-4-neon-medium", nil, "Voice advice"})
+		[]any{true, "antigravity", "gemini-4-neon", "medium", "Voice advice"})
 	same(t, "after a cd", bash(`cd /x && mtty-delegate codex --effort=high 'fix it'`), []any{true, "codex", nil, "high", nil})
 	same(t, "wait", bash("mtty-delegate wait del-1"), none)
 	same(t, "help", bash("mtty-delegate --help"), none)

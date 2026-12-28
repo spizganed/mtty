@@ -181,3 +181,23 @@ func TestUsageHistoryNamesTheAntigravityFolder(t *testing.T) {
 	at, _ := parseISOMs("2026-11-20T03:51:01.227Z")
 	same(t, "its time", h.agyChats()[0].modified, float64(at))
 }
+
+// A new mttyd takes the counts from the disk and reads only what is new. A count with another price is old.
+func TestUsageHistoryKeepsItsCountsOnDisk(t *testing.T) {
+	h := chatHub(t)
+	log := filepath.Join(h.home, ".gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl")
+	chatWrite(t, log, Msg{"type": "PLANNER_RESPONSE", "created_at": time.Now().UTC().Format(time.RFC3339), "input_tokens": 3, "output_tokens": 4, "model": "neon"})
+	total := func() int64 { return h.buildUsageHistory(2)["models"].(usageMap)["neon"].Input }
+	restart := func() { scanMu.Lock(); defer scanMu.Unlock(); clear(usageFiles); usagePrices = nil }
+	same(t, "first", total(), int64(3))
+	// Same size and file, other numbers: only a count from the disk still says 3.
+	b, _ := os.ReadFile(log)
+	same(t, "rewrite", os.WriteFile(log, []byte(strings.Replace(string(b), `"input_tokens":3`, `"input_tokens":9`, 1)), 0o600), nil) // in place: the same file
+	restart()
+	same(t, "from the disk", total(), int64(3))
+	restart()
+	cache := filepath.Join(h.cacheDir, "usage-history.json")
+	b, _ = os.ReadFile(cache)
+	writeText(t, cache, strings.Replace(string(b), `"neon":{"In":0`, `"neon":{"In":1`, 1))
+	same(t, "another price", total(), int64(9))
+}

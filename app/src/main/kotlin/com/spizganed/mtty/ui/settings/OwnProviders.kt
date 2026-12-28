@@ -44,7 +44,7 @@ internal fun shownModels(all: List<String>, picked: List<String>, query: String)
 internal fun OwnProviders(mttyd: Mttyd, onEdit: (OwnProvider?) -> Unit) {
     val answer by mttyd.providers.list.collectAsState()
     LaunchedEffect(Unit) { mttyd.providers.load() }
-    UiGroup(header = "Your own providers", footer = "Any OpenAI-compatible provider or server. Used by OpenCode, pi and Oh My Pi.") {
+    UiGroup(header = "Your own providers", footer = "For OpenCode, pi and Oh My Pi.") {
         answer?.list.orEmpty().forEach { o ->
             row {
                 UiRow(o.name, copy = false, icon = Icons.Rounded.Cloud, chevron = true, detailLines = 1,
@@ -89,7 +89,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
     }
     val waiting = asked && found == null
-    UiGroup(header = "Models", footer = "Pick the models that you want in the lists.") {
+    UiGroup(header = "Models") {
         row { UiActionRow(if (waiting) "Asking the server" else "Get Models", icon = Icons.Rounded.Download, enabled = url.isNotBlank() && !waiting) { asked = true; client.fetchModels(id, url, key) } }
         row {
             Row(Modifier.padding(horizontal = UiTokens.gap, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -110,7 +110,7 @@ internal fun ProviderForm(mttyd: Mttyd, old: OwnProvider?, onClose: () -> Unit) 
         row { UiActionRow(if (busy) "Testing" else "Test", icon = Icons.Rounded.PlayArrow, enabled = url.isNotBlank() && picked.isNotEmpty() && !busy) { testing = true; client.test(id, url, key, picked.first()) } }
     }
     tested?.takeIf { testing }?.let { UiNote(it.text, error = !it.ok) }
-    if (!sent) answer?.takeIf { it.op == "provider-save" }?.error?.let { UiNote(it, error = true) }
+    if (!sent) answer?.takeIf { it.op != "providers" }?.error?.let { UiNote(it, error = true) }
     Row(Modifier.fillMaxWidth().padding(vertical = UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         UiButton("Cancel", Modifier.weight(1f)) { leave() }
         UiButton(if (sent) "Saving" else "Save", Modifier.weight(1f), prominent = true, enabled = full && !sent) { sent = true; client.save(id, name.trim(), url.trim(), key, picked) }

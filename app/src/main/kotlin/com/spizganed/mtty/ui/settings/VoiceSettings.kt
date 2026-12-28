@@ -42,7 +42,7 @@ import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.openLink
 import com.spizganed.mtty.ui.kit.*
 
-/** Settings, Voice: the voice (Doosha), its volume, how long it waits for you, and the models on the phone. */
+/** Settings, Voice: the voice (Doosha) with its download, its volume, how long it waits for you, and the models on the phone. */
 @Composable
 internal fun VoiceSettings() {
     val p = uiPaletteOf()
@@ -53,36 +53,52 @@ internal fun VoiceSettings() {
     val version by SpeechModel.voiceVersion.collectAsState()
     LaunchedEffect(Unit) { SpeechModel.look(context); SpeechModel.checkVoiceUpdate(app) }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Image(painterResource(R.drawable.logo_doosha), null, Modifier.size(UiTokens.voiceLogo))
-        Text("Doosha", style = UiTokens.title2, color = p.label)
-        Text(listOfNotNull(version?.let { "Version $it" }, "Speaks on your phone").joinToString(" · "), style = UiTokens.footnote, color = p.secondary)
-    }
+    val ready = model is SpeechModel.State.Ready
+    val loading = model as? SpeechModel.State.Loading
+    UiDownloadHead(
+        "Doosha",
+        if (ready) version?.let { "Version $it" } ?: "On-device" else "English, stays on phone.",
+        if (ready || loading != null) null else "Download · ${SpeechModel.missing(app)} MB", loading?.part, (model as? SpeechModel.State.Failed)?.why, { SpeechModel.download(app) },
+    ) { Image(painterResource(R.drawable.logo_doosha), null, Modifier.size(UiTokens.voiceLogo)) }
     UiGroup {
         row {
-            var on by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE_MODE, true)) }
-            UiToggleRow("Voice mode", "Talk with your agents. Off hides the button in the message box.", on, icon = Icons.Rounded.GraphicEq) { on = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
+            var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
+            UiToggleRow("Microphone button", if (ready) null else "Uses phone speech service.", mic, icon = UiIcons.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
         }
         row {
-            var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
-            UiToggleRow("Microphone button", "Dictate into the message box.", mic, icon = UiIcons.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+            UiEnabled(ready) {
+                var on by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE_MODE, true)) }
+                UiToggleRow("Voice mode", null, on, icon = Icons.Rounded.GraphicEq) { on = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
+            }
         }
     }
-    UiGroup(header = "Speaking", footer = "Only the voice, not the volume of your phone. 50 is normal.") {
+    UiEnabled(ready) { VoiceRows(app, prefs) }
+    if (ready) ModelRows(app)
+    UiGroup(header = "About") {
+        row { UiRow("GitHub", "spizganed/doosha", icon = Icons.Rounded.Code, chevron = true, copy = false) { openLink(context, "https://github.com/spizganed/doosha") } }
+        row { UiRow("Hugging Face", "spizganed/doosha", icon = Icons.Rounded.Public, chevron = true, copy = false) { openLink(context, "https://huggingface.co/spizganed/doosha") } }
+    }
+}
+
+/** How Doosha speaks and listens. */
+@Composable
+private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
+    val context = LocalContext.current
+    UiGroup(header = "Speaking", footer = "Voice only. 50 is normal.") {
         row {
             val volume by VoicePrefs.volume(context).collectAsState()
             UiVolume(volume ?: VoicePrefs.VOLUME_NORMAL, { VoicePrefs.setVolume(context, it) }, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad))
         }
         row {
             var filler by remember { mutableStateOf(VoicePrefs.filler(context)) }
-            UiToggleRow("Say when it works", "\"Let me check\" when the agent starts to work without a word.", filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
+            UiToggleRow("Say when working", null, filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
-    UiGroup(header = "Listening", footer = "The noise filter can cut soft words. Try it off when mtty mishears you. mtty waits longer when your sentence is not finished.") {
+    UiGroup(header = "Listening", footer = "Noise filter can cut soft words.") {
         row { MicrophoneRow(prefs) }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
-            UiToggleRow("Noise filter", "Next time you use voice mode.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
+            UiToggleRow("Noise filter", "Applies next voice mode.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
         }
         row {
             var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
@@ -92,38 +108,29 @@ internal fun VoiceSettings() {
             }
         }
     }
-    ModelRows(app, model)
     var logSize by remember { mutableLongStateOf(app.userland.voiceLog()?.length() ?: 0L) }
-    UiGroup(header = "Voice log", footer = "Saves your words, timing and mic level locally in ~/.config/mtty/voice-log.jsonl (no audio).") {
+    UiGroup(header = "Voice log", footer = "Saves text and timing locally. No audio.") {
         row {
             var log by remember { mutableStateOf(VoicePrefs.log(context)) }
-            UiToggleRow("Keep a voice log", "Next time you use voice mode.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
+            UiToggleRow("Save voice log", "Applies next voice mode.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
         }
         if (logSize > 0) row {
             UiActionRow("Delete Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
         }
     }
-    UiGroup(header = "About Doosha") {
-        row { UiRow("GitHub", "spizganed/doosha", icon = Icons.Rounded.Code, chevron = true, copy = false) { openLink(context, "https://github.com/spizganed/doosha") } }
-        row { UiRow("Hugging Face", "spizganed/doosha", icon = Icons.Rounded.Public, chevron = true, copy = false) { openLink(context, "https://huggingface.co/spizganed/doosha") } }
-    }
 }
 
+/** The models on the phone: a newer voice, and the way to get the space back. */
 @Composable
-private fun ModelRows(app: App, model: SpeechModel.State) {
+private fun ModelRows(app: App) {
     val update by SpeechModel.voiceUpdate.collectAsState()
     val updating by SpeechModel.voiceUpdating.collectAsState()
-    val ready = model is SpeechModel.State.Ready
-    UiGroup(header = "Models", footer = "${SpeechModel.recognizer} understands your speech, Doosha speaks. English. Without them the microphone uses the speech service of the phone.") {
-        when (model) {
-            is SpeechModel.State.Ready -> row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
-            is SpeechModel.State.Loading -> row { UiRow("Downloading", "${(model.part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
-            else -> row { UiRow("Download", (model as? SpeechModel.State.Failed)?.why ?: "${SpeechModel.missing(app)} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.download(app) } }
-        }
+    UiGroup(header = "Models") {
         val part = updating
         val next = update
         if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
-        else if (next != null && ready) row { UiRow("Update Doosha to ${next.version}", "${next.notes.ifBlank { "A newer voice." }} ${next.bytes / 1_000_000} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
+        else if (next != null) row { UiRow("Update to ${next.version}", listOfNotNull(next.notes.ifBlank { null }, "${next.bytes / 1_000_000} MB").joinToString(" · "), icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
+        row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
     }
 }
 
@@ -149,7 +156,7 @@ private fun MicrophoneRow(prefs: android.content.SharedPreferences) {
     UiExpandRow("Microphone", now?.name ?: if (pick == null) "Automatic" else "${pick!!.substringAfter(':')} (not connected)", open, { open = !open }, UiIcons.Mic) {
         fun choose(key: String?) { pick = key; prefs.edit().putString(VoicePrefs.MIC, key).apply(); open = false }
         val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
-        UiRow("Automatic", detail = "Android picks one", copy = false, trailing = { if (pick == null) check() }) { choose(null) }
-        mics.forEach { m -> UiRow(m.name, detail = if (m.call) "The voice sounds like a phone call then" else null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
+        UiRow("Automatic", copy = false, trailing = { if (pick == null) check() }) { choose(null) }
+        mics.forEach { m -> UiRow(m.name, detail = if (m.call) "Phone-call audio quality." else null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
     }
 }

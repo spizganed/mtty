@@ -160,14 +160,14 @@ internal fun UiSessionTop(
  */
 internal class SessionNav(
     /** Opens the home to start a chat in [folder]. Null: the folder of the chat on screen, else the last one. */
-    val newChat: (folder: String?) -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
+    val newChat: (folder: String?) -> Unit, val newShell: () -> Unit, /** The terminal that is open, else a new one. */ val terminal: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
     /** [start] makes a new session (a shell, a sign-in window); the app opens it as soon as the session list has it. */
     val openNew: (start: () -> Unit) -> Unit,
     val close: (Session) -> Unit,
     val resume: (HistoryEntry) -> Unit,
     /** Opens a Settings page by its name ("Schedules", "Tunnel"). Null: the drawer shows no shortcut for it. */
     val settings: ((String) -> Unit)? = null,
-    /** Opens the Usage screen. Null: the drawer shows no Usage shortcut. */
+    /** Opens the usage of all accounts. Null: the drawer shows no Usage shortcut. */
     val usage: (() -> Unit)? = null,
 )
 

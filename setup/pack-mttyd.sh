@@ -20,7 +20,7 @@ if [ -z "$BIN" ]; then
   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C mttyd-go -ldflags="-s -w -X main.buildVersion=$(cat VERSION)" -o "$W/mttyd" .
   BIN=$W/mttyd
 fi
-# A dynamic binary would need the glibc of one distro: the app installs several.
+# A dynamic binary would need the glibc of one distro: a phone can have an older system.
 if file "$BIN" | grep -q dynamically; then echo "pack-mttyd: $BIN is not static" >&2; exit 1; fi
 # The PTY host is a prebuilt binary (tools/ptyhost/build.sh): refuse one that was built from another host.c.
 if ! (cd tools/ptyhost && sha256sum -c --status ../../mttyd/prebuilt/mtty-ptyhost.src.sha256); then

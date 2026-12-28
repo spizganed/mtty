@@ -45,7 +45,7 @@ private const val LOW_SPACE_MB = 1000L
 
 /** The line of the daemon part [m]. [late]: the time is over, so no answer means no. */
 internal fun partLine(title: String, m: JSONObject?, late: Boolean, good: String, bad: String, fix: String?): CheckLine = when {
-    m == null && !late -> CheckLine(title, null, "Checking")
+    m == null && !late -> CheckLine(title, null, "Checking…")
     m?.optBoolean("ok") == true -> CheckLine(title, true, good)
     else -> CheckLine(title, false, bad, fix)
 }
@@ -54,7 +54,7 @@ internal fun partLine(title: String, m: JSONObject?, late: Boolean, good: String
 internal fun agentLine(name: String, m: JSONObject, free: Boolean = false): CheckLine {
     val version = if (m.isNull("version")) null else m.optString("version").ifEmpty { null }
     return when {
-        version == null -> CheckLine(name, false, "It does not start. Update it.", "Agents")
+        version == null -> CheckLine(name, false, "Won't start. Update it.", "Agents")
         !m.isNull("signedIn") && !m.optBoolean("signedIn") && !free -> CheckLine(name, false, "$version · not signed in", "Agents")
         else -> CheckLine(name, true, version)
     }
@@ -92,10 +92,10 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     ResumeCheck { resumed++ }
     val phone = remember(round, resumed) { phoneLines(context) }
     val lines = buildList {
-        add(partLine("Engine", parts["engine"], late, "It answers", "It does not answer", ENGINE))
-        add(partLine("Terminals", parts["host"], late, if (parts["host"]?.optBoolean("old") == true) "They work. An update waits until no chat runs" else "They work", "The terminal host does not answer", ENGINE))
-        add(CheckLine("Linux system", linux, when (linux) { null -> "Checking"; true -> "Programs start"; false -> "No program starts. Send the logs" }, "ErrorLogs".takeIf { linux == false }))
-        add(partLine("Internet", parts["network"], late, "Connected", "No connection from the Linux system. Check Wi-Fi, mobile data or a VPN", null))
+        add(partLine("Engine", parts["engine"], late, "OK", "No response", ENGINE))
+        add(partLine("Terminals", parts["host"], late, if (parts["host"]?.optBoolean("old") == true) "OK. Update pending" else "OK", "No response", ENGINE))
+        add(CheckLine("Linux system", linux, when (linux) { null -> "Checking…"; true -> "OK"; false -> "Failed to start. Send logs." }, "ErrorLogs".takeIf { linux == false }))
+        add(partLine("Internet", parts["network"], late, "Connected", "Offline. Check Wi-Fi, data, or VPN.", null))
         addAll(phone)
     }
     val agents = parts.filterKeys { it.startsWith("agent:") }.map { (k, m) -> k.removePrefix("agent:").let { id -> agentLine(agentLabel(id), m, free = id == FREE_AGENT) } }.sortedBy { it.title }
@@ -104,8 +104,8 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     val fix: (String) -> Unit = { to ->
         if (to == ENGINE) { restarting = true; scope.launch { app.userland.restartMttyd()?.let { mttyd.open(it) }; restarting = false; round++ } } else onOpen(to)
     }
-    UiGroup(footer = "The report has versions and results only: no names, files or keys.") {
-        row { UiRow(if (!done) "Checking" else if (bad == 0) "Everything works" else if (bad == 1) "1 thing needs you" else "$bad things need you", copy = false, trailing = if (done) null else ({ UiSpinner() })) }
+    UiGroup(footer = "No names, files, or keys in report.") {
+        row { UiRow(if (!done) "Checking…" else if (bad == 0) "All good" else if (bad == 1) "1 issue" else "$bad issues", copy = false, trailing = if (done) null else ({ UiSpinner() })) }
         row { UiActionRow("Check Again", icon = Icons.Rounded.Refresh, enabled = done && !restarting) { round++ } }
         row {
             UiActionRow("Copy Report", icon = Icons.Rounded.ContentCopy, enabled = done) {
@@ -123,21 +123,21 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
                 false -> Icon(Icons.Rounded.ErrorOutline, "Problem", Modifier.size(UiTokens.rowIcon), tint = MaterialTheme.colorScheme.error)
             }
         },
-        trailing = l.fix?.takeIf { l.ok == false }?.let { to -> { UiButton(if (to == ENGINE) (if (restarting) "Restarting" else "Restart") else "Open", small = true, enabled = !restarting) { fix(to) } } },
+        trailing = l.fix?.takeIf { l.ok == false }?.let { to -> { UiButton(if (to == ENGINE) (if (restarting) "Restarting…" else "Restart") else "Open", small = true, enabled = !restarting) { fix(to) } } },
     )
-    UiGroup(header = "mtty and this phone") { lines.forEach { l -> row { Line(l) } } }
+    UiGroup(header = "System") { lines.forEach { l -> row { Line(l) } } }
     if (agents.isNotEmpty()) UiGroup(header = "Agents") { agents.forEach { l -> row { Line(l) } } }
 }
 
 /** What Android says: the free space, the child process limit, the battery limit and the notifications. */
 private fun phoneLines(context: Context): List<CheckLine> = buildList {
     val free = context.filesDir.usableSpace shr 20
-    add(CheckLine("Free space", free >= LOW_SPACE_MB, "%.1f GB".format(free / 1024.0) + if (free >= LOW_SPACE_MB) "" else ". Installs need more", "Space"))
+    add(CheckLine("Free space", free >= LOW_SPACE_MB, "%.1f GB".format(free / 1024.0) + if (free >= LOW_SPACE_MB) "" else ". Low space", "Space"))
     if (ChildLimit.readable) childLimitOff(context).let { off ->
-        add(CheckLine("Background programs", off, if (off) "Android stops none" else "Android can stop agents while they work", ChildLimit.PAGE))
+        add(CheckLine("Background programs", off, if (off) "Allowed" else "Android may stop agents.", ChildLimit.PAGE))
     }
     val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    add(CheckLine("Battery", battery, if (battery) "No limit for mtty" else "Android can stop mtty with the screen off", "Permissions"))
+    add(CheckLine("Battery", battery, if (battery) "Unrestricted" else "Restricted in background.", "Permissions"))
     val notify = notifyAllowed(context)
-    add(CheckLine("Notifications", notify, if (notify) "Allowed" else "Off: you miss when an agent needs you", "Permissions"))
+    add(CheckLine("Notifications", notify, if (notify) "Allowed" else "Off", "Permissions"))
 }

@@ -138,7 +138,7 @@ internal fun LogsScreen(onBack: () -> Unit) {
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false },
         title = { Text("Delete Logs?") },
-        text = { Text("Deletes the log files of the app, mttyd and fastroot.") },
+        text = { Text("Deletes app, mttyd, and fastroot logs.") },
         confirmButton = {
             UiAlertButton("Delete", destructive = true) {
                 clearing = false
@@ -173,7 +173,7 @@ internal fun LogsScreen(onBack: () -> Unit) {
         when {
             entries == null -> Column(Modifier.fillMaxSize().padding(UiTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { UiSpinner() }
             shown.isEmpty() -> Text(
-                if (entries.orEmpty().isEmpty()) "No log lines yet." else "No line matches. Change the filter or the search.",
+                if (entries.orEmpty().isEmpty()) "No logs yet." else "No matches.",
                 Modifier.padding(UiTokens.margin), style = UiTokens.footnote, color = p.secondary,
             )
             else -> LazyColumn(

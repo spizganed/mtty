@@ -71,7 +71,7 @@ internal val activeSpinnerStyle = mutableStateOf(SpinnerStyle.WAVE)
 @Composable
 fun WorkingMark(size: Dp, modifier: Modifier = Modifier, style: SpinnerStyle = activeSpinnerStyle.value) {
     val p = uiPaletteOf()
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val clock = rememberMarkClock(!reduced)
     val rail = Color(0xFF6E7681)
     val accent = p.accent
@@ -328,22 +328,22 @@ private fun DrawScope.drawPulseCube(
 
 private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: Color) {
     val tau = 2f * PI.toFloat()
-    val bars = 5
-    val half = size.minDimension / 2
+    val bars = 4
+    val s = size.minDimension
     val cx = size.width / 2
     val cy = size.height / 2
-    val spacing = size.minDimension * 0.165f
-    val barW = (size.minDimension * 0.095f).coerceAtLeast(1.8f)
-    val maxH = half * 0.78f
-    val minH = half * 0.20f
+    val spacing = s * 0.215f
+    val barW = (s * 0.105f).coerceAtLeast(1.8f)
+    val minH = s * 0.055f
+    val maxH = s * 0.295f
+    val rest = rail.copy(alpha = 0.60f)
     for (i in 0 until bars) {
         val x = cx + (i - (bars - 1) * 0.5f) * spacing
-        val env = 1f - 0.18f * kotlin.math.abs(i - 2f)
-        val w1 = sin(tau * (t * 10f - i * 0.19f))
-        val w2 = sin(tau * (t * 5f + i * 0.31f))
-        val energy = ((0.55f * w1 + 0.45f * w2) * 0.5f + 0.5f).coerceIn(0f, 1f) * env
-        val h = minH + (maxH - minH) * energy
-        val ink = lerp(rail.copy(alpha = 0.55f), lerp(accent, rim, energy * energy * 0.5f), (energy * 1.25f).coerceIn(0f, 1f))
+        val u = 0.5f + 0.5f * cos(tau * (4f * t - i * 0.17f + 0.05f))
+        val energy = u * u
+        val env = if (i == 0 || i == bars - 1) 0.84f else 1f
+        val h = minH + (maxH - minH) * energy * env
+        val ink = lerp(rest, accent, energy)
         drawLine(ink, Offset(x, cy - h), Offset(x, cy + h), strokeWidth = barW, cap = StrokeCap.Round)
     }
 }
@@ -352,7 +352,7 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
 @Composable
 fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val swing = if (reduced) null else rememberMarkClock(true, 680)
     Canvas(modifier.size(size).semantics { contentDescription = "Running step" }) {
         val s = swing?.value ?: 0.5f
@@ -379,7 +379,7 @@ fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
 @Composable
 fun HourglassMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val clock = if (Motion.reduced()) null else rememberMarkClock(true, 2400)
+    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400)
     val sand = remember { androidx.compose.ui.graphics.Path() }
     Canvas(modifier.size(size).semantics { contentDescription = "Waiting" }) {
         val t = clock?.value ?: (HOURGLASS_RUN / 2)
@@ -419,7 +419,7 @@ private const val HOURGLASS_RUN = 0.74f
 /** Animated green checkmark that draws itself left -> corner -> right once when [animate] is true. */
 @Composable
 fun AnimatedCheckMark(size: Dp, color: Color, modifier: Modifier = Modifier, animate: Boolean = false) {
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val played = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!animate || reduced) }
     val prog = remember { androidx.compose.animation.core.Animatable(if (played.value) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -445,7 +445,7 @@ fun AnimatedCheckMark(size: Dp, color: Color, modifier: Modifier = Modifier, ani
 /** Animated red X that draws both strokes and gives a quick shake once when [animate] is true. */
 @Composable
 fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier, animate: Boolean = false) {
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val played = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!animate || reduced) }
     val prog = remember { androidx.compose.animation.core.Animatable(if (played.value) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -471,7 +471,7 @@ fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier, an
 /** Animated bobbing download arrow above a horizontal tray bar for updates/downloads. */
 @Composable
 fun DownloadArrowMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val bob = if (reduced) null else rememberMarkClock(true, 900)
     Canvas(modifier.size(size).semantics { contentDescription = "Downloading" }) {
         val v = bob?.value ?: 0.5f
@@ -489,7 +489,7 @@ fun DownloadArrowMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
 @Composable
 fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     val clock = rememberMarkClock(!reduced)
     val rail = Color(0xFF6E7681)
     val accent = p.accent
@@ -663,7 +663,7 @@ private fun pose(seeds: FloatArray, t: Float, out: FloatArray) {
 @Composable
 fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val sweep = if (Motion.reduced()) null else rememberMarkClock(true, SHIMMER_MS)
+    val sweep = if (Motion.off()) null else rememberMarkClock(true, SHIMMER_MS)
     Text(
         text,
         modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {

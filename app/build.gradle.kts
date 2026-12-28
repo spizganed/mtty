@@ -154,7 +154,6 @@ dependencies {
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
     implementation(files("libs/sherpa-onnx.aar")) // speech to text (Apache-2.0): tools/fetch-speech.sh
-    implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)
     implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0") // GFM in the Markdown view of the file viewer (Apache-2.0)

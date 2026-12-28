@@ -3,11 +3,13 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -535,11 +537,6 @@ func (h *Hub) handleSkills(c *Client, t string, m Msg) {
 
 const mcpDisabled = "mttyDisabledMcpServers"
 
-var mcpBuiltin = []Msg{
-	{"name": "phone", "transport": "stdio", "command": "mtty-api", "args": []string{"mcp"}, "url": "", "env": []string{}, "headers": []string{}, "enabled": true, "builtin": true},
-	{"name": "browser", "transport": "stdio", "command": "mtty-browser", "args": []string{"mcp"}, "url": "", "env": []string{}, "headers": []string{}, "enabled": true, "builtin": true},
-}
-
 func plainObj(v any) map[string]any {
 	o, _ := v.(map[string]any)
 	if o == nil {
@@ -567,36 +564,109 @@ func strList(v any) []string {
 	return out
 }
 
-func (h *Hub) mcpFile(harness string) string {
+// mcpFiles are the files with the servers of the user: Claude Code has one for each account.
+func (h *Hub) mcpFiles(harness string) []string {
 	switch harness {
-	case "claude":
-		return filepath.Join(h.home, ".claude.json")
 	case "antigravity":
-		return filepath.Join(h.configDir, "agy-mcp.json")
+		return []string{filepath.Join(h.configDir, "agy-mcp.json")}
+	case "claude":
+	default:
+		return nil
 	}
-	return ""
+	out := []string{filepath.Join(h.home, ".claude.json")}
+	for _, a := range h.readAccounts() {
+		dir := h.accountDir(a)
+		if !isDir(dir) {
+			continue
+		}
+		file := filepath.Join(dir, ".claude.json")
+		same := func(f string) bool {
+			x, err1 := os.Stat(f)
+			y, err2 := os.Stat(file)
+			return f == file || err1 == nil && err2 == nil && os.SameFile(x, y)
+		}
+		if !slices.ContainsFunc(out, same) {
+			out = append(out, file)
+		}
+	}
+	return out
 }
 
-// mcpView lists the servers. Of env and headers only the names go out: the values are secrets.
-func mcpView(harness string, doc map[string]any) []Msg {
-	out := []Msg{}
-	if harness == "antigravity" {
-		out = append(out, mcpBuiltin...)
+// mcpDocs reads the files. A file that does not parse is the error; the others still come.
+func (h *Hub) mcpDocs(files []string) (docs []map[string]any, err error) {
+	for _, f := range files {
+		if e := h.editJSON(f, func(doc map[string]any) error { docs = append(docs, doc); return nil }); e != nil && err == nil {
+			err = e
+		}
 	}
-	for _, key := range []string{"mcpServers", mcpDisabled} {
-		all := plainObj(doc[key])
-		for _, name := range sortedKeys(all) {
-			s := Msg(plainObj(all[name]))
-			transport := "stdio"
-			if s.Str("url") != "" {
-				if transport = "http"; s.Str("type") == "sse" {
-					transport = "sse"
-				}
+	return docs, err
+}
+
+// mcpFill gives doc the servers of from that it does not have, on or off. With names, only those.
+func mcpFill(doc, from map[string]any, names ...string) {
+	on, off := plainObj(doc["mcpServers"]), plainObj(doc[mcpDisabled])
+	for key, to := range map[string]map[string]any{"mcpServers": on, mcpDisabled: off} {
+		for n, s := range plainObj(from[key]) {
+			_, isOn := on[n]
+			_, isOff := off[n]
+			if !isOn && !isOff && (len(names) == 0 || slices.Contains(names, n)) {
+				to[n] = s
 			}
-			out = append(out, Msg{
-				"name": name, "transport": transport, "enabled": key == "mcpServers", "builtin": false, "command": s.Str("command"), "args": strList(s["args"]),
-				"url": s.Str("url"), "env": sortedKeys(plainObj(s["env"])), "headers": sortedKeys(plainObj(s["headers"])),
-			})
+		}
+	}
+	doc["mcpServers"], doc[mcpDisabled] = on, off
+}
+
+// mcpRow is one server for the page. Of env and headers only the names go out: the values are secrets. from: "" is a server
+// that the page can change, else where it comes from ("mtty", "claude.ai", the folder of a project).
+func mcpRow(name string, v any, on bool, from string) Msg {
+	s := Msg(plainObj(v))
+	transport := "stdio"
+	if s.Str("url") != "" {
+		if transport = "http"; s.Str("type") == "sse" {
+			transport = "sse"
+		}
+	}
+	return Msg{
+		"name": name, "transport": transport, "enabled": on, "builtin": from == "mtty", "from": from, "command": s.Str("command"), "args": strList(s["args"]),
+		"url": s.Str("url"), "env": sortedKeys(plainObj(s["env"])), "headers": sortedKeys(plainObj(s["headers"])),
+	}
+}
+
+// mcpView lists what a new chat gets: the servers of mtty and of the user, and for Claude Code the connectors of claude.ai and
+// the servers of the projects.
+func (h *Hub) mcpView(harness string, docs []map[string]any) []Msg {
+	out := []Msg{}
+	add := func(servers any, on bool, from string) {
+		all := plainObj(jsonShape(servers))
+		for _, name := range sortedKeys(all) {
+			if !slices.ContainsFunc(out, func(m Msg) bool { return m["name"] == name && m["from"] == from }) {
+				out = append(out, mcpRow(name, all[name], on, from))
+			}
+		}
+	}
+	add(h.mcpServers(), true, "mtty")
+	all := map[string]any{}
+	for _, d := range docs {
+		mcpFill(all, d)
+	}
+	add(all["mcpServers"], true, "")
+	add(all[mcpDisabled], false, "")
+	if harness != "claude" {
+		return out
+	}
+	for _, d := range docs {
+		connectors := map[string]any{}
+		for _, n := range strList(d["claudeAiMcpEverConnected"]) {
+			connectors[strings.TrimPrefix(n, "claude.ai ")] = nil
+		}
+		add(connectors, true, "claude.ai")
+	}
+	for _, d := range docs {
+		projects := plainObj(d["projects"])
+		for _, dir := range sortedKeys(projects) {
+			add(plainObj(projects[dir])["mcpServers"], true, dir)
+			add(ceReadJSONMap(filepath.Join(dir, ".mcp.json"))["mcpServers"], true, dir)
 		}
 	}
 	return out
@@ -652,13 +722,19 @@ func mcpEntry(m Msg, old map[string]any) (map[string]any, error) {
 	return o, nil
 }
 
-func mcpApply(harness string, doc map[string]any, m Msg) error {
+func (h *Hub) mcpApply(harness string, doc map[string]any, m Msg) error {
 	name := m.Str("name")
 	if !safeSessionName(name) || len(name) > 64 {
 		return errors.New(`The name needs 1 to 64 letters, digits, ".", "_" or "-".`)
 	}
-	if harness == "antigravity" && slices.ContainsFunc(mcpBuiltin, func(b Msg) bool { return b["name"] == name }) {
-		return fmt.Errorf("%q is a built-in server of mtty.", name)
+	if m.Str("action") == "save" {
+		if _, builtin := h.mcpServers()[name]; builtin {
+			return fmt.Errorf("%q is a built-in server of mtty.", name)
+		}
+		// acpMCPServers starts programs only.
+		if t := m.Str("transport"); harness == "antigravity" && (t == "http" || t == "sse") {
+			return errors.New("Antigravity takes only a program here, no web address.")
+		}
 	}
 	on, off := plainObj(doc["mcpServers"]), plainObj(doc[mcpDisabled])
 	at := func(n string) map[string]any {
@@ -724,19 +800,28 @@ func mcpApply(harness string, doc map[string]any, m Msg) error {
 func (h *Hub) mcpRequest(m Msg) Msg {
 	harness := m.Str("harness")
 	r := Msg{"harness": harness, "supported": true, "servers": []Msg{}}
-	file := h.mcpFile(harness)
-	if file == "" {
+	files := h.mcpFiles(harness)
+	if files == nil {
 		r["supported"], r["error"] = false, "This agent has no MCP page."
 		return r
 	}
-	var opErr error
-	err := h.editJSON(file, func(doc map[string]any) error {
-		if a := m.Str("action"); a != "" && a != "list" {
-			opErr = mcpApply(harness, doc, m)
+	docs, err := h.mcpDocs(files)
+	if a := m.Str("action"); err == nil && a != "" && a != "list" {
+		all := map[string]any{}
+		for _, d := range docs {
+			mcpFill(all, d)
 		}
-		r["servers"] = mcpView(harness, doc)
-		return opErr
-	})
+		for _, f := range files {
+			if err = h.editJSON(f, func(doc map[string]any) error {
+				mcpFill(doc, all, m.Str("name"), m.Str("oldName")) // an account that does not have the server gets it
+				return h.mcpApply(harness, doc, m)
+			}); err != nil {
+				break
+			}
+		}
+		docs, _ = h.mcpDocs(files)
+	}
+	r["servers"] = h.mcpView(harness, docs)
 	if err != nil {
 		r["error"] = err.Error()
 	}
@@ -762,14 +847,13 @@ var (
 			{key: "skipDangerousModePermissionPrompt", file: "settings", kind: "bool"},
 			{key: "permissions", file: "settings", kind: "permissions"},
 			{key: "enabledPlugins", file: "settings", kind: "flags"},
-			{key: "theme", file: "settings", kind: "string"},
+			{key: "theme", file: "settings", kind: "string", options: []string{"auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"}},
 			{key: "effortLevel", file: "settings", kind: "string", options: []string{"low", "medium", "high", "xhigh"}},
 			{key: "model", file: "settings", kind: "string"},
 		},
 		"antigravity": {
 			{key: "model", file: "settings", kind: "string"},
-			{key: "orchestrator", file: "settings", kind: "strings"},
-			{key: "queuedMessages", file: "settings", kind: "string"},
+			{key: "queuedMessages", file: "settings", kind: "string", options: []string{"queue", "send-immediately"}},
 			{key: "showTips", file: "settings", kind: "bool"},
 			{key: "trustedWorkspaces", file: "settings", kind: "list"},
 			{key: "plugins", file: "config", kind: "plugins"},
@@ -796,17 +880,14 @@ func (f cfgField) shown(raw any) any {
 		}
 	case "permissions":
 		return Msg{"allow": strList(o["allow"]), "deny": strList(o["deny"])}
-	case "strings", "flags", "plugins":
+	case "flags", "plugins":
 		if !isObj {
 			return nil
 		}
 		for k, v := range o {
-			switch f.kind {
-			case "strings":
-				out[k] = ssJStr(v)
-			case "flags":
-				out[k] = v == true
-			default:
+			if f.kind == "flags" {
+				out[k] = v != false && v != nil // a list of versions is on too
+			} else {
 				out[k] = plainObj(v)["enabled"] != false
 			}
 		}
@@ -839,21 +920,15 @@ func (f cfgField) stored(v, old any) (any, error) {
 	if !isObj {
 		return nil, bad
 	}
-	out := map[string]any{}
+	// The keys that the request does not name stay as they are.
 	was := plainObj(old)
+	out := maps.Clone(was)
 	switch f.kind {
 	case "permissions":
-		for k, x := range was {
-			out[k] = x
-		}
 		for _, k := range []string{"allow", "deny"} {
 			if x, ok := o[k]; ok {
 				out[k] = strList(x)
 			}
-		}
-	case "strings":
-		for k, x := range o {
-			out[k] = ssJStr(x)
 		}
 	case "flags":
 		for k, x := range o {
@@ -937,13 +1012,43 @@ func (h *Hub) agentConfigRequest(m Msg) Msg {
 	list := make([]Msg, 0, len(fields))
 	for _, f := range fields {
 		o := Msg{"key": f.key, "type": f.kind, "value": values[f.key]}
-		if f.options != nil {
-			o["options"] = f.options
+		options := f.options
+		if f.key == "model" {
+			options = h.cfgModels(harness)
+		}
+		if len(options) > 0 {
+			o["options"] = options
 		}
 		list = append(list, o)
 	}
 	r["fields"] = list
 	return r
+}
+
+// cfgModels are the models as the settings file of the CLI names them. Claude Code: an alias or an id. Antigravity: the
+// label with the effort ("Gemini Neon (Medium)").
+func (h *Hub) cfgModels(harness string) []string {
+	out := []string{}
+	if harness == "claude" {
+		for _, m := range claudeModels(h.claudeDir(harness)) {
+			out = append(out, m.Str("id"))
+		}
+		aliases := slices.DeleteFunc([]string{"opus", "sonnet", "haiku", "fable"}, func(a string) bool {
+			return !slices.ContainsFunc(out, func(id string) bool { return strings.HasPrefix(id, "claude-"+a+"-") })
+		})
+		return append(aliases, out...)
+	}
+	for _, m := range readModelFile(filepath.Join(h.cacheDir, acpPresetFor(harness).Slug+"-models.json")) {
+		efforts := strList(m["efforts"])
+		if len(efforts) == 0 {
+			out = append(out, m.Str("name"))
+		}
+		for _, e := range efforts {
+			label := cmp.Or(map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh"}[e], e)
+			out = append(out, m.Str("name")+" ("+label+")")
+		}
+	}
+	return out
 }
 
 // jsonShape gives a value the types that a decoded one has.

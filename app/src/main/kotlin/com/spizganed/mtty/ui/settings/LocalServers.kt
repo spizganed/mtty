@@ -261,10 +261,10 @@ internal fun ServiceStepActions(id: String) {
         else UiButton("Start", icon = Icons.Rounded.PlayArrow, small = true, enabled = s.error == null) { services.start(id) }
     }
     if (logOpen) UiAlert(
-        onDismiss = { logOpen = false }, title = { Text("Log of ${s.label}") },
+        onDismiss = { logOpen = false }, title = { Text("${s.label} Log") },
         text = {
             Text(
-                log?.joinToString("\n")?.ifBlank { "No lines yet." }.orEmpty(), Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                log?.joinToString("\n")?.ifBlank { "No logs yet." }.orEmpty(), Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = uiPaletteOf().label,
             )
         },

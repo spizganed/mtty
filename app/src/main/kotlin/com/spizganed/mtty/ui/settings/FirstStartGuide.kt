@@ -57,11 +57,11 @@ private val GUIDE_AGENTS = listOf("claude", "codex", "opencode", "antigravity", 
 
 /** What each agent needs, in one line: people pick by what they have. */
 private val GUIDE_NEEDS = mapOf(
-    "claude" to "You have a Claude plan, or an Anthropic key.",
-    "codex" to "You have a ChatGPT plan, or an OpenAI key.",
-    "opencode" to "You have nothing yet: it has free models.",
-    "antigravity" to "You have a Google account.",
-    "pimono" to "You have an API key for any provider.",
+    "claude" to "Claude plan or Anthropic key.",
+    "codex" to "ChatGPT plan or OpenAI key.",
+    "opencode" to "Free models, no account needed.",
+    "antigravity" to "Google account.",
+    "pimono" to "API key for any provider.",
 )
 
 /** The agent for a user who has no plan and no key. */
@@ -77,7 +77,7 @@ private const val GUIDE_AGENT = "first_start_agent"
  * The pages of the guide. The pages up to [Keep] need no Linux system, so they run while it installs. Everything else (look, detail, how
  * much an agent asks) starts with a good default and has its place in Settings.
  */
-internal enum class GuideStep(val title: String) { Hello("Welcome to mtty"), Agent("Pick your agent"), Keep("Keep it running"), SignIn("Sign in") }
+internal enum class GuideStep(val title: String) { Hello("Welcome to mtty"), Agent("Pick an Agent"), Keep("Keep Running"), SignIn("Sign In") }
 
 internal fun guideStep(prefs: android.content.SharedPreferences) = GuideStep.entries.firstOrNull { it.name == prefs.getString(GUIDE_STEP, null) } ?: GuideStep.Hello
 internal fun saveGuideStep(prefs: android.content.SharedPreferences, step: GuideStep) = prefs.edit().putString(GUIDE_STEP, step.name).apply()
@@ -163,7 +163,7 @@ internal fun ColumnScope.GuideQuestion(step: GuideStep) {
             var picked by remember { mutableStateOf(prefs.getString(GUIDE_AGENT, null) ?: FREE_AGENT) }
             // The pick on screen counts, also when the user taps nothing.
             LaunchedEffect(picked) { prefs.edit().putString(GUIDE_AGENT, picked).apply() }
-            UiGroup(footer = "Pick by what you have. You can add more agents later in Settings, Agents and accounts.") {
+            UiGroup {
                 GUIDE_AGENTS.forEach { id -> row { GuidePick(agentLabel(id), GUIDE_NEEDS[id].orEmpty(), picked == id, brandOfHarness(id)) { picked = id } } }
             }
         }
@@ -202,15 +202,10 @@ private fun GuideSignIn(mttyd: Mttyd) {
     val name = a?.name ?: agentLabel(id)
     val signed = tools[id]?.signedIn == true
     val free = id == FREE_AGENT
-    UiGroup(footer = when {
-        a?.installed != true -> "You can go on: it shows in New Chat when it is ready."
-        free -> "Type what you want on the next page."
-        signed -> "Type what you want on the next page."
-        else -> "You can also do it later: the first chat asks for it."
-    }) {
+    UiGroup(footer = if (a?.installed != true) "Shows in New Chat when ready." else null) {
         row {
             UiInfoRow(
-                name, detail = when { a == null -> "Getting ready"; a.busy != null -> a.line.ifBlank { "Installing" }; a.installed -> if (signed) "Signed in" else if (free) "Ready. Its free models need no account." else "Installed"; else -> "Not installed" },
+                name, detail = when { a == null -> "Getting ready…"; a.busy != null -> a.line.ifBlank { "Installing…" }; a.installed -> if (signed) "Signed in" else if (free) "Ready, no account needed." else "Installed"; else -> "Not installed" },
                 leading = brandOfHarness(id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
                 loading = a == null || a.busy != null, error = a?.error,
                 actions = if (a != null && !a.installed && a.busy == null && asked) listOf(RowAction("Install Again", Icons.Rounded.Download) { mttyd.agentSetup.install(id) }) else emptyList(),

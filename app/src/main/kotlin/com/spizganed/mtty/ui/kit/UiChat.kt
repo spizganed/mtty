@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -357,8 +361,8 @@ internal fun UiChat(
         traceBegin("UiChat:bottom")
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
-                .navigationBarsPadding()
-                .padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp),
+                // Over the bottom bar, or over the keyboard when that is higher: the box follows the keyboard with no jump.
+                .windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = bottomBarHeight))).padding(horizontal = UiTokens.margin, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.

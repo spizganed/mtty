@@ -94,7 +94,7 @@ internal fun SignInSheet(
     // animation of the sheet has run.
     var open by remember { mutableStateOf(false) }
     var keep by remember { mutableStateOf(false) }
-    val reduced = Motion.reduced()
+    val reduced = Motion.off()
     LaunchedEffect(visible) {
         if (visible) { keep = true; open = true }
         else { open = false; delay(if (reduced) 0L else Motion.SCREEN.toLong()); keep = false }

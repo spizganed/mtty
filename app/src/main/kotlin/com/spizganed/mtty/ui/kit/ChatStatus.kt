@@ -110,7 +110,7 @@ internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: 
 internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxScope.() -> Unit) {
     val p = uiPaletteOf()
     val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else if (status == ChatStatus.Working) p.accent else statusColor(status), UiMotion.fade(), label = "ring")
-    val turn = if (status == ChatStatus.Working && !Motion.reduced()) rememberMarkClock(true, Motion.PULSE) else null
+    val turn = if (status == ChatStatus.Working && !Motion.off()) rememberMarkClock(true, Motion.PULSE) else null
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val w = 2.dp.toPx()

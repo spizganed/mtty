@@ -99,7 +99,7 @@ class AdbSetup(private val app: App) {
         pairPort = null; connectPort = null
         // The code goes into a notification: with notifications off there is no place to type it.
         if (!app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-            step.value = Step.Failed("Notifications are off for mtty. Turn them on to enter the pairing code, then tap Start.")
+            step.value = Step.Failed("Turn on notifications to enter the code.")
             openSystemPage(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
             return
         }
@@ -122,12 +122,12 @@ class AdbSetup(private val app: App) {
         val port = pairPort ?: return
         val digits = code.filter(Char::isDigit)
         cancelNotice()
-        if (digits.length != 6) { step.value = Step.Failed("The code has 6 digits. Tap Pair device with pairing code again."); return }
+        if (digits.length != 6) { step.value = Step.Failed("Enter the 6-digit pairing code."); return }
         step.value = Step.Pairing
         app.scope.launch {
             val paired = run("adb pair 127.0.0.1:$port $digits 2>&1").orEmpty()
             if (!paired.contains("Successfully paired")) {
-                step.value = Step.Failed(paired.lines().lastOrNull { it.isNotBlank() }?.take(160) ?: "Pairing failed. Try again.")
+                step.value = Step.Failed(paired.lines().lastOrNull { it.isNotBlank() }?.take(160) ?: "Pairing failed.")
                 return@launch
             }
             step.value = Step.Connecting
@@ -140,7 +140,7 @@ class AdbSetup(private val app: App) {
             stopDiscovery()
             check().join()
             step.value = if (connected.value == true) Step.Done
-            else Step.Failed(out.lines().lastOrNull { it.isNotBlank() && !it.startsWith("List") }?.take(160) ?: "ADB did not connect. Try again.")
+            else Step.Failed(out.lines().lastOrNull { it.isNotBlank() && !it.startsWith("List") }?.take(160) ?: "ADB did not connect.")
         }
     }
 
@@ -169,7 +169,7 @@ class AdbSetup(private val app: App) {
         val reply = PendingIntent.getBroadcast(app, NOTICE_ID, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         val n = Notification.Builder(app, Notify.QUESTIONS)
             .setSmallIcon(R.drawable.ic_notify).setColor(app.getColor(R.color.cat_orange))
-            .setContentTitle("Type the pairing code").setContentText("The 6 digits that Wireless debugging shows.")
+            .setContentTitle("Pairing Code").setContentText("Enter the 6-digit code.")
             .setContentIntent(Notify.open(app, null)).setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Enter Code", reply).addRemoteInput(RemoteInput.Builder(Notify.KEY_REPLY).setLabel("Pairing code").build()).build())
             .build()
@@ -197,31 +197,31 @@ internal fun AdbSettings() {
     ResumeCheck { devOn = adb.developerOptions() }
     fun open(action: String) = Logs.tryLog("adb", "open $action") { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     val working = step == AdbSetup.Step.Waiting || step == AdbSetup.Step.Code || step == AdbSetup.Step.Pairing || step == AdbSetup.Step.Connecting
-    UiGroup(footer = "ADB lets agents install, test and read logs of apps on this phone, with no PC or cable. Uses local port 5555 until the phone restarts.") {
+    UiGroup(footer = "Uses local port 5555 until restart.") {
         row {
-            UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" },
+            UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" },
                 trailing = if (connected == true) ({ InstalledMark() }) else null)
         }
     }
     UiGroup(header = "Before You Start") {
         row {
-            UiRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times in About phone.", icon = UiIcons.Tools,
+            UiRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times.", icon = UiIcons.Tools,
                 value = if (devOn) "On" else "Off", chevron = !devOn) { if (!devOn) open(Settings.ACTION_DEVICE_INFO_SETTINGS) }
         }
         row {
-            UiRow("Wi-Fi", detail = "Wireless debugging needs Wi-Fi once, for the setup.", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
+            UiRow("Wi-Fi", detail = "Needed once for pairing.", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
         }
     }
     val detail = when (val s = step) {
-        AdbSetup.Step.Idle -> "Opens Developer options. Turn on Wireless debugging, then tap Pair device with pairing code."
-        AdbSetup.Step.Waiting -> "Turn on Wireless debugging, then tap Pair device with pairing code."
-        AdbSetup.Step.Code -> "Type the 6 digits into the mtty notification. Keep the code on the screen."
-        AdbSetup.Step.Pairing -> "Pairing"
-        AdbSetup.Step.Connecting -> "Connecting and opening port 5555"
-        AdbSetup.Step.Done -> "Done. ADB stays on until the phone restarts."
+        AdbSetup.Step.Idle -> "Tap Start, then pair in Wireless debugging."
+        AdbSetup.Step.Waiting -> "Tap Pair device with pairing code."
+        AdbSetup.Step.Code -> "Enter the 6 digits in notification."
+        AdbSetup.Step.Pairing -> "Pairing…"
+        AdbSetup.Step.Connecting -> "Connecting…"
+        AdbSetup.Step.Done -> "Connected until restart."
         is AdbSetup.Step.Failed -> s.why
     }
-    UiGroup(header = "Set Up", footer = "After a restart, turn on Wireless debugging again. ADB reconnects automatically.") {
+    UiGroup(header = "Set Up", footer = "Turn on Wireless debugging after restart.") {
         row {
             UiRow(if (connected == true) "Pair Again" else "Pair", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {

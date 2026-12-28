@@ -38,6 +38,7 @@ class App : Application() {
     /** Always-on ADB setup (Settings, Always-on ADB). */
     val adb by lazy { AdbSetup(this) }
     val network by lazy { NetworkState(this) }
+    private val localName by lazy { com.spizganed.mtty.platform.LocalName(this) }
     val services by lazy { Services(this, userland) }
     /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
     val unread = Unread()
@@ -224,6 +225,9 @@ class App : Application() {
         mttyd.onKill = { Notify.closeBubble(this, it) }
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }
+        // The page for the PC has a name in the home network while it is on.
+        scope.launch { mttyd.connected.collect { if (it) mttyd.web.ask() } }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.

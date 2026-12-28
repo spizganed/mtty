@@ -18,6 +18,8 @@ internal object UiIcons {
     val Usage: ImageVector by lazy { lines("Usage", "M6 18.5a9 9 0 1 1 12 0", "M12 13l3.5-4") }
     /** A terminal: the window of the cat, with no ears. */
     val Terminal: ImageVector by lazy { lines("Terminal", "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M8 9.5l2.5 2.5L8 14.5M13 14.5h3") }
+    /** The PC of the user, with mtty in its browser. */
+    val Laptop: ImageVector by lazy { lines("Laptop", "M7 5h10a2 2 0 0 1 2 2v8H5V7a2 2 0 0 1 2-2z", "M2.5 18.5h19") }
     /** The hidden screen that an agent tests an app on: a phone. */
     val Phone: ImageVector by lazy { lines("Phone", "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 17.8h2") }
     /** Settings: a gear, the sign that everyone knows. */

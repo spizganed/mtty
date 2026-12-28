@@ -5,7 +5,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 ## Shape
 
 - One app. It needs no other app. The terminal is our own (`com.spizganed.mtty.term`), written from public specs, with no Termux code.
-- The userland is a normal Linux distro run by fastroot. The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`).
+- The userland is Ubuntu, run by fastroot (`docs/DISTROS.md`).
   - The APK ships `libfastroot-launch.so` and `libfastroot.so` in the native lib folder (`lib*.so`), because Android starts programs only from there.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
@@ -15,7 +15,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 
 ## First start
 
-The setup guide has 4 pages: the Linux system installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
+The setup guide has 4 pages: the Linux system installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads Ubuntu, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
 A new install asks when a step is risky (permission mode `auto`).
 
 Downloads and images (`DistroInstaller.kt`, `Pgp.kt`, `TarExtract.kt`):

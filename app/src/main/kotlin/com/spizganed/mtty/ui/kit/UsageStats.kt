@@ -1,5 +1,6 @@
 package com.spizganed.mtty.ui.kit
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +84,8 @@ internal fun UsageStatsPage(mttyd: Mttyd, onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
                 UiSegmented(RANGES.map { it.first }, range.first) { l -> range = RANGES.first { it.first == l } }
                 Spacer(Modifier.height(UiTokens.gap))
-                val h = history
+                // Until this range has an answer, the newest one of another range stays.
+                val h = history[range.second] ?: history.values.lastOrNull()
                 when {
                     h == null -> UiSkeletonRows(4, "Counting the tokens")
                     h.days.all { d -> d.agents.values.all { it.turns == 0 } } -> UiNote("No chats in this time.")
@@ -151,7 +154,8 @@ private fun agentInk(harness: String): Color {
 private fun DayChart(h: UsageHistory) {
     val p = uiPaletteOf()
     var what by remember { mutableStateOf("Cost") }
-    var picked by remember(h) { mutableIntStateOf(h.days.lastIndex) }
+    var picked by remember(h.days.size) { mutableIntStateOf(h.days.lastIndex) }
+    val view = LocalView.current
     val value: (UsageTotals) -> Double = when (what) { "Cost" -> { t -> t.dollars }; "Tokens" -> { t -> t.fresh.toDouble() }; else -> { t -> t.turns.toDouble() } }
     fun words(v: Double) = when (what) { "Cost" -> dollars(v); "Tokens" -> tokens(v.toLong()); else -> "${v.toInt()}" }
     // Two accounts of one agent are one colour, so they are one part of the bar.
@@ -161,7 +165,7 @@ private fun DayChart(h: UsageHistory) {
     val top = byAgent.maxOf { d -> d.sumOf { value(it.second) } }.takeIf { it > 0 } ?: 1.0
     val grow = remember { Animatable(0f) }
     val spec = UiMotion.settle<Float>()
-    LaunchedEffect(h, what) { grow.snapTo(0f); grow.animateTo(1f, spec) }
+    LaunchedEffect(h.days.size, what) { grow.snapTo(0f); grow.animateTo(1f, spec) }
     val day = byAgent[picked]
     UiGroup {
         row {
@@ -180,11 +184,14 @@ private fun DayChart(h: UsageHistory) {
                     }
                 }
                 val n = h.days.size
-                fun pick(x: Float, width: Int) { picked = (x / width * n).toInt().coerceIn(0, n - 1) }
+                fun pick(x: Float, width: Int) {
+                    val i = (x / width * n).toInt().coerceIn(0, n - 1)
+                    if (i != picked) { picked = i; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                }
                 Canvas(
                     Modifier.fillMaxWidth().padding(top = Space.sm).height(132.dp)
-                        .pointerInput(h) { detectTapGestures { pick(it.x, size.width) } }
-                        .pointerInput(h) { detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width) } }
+                        .pointerInput(n) { detectTapGestures { pick(it.x, size.width) } }
+                        .pointerInput(n) { detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width) } }
                         .semantics { contentDescription = "${dayName(h.days[picked].day)}: ${words(day.sumOf { value(it.second) })}" },
                 ) {
                     val step = size.width / n

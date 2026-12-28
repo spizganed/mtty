@@ -57,24 +57,24 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         UiFrame("Usage", onBack = close) {
             Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
                 when {
-                    list == null -> UiSkeletonRows(3, "Asking each account")
-                    list!!.isEmpty() -> UiNote("No account reports limits. Claude Code, Antigravity and Codex do, after you sign in.")
+                    list == null -> UiSkeletonRows(3, "Checking accounts")
+                    list!!.isEmpty() -> UiNote("No limits reported yet.")
                     else -> list!!.forEach { a ->
                         val live = a.usage.live(now)
                         val expired = listOfNotNull(a.usage.fiveHour, a.usage.sevenDay).size + a.usage.windows.size - (listOfNotNull(live.fiveHour, live.sevenDay).size + live.windows.size)
                         val bars = usageBars(live, now).filter { it.key != "context" }
                         val footer = when {
                             !a.signedIn -> "Not signed in."
-                            a.at == 0L -> "No numbers yet: a first chat on this account gives them."
-                            a.agent == "codex" -> "From the newest Codex chat, ${ago(a.at)}. Codex has no usage service to ask."
-                            a.stale -> "Kept numbers from ${ago(a.at)}: the usage service did not answer now."
+                            a.at == 0L -> "No data until first chat."
+                            a.agent == "codex" -> "From latest chat, ${ago(a.at)}."
+                            a.stale -> "Cached from ${ago(a.at)}."
                             else -> "Updated ${ago(a.at)}."
                         }
                         val agentName = agentLabel(a.harness)
                         val header = if (a.name.isBlank() || a.name.equals(agentName, ignoreCase = true)) agentName else "$agentName · ${a.name}"
                         UiGroup(header = header, footer = footer) {
-                            if (bars.isEmpty()) row { UiRow(if (expired > 0) "Reset since the last numbers" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
-                            else if (expired > 0) row { UiRow("Some limits reset since these numbers", copy = false) }
+                            if (bars.isEmpty()) row { UiRow(if (expired > 0) "Limits reset" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
+                            else if (expired > 0) row { UiRow("Some limits reset", copy = false) }
                             bars.forEach { b -> row { LimitRow(b, now) } }
                         }
                     }

@@ -109,7 +109,7 @@ function Bars(p: { list: { label: string; value: number; title: string; detail: 
   const top = Math.max(1, ...p.list.map(b => b.value))
   return (
     <div class="chart"><b>{p.list[at()]?.title}</b><small>{p.list[at()]?.detail}</small>
-      <div class="bars"><For each={p.list}>{(b, i) => <button type="button" aria-label={b.title} aria-pressed={i() === at()} onPointerEnter={() => setAt(i())} onFocus={() => setAt(i())} onClick={() => setAt(i())}><i style={{ height: `${Math.max(2, (100 * b.value) / top)}%` }} /></button>}</For></div>
+      <div class="bars" style={{ "touch-action": "pan-y" }} onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.max(0, Math.min(p.list.length - 1, Math.floor((p.list.length * (e.clientX - r.left)) / r.width)))) }}><For each={p.list}>{(b, i) => <button type="button" aria-label={b.title} aria-pressed={i() === at()} onFocus={() => setAt(i())} onClick={() => setAt(i())}><i style={{ height: `${Math.max(2, (100 * b.value) / top)}%` }} /></button>}</For></div>
       <p><small>{p.list[0]?.label}</small><small>{p.list.at(-1)?.label}</small></p>
     </div>
   )

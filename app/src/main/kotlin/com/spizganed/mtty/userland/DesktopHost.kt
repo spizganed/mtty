@@ -61,6 +61,22 @@ internal class DesktopHost(private val u: Userland) {
     /** True when the programs of the desktop [k] are installed in the Linux system in use. */
     fun installed(k: DesktopDef): Boolean = u.installed.value?.let { k.probe.isNotBlank() && File(u.root(it), k.probe).exists() } ?: false
 
+    private fun conf(name: String) = u.installed.value?.let { File(u.root(it), "root/.config/mtty/$name") }
+
+    /** How the desktop looks, from the two files that a start reads. */
+    fun look(): DesktopLook {
+        val width = conf("desktop-width")?.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+        val scale = conf("desktop-scale")?.takeIf { it.isFile }?.readText()?.trim()?.toFloatOrNull() ?: return DesktopLook(width = width)
+        return DesktopLook(DesktopLook.SIZES.map { it.second }.minBy { kotlin.math.abs(it * DesktopLook.scaleAt(width) - scale) }, width)
+    }
+
+    fun setLook(v: DesktopLook) {
+        fun put(name: String, text: String?) { val f = conf(name) ?: return; if (text == null) f.delete() else { f.parentFile?.mkdirs(); f.writeText(text) } }
+        put("desktop-width", v.width?.toString())
+        // No file: screen.sh takes the normal size for the width.
+        put("desktop-scale", if (v.size == 1f) null else String.format(java.util.Locale.ROOT, "%.2f", v.size * DesktopLook.scaleAt(v.width)))
+    }
+
     /** True when the desktop answers on its port: Xvnc, or the helper of the mapped screen. */
     fun running(): Boolean = listOf(DESKTOP_PORT, DESKTOP_FB_PORT).any { port ->
         runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 250) }; true }.getOrDefault(false)

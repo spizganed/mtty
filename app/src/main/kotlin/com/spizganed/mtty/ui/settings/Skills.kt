@@ -11,7 +11,6 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -26,18 +25,6 @@ import androidx.compose.ui.Modifier
  * Reference: the skills page of claude.ai (Customize, Skills): a list with a switch for each skill and a "..." menu.
  */
 
-/** The Skills row of an agent page: the count, a tap opens the list. Hidden when the agent has no skills and takes none. */
-@Composable
-internal fun AgentSkillsRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
-    LaunchedEffect(harness) { mttyd.send("skills", "harness" to harness) }
-    val all by mttyd.skills.collectAsState()
-    val s = all?.takeIf { it.harness == harness } ?: return
-    if (s.list.isEmpty() && !s.shared) return
-    UiGroup(header = "Skills", footer = if (s.list.isEmpty()) "The Claude Code skills work here by /name: mtty sends their text." else null) {
-        row { UiRow("Skills", icon = Icons.Rounded.AutoAwesome, value = "${s.list.size}", chevron = true, onClick = onOpen) }
-    }
-}
-
 /** The skills of [harness]: one row each with its description and who starts it; Hermes skills in their category groups. */
 @Composable
 internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> Unit) {
@@ -47,14 +34,11 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
     // Loading, empty and the list cross-fade.
     androidx.compose.animation.Crossfade(if (s == null) 0 else if (s.list.isEmpty()) 1 else 2, animationSpec = UiMotion.fade(), label = "skillsState") { _ ->
     if (s == null) UiSkeletonRows()
-    else if (s.list.isEmpty()) UiNote("No skills. A skill is a folder with a SKILL.md file in the skill folder of the agent.")
+    else if (s.list.isEmpty()) UiNote(if (s.shared) "No skills of its own. The Claude Code skills work here too: type /name." else "No skills.")
     else Column { s.list.groupBy { it.group }.forEach { (group, list) ->
         UiGroup(
-            header = group ?: "Skills",
-            footer = if (group == s.list.last().group) listOfNotNull(
-                "Auto: the agent starts the skill when the task fits its description; you can also type /name. Only /name: only you start it.",
-                if (s.shared) "The Claude Code skills work here by /name too: mtty sends their text." else null,
-            ).joinToString(" ") else null,
+            header = group,
+            footer = "The Claude Code skills work here too: type /name.".takeIf { s.shared && group == s.list.last().group },
         ) {
             list.forEach { k ->
                 row {
@@ -75,6 +59,7 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
  */
 @Composable
 internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
+    LaunchedEffect(harness) { mttyd.send("skills", "harness" to harness) }
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
     val k = s?.list?.firstOrNull { it.path == path } ?: run { if (s == null) UiSkeletonRows() else UiNote("This skill is gone."); return }
@@ -83,11 +68,11 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
     if (k.description.isNotBlank()) UiNote(k.description)
     s.error?.let { UiNote(it, error = true) }
     if (s.canCommandOnly) {
-        UiGroup(header = "Who Starts It", footer = "Changed ${ago(k.modified)}. The switch writes disable-model-invocation in the SKILL.md.") {
+        UiGroup(header = "Who Starts It", footer = "Changed ${ago(k.modified)}.") {
             row { InvocationChoice("The agent and /${k.name}", "The agent starts it when the task fits the description.", !k.commandOnly) { set(mttyd, harness, k, false) } }
             row { InvocationChoice("Only /${k.name}", "The agent never starts it on its own.", k.commandOnly) { set(mttyd, harness, k, true) } }
         }
-    } else UiNote("This agent starts a skill when the task fits its description; type /${k.name} to start it yourself. It has no setting for only /name. Changed ${ago(k.modified)}.")
+    } else UiNote("Type /${k.name} to start it yourself. Changed ${ago(k.modified)}.")
     UiGroup {
         row { UiActionRow("Edit file", icon = UiIcons.Pen) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
     }

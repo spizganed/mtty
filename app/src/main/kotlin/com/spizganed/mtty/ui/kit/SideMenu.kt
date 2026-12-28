@@ -412,37 +412,45 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
     }
 }
 
-/** One tool of the menu. [id] is the key in the pinned list. */
-private class MenuTool(val id: String, val label: String, val icon: ImageVector, val go: () -> Unit)
+/** One tool of the menu. [id] is the key in the pinned list, [name] the words where there is room for them. */
+internal class MenuTool(val id: String, val label: String, val icon: ImageVector, val name: String = label, val go: () -> Unit)
+
+/** Every tool, in the order of the menu and of the bottom bar. */
+internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
+    MenuTool("terminal", "Terminal", UiIcons.Terminal) { nav.terminal() },
+    nav.usage?.let { go -> MenuTool("usage", "Usage", UiIcons.Usage) { go() } },
+    MenuTool("servers", "Servers", UiIcons.Servers) { nav.services() },
+    nav.settings?.let { go -> MenuTool("scheduled", "Scheduled", UiIcons.Clock) { go("Schedules") } },
+    MenuTool("desktop", "Plasma", UiIcons.Desktop, "KDE Plasma") { nav.desktop() },
+    nav.settings?.let { go -> MenuTool("pc", "PC", UiIcons.Laptop, "mtty on Your PC") { go("Browser") } },
+    nav.settings?.let { go -> MenuTool("tunnel", "Tunnel", UiIcons.Tunnel) { go("Tunnel") } },
+)
 
 /** The pref of the pinned tool ids, comma separated. Unset: the defaults. */
 private const val MENU_TOOLS = "drawer_tiles"
 
+/** The ids of the pinned tools. A change on any screen shows at once. */
+@Composable
+internal fun rememberPins(prefs: SharedPreferences): List<String> = rememberPref(prefs, MENU_TOOLS, ::pinsOf)
+
+// tabbar_desktop: the switch of 3.9.0 and older, until the first change of the pins.
+private fun pinsOf(prefs: SharedPreferences) = prefs.getString(MENU_TOOLS, null)?.split(',')?.filter { it.isNotBlank() }
+    ?: (listOf("terminal", "usage", "servers") + listOfNotNull("desktop".takeIf { prefs.getBoolean("tabbar_desktop", false) }))
+
+internal fun pinTool(prefs: SharedPreferences, id: String, on: Boolean) =
+    prefs.edit().putString(MENU_TOOLS, (pinsOf(prefs) - id + listOfNotNull(id.takeIf { on })).joinToString(",")).apply()
+
 /**
- * The foot of the menu, the one place of the tools: the pinned ones, Settings, and More at the end, each with its name under it. A tool that the bottom bar shows is not
- * here a second time. More holds the others, and Edit, which pins and unpins.
+ * The foot of the menu, the one place of the tools: the pinned ones, Settings, and More at the end, each with its name under it.
+ * More holds the others, and Edit, which pins and unpins.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () -> Unit) {
     val p = uiPaletteOf()
     val prefs: SharedPreferences = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
-    val desktop = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
-    val bar = AppTheme.bottomBar.value
-    var quitAsk by remember { mutableStateOf(false) }
-    if (quitAsk) QuitDialog { quitAsk = false }
-    val all = remember(nav, bar) {
-        listOfNotNull(
-            MenuTool("terminal", "Terminal", UiIcons.Terminal) { nav.newShell() },
-            nav.usage?.let { go -> MenuTool("usage", "Usage", UiIcons.Usage) { go() } },
-            MenuTool("servers", "Servers", UiIcons.Servers) { nav.services() }.takeIf { !bar },
-            nav.settings?.let { go -> MenuTool("scheduled", "Scheduled", UiIcons.Clock) { go("Schedules") } },
-            MenuTool("desktop", "Desktop", UiIcons.Desktop) { nav.desktop() },
-            nav.settings?.let { go -> MenuTool("tunnel", "Tunnel", UiIcons.Tunnel) { go("Tunnel") } },
-        )
-    }
-    var pinned by remember { mutableStateOf(prefs.getString(MENU_TOOLS, null)?.split(',')?.filter { it.isNotBlank() }) }
-    val pins = pinned ?: listOf("terminal", "usage", "servers") + listOfNotNull("desktop".takeIf { desktop })
+    val all = remember(nav) { menuTools(nav) }
+    val pins = rememberPins(prefs)
     var edit by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     Column(
@@ -463,15 +471,14 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
                         Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.group)
                             .then(if (on) Modifier.border(UiTokens.sheetBorderWidth, p.accent.copy(alpha = UiTokens.FILL), Corners.pill) else Modifier)
                             .clickable(role = Role.Checkbox) {
-                                val next = if (on) pins - t.id else pins + t.id
-                                pinned = next; prefs.edit().putString(MENU_TOOLS, next.joinToString(",")).apply()
+                                pinTool(prefs, t.id, !on)
                             }
-                            .semantics { contentDescription = if (on) "Unpin ${t.label}" else "Pin ${t.label}" }
+                            .semantics { contentDescription = if (on) "Unpin ${t.name}" else "Pin ${t.name}" }
                             .padding(horizontal = Space.md),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         Icon(if (on) Icons.Rounded.Check else t.icon, null, Modifier.size(UiTokens.pillIcon), tint = if (on) p.accentText else p.secondary)
-                        Text(t.label, style = UiTokens.footnote, color = if (on) p.accentText else p.secondary, maxLines = 1)
+                        Text(t.name, style = UiTokens.footnote, color = if (on) p.accentText else p.secondary, maxLines = 1)
                     }
                 }
             }
@@ -491,9 +498,8 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
             Box(Modifier.weight(1f)) {
                 Row { MenuButton("More", named, false, { more = true }, "More") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
                 UiDropdownMenu(more, { more = false }) {
-                    all.filter { it.id !in pins }.forEach { t -> UiMenuItem(t.label, t.icon) { more = false; close(); t.go() } }
+                    all.filter { it.id !in pins }.forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
                     UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; edit = true }
-                    UiMenuItem("Quit", UiIcons.Quit) { more = false; quitAsk = true }
                 }
             }
         }
@@ -517,7 +523,7 @@ private fun RowScope.MenuButton(label: String, named: Boolean, here: Boolean, on
 
 /** What the usage ring of the menu shows: the chat that was on screen last, else the account of the last new chat. */
 @Composable
-private fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar? {
+internal fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar? {
     LaunchedEffect(mttyd) { if (mttyd.usage.value == null) mttyd.send("usage-all") }
     val chat by mttyd.usage.collectAsState()
     val accounts by mttyd.usageAll.collectAsState()

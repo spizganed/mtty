@@ -18,30 +18,32 @@ import java.io.File
 const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
 
 /**
- * A distro the app can install. [size] is the download in MB. Each image comes from the distro itself (docs/DISTROS.md).
- * [listed]: false for a distro that the app no longer offers; an installed one still shows, so the user can use or remove it.
- * Do not rename an entry: the name is the folder and the saved choice of an existing install.
+ * A Linux system. mtty installs only Ubuntu (docs/DISTROS.md). The others are old: a phone that has one keeps it, with no way to install it.
+ * Do not rename or remove an entry: the name is the folder and the saved choice of an existing install.
  */
-enum class Distro(val label: String, val line: String, val size: Int, val listed: Boolean = true) {
-    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35),
-    Debian("Debian 13", "Stable and slow to change.", 50),
-    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68),
-    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 171),
+enum class Distro(val label: String) {
+    Ubuntu("Ubuntu 26.04 LTS"),
+    Debian("Debian 13"),
+    Fedora("Fedora 45"),
+    Arch("Arch Linux"),
     ;
 
     /** The key of its mark in Brands.kt. */
     val brand get() = name.lowercase()
-
-    companion object {
-        /** The pick for most people: stable, long support, the most guides. It comes first in each list. */
-        val RECOMMENDED = Ubuntu
-        /** The distros in the order of a list: the recommended one first. */
-        val ordered get() = entries.sortedBy { it != RECOMMENDED }
-    }
 }
 
 /** A desktop of the desktop module. It is a folder of files in the Linux system (see assets/desktops/README.txt). */
 data class DesktopDef(val id: String, val label: String, val line: String, val sizeMb: Int, val probe: String)
+
+/** How a desktop looks: the [size] of what is on it (1: normal), and the [width] of its screen in pixels (null: that of the phone). */
+data class DesktopLook(val size: Float = 1f, val width: Int? = null) {
+    companion object {
+        val SIZES = listOf("Small" to 0.75f, "Normal" to 1f, "Large" to 1.25f)
+        val WIDTHS = listOf("Full" to null, "Medium" to 1600, "Low" to 1280)
+        /** The normal scale at a screen width: the rule of assets/desktops/screen.sh. */
+        fun scaleAt(width: Int?) = minOf(2f, 2f * (width ?: 2400) / 2400)
+    }
+}
 
 /**
  * An optional module: a big install that the user picks at setup or later in Settings. The script is
@@ -53,7 +55,7 @@ data class ModuleDef(val id: String, val label: String, val line: String, val si
 val MODULES = listOf(
     ModuleDef(
         "android-builds", "Android app builds",
-        "JDK 21, the Android command line tools, the SDK licenses and an aapt2 that runs on ARM. Build apps with gradlew. No Gradle is installed.",
+        "JDK 21 and Android SDK, without Gradle.",
         700, "root/android-sdk/cmdline-tools/latest/bin/sdkmanager", setOf(Distro.Debian, Distro.Ubuntu),
     ),
 )
@@ -255,9 +257,11 @@ class Userland(internal val context: Context) {
         }.getOrElse { it.message ?: it.toString() }
     }
 
-    /** Runs the install of [d]. Returns true when all steps are done. */
-    suspend fun install(d: Distro, modules: Set<String> = emptySet()): Boolean =
-        installer.install(d, modules).also { invalidateLibCache(d) }
+    /** Runs the install of [d], which must be Ubuntu. Returns true when all steps are done. */
+    suspend fun install(d: Distro, modules: Set<String> = emptySet()): Boolean {
+        require(d == Distro.Ubuntu) { "mtty does not install ${d.label}." }
+        return installer.install(modules).also { invalidateLibCache(d) }
+    }
 
     /** The script of a module, from the assets. */
     internal fun moduleScript(m: ModuleDef) = context.assets.open("modules/${m.id}.sh").bufferedReader().readText()
@@ -376,14 +380,14 @@ class Userland(internal val context: Context) {
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
         if (halted) return listOf("/system/bin/sh", "-c", "echo 'The Linux system is stopped. Restart the app.'; exit 1")
-        val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Install it again.")
+        val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Restore a backup.")
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
         // The main library folder: usr/lib/aarch64-linux-gnu (Debian, Ubuntu) or usr/lib64 (Fedora).
         val lib = libPathCache.getOrPut(d) {
             val mains = listOf("usr/lib/aarch64-linux-gnu", "usr/lib64", "usr/lib").filter { File(r, it).isDirectory }.map { "$r/$it" }
-            val main = mains.firstOrNull() ?: error("${d.label} is broken: no usr/lib folder in ${r}. Install it again.")
+            val main = mains.firstOrNull() ?: error("${d.label} is broken: no usr/lib folder in ${r}. Restore a backup.")
             val sub = File(main).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
                 ?.map { it.path }?.sorted().orEmpty()
             (mains + sub).joinToString(":")
@@ -400,15 +404,15 @@ class Userland(internal val context: Context) {
             "$nld/libfastroot-launch.so", "$r/$ld", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
 
-    /** True when [d] came from an old unpack, which made each file without an x bit 0600. */
-    fun needsModeFix(d: Distro) = isInstalled(d) && !Owners.modesFile(root(d)).exists()
+    /** True when Ubuntu came from an old unpack, which made each file without an x bit 0600. The fix needs its tarball, so an old system has none. */
+    fun needsModeFix() = isInstalled(Distro.Ubuntu) && !Owners.modesFile(root(Distro.Ubuntu)).exists()
 
     /**
-     * Downloads the tarball of [d] again and gives each file that the old unpack left at 0600
+     * Downloads the tarball of Ubuntu again and gives each file that the old unpack left at 0600
      * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
      * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
      */
-    suspend fun fixModes(d: Distro): Int? = installer.fixModes(d).also { invalidateLibCache(d) }
+    suspend fun fixModes(): Int? = installer.fixModes().also { invalidateLibCache(Distro.Ubuntu) }
 
     // mttyd ----------------------------------------------------------------------------------------------------
 
@@ -540,6 +544,9 @@ class Userland(internal val context: Context) {
 
     /** True when the programs of the desktop [k] are installed in the Linux system in use. */
     fun desktopInstalled(k: DesktopDef): Boolean = desktop.installed(k)
+
+    fun desktopLook(): DesktopLook = desktop.look()
+    fun setDesktopLook(v: DesktopLook) = desktop.setLook(v)
 
     /** True when the desktop answers on its port: Xvnc, or the helper of the mapped screen. */
     fun desktopRunning(): Boolean = desktop.running()

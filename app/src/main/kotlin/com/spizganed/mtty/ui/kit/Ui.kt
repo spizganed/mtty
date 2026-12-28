@@ -161,6 +161,8 @@ object UiTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
+    /** Ours: settings that wait for a download ([UiEnabled]), as a switch that is off limits. */
+    const val OFF = 0.4f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -194,11 +196,11 @@ object UiTokens {
     /** The side padding of the chat text: a little more than [margin]. */
     val chatMargin: Dp = 20.dp
     /** The message box: its corner, its buttons and the gap between them. */
-    val composerRadius: Dp get() = 24.dp * AppTheme.corners.scale
+    val composerRadius: Dp = 24.dp
     val composerButton: Dp = 36.dp
     val composerGap: Dp = 12.dp
-    /** The corner of a bar button ([CornerStyle]). */
-    val buttonRadius: Dp get() = AppTheme.corners.button
+    /** The corner of a bar button. */
+    val buttonRadius: Dp = 12.dp
     /** The icon in a bar button and in a tab of the bottom bar; the pill behind the active tab. */
     val barIcon: Dp = 24.dp
     val tabPill: Dp = 68.dp
@@ -222,11 +224,11 @@ object UiTokens {
     val termPad: Dp = 10.dp
     /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
     val windowBorder: Dp = 1.dp
-    val groupRadius: Dp get() = 20.dp * AppTheme.corners.scale
+    val groupRadius: Dp = 20.dp
     /** The space between rows that stand apart as their own cards (chats, sessions). */
     val cardGap: Dp = 6.dp
     /** The top corners of a sheet. */
-    val sheetRadius: Dp get() = 24.dp * AppTheme.corners.scale
+    val sheetRadius: Dp = 24.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** The disc of a button over a full screen picture: dark enough for a white picture. */
@@ -237,10 +239,10 @@ object UiTokens {
     val sheetBorderWidth: Dp = 1.dp
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
     val onScrim = Color.White
-    val fieldRadius: Dp get() = 14.dp * AppTheme.corners.scale
+    val fieldRadius: Dp = 14.dp
     /** The squircle behind a row icon and a brand mark ([UiBadge]). */
     val badge: Dp = 30.dp
-    val badgeRadius: Dp get() = 9.dp * AppTheme.corners.scale
+    val badgeRadius: Dp = 9.dp
     /** The height of a compact text field ([UiField]). */
     val field: Dp = 44.dp
 
@@ -319,20 +321,20 @@ object UiMotion {
 
     @Composable
     fun <T> press(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
     @Composable
     fun <T> fade(ms: Int = Motion.SMALL): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
     @Composable
     fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 850f)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 850f)
     /** A button that joins or leaves the dock of a chat ([SideDock]): the capsule grows and shrinks with it. */
     @Composable fun dockIn() = androidx.compose.animation.fadeIn(fade()) + androidx.compose.animation.expandVertically(settle())
     @Composable fun dockOut() = androidx.compose.animation.fadeOut(fade()) + androidx.compose.animation.shrinkVertically(collapse())
     /** A close: shorter than [settle], no overshoot, at full speed from the first frame, so the tap has an answer at once. */
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
 
     /**
      * The rise: letters in the message box and in a reply, a new row of the chat, a sent message that lifts off. All leave at full
@@ -354,7 +356,7 @@ object UiMotion {
      */
     @Composable
     fun <T> drawerClose(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
     private const val DRAWER_STIFFNESS = 1400f
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
@@ -392,7 +394,7 @@ object UiMotion {
     @Composable
     fun swap(up: Boolean = true): androidx.compose.animation.ContentTransform {
         val size = androidx.compose.animation.SizeTransform(clip = false)
-        if (Motion.reduced()) return androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None, sizeTransform = size)
+        if (Motion.off()) return androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None, sizeTransform = size)
         val fade = fade<Float>()
         val move = settle<IntOffset>()
         val d = if (up) 1 else -1
@@ -402,8 +404,12 @@ object UiMotion {
         )
     }
 
+    /** The next screen at once: motion is off. */
+    private fun cut() = androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+
     /** One screen that turns into the next in place (New Chat into its chat): a cross fade on the push spring. Role: morph. */
     fun morph(): androidx.compose.animation.ContentTransform {
+        if (AppTheme.motion == MotionLevel.Off) return cut()
         val fade = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
         return androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade)
     }
@@ -413,6 +419,7 @@ object UiMotion {
      * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
      */
     fun push(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (AppTheme.motion == MotionLevel.Off) return cut()
         if (reduced) return androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.SMALL)) togetherWith
             androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(Motion.SMALL))
         val slide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
@@ -469,7 +476,7 @@ fun UiTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         )
     }
     val baseShapes = MaterialTheme.shapes
-    val shapes = remember(baseShapes, AppTheme.corners) {
+    val shapes = remember(baseShapes) {
         baseShapes.copy(
             extraLarge = RoundedCornerShape(UiTokens.groupRadius), large = RoundedCornerShape(UiTokens.groupRadius),
             extraSmall = RoundedCornerShape(UiTokens.fieldRadius), small = RoundedCornerShape(UiTokens.fieldRadius),
@@ -627,7 +634,7 @@ fun Modifier.uiTint(shape: Shape, enabled: Boolean = true, pressed: Boolean = fa
  */
 internal fun Modifier.pressScale(amount: Float = UiMotion.PRESS_BUTTON): Modifier = composed {
     var down by remember { mutableStateOf(false) }
-    val still = Motion.reduced()
+    val still = Motion.off()
     val s by androidx.compose.animation.core.animateFloatAsState(if (down && !still) amount else 1f, UiMotion.press(), label = "pressScale")
     graphicsLayer { scaleX = s; scaleY = s }.pointerInput(Unit) {
         awaitEachGesture {
@@ -706,9 +713,6 @@ internal val GLASS_TABS = listOf(
     UiTab("settings", "Settings", UiIcons.Settings),
 )
 
-/** The pref of Settings, Look: true adds a Desktop row to the menu drawer. */
-const val TABBAR_DESKTOP = "tabbar_desktop"
-
 /** The pref of Settings, Look: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
 const val COLLAPSE_THINKING = "collapse_thinking"
 
@@ -771,7 +775,7 @@ internal fun UiShell(
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Boolean>, onStarted: () -> Unit,
     resuming: androidx.compose.runtime.MutableState<HistoryEntry?>, newChatFolder: androidx.compose.runtime.MutableState<String?>,
     servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
-    settings: @Composable (menu: () -> Unit) -> Unit,
+    settings: @Composable (menu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
 ) {
     val p = uiPaletteOf()
     val hazeState = remember { HazeState() }
@@ -869,12 +873,10 @@ internal fun UiShell(
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
-            val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             val sessionNav = LocalSessionNav.current
-            var serversSubpage by remember { mutableStateOf(false) }
-            LaunchedEffect(tab) { if (GLASS_TABS[tab].id != "servers") serversSubpage = false }
-            val showBottomBar = AppTheme.bottomBar.value && !imeOpen && sessionNav != null &&
-                (shown == NEW_CHAT || isChat(shown) || shown == null)
+            // A page inside Servers or Settings: the bar is only on their first page.
+            var subpage by remember { mutableStateOf(false) }
+            val showBottomBar = AppTheme.bottomBar.value && sessionNav != null && !(shown == null && subpage)
             val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
@@ -902,8 +904,8 @@ internal fun UiShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "servers" -> servers(openMenu, bottomBarPad) { serversSubpage = it }
-                        "settings" -> settings(openMenu)
+                        "servers" -> servers(openMenu, bottomBarPad) { subpage = it }
+                        "settings" -> settings(openMenu, bottomBarPad) { subpage = it }
                         // The home is no page here (UiNav.newChat): this shows only while a page fades out to it.
                         else -> Box(Modifier.fillMaxSize())
                     }
@@ -925,12 +927,7 @@ internal fun UiShell(
                 showBottomBar && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
                 enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
             ) {
-                val activeTab = when {
-                    shown == NEW_CHAT -> "chat"
-                    shown == null -> GLASS_TABS[tab].id
-                    else -> "chats" // an open chat is one of the chats
-                }
-                sessionNav?.let { UiBottomBar(activeTab, it, openMenu, inChat = isChat(shown)) }
+                sessionNav?.let { UiBottomBar(mttyd, GLASS_TABS[tab].id.takeIf { shown == null }, it, onLeave = { nav.back(sessions.map { s -> s.name }.toSet()) }) }
             }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
             // The first-start guide, once, over every page (Settings, Phone access opens it again).
@@ -942,20 +939,20 @@ internal fun UiShell(
 /** The height of the bottom bar above the system navigation bar: the 44 dp tabs and the space over and under them. */
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
+/** Ours: the bar has room for this many tools beside Settings. */
+private const val BAR_TOOLS = 4
+
 /**
- * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. Chats opens the side menu ([onChats]). An open chat shows it too,
- * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
- * Hidden while the keyboard is open, in Settings and in Servers subpages.
+ * The bottom bar: the pinned tools of the side menu ([menuTools]) and Settings, one tap away. A soft pill is behind the page on screen
+ * ([active]), and a tap on that one goes back to where the user came from ([onLeave]). It has no chats: the side menu has them.
+ * The keyboard covers it. It hides in the pages inside Settings and Servers.
  */
 @Composable
-internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, modifier: Modifier = Modifier, inChat: Boolean = false) {
+internal fun UiBottomBar(mttyd: Mttyd, active: String?, nav: SessionNav, onLeave: () -> Unit, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val items = listOf(
-        Triple("chat", "Chat", UiIcons.Chat),
-        Triple("chats", "Chats", UiIcons.Chats),
-        Triple("servers", "Servers", UiIcons.Servers),
-        Triple("settings", "Settings", UiIcons.Settings),
-    )
+    val prefs = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { c.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) } }
+    val pins = rememberPins(prefs)
+    val items = remember(nav, pins) { menuTools(nav).filter { it.id in pins }.take(BAR_TOOLS) + MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") } }
     // A list scrolls out under the bar: the ground fades in over it.
     val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
     Row(
@@ -968,8 +965,8 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, 
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items.forEach { (id, label, icon) ->
-            val selected = active == id
+        items.forEach { t ->
+            val selected = active == t.id
             val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
                 if (selected) UiTokens.SELECTED else 0f, UiMotion.fade(), label = "tabPill",
             )
@@ -978,6 +975,7 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, 
             )
             Box(
                 Modifier
+                    .weight(1f, fill = false)
                     .size(UiTokens.tabPill, UiTokens.hit)
                     .pressScale(UiMotion.PRESS_PILL)
                     .clip(Corners.pill)
@@ -986,18 +984,13 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, 
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.Tab,
-                    ) {
-                        if (!selected || inChat || id == "chats") when (id) {
-                            "chat" -> nav.newChat(null)
-                            "chats" -> onChats()
-                            "servers" -> nav.page("servers")
-                            "settings" -> nav.page("settings")
-                        }
-                    }
-                    .semantics { contentDescription = label; this.selected = selected },
+                    ) { if (selected) onLeave() else t.go() }
+                    .semantics { contentDescription = t.name; this.selected = selected },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = tint)
+                val usage = if (t.id == "usage") rememberMenuUsage(mttyd, prefs) else null
+                if (usage != null) UsageDial(usage, UiTokens.barIcon, p.accentText, number = true)
+                else Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = tint)
             }
         }
     }
@@ -1050,7 +1043,7 @@ fun UiSegmented(options: List<String>, selected: String?, copy: Boolean = true, 
                     Row(Modifier.fillMaxWidth()) {
                         line.forEach { o ->
                             Box(
-                                Modifier.weight(1f).height(h).clip(shape).selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
+                                Modifier.weight(1f).height(h).clip(shape).selectable(o == picked, enabled = LocalUiEnabled.current, role = Role.RadioButton) { picked = o; onPick(o) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(if (copy) uiTitle(o) else o, style = UiTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)

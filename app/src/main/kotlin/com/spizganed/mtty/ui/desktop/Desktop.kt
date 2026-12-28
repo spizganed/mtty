@@ -13,6 +13,9 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.ZoomIn
+import kotlinx.coroutines.flow.update
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TouchApp
@@ -400,89 +403,118 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
     }
 }
 
-/**
- * The Desktop page of Settings: installs the desktop, starts it and opens it full screen. The page reads the
- * desktops and what is installed each time it opens. An install shows its output live.
- */
-/** "Open Desktop" of the quick actions: the Desktop page starts and opens the desktop at once when this is true. */
+/** "KDE Plasma" of the side menu: the page starts and opens the desktop at once when this is true. */
 internal object DesktopLaunch { val request = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
+/** The download of a desktop. It belongs to the app: it goes on when the page closes, and the page shows it again. */
+internal object DesktopDownload {
+    /** [part]: 0 to 1, from the packages that apt named. */
+    data class State(val part: Float, val lines: List<String>, val error: String? = null, val busy: Boolean = true)
+    val state = kotlinx.coroutines.flow.MutableStateFlow<State?>(null)
+
+    fun start(app: App, k: DesktopDef) {
+        if (state.value?.busy == true) return
+        state.value = State(0f, emptyList())
+        app.scope.launch {
+            var packages = 0
+            var steps = 0
+            val error = app.userland.installDesktop(k) { line ->
+                if (packages == 0) NEW.find(line)?.let { packages = it.groupValues[1].toInt() }
+                // Each package is one line when it downloads, one when it unpacks and one when it is set up.
+                if (line.startsWith("Get:") || line.startsWith("Unpacking ") || line.startsWith("Setting up ")) steps++
+                state.update { it?.copy(part = if (packages == 0) 0f else (steps / (packages * 3f)).coerceIn(it.part, 0.99f), lines = (it.lines + line).takeLast(LOG_LINES)) }
+            }
+            state.value = if (error == null) null else State(0f, state.value?.lines.orEmpty(), error, busy = false)
+        }
+    }
+
+    private val NEW = Regex("(\\d+) newly installed")
+}
+
+/**
+ * Settings, Advanced, KDE Plasma: downloads the desktop, opens it full screen, and sets how it looks. The settings are in view before the
+ * download too, greyed out. The page reads the desktops and what is installed each time it opens.
+ */
 @Composable
 fun DesktopSettings(port: Int = DESKTOP_PORT) {
-    val userland = (LocalContext.current.applicationContext as App).userland
+    val app = LocalContext.current.applicationContext as App
+    val userland = app.userland
+    val prefs = remember { app.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val p = uiPaletteOf()
     var open by remember { mutableStateOf(false) }
     // The first read of the desktops writes files: it runs off the main thread.
     var defs by remember { mutableStateOf(emptyList<DesktopDef>()) }
     var kind by remember { mutableStateOf<DesktopDef?>(null) }
     var installed by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var running by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<List<String>?>(null) } // the log of a start that failed
+    var look by remember { mutableStateOf(DesktopLook()) }
+    val download by DesktopDownload.state.collectAsState()
+    val busy = download?.busy == true
+    LaunchedEffect(busy) {
         withContext(Dispatchers.IO) {
             val l = userland.desktopDefs()
             val k = userland.desktopDef()
             val i = k?.let { userland.desktopInstalled(it) } ?: false
-            defs = l; kind = k; installed = i
+            val s = userland.desktopLook()
+            defs = l; kind = k; installed = i && !busy; look = s
         }
         loaded = true
     }
-    var running by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    // The output of the install, or of a start that failed. It comes from a background thread: a state flow takes it.
-    val log = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<String>()) }
-    val lines by log.collectAsState()
-    LaunchedEffect(open, busy) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
+    LaunchedEffect(open, starting) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
     fun pick(def: DesktopDef) {
-        if (busy.isNotEmpty()) return
+        if (busy || starting) return
         if (running) { scope.launch { userland.stopDesktop() }; running = false }
-        kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def)
-        log.value = emptyList(); error = null
-    }
-    fun install(k: DesktopDef) {
-        error = null; busy = "Installing…"; log.value = emptyList()
-        scope.launch { error = userland.installDesktop(k) { line -> busy = line; log.value = (log.value + line).takeLast(LOG_LINES) }; installed = userland.desktopInstalled(k); busy = "" }
+        kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def); failed = null
     }
     fun start(k: DesktopDef) {
-        error = null; busy = "Starting desktop…"
+        starting = true; failed = null
         scope.launch {
-            if (userland.startDesktop(k)) { open = true; log.value = emptyList() }
-            else { error = "Desktop did not start. See log below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
-            busy = ""
+            if (userland.startDesktop(k)) open = true else failed = userland.desktopLog().lines().takeLast(LOG_LINES)
+            starting = false
         }
     }
-    // Open Desktop of the quick actions: start an installed desktop at once. Not installed: the page shows the install button.
+    fun set(v: DesktopLook) { look = v; scope.launch(Dispatchers.IO) { userland.setDesktopLook(v) } }
+    // Opened from the side menu: an installed desktop starts at once. Not installed: the page shows the download.
     val wanted by DesktopLaunch.request.collectAsState()
     LaunchedEffect(wanted, loaded) {
         if (!wanted || !loaded) return@LaunchedEffect
         DesktopLaunch.request.value = false
-        val k = kind
-        if (k != null && installed) start(k)
+        kind?.takeIf { installed }?.let(::start)
     }
-    var lastBusy by remember { mutableStateOf("") }
-    if (busy.isNotEmpty()) lastBusy = busy
-    Column {
-        androidx.compose.animation.Crossfade(loaded, animationSpec = UiMotion.fade(), label = "desktopLoaded") { ready ->
+    androidx.compose.animation.Crossfade(loaded, animationSpec = UiMotion.fade(), label = "desktopLoaded") { ready ->
         val k = kind
-        if (!ready) UiSkeletonRows(2)
-        else if (k == null) UiNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
+        if (!ready) UiSkeletonRows(3)
+        else if (k == null) UiNote("No desktop fits this Linux system.")
         else Column {
-            if (defs.size > 1) UiGroup(header = "Desktop", footer = k.line) {
-                defs.forEach { def -> row { UiRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = uiPaletteOf().accent) }) { pick(def) } } }
+            UiDownloadHead(
+                k.label,
+                when { busy -> download?.lines?.lastOrNull() ?: "Starting download…"; starting -> "Starting…"; running -> "Running"; installed -> "Opens in landscape"; else -> k.line },
+                if (installed || busy) null else "Download" + if (k.sizeMb > 0) " · %.1f GB".format(k.sizeMb / 1000f) else "",
+                download?.part?.takeIf { busy }, download?.error ?: "Failed to start. See log below.".takeIf { failed != null }, { DesktopDownload.start(app, k) },
+            ) { BrandIcon(brandOfName(k.id) ?: "kde", p.label, UiTokens.voiceLogo) }
+            UiReveal(installed) { Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                UiButton(if (starting) "Starting…" else "Open", Modifier.fillMaxWidth(), icon = UiIcons.Desktop, prominent = true, enabled = !starting) { start(k) }
+                UiReveal(running) { UiButton("Stop", Modifier.fillMaxWidth(), icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
+                Spacer(Modifier.height(UiTokens.gap))
+            } }
+            (failed ?: download?.takeIf { it.error != null }?.lines)?.takeIf { it.isNotEmpty() }?.let { LogBox(it, Modifier.padding(bottom = UiTokens.margin)) }
+            if (defs.size > 1) UiGroup(header = "Desktop") {
+                defs.forEach { def -> row { UiRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = p.accent) }) { pick(def) } } }
             }
-            UiGroup {
-                row {
-                    if (installed) UiActionRow("Open Desktop", icon = UiIcons.Desktop, enabled = busy.isEmpty()) { start(k) }
-                    else UiActionRow("Install ${k.label}", icon = Icons.Rounded.Download, enabled = busy.isEmpty()) { install(k) }
+            UiEnabled(installed) {
+                UiGroup {
+                    row { UiToggleRow("Show in side menu", null, "desktop" in rememberPins(prefs), icon = UiIcons.Desktop) { pinTool(prefs, "desktop", it) } }
                 }
-                if (running) row { UiActionRow("Stop Desktop", icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
+                UiGroup(header = "Screen", footer = "Applies on next start.") {
+                    row { UiChoiceRow("Size", Icons.Rounded.ZoomIn, DesktopLook.SIZES.map { it.first }, DesktopLook.SIZES.first { it.second == look.size }.first) { l -> set(look.copy(size = DesktopLook.SIZES.first { it.first == l }.second)) } }
+                    row { UiChoiceRow("Sharpness", Icons.Rounded.HighQuality, DesktopLook.WIDTHS.map { it.first }, DesktopLook.WIDTHS.firstOrNull { it.second == look.width }?.first, detail = "Lower is faster and cooler.") { l -> set(look.copy(width = DesktopLook.WIDTHS.first { it.first == l }.second)) } }
+                }
             }
-            UiReveal(busy.isNotEmpty() && lines.isEmpty()) { UiNote(lastBusy) }
-            error?.let { UiNote(it, error = true) }
-            UiReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = UiTokens.margin)) }
         }
-        }
-        UiNote("A Linux desktop on this phone. Opens in landscape.")
     }
     if (open) {
         var link by remember { mutableStateOf<DesktopLink?>(null) }
@@ -491,7 +523,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     }
 }
 
-/** The last lines of a desktop install that the page keeps. */
+/** The last lines of a download or a failed start that the page keeps. */
 private const val LOG_LINES = 200
 
 /** The apps share the network of the phone, so each app takes its own ports and X display (release 0, Dev 10). */

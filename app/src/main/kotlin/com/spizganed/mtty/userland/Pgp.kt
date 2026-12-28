@@ -17,7 +17,7 @@ import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 
 /**
- * Checks a detached OpenPGP v4 signature (RFC 4880) with an RSA key: only what the distro images use.
+ * Checks a detached OpenPGP v4 signature (RFC 4880) with an RSA key: only what the Ubuntu image uses.
  * The key is the first public key packet of a binary key file. Returns the key fingerprint if the
  * signature is good, else null.
  */

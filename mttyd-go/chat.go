@@ -88,6 +88,7 @@ func (t *txImages) keep(id string, block map[string]any) string {
 
 // tailFile is one file of a chat and how far it was read.
 type tailFile struct {
+	effort string // of the newest reply read, for the model pill; sync takes it
 	path   string
 	ino    uint64
 	offset int64
@@ -388,6 +389,14 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 	if st.headless && !st.dead() && (joiner != nil || len(st.followers) > 0) {
 		reset = st.setFiles(cm.transcripts(sess))
 		items, replaced := readNewChatItems(st)
+		for _, f := range st.files {
+			if ps := cm.h.pty.get(st.name); f.effort != "" && ps != nil {
+				ps.stream.mu.Lock()
+				ps.stream.effort = f.effort
+				ps.stream.mu.Unlock()
+			}
+			f.effort = ""
+		}
 		cm.userCids.mark(st.name, items)
 		reset = reset || replaced
 		if fresh = items; len(items) > 0 {
@@ -746,6 +755,16 @@ func (f *tailFile) parse(b []byte, images *txImages) (out []Msg) {
 				out = append(out, codexItems(e)...)
 			}
 			return
+		}
+		// The stream of Claude Code does not say its effort, but each reply in its transcript does.
+		if bytes.Contains(line, []byte(`"effort":"`)) {
+			var e struct {
+				Type, Effort string
+				IsSidechain  bool
+			}
+			if json.Unmarshal(line, &e) == nil && e.Type == "assistant" && !e.IsSidechain && e.Effort != "" {
+				f.effort = e.Effort
+			}
 		}
 		out = append(out, parseChatLine(line, images, false)...)
 	})

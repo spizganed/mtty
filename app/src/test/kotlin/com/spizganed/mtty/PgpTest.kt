@@ -81,7 +81,7 @@ class PgpTest {
     }
 
     @Test fun truncatedSignatureWithRealKeyIsNull() {
-        val keyFile = File("src/main/assets/lxc-images.gpg")
+        val keyFile = File("src/main/assets/ubuntu-cdimage.gpg")
         // The tests run from the app module folder: elsewhere the test is skipped, not passed.
         org.junit.Assume.assumeTrue(keyFile.isFile)
         val key = keyFile.readBytes()

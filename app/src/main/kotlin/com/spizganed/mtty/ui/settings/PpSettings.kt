@@ -44,22 +44,22 @@ internal fun PpSettings(onAdb: () -> Unit) {
         now = next
         Logs.tryLog("pp", "save the limits") { dir?.mkdirs(); File(dir ?: return@tryLog, "limits.json").writeText(next.json()) }
     }
-    UiGroup(footer = "Agents test Android apps on a hidden screen while you use your phone. Needs Always-on ADB.") {
-        row { UiRow("Always-on ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" }, icon = Icons.Rounded.Android, chevron = true, onClick = onAdb) }
+    UiGroup(footer = "Needs Always-on ADB.") {
+        row { UiRow("Always-on ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" }, icon = Icons.Rounded.Android, chevron = true, onClick = onAdb) }
     }
-    UiGroup(header = "What agents may use", footer = "Guarded: adb still installs, reads logs and copies files, but taps and screenshots go through agentADB or ask you. Your terminal is never guarded.") {
+    UiGroup(header = "Permissions", footer = "Guarded asks before tapping or screenshotting.") {
         row {
-            UiChoiceRow("Screen", Icons.Rounded.Smartphone, listOf("Hidden only", "Mine too"), if (now.anyScreen) "Mine too" else "Hidden only", detail = "\"Mine too\" lets agents tap on the screen that you see.") { save(now.copy(anyScreen = it == "Mine too")) }
+            UiChoiceRow("Screen", Icons.Rounded.Smartphone, listOf("Hidden only", "Mine too"), if (now.anyScreen) "Mine too" else "Hidden only", detail = "Mine too lets agents tap your screen.") { save(now.copy(anyScreen = it == "Mine too")) }
         }
         row {
-            UiChoiceRow("Apps", Icons.Rounded.Android, listOf("Of this folder", "Any app"), if (now.anyApp) "Any app" else "Of this folder", detail = "Only apps built in the chat's folder.") { save(now.copy(anyApp = it == "Any app")) }
+            UiChoiceRow("Apps", Icons.Rounded.Android, listOf("Of this folder", "Any app"), if (now.anyApp) "Any app" else "Of this folder") { save(now.copy(anyApp = it == "Any app")) }
         }
         row {
             UiChoiceRow("Plain adb", UiIcons.Terminal, listOf("Guarded", "Free"), if (now.freeAdb) "Free" else "Guarded") { save(now.copy(freeAdb = it == "Free")) }
         }
     }
     val apps = (now.allow + asked).distinct()
-    if (!now.anyApp && apps.isNotEmpty()) UiGroup(header = "Apps an agent asked for", footer = "On: agents can use this app from any folder.") {
+    if (!now.anyApp && apps.isNotEmpty()) UiGroup(header = "Requested Apps", footer = "Allowed from any folder.") {
         apps.forEach { id -> row { UiToggleRow(id, null, id in now.allow) { on -> save(now.copy(allow = if (on) now.allow + id else now.allow - id)); if (!on && id !in asked) asked = asked + id } } }
     }
 }

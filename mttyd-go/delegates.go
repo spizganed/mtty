@@ -202,6 +202,7 @@ func markDelegate(item Msg, input map[string]any) {
 		return
 	}
 	item["subagent"] = true
+	of["model"], of["effort"] = delegateModel(of["harness"], of["model"], of["effort"])
 	for _, k := range []string{"harness", "model", "effort"} {
 		if of[k] != "" {
 			item[k] = of[k]
@@ -210,6 +211,14 @@ func markDelegate(item Msg, input map[string]any) {
 	if in, _ := item["input"].(map[string]any); in != nil && of["role"] != "" {
 		in["role"] = of["role"] // the title of the card
 	}
+}
+
+// delegateModel takes the effort out of a model id of Antigravity, which has it at its end ("gemini-4-neon-medium").
+func delegateModel(harness, model, effort string) (string, string) {
+	if m := reEffortTail.FindStringSubmatch(model); m != nil && harness == "antigravity" {
+		return m[1], cmp.Or(effort, m[2])
+	}
+	return model, effort
 }
 
 // markDelegateRun gives the result of a hand-over the id of its run.

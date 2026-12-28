@@ -361,8 +361,11 @@ data class SkillInfo(val name: String, val description: String, val path: String
 /** The skills page of [harness]: [canCommandOnly] the agent reads the switch; [shared] the Claude Code skills work here by /name too. */
 data class AgentSkills(val harness: String, val list: List<SkillInfo>, val canCommandOnly: Boolean, val shared: Boolean, val error: String? = null)
 
-/** One MCP server of an agent ([McpListPage]). [env] and [headers] are the key names only: mttyd never sends a secret value. */
-data class McpServer(val name: String, val transport: String, val enabled: Boolean, val builtin: Boolean, val command: String?, val args: List<String>, val url: String?, val env: List<String>, val headers: List<String>)
+/**
+ * One MCP server of an agent ([McpListPage]). [env] and [headers] are the key names only: mttyd never sends a secret value.
+ * [from]: where a server that the page cannot change comes from ("mtty", "claude.ai", the folder of a project); null: of the user.
+ */
+data class McpServer(val name: String, val transport: String, val enabled: Boolean, val builtin: Boolean, val command: String?, val args: List<String>, val url: String?, val env: List<String>, val headers: List<String>, val from: String? = null)
 
 /** The MCP servers of [harness]; [error] is the last failure of a save. */
 data class AgentMcp(val harness: String, val supported: Boolean, val servers: List<McpServer>, val error: String? = null)
@@ -556,7 +559,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     fun setAgentConfig(harness: String, set: Map<String, Any?>) = send("agent_config", "harness" to harness, "set" to JSONObject(set.mapValues { it.value ?: JSONObject.NULL }))
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
-    val usageHistory = MutableStateFlow<UsageHistory?>(null)
+    /** The last statistics of each range, by its number of days: the page shows them while new ones come. */
+    val usageHistory = MutableStateFlow(emptyMap<Int, UsageHistory>())
     /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
     val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
 
@@ -1170,7 +1174,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     )
                 }
             }
-            "usage-history" -> usageHistory.value = (decoded as? DecodedPayload.UsageHist)?.data ?: decodeUsageHistory(m)
+            "usage-history" -> ((decoded as? DecodedPayload.UsageHist)?.data ?: decodeUsageHistory(m)).let { h -> usageHistory.value = usageHistory.value - h.days.size + (h.days.size to h) }
             "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
             "skills" -> {
                 val list = m.optJSONArray("list")
@@ -1182,7 +1186,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 val list = m.optJSONArray("servers")
                 fun strs(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
                 mcpServers.value = AgentMcp(m.getString("harness"), m.optBoolean("supported"), (0 until (list?.length() ?: 0)).map { i ->
-                    list!!.getJSONObject(i).let { o -> McpServer(o.getString("name"), o.optString("transport", "stdio"), o.optBoolean("enabled", true), o.optBoolean("builtin"), o.text("command"), strs(o, "args"), o.text("url"), strs(o, "env"), strs(o, "headers")) }
+                    list!!.getJSONObject(i).let { o -> McpServer(o.getString("name"), o.optString("transport", "stdio"), o.optBoolean("enabled", true), o.optBoolean("builtin"), o.text("command"), strs(o, "args"), o.text("url"), strs(o, "env"), strs(o, "headers"), o.optString("from").ifEmpty { null }) }
                 }, m.text("error"))
             }
             "agent_config" -> {

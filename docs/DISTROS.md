@@ -1,32 +1,28 @@
-# Linux systems
+# Linux system
 
-This is a reference for the Linux systems that mtty installs: where each image comes from, how the app checks it and what differs. It is for developers who add or change a distro.
+This is a reference for the Linux system that mtty installs: where the image comes from, how the app checks it, and what stays for older systems.
 
-Ubuntu is the one default. Settings, Advanced, Linux system and the setup screen show it first, then a short "Other systems" list. Each image comes from the distro itself, never from Termux. The code is `Distro` in `Userland.kt` and `download()` in `DistroInstaller.kt`.
+mtty installs only Ubuntu. No screen offers a choice. The code is `DistroInstaller.kt`; the page is Settings, Advanced, Linux System (`Distros.kt`).
 
-## The list
+## Ubuntu
 
 | System | Source | Check | Size | Package manager |
 |---|---|---|---|---|
-| Ubuntu 26.04 LTS | `cdimage.ubuntu.com/ubuntu-base` | GPG-signed SHA256SUMS | 35 MB | apt |
-| Debian 13 | Debian's Docker image (`debuerreotype/docker-debian-artifacts`) | HTTPS | 50 MB | apt |
-| Fedora 45 | The official Docker image `library/fedora` (made by the Fedora project) | sha256 of the layer, from the registry manifest | 68 MB | dnf |
-| Arch Linux | `images.linuxcontainers.org` (archlinux current arm64, `rootfs.tar.xz`, built each day from the Arch Linux ARM packages) | signature of `SHA256SUMS` (key "LXC pre-built images", `assets/lxc-images.gpg`), then the sum of the file | 171 MB | pacman |
+| Ubuntu 26.04 LTS | `cdimage.ubuntu.com/ubuntu-base` | GPG-signed SHA256SUMS (key `assets/ubuntu-cdimage.gpg`, `Pgp.kt`) | 35 MB | apt |
 
-The app unpacks the Arch xz with `org.tukaani:xz`. gpg needs `lock-never`: Android allows no hard links in app storage. Arch comes from the LXC image server: it is signed (SHA256SUMS), not a third person's Docker image.
-Alpine is not offered (musl, too many gaps).
+The setup turns the download sandbox of apt off, keeps the man pages, and leaves out docs, info files and other locales. The desktop (Plasma) and the Android builds module need apt.
 
-## Why these
+## Debian, Fedora and Arch
 
-- The reference was the list of proot-distro (Termux). It has about 20 distros. Most are close relatives of these four (Rocky, Alma, Oracle: like Fedora; Manjaro, Artix: like Arch; Pardus, deepin: like Debian).
-- Each one has a small official arm64 image with a check, and a package manager that runs under fastroot.
-- Debian: the same apt as Ubuntu, slower releases. Fedora: newer packages, and the RPM world.
+mtty does not install them. A phone that has one keeps it:
 
-## Notes per system
+- The `Distro` enum keeps their entries: the name is the folder (`files/debian`) and the saved choice (the pref `distro`). Do not rename or remove one.
+- The app starts on it. `mtty-run`, the backups, the package updates, the sound module and (on Debian) the desktop work in it.
+- The Linux System page shows it only when it is installed. The way out: Install Ubuntu, Use, Copy from it to Ubuntu, Remove.
+- The fix of the file modes needs the tarball, so only Ubuntu has it.
 
-- Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`.
-- The desktop: Plasma on Debian and Ubuntu. The Android builds module needs apt.
+A restore:
 
-## Not done
-
-- A custom distro from any URL: the `Distro` enum is code, not data.
+- An `.mttybak` file holds whole systems. It brings back an old system as it was, with no download.
+- The backup of `PhoneBackup.kt` holds the homes and the changed files of `/etc`, not the system. For an old system it restores only on a phone that has that system. Else it stops with an error before it changes anything.
+- A small backup, and a home backup of an old version, go into the home of the system in use.

@@ -33,7 +33,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A sheet is solid over a dark scrim. Blur is only for the message box and small floating parts.
 
 ## Shape and size
-- Every radius comes from `Corners` or `UiTokens` and follows the Corners choice (Sharp, Rounded, Round). `Corners.pill` is the fully round end, small corners in Sharp. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
+- Every radius comes from `Corners` or `UiTokens`. There is one style, with no choice. `Corners.pill` is the fully round end. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
 - A bar button is an icon in a 44 dp rounded square. The main icons are our own (`UiIcons`): round lines of one weight, as the cat. An icon that is in `UiIcons` never comes from the Material set. A row is at least 48 dp. A touch target is 48 dp.
 - Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
@@ -41,10 +41,10 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The app opens on a new chat. It is the chat screen itself (`UiChat`) with no session: the same bar, list and message box. `newChat` (`UiNewChat.kt`) gives only what a start needs: a greeting and up to three chats that need you in the place of the messages, and the folder and branch pills. After Send the same screen goes on as the chat. No example, preset or recent chips: the side menu has the chats.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
 - The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the side menu, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
-- The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): on top the search as a button, which unfolds over the name, and New Chat (a pen on a sheet, no word); then the pinned and open chats as slim cards, a short line (`ChatsDivider`), and the earlier ones in one box (`boxRow`) with one "Show all". No headers. A hold on a chat gives Pin, New Chat Here and what else it can do; what a tap does already is not in it. The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings (a gear), and More at the end. Each has its name under its icon, up to six buttons; with more, the icons stand alone. Usage is not an icon but its live ring: the first limit of the last chat, with the number. A tool that the bottom bar shows is not there a second time. There is no Chats page.
+- The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): on top the search as a button, which unfolds over the name, and New Chat (a pen on a sheet, no word); then the pinned and open chats as slim cards, a short line (`ChatsDivider`), and the earlier ones in one box (`boxRow`) with one "Show all". No headers. A hold on a chat gives Pin, New Chat Here and what else it can do; what a tap does already is not in it. The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings (a gear), and More at the end. Each has its name under its icon, up to six buttons; with more, the icons stand alone. Usage is not an icon but its live ring: the first limit of the last chat, with the number. Usage opens the usage of all accounts (`UsageAllPage`), Terminal the open terminal. There is no Chats page.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
-- The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
+- The bottom bar (`UiBottomBar`) is off by default (Settings, Look). It has the first four pinned tools of the side menu and Settings, no chats and no New Chat. A tap on the lit one goes back. It stays in place and the keyboard covers it: the message box stands on the higher of the two. Pages inside Settings and Servers, sheets and full screens hide it (`CoversBottomBar`), and the first pages leave room for it.
 - The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. The dock is under More (`SideDock`).
 - The top of a chat (`UiSessionTop`): menu, title with the project icon and folder (no agent mark), then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
@@ -60,9 +60,10 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the subagents button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings
-- 8 rows on the first page, then group pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.
-- No tab for storage: cleaning runs by itself.
-- Look (`LookPage`): a real chat with made-up messages stays on top (in landscape at the side), and the settings scroll under it. The preview is the list of the chat itself (`UiChatRows`), never a drawing of it. Order: how much to show, colors, text, chat, motion, getting around. What an agent may add to a chat (reactions, sound, icons) is on Chats and alerts.
+- Four groups on the first page (core, environment & access, data & phone, developer/troubleshooting/about): direct pages for frequent items (Look, Agents & accounts, Voice, Servers, Backup, About) and cohesive hubs for the rest (Chats, Linux & Terminal, Remote access, Files & storage, Phone access, Developer, Troubleshooting). No single-row pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.
+- No tab for storage: cleaning runs by itself, with manual cleanup and system file links under Files & storage (separate from Backup).
+- Something to download (KDE Plasma, voice) has its mark, its name and one download button with the size on top (`UiDownloadHead`). Its settings stay in view, greyed out, until it is there (`UiEnabled`).
+- Look (`LookPage`): a real chat with made-up messages stays on top (in landscape at the side), and the settings scroll under it. The preview is the list of the chat itself (`UiChatRows`), never a drawing of it. Order: detail level, colors, text, chat, motion, navigation. What an agent may add to a chat (reactions, sound, icons) is on Chats.
 
 ## Motion
 - `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.
@@ -70,10 +71,10 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - One spring (`UiMotion.settle`) opens, one short curve (`collapse`) closes. Both start at full speed: a tap has an answer in the first frame.
 - A sheet, its dim part and the finger share one value (`SheetMove`). It follows the finger, from the grabber or from the top of its list, and a tap opens or closes it on the spring of the side menu, at full speed from the first frame (about 120 ms). It stands on its bottom edge: a part of it that opens moves its own height, and only the top edge of the sheet follows. No second animation of the size.
 - A sheet has a title at most, no line under it that tells what the sheet is.
-- A text cursor glides to its place, stretches a little on the way, and fades in place of a blink (`GlideCursor` in `packages/term`): the message box and the terminal use the same one. In the message box new letters rise in, deleted ones fade, a sent message lifts off (`FluidText`). In a terminal only the cursor moves. With Calm motion both are plain.
+- A text cursor glides to its place, stretches a little on the way, and fades in place of a blink (`GlideCursor` in `packages/term`): the message box and the terminal use the same one. In the message box new letters rise in, deleted ones fade, a sent message lifts off (`FluidText`). In a terminal only the cursor moves. With Motion Less or Off both are plain.
 - What comes into the chat rises: it moves up a little, fades in, and is at full speed from the first frame (`UiMotion.riseEase`). A new row moves as a whole (`UiMotion.rise`), from where the text of a sent message lifts off. New letters of a text that grows on screen rise by themselves (`RisingText`): a reply, open thinking, your words in voice mode. It only draws, and asks for frames only while letters move. A text whose earlier words change does not rise again.
 - A part that only folds (a step, thinking, changes) shows nothing on a touch (`foldTap`): a scroll that starts there moves nothing.
-- `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
+- Motion (Settings, Look) is Full, Less or Off. `Motion.reduced()` is true in Less and Off: no slides of whole screens, no rising text, no bounce. `Motion.off()` is true in Off and with the system animations off: nothing moves. Less keeps short fades and the working marks.
 - `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.
 
 ## The chat
@@ -87,7 +88,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
 - A step, a run of steps and the plan start with their words, with no icon before them, so they line up with the thinking row. The one mark is the state at the end (`ToolState`): the hammer works, the hourglass waits, then the check or the X.
-- The hourglass is for a step that only waits (`waits`: a sleep, `wait`, a loop that sleeps, a monitor, a wait for a task or a subagent) and for the Waiting line under the chat (`HourglassMark`). Its sand runs, then it turns over. With Calm motion it stands still.
+- The hourglass is for a step that only waits (`waits`: a sleep, `wait`, a loop that sleeps, a monitor, a wait for a task or a subagent) and for the Waiting line under the chat (`HourglassMark`). Its sand runs, then it turns over. With Motion Off it stands still.
 - The images that a step or a run read are under its capsule, as the images of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
 - The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any image. One tap hides them, one tap brings them back.
 - A step that starts, stops or restarts a server or the tunnel is a row of its own, never part of a run (`serviceStep`).
@@ -133,7 +134,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 | agent | An AI coding program (Claude Code, Codex, OpenCode, etc.) | harness |
 | folder | A directory on disk or in the chat picker | workspace; never mix with "project" on the same screen |
 | project | A git repo or codebase (e.g. New Project, project icon) | folder (when contrasting with a git repo) |
-| Linux system | The installed OS environment (Debian, Ubuntu, Arch) | distro |
+| Linux system | The installed OS environment (Ubuntu) | distro |
+| KDE Plasma | The Linux desktop on the phone | Desktop, Linux desktop (as a title) |
 | server | A background program managed by mtty (`services.toml`, local servers) | service (for mtty-managed servers) |
 | provider | An AI API or auth provider (OpenCode, own providers) | service (for AI providers) |
 | message box | The text input bar at the bottom of a chat | composer, input box |

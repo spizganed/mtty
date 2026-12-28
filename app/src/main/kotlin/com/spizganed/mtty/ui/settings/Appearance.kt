@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.TouchApp
@@ -154,7 +155,7 @@ internal fun TermFontList() {
         UiActionRow(if (all) "Show Less" else "Change Font", icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
         UiReveal(all) {
             Text(
-                "Free fonts (SIL Open Font License, Ubuntu Font License) from the Google Fonts repository. Each download is 70 to 700 KB.",
+                "70 to 700 KB each.",
                 Modifier.padding(top = Space.sm), style = UiTokens.footnote, color = p.secondary,
             )
         }
@@ -191,9 +192,9 @@ private fun LookRows() {
         SpinnerStyle.entries.firstOrNull { it.name == saved }?.let { activeSpinnerStyle.value = it }
         activeSpinnerStyle
     }
-    UiGroup(footer = "Simple shows results. Detailed shows every step, the thinking and the effort.") {
+    UiGroup {
         row {
-            UiChoiceRow("How much to show", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
+            UiChoiceRow("Detail level", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
                 DetailLevel.entries.firstOrNull { it.label == l }?.let { AppTheme.pickDetail(it); fold = it == DetailLevel.Simple }
             }
         }
@@ -201,20 +202,18 @@ private fun LookRows() {
     UiGroup(header = "Colors") {
         row {
             val modes = ThemeMode.entries
-            UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
+            UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label) { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
         row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
-            UiToggleRow("Soft black", "Almost black. Try it when dark areas smear while you scroll.", AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
+            UiToggleRow("Soft black", "Reduces scroll smearing.", AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
         } }
         row { AccentRow() }
-        row { UiChoiceRow("Corners", Icons.Rounded.RoundedCorner, CornerStyle.entries.map { it.label }, AppTheme.corners.label) { l -> CornerStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickCorners) } }
-        row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+        row { UiToggleRow("Glass blur", "Off is faster and cooler.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
     }
     UiGroup(header = "Text") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
-        row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
         row {
-            UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label, detail = "The size of every screen.") { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
+            UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label) { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
         }
     }
     UiGroup(header = "Chat") {
@@ -222,12 +221,12 @@ private fun LookRows() {
         row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
-            UiToggleRow("Collapse thinking", "Shows thinking as one row, like a step. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
+            UiToggleRow("Collapse thinking", null, fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a word, bars, or nothing.") { l ->
+            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
             }
         }
@@ -237,7 +236,6 @@ private fun LookRows() {
             UiChoiceRow(
                 "Thinking animation", Icons.Rounded.MotionPhotosOn,
                 SpinnerStyle.entries.map { it.label }, spinner.label,
-                detail = "Default is Wave.",
             ) { l ->
                 SpinnerStyle.entries.firstOrNull { it.label == l }?.let {
                     activeSpinnerStyle.value = it
@@ -245,29 +243,25 @@ private fun LookRows() {
                 }
             }
         }
-        row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
+        row {
+            UiChoiceRow("Motion", Icons.Rounded.Animation, MotionLevel.entries.map { it.label }, AppTheme.motion.label) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
+        }
     }
-    UiGroup(header = "Getting around") {
+    UiGroup(header = "Navigation") {
         @Composable
-        fun way(key: String, title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+        fun way(key: String, title: String, detail: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector) {
             var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
             UiToggleRow(title, detail, on, icon = icon) { on = it; prefs.edit().putBoolean(key, it).apply() }
         }
         row {
-            UiToggleRow("Bottom bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
+            UiToggleRow("Bottom bar", null, AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
                 AppTheme.bottomBar.value = it
                 prefs.edit().putBoolean("bottom_bar", it).apply()
             }
         }
-        row {
-            var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
-            UiToggleRow("Desktop in the menu", null, desk, icon = UiIcons.Desktop) {
-                desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
-            }
-        }
-        row { way(SwitchWays.HOLD, "Hold the menu button", "Hold it, slide to a chat, let go.", Icons.Rounded.TouchApp) }
-        row { way(SwitchWays.TITLE, "Swipe the title", "Left or right goes to the next chat.", Icons.Rounded.Swipe) }
-        row { way(SwitchWays.STRIP, "Chats over the message box", "A face for each open chat. One tap.", UiIcons.Chats) }
+        row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.TouchApp) }
+        row { way(SwitchWays.TITLE, "Swipe title", icon = Icons.Rounded.Swipe) }
+        row { way(SwitchWays.STRIP, "Chat strip", "Above the message box.", UiIcons.Chats) }
     }
 }
 
@@ -279,7 +273,7 @@ internal fun AgentExtraRows() {
         row {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
-            UiToggleRow("Quick reactions", "Short replies get an emoji or one line. Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+            UiToggleRow("Quick reactions", "Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
         row {
             val sound = (context.applicationContext as App).sound
@@ -287,14 +281,14 @@ internal fun AgentExtraRows() {
             val now by sound.state.collectAsState()
             UiToggleRow(
                 "Linux sound",
-                when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Agents can play audio. Other apps start muted and ask first." },
+                when { on && now.state == "installing" -> "Installing…"; on && now.state == "failed" -> now.error ?: "Failed to start."; else -> "Other apps ask first." },
                 on, icon = UiIcons.Volume,
             ) { sound.enable(it) }
         }
         row {
             val userland = (context.applicationContext as App).userland
             var offer by remember { mutableStateOf(userland.projectIconOffer) }
-            UiToggleRow("Agents offer project icons", "Agents offer once to make an icon when a project has none.", offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
+            UiToggleRow("Offer project icons", null, offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
         }
     }
 }
@@ -314,7 +308,7 @@ private fun AccentRow() {
             Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
             Text("Accent", Modifier.weight(1f), style = UiTokens.body, color = p.label)
-            UiSwapText(if (own) "Your own" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)
+            UiSwapText(if (own) "Custom" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)
         }
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, maxItemsInEachRow = 9) {
             ACCENTS.forEach { (name, argb) ->
@@ -355,7 +349,7 @@ private fun AccentDot(name: String, fill: androidx.compose.ui.graphics.Brush, on
 private fun LookPreview(mttyd: Mttyd, modifier: Modifier) {
     val p = uiPaletteOf()
     val state = remember { SessionScreenState("look-preview") }
-    val still = Motion.reduced()
+    val still = Motion.off()
     var at by remember { mutableStateOf(if (still) PreviewTurn.last else 1) }
     LaunchedEffect(Unit) { while (at < PreviewTurn.last) { kotlinx.coroutines.delay(PreviewTurn.PACE_MS); at++ } }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.composerRadius)
