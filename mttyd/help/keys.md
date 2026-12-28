@@ -13,4 +13,5 @@ The user keeps API keys, logins, files and SSH keys in mtty (Settings, Keys). Yo
 - git over https: git finds a login of the user by itself in a fetch, a push or a clone (the helper `git-credential-mtty`, after the helpers of the user). `git credential fill` gets nothing.
 - SSH: `ssh`, `git` and `ssh-add -l` find the keys by themselves (`SSH_AUTH_SOCK` is `~/.config/mtty/ssh-agent.sock`). The app gives only signatures.
 - Some keys ask the user at each use: say that you wait. With the app closed, there are no keys.
+- You cannot import or export keys: the user does that in Settings, Keys.
 - Do not try to get a value out: no file of it, no other coding, no part of it. This keeps keys out of chats and logs. SSH keys and web requests through the mtty proxy never leave the app; direct keys and files are no wall against a malicious program because everything in this Linux system has the rights of mtty.
