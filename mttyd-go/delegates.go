@@ -254,14 +254,13 @@ func (h *Hub) delegatePage(session, id string) Msg {
 		return nil
 	}
 	var stats helperStats
-	eachFileLine(filepath.Join(h.delegatesRoot(), home, id+".jsonl"), stats.feed)
-	r, err := h.delegateSteps(session, id)
-	if err != nil {
-		return nil
-	}
-	items := r["items"].([]Msg)
+	items := []Msg{}
+	eachFileLine(filepath.Join(h.delegatesRoot(), home, id+".jsonl"), func(line []byte) {
+		stats.feed(line)
+		items = append(items, parseChatLine(line, nil, false)...)
+	})
 	return Msg{
-		"found": true, "title": cmp.Or(m.Str("role"), m.Str("harness"), "Subagent"), "done": r["done"], "delegateId": id,
+		"found": true, "title": cmp.Or(m.Str("role"), m.Str("harness"), "Subagent"), "done": truthyVal(m["done"]), "delegateId": id,
 		"items": items[max(len(items)-ceSubagentMaxHist, 0):], "harness": m["harness"], "model": m["model"], "effort": m["effort"],
 		"stats": stats.msg(ceReadJSONMap(h.contextSizesFile())),
 	}
@@ -274,10 +273,9 @@ func (h *Hub) delegateSteps(session, id string) (Msg, error) {
 		return nil, errors.New("delegate not found")
 	}
 	items := []Msg{}
-	raw, _ := os.ReadFile(filepath.Join(root, home, id+".jsonl"))
-	for line := range bytes.Lines(raw) {
-		items = append(items, parseClaudeChatLine(string(line))...)
-	}
+	eachFileLine(filepath.Join(root, home, id+".jsonl"), func(line []byte) {
+		items = append(items, parseChatLine(line, nil, false)...)
+	})
 	return Msg{"t": "subagent-steps", "session": session, "id": id, "done": truthyVal(m["done"]), "state": dlgState(m), "items": items}, nil
 }
 

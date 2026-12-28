@@ -123,6 +123,7 @@ type sessionTail struct {
 	marks     map[string]string
 	changes   map[string][]cpChange
 	marksSeen string
+	marksSig  string
 	sentPics  sentPicsState
 }
 

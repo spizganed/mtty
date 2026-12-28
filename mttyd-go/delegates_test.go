@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,4 +54,19 @@ func TestCodexUpdate(t *testing.T) {
 	same(t, "never looked", codexUpdate(home), nil)
 	version(Msg{"latest_version": "0.10.0"})
 	same(t, "newer", codexUpdate(home), Msg{"agent": "codex", "name": "Codex", "version": "0.10.0", "have": "0.9.0"})
+}
+
+func TestDlgResultOver16MB(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "s")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", 16<<20+1024)
+	line := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + big + `"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "del-big.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := dlgResult(root, "s", Msg{"id": "del-big"})
+	same(t, "full text over 16 MB", len(got), len(big))
 }

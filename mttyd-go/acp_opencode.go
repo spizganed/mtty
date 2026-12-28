@@ -338,30 +338,41 @@ const (
 	kidDone
 )
 
-// readKidLocked adds what ACP did not send, and tells if the subagent still works.
-func (b *acpBridge) readKidLocked(k *acpKid) int {
+type kidEvent struct {
+	kind, text string
+	call       map[string]any
+}
+
+type kidSnap struct {
+	state  int
+	events []kidEvent
+}
+
+// queryKid reads what ACP did not send from OpenCode's database without holding b.mu.
+func (b *acpBridge) queryKid(id string, since int64) kidSnap {
 	db, err := (&Hub{home: b.home}).openCodeDB()
 	if err != nil {
-		return kidUnknown
+		return kidSnap{state: kidUnknown}
 	}
 	// OpenCode notes when a chat rests. Read first: all that it wrote before is in the messages then.
 	var busy, idle sql.NullInt64
-	_ = db.QueryRow("SELECT time_busy, time_idle FROM session_v2 WHERE id = ?", k.id).Scan(&busy, &idle)
-	rests := idle.Int64 >= max(busy.Int64, k.since) && idle.Int64 > 0
-	parts := openCodeParts(db, k.id)
-	rows, err := db.Query("SELECT id, type, data FROM session_message WHERE session_id = ? AND type IN ('user', 'assistant') AND time_created >= ? ORDER BY seq", k.id, k.since)
+	_ = db.QueryRow("SELECT time_busy, time_idle FROM session_v2 WHERE id = ?", id).Scan(&busy, &idle)
+	rests := idle.Int64 >= max(busy.Int64, since) && idle.Int64 > 0
+	parts := openCodeParts(db, id)
+	rows, err := db.Query("SELECT id, type, data FROM session_message WHERE session_id = ? AND type IN ('user', 'assistant') AND time_created >= ? ORDER BY seq", id, since)
 	if err != nil {
-		return kidUnknown
+		return kidSnap{state: kidUnknown}
 	}
 	defer rows.Close()
-	state := kidWorks
+	snap := kidSnap{state: kidWorks}
 	for rows.Next() {
 		var mid, typ, data string
 		var m map[string]any
 		if rows.Scan(&mid, &typ, &data) != nil || json.Unmarshal([]byte(data), &m) != nil {
-			return kidUnknown
+			snap.state = kidUnknown
+			return snap
 		}
-		if state = kidWorks; typ != "assistant" {
+		if snap.state = kidWorks; typ != "assistant" {
 			continue
 		}
 		out, _ := ceAsFloat(mapOf(m["tokens"])["output"])
@@ -375,26 +386,42 @@ func (b *acpBridge) readKidLocked(k *acpKid) int {
 			switch item["type"] {
 			case "text", "reasoning":
 				if kind := map[bool]string{true: "text", false: "thinking"}[item["type"] == "text"]; over || i < len(list)-1 {
-					text := strings.TrimSpace(jstr(item["text"]))
-					k.stored[kind+text] = true
-					b.kidSayLocked(k, kind, text)
+					snap.events = append(snap.events, kidEvent{kind: kind, text: strings.TrimSpace(jstr(item["text"]))})
 				}
 			case "tool":
 				tools = true
-				b.kidToolLocked(k, openCodeCall(k.id, item))
+				snap.events = append(snap.events, kidEvent{call: openCodeCall(id, item)})
 			}
 		}
 		if over && (!tools || m["error"] != nil) {
-			state = kidDone
+			snap.state = kidDone
 		}
 	}
 	if rests {
-		state = kidDone
+		snap.state = kidDone
 	}
 	if rows.Err() != nil {
-		return kidUnknown
+		snap.state = kidUnknown
+		return snap
 	}
-	return state
+	return snap
+}
+
+func (b *acpBridge) applyKidLocked(k *acpKid, snap kidSnap) int {
+	for _, ev := range snap.events {
+		if ev.call != nil {
+			b.kidToolLocked(k, ev.call)
+		} else {
+			k.stored[ev.kind+ev.text] = true
+			b.kidSayLocked(k, ev.kind, ev.text)
+		}
+	}
+	return snap.state
+}
+
+// readKidLocked adds what ACP did not send, and tells if the subagent still works.
+func (b *acpBridge) readKidLocked(k *acpKid) int {
+	return b.applyKidLocked(k, b.queryKid(k.id, k.since))
 }
 
 // openCodeCall gives a tool of the database as an ACP call.
@@ -436,6 +463,11 @@ func (b *acpBridge) backgroundKidsLocked() (out []*acpKid) {
 
 // watchKids follows the background subagents in the database until none works.
 func (b *acpBridge) watchKids() {
+	type kidRef struct {
+		k     *acpKid
+		id    string
+		since int64
+	}
 	tick := time.NewTicker(envDuration(b.env, "MTTY_AGY_POLL_MS", agyPoll))
 	defer tick.Stop()
 	for {
@@ -445,9 +477,24 @@ func (b *acpBridge) watchKids() {
 		case <-tick.C:
 		}
 		b.mu.Lock()
-		for _, k := range b.backgroundKidsLocked() {
-			if b.readKidLocked(k) == kidDone {
-				b.endKidLocked(k, "completed", "")
+		bg := b.backgroundKidsLocked()
+		refs := make([]kidRef, len(bg))
+		for i, k := range bg {
+			refs[i] = kidRef{k: k, id: k.id, since: k.since}
+		}
+		b.mu.Unlock()
+
+		snaps := make([]kidSnap, len(refs))
+		for i, r := range refs {
+			snaps[i] = b.queryKid(r.id, r.since)
+		}
+
+		b.mu.Lock()
+		for i, r := range refs {
+			if r.k.inBackground() && r.k.since == r.since {
+				if b.applyKidLocked(r.k, snaps[i]) == kidDone {
+					b.endKidLocked(r.k, "completed", "")
+				}
 			}
 		}
 		b.kidWatch = len(b.backgroundKidsLocked()) > 0

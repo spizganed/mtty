@@ -188,3 +188,11 @@ func TestStreamResume(t *testing.T) {
 	b, _ := os.ReadFile(h.chatModesPath())
 	same(t, "the other form", string(b), `{"x":"y"}`)
 }
+
+func TestStreamEventFastPathFallback(t *testing.T) {
+	var s streamState
+	s.retry = "retrying"
+	// delta as a string fails streamEventLine unmarshal and must fall through to the map path.
+	feedAll(&s, `{"type":"stream_event","event":{"type":"message_start","delta":"bad"}}`)
+	same(t, "fell through to map path", []any{s.turnSeen, s.busy, s.retry}, []any{true, true, ""})
+}

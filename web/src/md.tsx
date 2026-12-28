@@ -11,15 +11,19 @@ const safe = (href: string) => (/^(https?:|mailto:)/i.test(href) ? href : undefi
 
 /** `Index` keeps the element of each block while its text grows, so a streaming reply changes only its last words. */
 export function Markdown(p: { text: string; picture?: (href: string) => JSX.Element }) {
-  const all = createMemo<{ text: string; list: Token[] }>(old => {
+  const all = createMemo<{ text: string; list: Token[]; whole: boolean }>(old => {
     const text = p.text
     // A text that grows keeps the blocks before its last one: each frame of a stream would else make every block again.
-    if (old.text && text.startsWith(old.text) && !WHOLE.test(text)) {
-      const last = old.list.findLastIndex(t => t.type !== "space"), keep = old.list.slice(0, Math.max(0, last))
-      return { text, list: [...keep, ...lexer(text.slice(keep.reduce((n, t) => n + t.raw.length, 0)))] }
+    if (old.text && text.startsWith(old.text)) {
+      const whole = old.whole || WHOLE.test(text)
+      if (!whole) {
+        const last = old.list.findLastIndex(t => t.type !== "space"), keep = old.list.slice(0, Math.max(0, last))
+        return { text, list: [...keep, ...lexer(text.slice(keep.reduce((n, t) => n + t.raw.length, 0)))], whole: false }
+      }
+      return { text, list: lexer(text), whole: true }
     }
-    return { text, list: lexer(text) }
-  }, { text: "", list: [] })
+    return { text, list: lexer(text), whole: WHOLE.test(text) }
+  }, { text: "", list: [], whole: false })
   const tokens = createMemo(() => all().list.filter(t => t.type !== "space" && t.type !== "def"))
   return <div class="md"><Index each={tokens()}>{t => <Block t={t()} picture={p.picture} />}</Index></div>
 }

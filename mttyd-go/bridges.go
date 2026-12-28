@@ -459,6 +459,33 @@ func reasonTail(s string) string {
 
 // streamLine is one record of the stream for mttyd. The type comes first: mttyd reads it from the start of the line.
 func streamLine(v map[string]any) []byte {
+	if len(v) == 2 && v["type"] == "stream_event" {
+		if ev, ok := v["event"].(map[string]any); ok && len(ev) == 2 && ev["type"] == "content_block_delta" {
+			if d, ok := ev["delta"].(map[string]any); ok && len(d) == 2 {
+				var prefix, s string
+				switch d["type"] {
+				case "text_delta":
+					if text, ok := d["text"].(string); ok {
+						prefix = `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":`
+						s = text
+					}
+				case "thinking_delta":
+					if text, ok := d["thinking"].(string); ok {
+						prefix = `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":`
+						s = text
+					}
+				}
+				if prefix != "" {
+					if b, err := encodeJSON(s); err == nil {
+						line := make([]byte, 0, len(prefix)+len(b)+4)
+						line = append(line, prefix...)
+						line = append(line, b...)
+						return append(line, "}}}\n"...)
+					}
+				}
+			}
+		}
+	}
 	rest := make(map[string]any, len(v))
 	for k, x := range v {
 		if k != "type" {
@@ -3523,8 +3550,9 @@ type piBridge struct {
 }
 
 func (p *piBridge) emit(v map[string]any) {
+	line := streamLine(v)
 	p.outMu.Lock()
-	_, _ = p.out.Write(streamLine(v))
+	_, _ = p.out.Write(line)
 	p.outMu.Unlock()
 }
 

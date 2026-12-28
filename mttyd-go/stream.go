@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"database/sql"
 	"encoding/json"
@@ -177,8 +178,52 @@ func (s *streamState) busyTurn() int {
 // streamEnd is a turn that ended: failed, or stopped by the user.
 type streamEnd struct{ failed, stopped bool }
 
+type streamEventLine struct {
+	Type  string `json:"type"`
+	Event struct {
+		Type  string `json:"type"`
+		Delta struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
+		} `json:"delta"`
+	} `json:"event"`
+}
+
 // feed takes one line of the output, written at the time at. row: the session list shows something else now.
 func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd) {
+	if bytes.HasPrefix(line, []byte(`{"type":"stream_event"`)) {
+		var se streamEventLine
+		if json.Unmarshal(line, &se) == nil && se.Type == "stream_event" {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.lastAt = at
+			if s.running == nil {
+				s.running, s.steps = map[string]bool{}, map[string]bool{}
+			}
+			s.retry = ""
+			switch se.Event.Type {
+			case "message_start":
+				s.begin()
+				s.turnSeen = true
+				s.reply, s.live, s.think = "", nil, nil
+				if s.stopTaken {
+					s.stopTaken, s.pausing = false, 0
+				}
+				s.paused, s.pauseTold = 0, false
+			case "content_block_start":
+				s.live, s.think = nil, nil
+			case "content_block_delta":
+				switch se.Event.Delta.Type {
+				case "text_delta":
+					s.live = append(s.live, se.Event.Delta.Text...)
+				case "thinking_delta":
+					s.think = append(s.think, se.Event.Delta.Thinking...)
+				}
+			}
+			return false, nil
+		}
+	}
 	var e map[string]any
 	if json.Unmarshal(line, &e) != nil {
 		return false, nil
@@ -660,7 +705,24 @@ type streamMsg struct {
 	m        Msg
 }
 
-func sigOf(v any) string { b, _ := json.Marshal(v); return string(b) }
+func sigOf(v any) string {
+	if v == nil {
+		return "null"
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func workingSig(w any) string {
+	m, ok := w.(Msg)
+	if !ok {
+		return "null"
+	}
+	if d, ok := m["detail"].(string); ok {
+		return "d:" + d
+	}
+	return "{}"
+}
 
 // streamMsgs is all that a link must know of the stream of a chat now. items: the chat as the transcript has it.
 func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg) []streamMsg {
@@ -669,9 +731,17 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	chat := func(item Msg) Msg { return Msg{"t": "chat", "session": ps.name, "items": []Msg{item}} }
 	// The transcript can have the text before the stream ends it.
 	stored := func(kind string, live []byte) bool {
-		text := strings.TrimSpace(string(live))
+		var text string
+		trimmed := false
 		for i := len(items) - 1; i >= 0 && items[i]["kind"] != "user"; i-- {
-			if s, _ := items[i]["text"].(string); items[i]["kind"] == kind && strings.Contains(s, text) {
+			if items[i]["kind"] != kind {
+				continue
+			}
+			if !trimmed {
+				text = strings.TrimSpace(string(live))
+				trimmed = true
+			}
+			if s, _ := items[i]["text"].(string); strings.Contains(s, text) {
 				return true
 			}
 		}
@@ -683,7 +753,7 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(time.Now(), retries)
 	out := []streamMsg{
 		{"usage", sigOf(u), Msg{"t": "usage", "session": ps.name, "usage": u}},
-		{"working", sigOf(w), Msg{"t": "working", "session": ps.name, "working": w}},
+		{"working", workingSig(w), Msg{"t": "working", "session": ps.name, "working": w}},
 	}
 	add := func(key, sig string, item Msg) { out = append(out, streamMsg{key, sig, chat(item)}) }
 	// Claude Code and Codex write a failed turn into their transcript.
@@ -938,8 +1008,9 @@ func (cm *ChatManager) checkpointMarks(st *sessionTail, sess SessionInfo, items 
 	if seen := fmt.Sprintf("%d %d %s", cpVersion.Load(), users, sess.JSONLFile); st.marksSeen != seen {
 		st.marksSeen, st.marks = seen, cm.h.checkpointsOf(sess, items)
 		st.changes = cm.h.changesOf(sess, st.marks)
+		st.marksSig = sigOf([]any{st.marks, st.changes})
 	}
-	return streamMsg{"checkpoints", sigOf([]any{st.marks, st.changes}), Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
+	return streamMsg{"checkpoints", st.marksSig, Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
 }
 
 func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {

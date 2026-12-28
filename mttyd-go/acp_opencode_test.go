@@ -273,3 +273,27 @@ func TestACPOpenCodeEndOfTheBridge(t *testing.T) {
 	same(t, "a new chat", o.notices()[1:], []string{`t2 stopped Agent "Job ses_B" was stopped`})
 	same(t, "none left", len(o.b.kids), 0)
 }
+
+func TestACPOpenCodeQueryKidBadLaterRow(t *testing.T) {
+	o := newOCAgent(t)
+	dir := filepath.Join(o.b.home, ".local/share/opencode")
+	_ = os.MkdirAll(dir, 0o755)
+	db, err := sql.Open("sqlite", filepath.Join(dir, "opencode.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE session_message (id, session_id, type, seq, time_created, data)"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	if _, err := db.Exec("INSERT INTO session_message VALUES ('1', 'ses_A', 'assistant', 1, ?, ?)", now, `{"tokens":{"output":1},"content":[{"type":"text","text":"First."}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO session_message VALUES ('2', 'ses_A', 'assistant', 2, ?, '{bad')", now); err != nil {
+		t.Fatal(err)
+	}
+	snap := o.b.queryKid("ses_A", 0)
+	same(t, "state and earlier event", []any{snap.state, len(snap.events)}, []any{kidUnknown, 1})
+	same(t, "event text", snap.events[0].text, "First.")
+}

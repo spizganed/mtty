@@ -24,16 +24,33 @@ func (h *Hub) helperAskLimit() time.Duration {
 }
 
 func (h *Hub) expireHelperAsks(now time.Time) {
-	limit := h.helperAskLimit()
-	if limit == 0 {
-		return
-	}
 	h.pty.mu.RLock()
 	all := make([]*ptySession, 0, len(h.pty.sessions))
 	for _, ps := range h.pty.sessions {
 		all = append(all, ps)
 	}
 	h.pty.mu.RUnlock()
+	has := false
+	for _, ps := range all {
+		ps.stream.mu.Lock()
+		for _, a := range ps.stream.asks {
+			if a.agent != "" {
+				has = true
+				break
+			}
+		}
+		ps.stream.mu.Unlock()
+		if has {
+			break
+		}
+	}
+	if !has {
+		return
+	}
+	limit := h.helperAskLimit()
+	if limit == 0 {
+		return
+	}
 	said := false
 	for _, ps := range all {
 		var late []string

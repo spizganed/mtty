@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -519,12 +520,16 @@ func (h *Hub) logError(what, msg string) {
 	errorLogMu.Lock()
 	defer errorLogMu.Unlock()
 	if st, err := os.Stat(path); err == nil && st.Size() > errorLogMax {
-		if b, err := os.ReadFile(path); err == nil && len(b) > errorLogMax/2 {
-			b = b[len(b)-errorLogMax/2:]
-			if i := bytes.IndexByte(b, '\n'); i >= 0 {
-				b = b[i+1:]
+		if rf, err := os.Open(path); err == nil {
+			if _, err := rf.Seek(-errorLogMax/2, io.SeekEnd); err == nil {
+				if b, err := io.ReadAll(rf); err == nil {
+					if i := bytes.IndexByte(b, '\n'); i >= 0 {
+						b = b[i+1:]
+					}
+					_ = writeAtomicFile(path, b, 0o600)
+				}
 			}
-			_ = writeAtomicFile(path, b, 0o600)
+			_ = rf.Close()
 		}
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

@@ -342,6 +342,12 @@ func (h *Hub) watchProjects(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+		h.mu.RLock()
+		clients := len(h.clients)
+		h.mu.RUnlock()
+		if clients == 0 {
+			continue
+		}
 		st, err := os.Stat(dir)
 		if err != nil || st.ModTime().Equal(stamp) {
 			continue
