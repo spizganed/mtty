@@ -106,6 +106,9 @@ internal fun ChatList(
     }
     val key = { e: HistoryEntry -> "${e.harness}:${e.id}" }
     val perRow = if (largeFont()) 1 else 2
+    // A lazy list holds on to its first row: a chat that comes over it (a new one, one that needs you, the end of a search) would stay out of sight.
+    val top = chats.firstOrNull()?.name ?: terminals.firstOrNull()?.name
+    remember(top, chats.size, cq) { if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0) }
     LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, uiItem()) }
         items(pinnedEarlier, key = { "pin-${key(it)}" }) { past(it, null, uiItem()) }
