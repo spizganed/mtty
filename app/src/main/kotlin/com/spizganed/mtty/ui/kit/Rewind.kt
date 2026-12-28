@@ -49,6 +49,6 @@ internal fun RewindDialog(l: RewindLook, onRewind: () -> Unit, onDismiss: () -> 
             }
         },
         confirm = { if (ready) UiAlertButton("Rewind", destructive = true, onClick = onRewind) else UiAlertButton("Close", main = true, onClick = onDismiss) },
-        dismiss = if (ready) ({ UiAlertButton("Cancel", onClick = onDismiss) }) else null,
+        dismiss = if (ready) ({ UiAlertButton("Cancel", onClick = onDismiss) }) else null, wide = l.count > 0,
     )
 }

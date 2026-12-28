@@ -346,7 +346,7 @@ internal fun newChat(
                     }
                 }
             },
-            confirm = { UiAlertButton("Cancel") { branchOpen = false } }, dismiss = null,
+            confirm = { UiAlertButton("Cancel") { branchOpen = false } }, dismiss = null, wide = true,
         )
     }
     reposOf?.let { pr -> ReposAlert(pr, project.takeIf { !other }, onPick = { project = it; otherPath = null; reposOf = null }) { reposOf = null } }
@@ -391,7 +391,7 @@ internal fun newChat(
                 when {
                     list == null -> Text("Looking for projects on this phone…")
                     list.isEmpty() -> Text("No new project found.")
-                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    else -> Column {
                         list.forEach { path ->
                             UiRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
                                 mttyd.send("workspace-add", "path" to path); mttyd.foundRepos.value = list - path
@@ -400,7 +400,7 @@ internal fun newChat(
                     }
                 }
             },
-            confirm = { UiAlertButton("Done", main = true) { finding = false } }, dismiss = null,
+            confirm = { UiAlertButton("Done", main = true) { finding = false } }, dismiss = null, wide = true,
         )
     }
     if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }
@@ -604,14 +604,14 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
         if (images.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             images.forEach { path ->
                 val pic = rememberPic(mttyd, path)
-                Box(Modifier.size(STARTING_IMAGE).clip(Corners.medium).background(p.label.copy(alpha = UiTokens.FILL))) {
+                Box(Modifier.size(STARTING_IMAGE).clip(Corners.row).background(p.label.copy(alpha = UiTokens.FILL))) {
                     if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 }
             }
         }
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
-                text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.bubble)
+                text, Modifier.widthIn(max = 300.dp).clip(Corners.box).background(p.bubble)
                     .padding(horizontal = UiTokens.margin, vertical = 10.dp),
                 style = UiTokens.subhead, color = p.label, maxLines = 8, overflow = TextOverflow.Ellipsis,
             )

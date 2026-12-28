@@ -654,7 +654,7 @@ private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
     val rows = listOfNotNull(t.header) + t.rows
     val cols = rows.maxOf { it.size }.coerceAtLeast(1)
     val line = MaterialTheme.colorScheme.outlineVariant
-    val ground = MaterialTheme.colorScheme.surface
+    val ground = uiPaletteOf().group
     val head = if (t.header != null) uiPaletteOf().label.copy(alpha = 0.07f) else Color.Transparent
     val scroll = rememberScrollState()
     // The row bottoms of the last layout, for the hairlines.
@@ -665,7 +665,7 @@ private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
         drawRect(head, size = Size(size.width, bottoms.firstOrNull()?.toFloat() ?: 0f))
         for (y in bottoms.dropLast(1)) drawRect(line, Offset(0f, y - w / 2), Size(size.width, w))
     }
-    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(ground)) {
+    Column(Modifier.fillMaxWidth().glass()) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             // The label is not a part of the reply: a selection over it leaves it out.
             androidx.compose.foundation.text.selection.DisableSelection {
@@ -912,7 +912,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
     val box = picBox(mttyd, src, max)
     when (pic) {
         Pic.Loading -> Box(
-            (if (thumb) Modifier.size(Sizes.thumbnail) else box ?: Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
+            (if (thumb) Modifier.size(Sizes.thumbnail) else box ?: Modifier.size(200.dp, 160.dp)).glass(Corners.row),
             contentAlignment = Alignment.Center,
         ) { UiSpinner(20.dp) }
         is Pic.Failed -> Text(
@@ -924,12 +924,12 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
             if (thumb) Image(
                 pic.bitmap,
                 label,
-                Modifier.size(Sizes.thumbnail).clip(Corners.medium).clickable { open(src) },
+                Modifier.size(Sizes.thumbnail).clip(Corners.row).clickable { open(src) },
                 contentScale = ContentScale.Crop,
             ) else Image(
                 pic.bitmap,
                 label,
-                (box ?: Modifier.heightIn(max = max).widthIn(max = max)).clip(Corners.medium).clickable { open(src) },
+                (box ?: Modifier.heightIn(max = max).widthIn(max = max)).clip(Corners.row).clickable { open(src) },
                 contentScale = ContentScale.Fit,
             )
         }
@@ -1113,7 +1113,7 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 
 @Composable
 internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: RisingText? = null) {
-    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
+    Column(Modifier.fillMaxWidth().glass()) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.selection.DisableSelection {
                 Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)

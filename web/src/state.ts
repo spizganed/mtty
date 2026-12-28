@@ -10,7 +10,7 @@ export interface Prompt {
 }
 export interface Session {
   name: string; window: string; title: string | null; path: string; project: string | null; chat: string | null; busy: boolean; ready: boolean
-  prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; helpers?: number; failed?: boolean; paused?: number | null
+  prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; helpers?: number; failed?: boolean; replyAt?: number; paused?: number | null
   headless: boolean; external: unknown; caps: Record<string, boolean>
 }
 export interface Row {

@@ -274,7 +274,7 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
                 }
             }
         },
-        confirm = { UiAlertButton("Close") { onClose() } }, dismiss = null,
+        confirm = { UiAlertButton("Close") { onClose() } }, dismiss = null, wide = true,
     )
 }
 
@@ -442,7 +442,7 @@ private fun HelperBox(onSend: (String) -> Unit) {
     var sent by remember { mutableStateOf(0) }
     LaunchedEffect(sent) { if (sent > 0) { delay(SENT_MS); sent = 0 } }
     UiReveal(sent > 0) { Text("Sent. It will read this after its current step.", Modifier.padding(horizontal = UiTokens.gap), style = UiTokens.footnote, color = p.secondary) }
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+    Row(Modifier.fillMaxWidth().glass().padding(COMPOSER_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         Box(Modifier.weight(1f).heightIn(min = UiTokens.composerButton).padding(horizontal = Space.xs), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) Text("Message subagent…", style = UiTokens.body, color = p.secondary, maxLines = 1)
             androidx.compose.foundation.text.BasicTextField(

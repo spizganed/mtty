@@ -44,9 +44,9 @@ const type = name => {
   const [, s, l] = find(ui, new RegExp(`val ${name} = TextStyle\\(fontSize = (\\d+)\\.sp, lineHeight = (\\d+)\\.sp`), `the type ${name}`)
   return `${s}px/${l}px`
 }
-const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "r-row": dp("buttonRadius"), "mark-slot": dp("menuMarkSlot"), "row-inset": dp("menuRowPad"), dot: dp("statusDot"), "state-mark": dp("detailIcon"), "bar-icon": dp("barIcon"),
+const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "mark-slot": dp("menuMarkSlot"), "row-inset": dp("menuRowPad"), dot: dp("statusDot"), "state-mark": dp("detailIcon"), "bar-icon": dp("barIcon"),
   "composer-button": dp("composerButton"), "capsule-min": dp("capsuleMin"), "card-gap": dp("cardGap"), "pill-icon": dp("pillIcon"), "tool-icon": dp("toolIcon"),
-  "r-small": shape("small"), "r-medium": shape("medium"), "r-large": shape("large"), "r-group": dp("groupRadius"), "r-sheet": dp("sheetRadius"), "r-composer": dp("composerRadius") }
+  "r-small": shape("small"), "r-row": shape("row"), "r-box": shape("box") }
 
 /** A spring of Compose (mass 1) as a CSS linear() curve and its length. */
 function spring(damping, stiffness) {
@@ -70,6 +70,7 @@ const ms = name => Number(find(main, new RegExp(`const val ${name} = (\\d+)`), n
 
 writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from the Kotlin files of the app. Do not edit. */
 :root { ${vars(themes.oled, errors.oled)} color-scheme: dark; }
+:root[data-outlines] { --group: var(--content); --sheet: var(--content); --menu: var(--content); }
 :root[data-theme="dark"] { ${vars(themes.dark, errors.dark)} }
 :root[data-theme="light"] { ${vars(themes.light, errors.light)} color-scheme: light; }
 :root {

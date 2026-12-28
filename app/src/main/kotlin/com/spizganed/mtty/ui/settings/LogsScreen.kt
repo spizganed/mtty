@@ -188,9 +188,8 @@ internal fun LogsScreen(onBack: () -> Unit) {
 private fun LogCard(e: LogEntry) {
     val p = uiPaletteOf()
     val tone = when (e.level) { 'E' -> PillTone.Bad; 'W' -> PillTone.Act; else -> PillTone.Neutral }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.fieldRadius)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(p.group, shape).border(BorderStroke(UiTokens.hairline, p.label.copy(alpha = 0.10f)), shape).padding(UiTokens.margin),
+        Modifier.fillMaxWidth().glass().padding(UiTokens.margin),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.gap), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

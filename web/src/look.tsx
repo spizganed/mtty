@@ -4,7 +4,7 @@ import { createStore } from "solid-js/store"
 import { ACCENTS, CHAT_TEXT, GROUNDS } from "./gen"
 import { Page } from "./page"
 
-const START = { theme: "OLED", accent: "", text: "Normal", font: "Normal", replies: "Plain", steps: "Compact", words: "Plain words", thinking: "One row", effort: "Bars", width: "Normal", motion: "Normal" }
+const START = { theme: "OLED", outlines: "On", accent: "", text: "Normal", font: "Normal", replies: "Plain", steps: "Compact", words: "Plain words", thinking: "One row", effort: "Bars", width: "Normal", motion: "Normal" }
 type Look = typeof START
 const saved = () => { try { return JSON.parse(localStorage.getItem("mtty.look") ?? "{}") as Partial<Look> } catch { return {} } }
 export const [look, set] = createStore<Look>({ ...START, ...saved() })
@@ -31,6 +31,7 @@ createRoot(() => {
   createEffect(() => {
     const root = document.documentElement, theme = (look.theme === "System" ? (dark() ? "OLED" : "Light") : look.theme).toLowerCase() as keyof typeof GROUNDS
     root.dataset.theme = theme
+    root.toggleAttribute("data-outlines", theme === "oled" && look.outlines === "On")
     for (const [name, ratio] of [["--accent", 3], ["--accent-text", 4.5]] as const) {
       if (look.accent) root.style.setProperty(name, readable(look.accent, GROUNDS[theme], ratio))
       else root.style.removeProperty(name)
@@ -58,6 +59,7 @@ export default function LookPage(p: { menu: () => void }) {
       <h2>Page</h2>
       <div class="group">
         {row("theme", "Theme", ["OLED", "Dark", "Light", "System"])}
+        {(look.theme === "OLED" || look.theme === "System") && row("outlines", "Outlines", ["On", "Off"])}
         <div class="set-row"><span class="grow"><b>Accent</b></span>
           <div class="accents" role="radiogroup" aria-label="Accent"><For each={ACCENTS}>{([name, hex]) => <button type="button" role="radio" aria-label={name} title={name} aria-checked={look.accent === hex} style={hex ? { "--dot": hex } : undefined} onClick={() => pick({ accent: hex })} />}</For></div>
         </div>

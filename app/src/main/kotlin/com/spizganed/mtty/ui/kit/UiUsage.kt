@@ -137,7 +137,7 @@ private fun rememberClockPct(): Boolean {
 fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
     val showPct = rememberClockPct()
     val first = rememberFirstUsage(usage)
-    val shape = RoundedCornerShape(UiTokens.buttonRadius)
+    val shape = Corners.row
     Box(
         Modifier.pressScale().size(UiTokens.hit).clip(shape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = usageWords(first) },
@@ -382,7 +382,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
         val fill by androidx.compose.animation.core.animateFloatAsState(b.percent / 100f, UiMotion.settle(), label = "ring")
         UsageRing(fill, ink(b), size, width, mark = b.pace?.let { it / 100f }) { Text(b.value ?: "${b.percent.toInt()}%", style = style, color = ink(b), maxLines = 1) }
     }
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val shape = Corners.box
     bars.firstOrNull()?.let { first ->
         UsageLive(first, usage.takeIf { first !in waiting }, memory) { b, tick ->
             Column(
@@ -399,7 +399,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
     bars.drop(1).chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.cardGap).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.cardGap)) {
             pair.forEach { bar ->
-                Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(p.group).border(1.dp, p.edge, shape).padding(12.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight().glass(shape).padding(12.dp)) {
                     UsageLive(bar, usage.takeIf { bar !in waiting }, memory) { b, tick ->
                         Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.gap)) {
                             ring(b, 48.dp, 4.dp, UiTokens.caption1)

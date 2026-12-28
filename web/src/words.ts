@@ -233,6 +233,12 @@ export function statusWords(s: Session, status: Status): string {
   }
 }
 
+/** The word of an open chat in the list, with the status that colors it (listWords in ChatStatus.kt). */
+export function listWords(s: Session, status: Status): [string, Status] {
+  const words = statusWords(s, status)
+  return words ? [words, status] : s.failed ? ["Failed", "failed"] : s.replyAt ? ["Done", "done"] : ["Ready", "idle"]
+}
+
 /** The first message of a chat that goes on from another one: its newest messages, up to 24,000 characters. */
 export function handoff(from: string, rows: Row[]): string {
   const budget = 24_000, each = budget / 4, cut = (t: string) => (t.length <= each ? t : `${t.slice(0, each)} […]`)

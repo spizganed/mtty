@@ -457,9 +457,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     val r = picked ?: 0..0
                     val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
                     val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
-                    val barEdge = p.edge
                     Row(
-                        Modifier.fillMaxWidth().padding(UiTokens.margin).clip(Corners.pill).background(p.group, Corners.pill).border(UiTokens.sheetBorderWidth, barEdge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = Space.xs),
+                        Modifier.fillMaxWidth().padding(UiTokens.margin).glass(Corners.pill).padding(horizontal = UiTokens.margin, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         Text(label, Modifier.weight(1f), style = UiTokens.subhead, color = p.label)
@@ -711,7 +710,7 @@ internal fun ImagePreview(mttyd: Mttyd, path: String) {
     androidx.compose.animation.Crossfade(pic, Modifier.animateContentSize(UiMotion.settle()), animationSpec = UiMotion.fade(), label = "imagePreview") { state ->
         when (state) {
             Pic.Loading -> Box(
-                Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(PICTURE_RATIO).clip(RoundedCornerShape(UiTokens.groupRadius))
+                Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(PICTURE_RATIO).clip(Corners.box)
                     .background(p.label.copy(alpha = UiTokens.TINT_OFF)),
                 contentAlignment = Alignment.Center,
             ) { UiSpinner() }
@@ -720,7 +719,7 @@ internal fun ImagePreview(mttyd: Mttyd, path: String) {
                 state.bitmap, "Image ${path.substringAfterLast('/')}",
                 // The aspect ratio makes a small picture grow to the width too, not only shrink a big one.
                 Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(state.bitmap.width.toFloat() / state.bitmap.height.coerceAtLeast(1))
-                    .clip(RoundedCornerShape(UiTokens.groupRadius))
+                    .clip(Corners.box)
                     .clickable(role = Role.Button, onClickLabel = "Open image") { open = true },
                 contentScale = ContentScale.Fit,
             )

@@ -79,7 +79,7 @@ private fun KeyCard(a: KeyAsk) {
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(ARM_MS); armed = true }
     LifecycleResumeEffect(a) { a.seen = true; Notify.keyDone(context, a); onPauseOrDispose {} }
     Column(
-        Modifier.fillMaxWidth().clip(Corners.medium).background(p.group).border(1.dp, p.edge, Corners.medium).padding(UiTokens.margin),
+        Modifier.fillMaxWidth().glass(Corners.row).padding(UiTokens.margin),
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -98,7 +98,7 @@ private fun KeyCard(a: KeyAsk) {
         }
         Text(keyAskWords(a), style = UiTokens.footnote, color = p.secondary)
         a.command?.let { c ->
-            Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).clip(Corners.small).background(p.content).border(1.dp, p.edge, Corners.small).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
+            Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).glass(Corners.small).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
         }
         if (form != null) Column(Modifier.heightIn(max = UiTokens.menuTitle).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             form.fields.forEach { f -> KeyFieldInput(f, { f.text = it }, onFile = f::take) }
@@ -191,7 +191,7 @@ internal fun PastedKeyBar(state: SessionScreenState) {
     }
     UiReveal(state.undecided.isNotEmpty()) {
         Row(
-            Modifier.fillMaxWidth().clip(Corners.medium).background(p.group).border(1.dp, p.edge, Corners.medium).padding(start = UiTokens.margin, end = UiTokens.gap),
+            Modifier.fillMaxWidth().glass(Corners.row).padding(start = UiTokens.margin, end = UiTokens.gap),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             Text("Looks like a key", Modifier.weight(1f), style = UiTokens.subhead, color = p.label)

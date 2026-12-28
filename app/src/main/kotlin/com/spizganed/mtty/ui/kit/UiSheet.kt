@@ -157,7 +157,7 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
         }
     }
     val detent by animateDpAsState(windowHeightDp() * if (sheet.tall) SHEET_LARGE else SHEET_MEDIUM, UiMotion.drawerClose(), label = "detent")
-    val shape = RoundedCornerShape(UiTokens.sheetRadius)
+    val shape = Corners.box
     // The room under the sheet: the slide ends under the edge of the screen, and starts right at it.
     val under = WindowInsets.navigationBars.getBottom(density) + with(density) { Space.sm.toPx() }
     // The dim part covers the bars: the shared menu button hides under it.
@@ -183,7 +183,7 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
                 // It stands on its bottom edge. A part that opens or closes moves its own height, and the sheet has that height in each
                 // frame: a second animation here moved the bottom edge first and the sheet after it.
                 .fillMaxWidth().heightIn(max = detent)
-                .clip(shape).background(p.sheet).border(UiTokens.sheetBorderWidth, p.edge, shape)
+                .glass()
                 // The sheet takes its own taps: one on its side padding went to the scrim and closed it.
                 .then(if (visible) Modifier.pointerInput(Unit) {} else Modifier),
         ) {

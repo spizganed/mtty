@@ -120,7 +120,7 @@ internal fun UiSessionTop(
         if (sideMenu != null) Box(if (holds) Modifier.quickHold(sideMenu) else Modifier) { UiMenuIconButton("Open menu", menuNews(tabs, current), onHold = if (holds) ({ sideMenu.quick = true }) else null, onClick = sideMenu::open) }
         leading()
         Row(
-            Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
+            Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit).clip(Corners.row)
                 .then(if (switches) Modifier.pointerInput(here, tabs.size) {
                     var dx = 0f
                     detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (kotlin.math.abs(dx) > swipe) by(if (dx < 0) 1 else -1) }) { c, d -> c.consume(); dx += d }

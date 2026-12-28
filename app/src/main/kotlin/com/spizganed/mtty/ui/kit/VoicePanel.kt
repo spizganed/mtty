@@ -129,12 +129,12 @@ internal fun VoicePanel(voice: VoiceMode) {
     var waited by remember { mutableStateOf(false) }
     LaunchedEffect(state) { if (state == VoiceState.LOADING) waited = true else if (waited && state == VoiceState.LISTENING) { waited = false; Haptic.confirm(view) } }
 
-    val cardShape = RoundedCornerShape(UiTokens.composerRadius)
+    val cardShape = Corners.box
     val canSpeak = !micOff && state != VoiceState.LOADING && state != VoiceState.MODEL && state != VoiceState.OFF
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         if (state != VoiceState.MODEL) VoiceLiveWords(words = words, canSpeak = canSpeak)
         if (state == VoiceState.MODEL) Column(
-            Modifier.fillMaxWidth().clip(cardShape).background(p.sheet, cardShape).border(UiTokens.windowBorder, p.edge, cardShape).padding(UiTokens.margin),
+            Modifier.fillMaxWidth().glass(cardShape).padding(UiTokens.margin),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) { ModelAsk(voice) }
         else VoiceCard(
@@ -215,9 +215,9 @@ internal fun VoiceCard(
     val red = MaterialTheme.colorScheme.error
     var slider by remember { mutableStateOf(false) }
     var micMenu by remember { mutableStateOf(false) }
-    val cardShape = RoundedCornerShape(UiTokens.composerRadius)
+    val cardShape = Corners.box
     Column(
-        Modifier.fillMaxWidth().clip(cardShape).background(p.sheet, cardShape).border(UiTokens.windowBorder, p.edge, cardShape),
+        Modifier.fillMaxWidth().glass(cardShape),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {

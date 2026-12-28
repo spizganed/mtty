@@ -209,8 +209,6 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
-    val shape = Corners.medium // as a step
-    val cardBg = p.group
     val cardBorder = p.edge
     val insetBg = p.content.copy(alpha = if (p.isDark) 0.45f else 0.7f)
     val chipShape = Corners.pill
@@ -235,7 +233,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
             kotlinx.coroutines.delay(1000L)
         }
     }
-    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().glass().padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isPermission) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -401,9 +399,9 @@ private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
 @Composable
 private fun FormOption(label: String, description: String, on: Boolean, multi: Boolean, onPick: () -> Unit) {
     val p = uiPalette()
-    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.label.copy(alpha = 0.10f), UiMotion.fade(), label = "formOption")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.medium).background(bg)
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).glass(Corners.row, tint = bg)
             .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onPick() }
             .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically,

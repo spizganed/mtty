@@ -345,7 +345,7 @@ internal fun ReposAlert(pr: Project, picked: String?, onPick: (String) -> Unit, 
     UiAlert(
         onDismiss = onDismiss, title = { Text("Repos in ${pr.name}") },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column {
                 (listOf(pr) + pr.repos).forEach { r ->
                     UiRow(r.name, r.branch, copy = false, leading = (r.icon ?: pr.icon)?.let { i -> { ProjectIcon(i, UiTokens.rowIcon) } }, trailing = { if (r.path == picked) Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) }) {
                         onPick(r.path)
@@ -353,7 +353,7 @@ internal fun ReposAlert(pr: Project, picked: String?, onPick: (String) -> Unit, 
                 }
             }
         },
-        confirm = { UiAlertButton("Cancel") { onDismiss() } }, dismiss = null,
+        confirm = { UiAlertButton("Cancel") { onDismiss() } }, dismiss = null, wide = true,
     )
 }
 

@@ -531,7 +531,7 @@ private fun UiTaskNotice(item: ChatItem.Notice, p: UiTokens.Palette) {
         else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
     }
     Row(
-        Modifier.fillMaxWidth(LocalCardWidth.current).clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+        Modifier.fillMaxWidth(LocalCardWidth.current).glass(Corners.row)
             .semantics(mergeDescendants = true) {}.padding(horizontal = UiTokens.gap, vertical = Space.sm),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
@@ -540,7 +540,7 @@ private fun UiTaskNotice(item: ChatItem.Notice, p: UiTokens.Palette) {
             Text(item.text, style = UiTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             item.event?.let {
                 Text(
-                    it, Modifier.clip(RoundedCornerShape(Space.xs)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.sm, vertical = Space.xxs),
+                    it, Modifier.clip(Corners.small).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.sm, vertical = Space.xxs),
                     style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = p.label, maxLines = 6, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -612,7 +612,7 @@ private fun Modifier.popIn(newest: Boolean, from: Float): Modifier {
     return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
 }
 
-private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(UiTokens.groupRadius)))
+private fun Modifier.clip20() = this.then(Modifier.clip(Corners.box))
 
 /** The pictures of a message with no words, at the right, with no bubble around them. */
 @Composable
@@ -632,7 +632,7 @@ private fun UiUserImages(srcs: List<String>, mttyd: Mttyd) {
 internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false) {
     val open = LocalOpenImage.current
     val p = uiPalette()
-    val corner = RoundedCornerShape(UiTokens.groupRadius)
+    val corner = Corners.row
     val gap = 6.dp
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd) {
         val fit = ((maxWidth + gap) / (Sizes.thumbnail + gap)).toInt().coerceAtLeast(1)

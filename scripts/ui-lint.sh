@@ -3,6 +3,8 @@
 # Fails when a Kotlin file outside the shared files uses ModalBottomSheet(, the Material TextButton(, OutlinedTextField, OutlinedButton,
 # DropdownMenu or CircularProgressIndicator, or a literal fontSize =. Use UiSheet, UiButton, UiField, UiDropdownMenu,
 # UiSpinner and the UiTokens styles.
+# One shape language (docs/DESIGN.md, "Shape and size"): RoundedCornerShape( stands only in Theme.kt (Corners), and only Modifier.glass (Ui.kt)
+# draws a box: no .background(p.group/sheet/menu) and no .border(... p.edge ...) elsewhere.
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ui-lint: not a git repo" >&2; exit 2; }
 cd "$repo" || exit 2
 src=app/src/main/kotlin/com/spizganed/mtty
@@ -24,6 +26,11 @@ for f in $(git ls-files "$src/*.kt"); do
   case " $fontok " in *" $n "*) continue ;; esac
   grep -n 'fontSize = ' "$f" | while IFS= read -r l; do echo "ui-lint: $n:$l (use a UiTokens style)"; done
 done > /tmp/ui-lint.$$.out
+
+# A shape that grows with its part (the page under the menu, a project icon) and the dot of the dock are no boxes.
+grep -rnE 'RoundedCornerShape\(|\.background\(p\.(group|sheet|menu)\b|\.border\([^)]*p\.edge' "$src" --include='*.kt' \
+  | grep -vE '/ui/kit/(Theme|Ui)\.kt:|PAGE_CORNER \* f|size \* PROJECT_ICON_ROUND|"\$count"|at\.size\(' \
+  | sed 's|^.*/\([^/]*\.kt:\)|ui-lint: \1|; s|$| (use Modifier.glass and Corners)|' >> /tmp/ui-lint.$$.out
 
 # String literals over 60 characters in UiNote(...), footer =, or row detail/subtitle fail; the text of an info button (info =) over 260.
 python3 -I - "$src" <<'PY' >> /tmp/ui-lint.$$.out || echo "ui-lint: the check of long texts did not run" >> /tmp/ui-lint.$$.out

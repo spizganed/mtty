@@ -10,6 +10,7 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
@@ -108,6 +109,9 @@ private fun LookRows() {
         }
         row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
             UiToggleRow("Soft black", null, AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
+        } }
+        row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
+            UiToggleRow("Outlines", null, AppTheme.outlines, icon = Icons.Rounded.CropSquare, onChange = AppTheme::pickOutlines)
         } }
         row { AccentRow() }
     }
@@ -234,8 +238,7 @@ private fun LookPreview(mttyd: Mttyd, modifier: Modifier) {
     val still = Motion.off()
     var at by remember { mutableStateOf(if (still) PreviewTurn.last else 1) }
     LaunchedEffect(Unit) { while (at < PreviewTurn.last) { kotlinx.coroutines.delay(PreviewTurn.PACE_MS); at++ } }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.composerRadius)
-    Column(modifier.clip(shape).background(p.content).border(UiTokens.sheetBorderWidth, p.edge, shape)) {
+    Column(modifier.glass()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             UiChatRows(mttyd, state, null, remember(at) { PreviewTurn.items(at) }, current = true, working = Working(), busy = true, topBar = 0.dp, bottomBar = 0.dp)
         }

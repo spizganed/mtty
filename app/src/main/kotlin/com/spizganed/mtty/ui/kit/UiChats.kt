@@ -109,7 +109,7 @@ internal fun ChatList(
     // A lazy list holds on to its first row: a chat that comes over it (a new one, one that needs you, the end of a search) would stay out of sight.
     val top = chats.firstOrNull()?.name ?: terminals.firstOrNull()?.name
     remember(top, chats.size, cq) { if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0) }
-    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
+    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = UiTokens.margin, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, uiItem()) }
         items(pinnedEarlier, key = { "pin-${key(it)}" }) { past(it, null, uiItem()) }
         items(live, key = { "live-${it.name}" }) { row(it, uiItem()) }
@@ -177,6 +177,6 @@ private fun ContinueIn(mttyd: Mttyd, e: HistoryEntry, agents: List<String>, onDo
                 if (failed) Text("Could not load messages. No chat started. Tap an agent to try again.", style = UiTokens.footnote, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
             }
         },
-        confirm = { UiAlertButton("Cancel") { onDone(false) } }, dismiss = null,
+        confirm = { UiAlertButton("Cancel") { onDone(false) } }, dismiss = null, wide = true,
     )
 }

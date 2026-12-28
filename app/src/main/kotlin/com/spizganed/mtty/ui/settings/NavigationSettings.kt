@@ -133,7 +133,7 @@ private fun ToolEditor(title: String?, ids: List<String>, tools: List<MenuTool>,
                     val mine = held == id
                     val at by animateFloatAsState(i + first + if (mine) dx / cellPx else 0f, if (mine) snap() else UiMotion.settle(), label = "toolPlace")
                     Column(
-                        Modifier.zIndex(if (mine) 1f else 0f).offset { IntOffset((at * cellPx).roundToInt(), 0) }.width(cell).fillMaxHeight().clip(Corners.medium)
+                        Modifier.zIndex(if (mine) 1f else 0f).offset { IntOffset((at * cellPx).roundToInt(), 0) }.width(cell).fillMaxHeight().clip(Corners.row)
                             .pointerInput(ids, cellPx) {
                                 fun drop() { held = null; if (order != ids) change(order) }
                                 detectHorizontalDragGestures(onDragStart = { held = id; dx = 0f }, onDragEnd = ::drop, onDragCancel = ::drop) { c, d ->

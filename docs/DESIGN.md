@@ -16,24 +16,28 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 
 | Role | Use | OLED |
 |---|---|---|
-| `content` | screen ground | `#000000` (`#0A0A0A` Soft black) |
-| `group` | card, list block, message box | `#121212` |
-| `control` | small control on a card | `#1B1B1D` |
-| `sheet` | sheet, alert, drawer (with `edge` line) | `#000000` (`#0A0A0A` Soft black) |
-| `menu` | floating popup menu (with `edge` line) | `#000000` (`#0A0A0A` Soft black) |
-| `edge` | 1 dp border of card, sheet, menu | `#2A2A2D` |
+| `content` | screen ground, and every box with Outlines on | `#000000` (`#0A0A0A` Soft black) |
+| `group`, `sheet`, `menu` | every box | Outlines: `content`. Filled: `#121212` (`#171717` Soft black) |
+| `control` | small control in a box, the chat on screen | `#222225` (`#272729` Soft black) |
+| `edge` | the 1 dp line of every box | `#2A2A2D` |
 | `label`, `secondary` | text | `#DEDEDE`, `#A8A8A8` |
 | `accent`, `accentText` | act now, you, links | `#F0B454` |
 | `bubble` | your message | accent at 18% on ground |
 | `green`, `error` | done/on, stop/failed | `#6FCF8A`, `#FF8A80` |
+| `blue` | a chat that works | `#7DB4F5` |
 
-- Fills make depth. Borders go only round cards, sheets, menus and code. Bar buttons have no border and no fill except on touch.
+- OLED has the switch Outlines (`AppTheme.outlines`, on by default): boxes are a line on the clear ground; off, they have a dark grey fill too. It changes colors only (`Palette.outlined`), never a shape. Dark and Light always have the fill.
+- Bar buttons have no border and no fill except on touch.
 - Buttons use flat, solid colors by role (`ButtonKind`, `buttonColors`): light grey for main action (Open, Save, Allow), accent for agent actions (Send, New Chat), red for Stop/Delete, green for starting a server, grey for the rest. No tint, no rim. Dark surfaces use deep fills with white ink, never bright slabs. Two big buttons stand side by side. A small destructive button in a list is grey with red ink.
 - Color is never the only sign: pair it with a mark or word.
 - Sheets are solid over a dark scrim. The message box and floating controls are solid (`Modifier.glass`): nothing shines through.
 
 ## Shape and size
-- Every radius comes from `Corners` or `UiTokens` (one style, no choice). `Corners.pill` is a full pill. `CircleShape` is only for round-by-nature elements (dot, knob, spinner).
+- The message box is the reference (user, 2026-12-28): everything that holds content is `Modifier.glass`, with its fill, its 1 dp line and a corner of `Corners`. A state changes the `tint` or the `line`, never the shape.
+- `Corners.box` (24): groups, cards, code, tables, sheets, dialogs, menus, your message.
+- `Corners.row` (16): one row that stands alone (a step, a chat), a field, a key, a picture, a bar button.
+- `Corners.small` (10): tags, badges and what lies inside a row. `Corners.pill`: buttons, search, bars, terminals. `CircleShape` is only for round-by-nature elements (dot, knob, spinner).
+- `scripts/ui-lint.sh` fails on any other corner, fill or line of a box.
 - Bar buttons are 44 dp rounded squares. Use `UiIcons` (rounded single-weight strokes); never use a Material icon when `UiIcons` has one.
 - Minimum row height and touch target: 48 dp.
 - Type sizes: 16 sp `body` (controls/rows), 17 sp bar title, 22 sp top page title, chat text 15 sp × Chat text scale.
@@ -41,13 +45,13 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 ## Navigation
 - The app opens on a new chat (`UiChat` with no session, `UiNewChat.kt`) and continues into the chat after Send. No example, preset or recent chips. New Chat inherits the current chat's folder; a closed chat reopens in place.
 - `UiFrame` wraps every page: top pages get `UiMenuIconButton` (two lines, never X, status-colored dot for `menuNews`), subpages get Back.
-- Side menu (`SideMenu.kt`): shares one motion value with the page (menu slides over, page scales down and dims). Single `ChatList` on `content`: each chat and terminal has a thin line round it (`edge`) and no fill, so OLED stays black (user, 2026-12-28); no close buttons; the one header is "History" with its icon over the closed chats. Terminals are pills, two in a row (one with a large font). Accent only for a chat that needs you; the chat on screen has a `control` fill. Hold menu offers only actions a tap does not do. Search and New Chat stand at the bottom, over the tools; with the keyboard up the search stands on it and the tools hide. Foot (`MenuTools`) has one row of tools (two optional, off by default), up to 6 labeled buttons per row (icon-only if more), Usage as a live ring, and More for the rest + Edit Tools.
+- Side menu (`SideMenu.kt`): shares one motion value with the page (menu slides over, page scales down and dims). Single `ChatList` on `content`: each chat and terminal is a box of its own; no close buttons; the one header is "History" with its icon over the closed chats. Terminals are pills, two in a row (one with a large font). Accent only for a chat that needs you; the chat on screen has a `control` fill. Hold menu offers only actions a tap does not do. Search and New Chat stand at the bottom, over the tools; with the keyboard up the search stands on it and the tools hide. Foot (`MenuTools`) has one row of tools (two optional, off by default), up to 6 labeled buttons per row (icon-only if more), Usage as a live ring, and More for the rest + Edit Tools.
 - Pickers (`ui/kit/Picker.kt`): nobody types a path or a model.
-- Bottom bar (`UiBottomBar`, off by default): chat always first, then up to 5 tools per set (`NavLayout`). 1:1 swipe (`PageSlide`) yields to horizontal scrollers first; `UiNav` owns the active page; sheets and full screens hide it (`CoversBottomBar`). The terminal stays beneath other pages without resizing.
+- Bottom bar (`UiBottomBar`, off by default), a pill-shaped box: chat always first, then up to 5 tools per set (`NavLayout`). 1:1 swipe (`PageSlide`) yields to horizontal scrollers first; `UiNav` owns the active page; sheets and full screens hide it (`CoversBottomBar`). The terminal stays beneath other pages without resizing.
 - One screen where possible: quick looks (usage, model, servers, subagents, folder) are sheets (`UiSheet`); only long pages (Settings, file viewer, Usage Stats) are screens.
 - Chat top bar (`UiSessionTop`): no agent mark beside the title; More menu has no title.
 - Terminal: tab strip (`TabPill`) shows only from 2+ terminals; `KeysTray` takes at most 2 rows; End pill shows only while scrolled up.
-- Voice mode replaces the message box, not the chat: true black in OLED (`p.sheet` + `p.edge` on `p.content`), plain live text above the card (no bubble), `VoiceWave` (static with Reduce Motion), and three 48 dp icon-only buttons (Mute, Volume, End). `UiVolume` never touches phone volume.
+- Voice mode replaces the message box, not the chat: a box on `p.content`, plain live text above the card (no bubble), `VoiceWave` (static with Reduce Motion), and three 48 dp icon-only buttons (Mute, Volume, End). `UiVolume` never touches phone volume.
 - Programs playing sound ask muted (`SoundBar`); only the agent's own program plays immediately.
 - Effort in the model sheet waits for Apply (changing it makes the agent re-read the chat).
 - `RunningPill` (>10 s jobs/monitors/schedules) sits under the title bar at the start. `SideDock` under More holds subagents and the hidden-screen viewer (`ScreenButton`): watch-only, never auto-opens, blocks touches, draws nothing when closed. Space over the message box is reserved for open chat faces (`ChatStrip`, off by default) and the usage limit.
@@ -66,6 +70,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 - `UiMotion` defines every spec: springs for finger-driven motion, fades for reading changes.
 - Dynamic text uses `UiSwapText`, numbers `UiCountText`, appearing parts `UiReveal`.
 - `UiMotion.settle` opens, `collapse` closes; both start at full speed for first-frame response.
+- A menu (`UiDropdownMenu`, `menuPlace`) lines up with its button, keeps the page margin and grows out of the button. In the message box it stands on the box.
 - Sheets share one `SheetMove` value across sheet, scrim and drag; anchored to the bottom edge with no second size animation. A sheet has at most a title, never a subtitle.
 - `GlideCursor` (shared with `packages/term`) and `FluidText` handle cursor and message-box text; both go plain in Motion Less/Off.
 - Live chat content uses `UiMotion.rise` / `riseEase` and `RisingText` (does not re-rise if earlier text edits). Collapsible parts use `foldTap` with no touch ripple.
@@ -77,7 +82,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 - Only live-arriving rows rise, once (`ChatMotionMemory`): never on history, tab switch, reload or scroll-back. Rows do not glide or fade out. Final replies keep the live row.
 - Replies are full-width plain text or bubbles (Replies setting); your message is always a bubble.
 - `TableBlock` fills width, never squeezes columns, scrolls sideways with a sticky first column and faded cut edge.
-- Steps (`StepStrip`, `UiToolStep`): full-width `group` card, `Corners.medium`, no border except a hairline on failed or needs-you. Color is state-only (accent while running or needs-you, red on failure). No leading icon; `ToolState` mark (hourglass, check, X) goes at the end. Only commands, patterns, output and diffs are monospace. Never guess missing facts.
+- Steps (`StepStrip`, `UiToolStep`): full-width `glass(Corners.row)`; the line takes the color of failed or needs-you. Color is state-only (accent while running or needs-you, red on failure). No leading icon; `ToolState` mark (hourglass, check, X) goes at the end. Only commands, patterns, output and diffs are monospace. Never guess missing facts.
 - Spacing: 4 dp between adjacent steps, 8 dp otherwise (`closeRows`).
 - Animated tool marks (hourglass, check, X) and `WorkingMark` are fixed brand marks, with no user choice.
 - Waiting steps (`waits`) state it in words; `HourglassMark` stands still in Motion Off.
@@ -85,7 +90,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 - Service start/stop/restart steps (`serviceStep`) stand alone, never inside a folded run (`UiToolRun`).
 
 ## Chats and their state
-- `ChatStatus` (Needs you, Working, Failed, Done, At the limit, Idle) is the single source of truth across side menu, new chat, chat bar, bubbles and alerts. Never word a state in a screen.
+- `ChatStatus` (Needs you, Working, Failed, Done, At the limit, Idle) is the single source of truth across side menu, new chat, chat bar, bubbles and alerts. Never word a state in a screen. A list of open chats always says the state in one colored word (`listWords`): Needs you (accent), Working (blue), Done (green), Failed (red), Ready (grey). What you did not see yet is bold with a dot.
 - Open chats (`OpenChatRow`: title, status word with folder, `StatusMark` at the end) and past chats (`PastChatRow`: dim, one line, time at the end) never look alike. A search adds a line to a past chat: its folder, or the text that matched. The status ring (`ChatFace`) is only for faces with no words (`ChatStrip`).
 - One chat list; tapping any chat opens it. "Close Chat" stops the agent and keeps the chat in the list.
 - Bubbles mirror the status ring; an unfolded bubble gets a thick solid accent ring (`Notify.unfolded`).

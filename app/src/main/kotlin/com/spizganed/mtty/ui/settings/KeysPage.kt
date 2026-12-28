@@ -196,7 +196,7 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
                 verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
                 Box(
-                    Modifier.size(52.dp).clip(Corners.medium).background(p.group).border(1.dp, p.edge, Corners.medium),
+                    Modifier.size(52.dp).glass(Corners.row),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Key, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)

@@ -297,7 +297,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(UiMotion.settle()).padding(UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     rest.forEach { k ->
                         Box(
-                            Modifier.heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.fieldRadius)).background(uiPaletteOf().label.copy(alpha = 0.10f))
+                            Modifier.heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.row).background(uiPaletteOf().label.copy(alpha = 0.10f))
                                 .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
                             contentAlignment = Alignment.Center,
                         ) { KeyFace(k.label, uiPaletteOf().let { if (room) it.label else it.secondary }) }
@@ -330,7 +330,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
 }
 
 /** The shape of a tray inside a group: concentric with the group edge. */
-private val TrayShape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius - UiTokens.gap)
+private val TrayShape = Corners.row
 
 /** The face of a key: an icon for the arrows and Enter, else its label. */
 @Composable
@@ -382,7 +382,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
                                 val up = if (moving) 1.1f else 1f
                                 scaleX = up; scaleY = up
                                 shadowElevation = if (moving) 8.dp.toPx() else 0f
-                                shape = Corners.medium; clip = false
+                                shape = Corners.row; clip = false
                             }
                             .pointerInput(k) {
                                 detectDragGestures(
@@ -408,7 +408,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
                             },
                     ) {
                         Box(
-                            Modifier.fillMaxSize().clip(Corners.medium).background(cap)
+                            Modifier.fillMaxSize().clip(Corners.row).background(cap)
                                 .clickable {
                                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                                     prefs.set(prefs.keys.value - k)

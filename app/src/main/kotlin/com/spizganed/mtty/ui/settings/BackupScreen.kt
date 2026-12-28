@@ -288,7 +288,7 @@ internal fun BackupSettings() {
         if (to != null && (places.size > 1 || to !in places)) row {
             Box {
                 UiRow("Where", value = to.label, icon = Icons.Rounded.Save, chevron = true) { nightMenu = true }
-                UiDropdownMenu(nightMenu, { nightMenu = false }) { places.forEach { n -> UiMenuItem(n.label, if (n == NightTo.Folder) UiIcons.Folder else Icons.Rounded.Cloud, trailing = if (n == to) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) { night(nightOn, n); nightMenu = false } } }
+                UiDropdownMenu(nightMenu, { nightMenu = false }, end = true) { places.forEach { n -> UiMenuItem(n.label, if (n == NightTo.Folder) UiIcons.Folder else Icons.Rounded.Cloud, trailing = if (n == to) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) { night(nightOn, n); nightMenu = false } } }
             }
         }
     }
@@ -310,7 +310,7 @@ internal fun BackupSettings() {
             row {
                 Box {
                     UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote?.let { if (list != null && it !in list) "$it missing" else it } ?: if (list == null) "Checking…" else "None", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
-                    UiDropdownMenu(remoteMenu, { remoteMenu = false }) {
+                    UiDropdownMenu(remoteMenu, { remoteMenu = false }, end = true) {
                         list?.forEach { r -> UiMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) {
                             remote = r; CloudBackup.setRemote(context, r); remoteMenu = false
                         } }

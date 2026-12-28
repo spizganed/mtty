@@ -76,15 +76,14 @@ internal fun closeRows(rows: List<ChatItem>, foldThinking: Boolean): Set<String>
 internal fun Modifier.rowGap(close: Boolean = false) = if (close) this else padding(top = UiTokens.gap - Space.xs)
 
 /**
- * The card of a step, a run, folded thinking and a subagent: a strip over the full width of the chat. [line]: a hairline in the
+ * The card of a step, a run, folded thinking and a subagent: a strip over the full width of the chat. [line]: the line of the box in the
  * color of the state, only for a step that failed or needs the user. [flat]: a plain row of an open run.
  */
 @Composable
 internal fun StepStrip(p: UiTokens.Palette, modifier: Modifier = Modifier, open: Boolean = false, flat: Boolean = false, line: Color? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
         modifier.fillMaxWidth()
-            .then(if (flat) Modifier else Modifier.clip(Corners.medium).background(p.group))
-            .then(if (flat || line == null) Modifier else Modifier.border(UiTokens.hairline, line, Corners.medium))
+            .then(if (flat) Modifier else Modifier.glass(Corners.row, line = line ?: p.edge))
             .animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()),
         content = content,
     )
@@ -241,7 +240,7 @@ internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, hel
 @Composable
 private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: UiTokens.Palette) {
     SelectionContainer {
-        Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+        Text(text, Modifier.fillMaxWidth().clip(Corners.small).background(p.content.copy(alpha = UiTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
     }
 }
 
@@ -258,7 +257,7 @@ private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
     val result = item.result?.trim('\n')
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.md).padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
-        Column(Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET))) {
+        Column(Modifier.fillMaxWidth().clip(Corners.small).background(p.content.copy(alpha = UiTokens.INSET))) {
             parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy input", mono, p.label) }
             parts.long.forEach { (k, v) -> ToolText("$k: ${v.take(TOOL_TEXT_MAX)}", v, "Copy $k", mono, p.label) }
             // The answer to an edit says only that it worked: the diff below tells more. A picture is under the step.
@@ -343,8 +342,8 @@ internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf
 internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, session: String) {
     var open by remember(changes.first().path) { mutableStateOf(false) }
     var all by remember(changes.first().path) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(UiTokens.fieldRadius)
-    Column(Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
+    val shape = Corners.row
+    Column(Modifier.fillMaxWidth().glass(Corners.row).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
             Modifier.fillMaxWidth().foldTap(if (open) "Hide changes" else "Show changes") { open = !open }
                 .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
@@ -465,7 +464,7 @@ private fun EditDiff(old: String, new: String, file: String) {
     }
     val diff = prepared ?: return
     val style = CodeStyle
-    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius))) {
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(Corners.row)) {
         diff.lines.forEachIndexed { i, l ->
             if (l.k == '~') {
                 Row(Modifier.fillMaxWidth().background(p.label.copy(alpha = 0.04f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
@@ -618,7 +617,7 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
 internal fun TopPill(action: String, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val p = uiPaletteOf()
     Row(
-        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.menu).border(1.dp, p.edge, Corners.pill)
+        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).glass(Corners.pill)
             .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(start = Space.md, end = UiTokens.margin)
             .animateContentSize(UiMotion.settle()),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm), content = content,
@@ -714,7 +713,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                         if (command.isNotBlank()) {
                             if (open) ShellFact(if (cron) "Prompt" else "Command", command, if (cron) UiTokens.footnote else mono, p)
                             else Text(
-                                command, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                command, Modifier.fillMaxWidth().clip(Corners.small).background(p.content.copy(alpha = UiTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp),
                                 style = if (cron) UiTokens.footnote else mono, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -792,7 +791,7 @@ internal fun planSteps(item: ChatItem.Tool): List<PlanStep>? {
 internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
     val done = steps.count { it.status == "completed" }
     Column(
-        Modifier.fillMaxWidth().clip(Corners.medium).background(p.group).animateContentSize(UiMotion.settle())
+        Modifier.fillMaxWidth().glass().animateContentSize(UiMotion.settle())
             .semantics(mergeDescendants = true) {}.padding(horizontal = Space.md, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

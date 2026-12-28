@@ -89,10 +89,9 @@ private fun FindBar(term: Term) {
         count = term.view.find(query)
         index = term.view.findIndex
     }
-    val shape = RoundedCornerShape(14.dp)
-    val stroke = p.edge
+    val shape = Corners.pill
     Row(
-        Modifier.fillMaxWidth().padding(Space.sm).clip(shape).background(p.group, shape).border(1.dp, stroke, shape).padding(start = UiTokens.margin),
+        Modifier.fillMaxWidth().padding(Space.sm).glass(Corners.pill).padding(start = UiTokens.margin),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {

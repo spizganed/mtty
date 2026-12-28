@@ -147,7 +147,7 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             // The device code, large, so the user can read it on the page. A tap copies it; Open copies it too.
             s.code?.let { code ->
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).background(trayColor())
+                    Modifier.fillMaxWidth().clip(Corners.row).background(trayColor())
                         .clickable(onClickLabel = "Copy code") { copyText(context, code) }.padding(vertical = Space.md),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

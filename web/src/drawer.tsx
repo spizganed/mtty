@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 import { type Past, type Session, current, data, found, go, newTerminal, page, send, session, setFound, show, terminal, wake } from "./state"
 import { Button, Dialog, Icon, Mark, Swap, rise } from "./ui"
-import { OUTSIDE, type Status, chatStatus, statusWords, when } from "./words"
+import { OUTSIDE, type Status, chatStatus, listWords, when } from "./words"
 
 const SHORT = 20
 const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["look", "Look", "Look"]] as const
@@ -36,7 +36,8 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
       <div class="list">
         <For each={open()}>{s => {
           const status = () => chatStatus(s, !!data.unread[s.name])
-          return <ChatRow agent={s.window} title={s.title || s.name} words={s.external ? OUTSIDE : statusWords(s, status())} status={status()} outside={!!s.external} folder={s.project ?? s.path} here={s.name === current()} onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} />
+          const said = () => (s.external ? ([OUTSIDE, "idle"] as [string, Status]) : listWords(s, status()))
+          return <ChatRow agent={s.window} title={s.title || s.name} words={said()[0]} said={said()[1]} status={status()} outside={!!s.external} folder={s.project ?? s.path} here={s.name === current()} onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} />
         }}</For>
         <For each={past().filter(h => h.external)}>{h => <ChatRow agent={h.harness} title={h.title} words={OUTSIDE} status="idle" outside folder={h.project ?? h.cwd} onPick={() => pick(h)} />}</For>
         <Show when={terminals().length}><div class="terms"><For each={terminals()}>{s => <TermPill s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></div></Show>
@@ -64,12 +65,12 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
 }
 
 /** An open chat, or one that runs outside mtty: the mark, the title, the state with the folder, and the state as a mark. */
-function ChatRow(p: { agent: string; title: string; words: string; status: Status; folder: string; outside?: boolean; here?: boolean; onPick: () => void; onClose?: () => void }) {
+function ChatRow(p: { agent: string; title: string; words: string; said?: Status; status: Status; folder: string; outside?: boolean; here?: boolean; onPick: () => void; onClose?: () => void }) {
   return (
     <div ref={rise} class="chat-row" classList={{ here: p.here, needs: p.status === "needs", outside: p.outside }}>
       <button type="button" class="open-main" aria-current={p.here ? "page" : undefined} onClick={p.onPick}>
         <span class="slot"><Mark agent={p.agent} size={18} /></span>
-        <span class="grow"><b><Swap text={p.title} /></b><small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.status}`} text={p.words} /> · </Show>{p.folder}</small></span>
+        <span class="grow"><b><Swap text={p.title} /></b><small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.said ?? p.status}${p.status === "idle" ? " seen" : ""}`} text={p.words} /> · </Show>{p.folder}</small></span>
         <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><i /></Show></span>
       </button>
       <Show when={p.onClose}><Button kind="bar" class="small" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>

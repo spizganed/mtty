@@ -36,9 +36,9 @@ internal fun SoundBar(session: String?) {
     if (now != null) last[0] = now
     UiReveal(now != null) {
         val s = last[0] ?: return@UiReveal
-        val shape = RoundedCornerShape(UiTokens.groupRadius)
+        val shape = Corners.box
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).padding(start = UiTokens.margin, end = UiTokens.gap, top = Space.sm, bottom = Space.sm),
+            Modifier.fillMaxWidth().glass().padding(start = UiTokens.margin, end = UiTokens.gap, top = Space.sm, bottom = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             Icon(if (s.on) UiIcons.Volume else UiIcons.VolumeOff, null, Modifier.size(UiTokens.compactMark), tint = p.secondary)

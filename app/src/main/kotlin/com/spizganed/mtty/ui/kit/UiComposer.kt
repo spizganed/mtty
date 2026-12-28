@@ -151,7 +151,7 @@ internal fun UiComposer(
         val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) } else emptyList()
         AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
             androidx.compose.foundation.lazy.LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 210.dp).glass(RoundedCornerShape(UiTokens.groupRadius)),
+                Modifier.fillMaxWidth().heightIn(max = 210.dp).glass(),
             ) {
                 items(matching.size) { i ->
                     val c = matching[i]
@@ -204,7 +204,7 @@ internal fun UiComposer(
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
         val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
         FocusFollowsKeyboard()
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
+        Column(Modifier.fillMaxWidth().glass().padding(COMPOSER_PAD)) {
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
@@ -252,7 +252,7 @@ internal fun UiComposer(
                     }
                     if (fresh == null) {
                         val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
-                        UiDropdownMenu(modeMenu, { modeMenu = false }) {
+                        UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
                             PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
                                 UiMenuItem(if (id == m) "✓ $name" else name, modeIcon(id)) {
                                     modeMenu = false
@@ -424,7 +424,7 @@ private fun UiAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, o
     // The picture is asked from mttyd (rememberPic): nothing else loads a draft image, so it stayed Loading (a blank square).
     val pic = rememberPic(mttyd, path)
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
-        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open image", onClick = onOpen) else Modifier)) {
+        Box(Modifier.size(56.dp).clip(Corners.row).background(p.label.copy(alpha = 0.12f)).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open image", onClick = onOpen) else Modifier)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
         Box(
@@ -436,7 +436,7 @@ private fun UiAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, o
 }
 
 /** From the + to the top of a message box with one line in its field. */
-private val ATTACH_LIFT = 52.dp
+private val ATTACH_LIFT = 60.dp
 
 /** The space between the edge of the message box and what is in it. */
 internal val COMPOSER_PAD = 10.dp

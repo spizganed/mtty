@@ -85,12 +85,19 @@ fun statusWords(s: Session, status: ChatStatus): String? = when (status) {
     ChatStatus.Idle -> null
 }
 
+/** The word of an open chat in a list, with the status that colors it. A list always says one: a seen chat stays "Done" or "Failed", a new one is "Ready". */
+internal fun listWords(s: Session, status: ChatStatus): Pair<String, ChatStatus> = statusWords(s, status)?.let { it to status } ?: when {
+    s.failed -> "Failed" to ChatStatus.Failed
+    s.replyAt > 0 -> "Done" to ChatStatus.Done
+    else -> "Ready" to ChatStatus.Idle
+}
+
 @Composable
 internal fun statusColor(status: ChatStatus): Color {
     val p = uiPaletteOf()
     return when (status) {
         ChatStatus.NeedsYou -> p.accentText
-        ChatStatus.Working -> p.label
+        ChatStatus.Working -> p.blue
         ChatStatus.Done -> p.green
         ChatStatus.Failed -> MaterialTheme.colorScheme.error
         else -> p.secondary
@@ -181,30 +188,32 @@ private fun QuietLine(text: String) = Text(text, style = UiTokens.caption1, colo
 
 /**
  * An open chat: the mark of its agent, the title, its status with the folder, and the [StatusMark]. Only a chat that needs you has the
- * accent; the chat on screen ([current]) has a quiet fill. Each has a thin line round it and no fill of its own: the ground stays black.
+ * accent; the chat on screen ([current]) has a quiet fill. Each is a box of its own ([glass]).
  */
 @Composable
 internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = false, pinned: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val needs = status == ChatStatus.NeedsYou
-    val shape = RoundedCornerShape(UiTokens.buttonRadius)
+    val shape = Corners.row
     val fill by animateColorAsState(
         when { needs -> p.accent.copy(alpha = UiTokens.NEEDS_FILL); current -> p.control; else -> p.control.copy(alpha = 0f) }, UiMotion.fade(), label = "chatFill",
     )
     val edge by animateColorAsState(if (needs) p.accent.copy(alpha = UiTokens.NEEDS_EDGE) else p.edge, UiMotion.fade(), label = "chatEdge")
-    val words = if (s.external) OUTSIDE_LABEL else statusWords(s, status)
+    val (words, said) = if (s.external) OUTSIDE_LABEL to status else listWords(s, status)
     ChatRow(
         { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
         s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" },
         if (current || needs) UiTokens.chatRow.copy(fontWeight = FontWeight.SemiBold) else UiTokens.chatRow, p.label, pinned,
-        Modifier.pressScale(UiMotion.PRESS_CARD).clip(shape).background(fill).border(UiTokens.sheetBorderWidth, edge, shape).semantics { selected = current },
+        Modifier.pressScale(UiMotion.PRESS_CARD).glass(shape, tint = fill, line = edge).semantics { selected = current },
         onLongClick, onClick,
         line = {
             val folder = folderName(s.path)
-            if (words != null) Row {
-                UiSwapText(words, if (s.external) UiTokens.caption1 else UiTokens.caption1.copy(fontWeight = if (status == ChatStatus.Working) FontWeight.Medium else FontWeight.SemiBold), if (s.external) p.secondary else statusColor(status))
-                if (folder != null) QuietLine(" · $folder")
-            } else QuietLine(listOfNotNull(folder, s.replyAt.takeIf { it > 0 }?.let { historyTime(it, System.currentTimeMillis()) }).joinToString(" · "))
+            Row {
+                // What you did not see yet, or what runs, is bold: a seen "Done" is quiet.
+                UiSwapText(words, if (s.external || status == ChatStatus.Idle) UiTokens.caption1 else UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), if (s.external) p.secondary else statusColor(said))
+                val time = s.replyAt.takeIf { it > 0 && status == ChatStatus.Idle && !s.external }?.let { historyTime(it, System.currentTimeMillis()) }
+                listOfNotNull(folder, time).takeIf { it.isNotEmpty() }?.let { QuietLine(it.joinToString(" · ", prefix = " · ")) }
+            }
         },
         end = { StatusMark(status, s.external) },
     )
@@ -220,7 +229,7 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
     ChatRow(
         { AgentMark(e.harness, if (e.external) p.secondary else p.secondary.copy(alpha = UiTokens.PAST_MARK), if (e.external) UiTokens.menuMark else UiTokens.pastMark, useTint = true) },
         e.title.ifBlank { "Chat" }, if (e.external) UiTokens.chatRow else UiTokens.subhead, if (e.external) p.label else p.label.copy(alpha = UiTokens.PAST_TITLE), pinned,
-        RoundedCornerShape(UiTokens.buttonRadius).let { Modifier.clip(it).border(UiTokens.sheetBorderWidth, p.edge, it) }, onLongClick, onClick,
+        Modifier.glass(Corners.row), onLongClick, onClick,
         line = { (if (e.external) "${e.whenText()} · ${historyFolder(e.cwd)}" else detail)?.let { QuietLine(it) } },
         end = {
             if (e.external) StatusMark(ChatStatus.Idle, external = true)
@@ -242,7 +251,7 @@ internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinn
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(Corners.small).background(fill).border(UiTokens.sheetBorderWidth, p.edge, Corners.small).heightIn(min = UiTokens.composerButton).padding(horizontal = UiTokens.menuRowPad),
+            Modifier.fillMaxWidth().glass(Corners.pill, tint = fill).heightIn(min = UiTokens.composerButton).padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Icon(if (pinned) Icons.Rounded.PushPin else UiIcons.Terminal, if (pinned) "Pinned terminal" else "Terminal", Modifier.size(UiTokens.detailIcon), tint = p.secondary)

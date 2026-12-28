@@ -127,10 +127,10 @@ private fun Stats(h: UsageHistory) {
 @Composable
 private fun Hero(all: UsageTotals, days: Int) {
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val shape = Corners.box
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(p.group).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.26f), p.accent.copy(alpha = 0.02f))))
-            .border(UiTokens.sheetBorderWidth, p.accent.copy(alpha = UiTokens.FILL), shape).padding(UiTokens.margin),
+        Modifier.fillMaxWidth().glass(shape, line = p.accent.copy(alpha = UiTokens.FILL)).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.26f), p.accent.copy(alpha = 0.02f))))
+            .padding(UiTokens.margin),
     ) {
         Text("At API prices", style = UiTokens.subhead, color = p.secondary)
         Text(dollars(all.dollars), style = UiTokens.title2.atSize(44f), color = p.accentText, maxLines = 1)
@@ -227,12 +227,12 @@ private fun DayChart(h: UsageHistory) {
 @Composable
 private fun Tiles(facts: List<Pair<String, String>>) {
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.fieldRadius)
+    val shape = Corners.row
     Column(Modifier.padding(vertical = UiTokens.cardGap), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         facts.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
                 pair.forEach { (name, value) ->
-                    Column(Modifier.weight(1f).clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).padding(Space.md)) {
+                    Column(Modifier.weight(1f).glass(shape).padding(Space.md)) {
                         Text(value, style = UiTokens.title2, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(name, style = UiTokens.caption1, color = p.secondary)
                     }
@@ -258,7 +258,7 @@ private fun Hours(hours: Map<String, UsageTotals>) {
                     Text("Most at %02d:00".format(busy), style = UiTokens.subhead, color = p.secondary)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    turns.forEach { t -> Box(Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(4.dp)).background(if (t == 0) p.separator else p.accent.copy(alpha = 0.2f + 0.8f * t / top))) }
+                    turns.forEach { t -> Box(Modifier.weight(1f).height(28.dp).clip(Corners.small).background(if (t == 0) p.separator else p.accent.copy(alpha = 0.2f + 0.8f * t / top))) }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.SpaceBetween) {
                     listOf("00", "06", "12", "18", "24").forEach { Text(it, style = UiTokens.caption1, color = p.secondary) }

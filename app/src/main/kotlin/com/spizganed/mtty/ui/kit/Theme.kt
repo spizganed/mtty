@@ -74,14 +74,16 @@ object Space {
 }
 
 /**
- * The corner shapes of the app, small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
- * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).
+ * The corners of the app: there are no others (scripts/ui-lint.sh). box: what holds content (the message box, groups, cards, code, sheets,
+ * dialogs, menus, your message). row: one row that stands alone, a field, a key, a picture. small: tags, badges and what lies in a [row].
+ * pill: fully round ends (buttons, search, bars).
  */
 object Corners {
+    val box = RoundedCornerShape(24.dp)
+    val row = RoundedCornerShape(16.dp)
     val small = RoundedCornerShape(10.dp)
-    val medium = RoundedCornerShape(16.dp)
-    val large = RoundedCornerShape(20.dp)
-    val extraLarge = RoundedCornerShape(28.dp)
+    /** A [box] that stands on the bottom edge of the screen (the tray of the terminal keys). */
+    val tray = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val pill = RoundedCornerShape(50)
 }
 
@@ -200,6 +202,7 @@ object AppTheme {
         stepWords = StepWords.entries.firstOrNull { it.name == p.getString(STEP_WORDS, null) } ?: StepWords.Plain
         detail = DetailLevel.entries.firstOrNull { it.name == p.getString(DETAIL, null) } ?: DetailLevel.Simple
         softBlack = p.getBoolean(SOFT_BLACK, false)
+        outlines = p.getBoolean(OUTLINES, true)
         // calm_motion: the switch of 3.9.0 and older.
         motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
         diffSummary = p.getBoolean(DIFF_SUMMARY, true)
@@ -213,6 +216,10 @@ object AppTheme {
     fun pickAccent(argb: Int) { accent = argb; prefs?.edit()?.putInt(ACCENT, argb)?.apply() }
     fun pickReplyStyle(s: ReplyStyle) { replyStyle = s; prefs?.edit()?.putString(REPLY_STYLE, s.name)?.apply() }
     fun pickStepWords(w: StepWords) { stepWords = w; prefs?.edit()?.putString(STEP_WORDS, w.name)?.apply() }
+    /** OLED: boxes are a line on the clear ground. Off: they have a dark grey fill too. */
+    var outlines by mutableStateOf(true)
+        private set
+    fun pickOutlines(on: Boolean) { outlines = on; prefs?.edit()?.putBoolean(OUTLINES, on)?.apply() }
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
     fun pickMotion(m: MotionLevel) { motion = m; prefs?.edit()?.putString(MOTION, m.name)?.apply() }
 
@@ -232,6 +239,7 @@ object AppTheme {
     private const val STEP_WORDS = "chat.stepWords"
     private const val DETAIL = "detail"
     private const val SOFT_BLACK = "theme.softBlack"
+    private const val OUTLINES = "theme.outlines"
     private const val MOTION = "motion"
     private const val DIFF_SUMMARY = "chat.diffSummary"
     private const val CHAT_SPEED = "chat.speed"

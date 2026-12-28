@@ -208,7 +208,7 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
     UiAlert(
         onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                 servers.sortedByDescending { it.running }.forEach { s ->
                     // The key keeps an open menu with its server when the order changes.
                     key(s.port) {
@@ -238,7 +238,7 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
         confirm = { UiAlertButton("Close") { onClose() } },
         dismiss = if (stoppable.size >= 2) {
             { UiAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
-        } else null,
+        } else null, wide = true,
     )
 }
 

@@ -237,8 +237,6 @@ class UiGroupScope {
 @Composable
 fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: UiGroupScope.() -> Unit) {
     val p = uiPaletteOf()
-    val stroke = p.edge
-    val groupShape = RoundedCornerShape(UiTokens.groupRadius)
     val list = UiGroupScope().apply(rows).rows
     // One Column: a group inside a Crossfade, a UiReveal or a Box (they stack their children) keeps its header, rows and
     // footer in order. Without it the footer drew over the first row.
@@ -248,12 +246,12 @@ fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = 
     // [flat]: a list that people scan (files, changes, processes) has flat rows on the ground, as Chats and History. Settings
     // and forms keep the filled group. A touch shows a rounded wash.
     if (list.isNotEmpty() && flat) Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle())) {
-        list.forEach { r -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius))) { r() } }
+        list.forEach { r -> Box(Modifier.fillMaxWidth().clip(Corners.row)) { r() } }
     }
     else if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
-        list.forEach { r -> Box(Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(groupShape).background(p.group).border(1.dp, stroke, groupShape)) { r() } }
+        list.forEach { r -> Box(Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().glass(Corners.row)) { r() } }
     }
-    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(groupShape).background(p.group).border(1.dp, stroke, groupShape).animateContentSize(UiMotion.settle())) {
+    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().glass().animateContentSize(UiMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = UiTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
@@ -574,7 +572,7 @@ fun UiNote(text: String, error: Boolean = false) {
 @Composable
 fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?, wide: Boolean = false) {
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val shape = Corners.box
     // Read here: inside the dialog the window is the dialog.
     val tallest = windowHeightDp() * 0.85f
     FadeDialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !wide)) {
@@ -582,8 +580,7 @@ fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Com
       androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
         Column(
             (if (wide) Modifier.padding(horizontal = UiTokens.margin).widthIn(max = UiTokens.readWidth).fillMaxWidth().heightIn(max = tallest)
-            else Modifier.widthIn(max = UiTokens.alertWidth)).clip(shape)
-                .background(p.sheet).border(1.dp, p.edge, shape),
+            else Modifier.widthIn(max = UiTokens.alertWidth)).glass(shape),
         ) {
             // The buttons get their room first: in landscape a long text scrolls in what is left.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -707,7 +704,7 @@ fun UiSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modifier
         val p = uiPaletteOf()
         androidx.compose.foundation.layout.Box(
             Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)
-                .glass(RoundedCornerShape(UiTokens.groupRadius))
+                .glass()
                 .padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
         ) {
             // An action (Undo) is a text button in the accent at the end; a message with a dismiss action gets a close button.
@@ -909,7 +906,7 @@ internal fun AgentStrip(
     onPick: (String) -> Unit,
 ) {
     val p = uiPaletteOf()
-    val shape = Corners.medium
+    val shape = Corners.row
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -917,11 +914,11 @@ internal fun AgentStrip(
         items.forEach { item ->
             val selected = item.id == selectedId
             val bg by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f),
+                if (selected) p.accent.copy(alpha = 0.14f) else p.accent.copy(alpha = 0f),
                 UiMotion.fade(), label = "agentChipBg",
             )
             val border by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accent.copy(alpha = 0.35f) else p.separator,
+                if (selected) p.accent.copy(alpha = 0.35f) else p.edge,
                 UiMotion.fade(), label = "agentChipBorder",
             )
             val ink by androidx.compose.animation.animateColorAsState(
@@ -930,7 +927,7 @@ internal fun AgentStrip(
             )
             Row(
                 Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = 40.dp)
-                    .clip(shape).background(bg, shape).border(UiTokens.hairline, border, shape)
+                    .glass(shape, tint = bg, line = border)
                     .selectable(selected, role = Role.RadioButton) { if (!selected) onPick(item.id) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

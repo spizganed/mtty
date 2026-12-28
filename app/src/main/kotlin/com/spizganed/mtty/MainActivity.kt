@@ -238,7 +238,7 @@ internal fun Modifier.backPreview(b: BackPreview, screen: Any?): Modifier = if (
     scaleX = 1f - BACK_SHRINK * p
     scaleY = scaleX
     translationX = (if (b.fromLeft) 1f else -1f) * size.width * BACK_SHIFT * p
-    shape = Corners.extraLarge
+    shape = Corners.box
     clip = p > 0f
 }
 
@@ -939,10 +939,10 @@ internal fun KeysTray(
     onPaste: (() -> Unit)? = null, onHideKeyboard: (() -> Unit)? = null, onKey: (KeyDef) -> Unit,
 ) {
     val p = uiPaletteOf()
-    val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
+    val top = Corners.tray
     val rest = keys.drop(KeysLayout.perRow)
     Column(
-        Modifier.fillMaxWidth().clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top).padding(vertical = Space.sm),
+        Modifier.fillMaxWidth().glass(Corners.tray).padding(vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(KEY_GAP),
     ) {
         if (rest.isNotEmpty() || onPaste != null || onHideKeyboard != null) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -998,8 +998,8 @@ private fun Key(label: String, modifier: Modifier, latched: Boolean = false, hol
     )
     val ink = if (latched) p.accentText else p.label
     Box(
-        modifier.pressScale(UiMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
-            .border(UiTokens.sheetBorderWidth, edge, Corners.medium)
+        modifier.pressScale(UiMotion.PRESS_BUTTON).clip(Corners.row).background(fill)
+            .border(UiTokens.sheetBorderWidth, edge, Corners.row)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
                 if (hold != null) Modifier.pointerInput(hold) {

@@ -29,6 +29,15 @@ class ChatStatusTest {
         assertNull(statusWords(s, ChatStatus.Idle))
     }
 
+    @Test fun aListAlwaysSaysTheState() {
+        fun said(x: Session, unread: Boolean = false) = listWords(x, chatStatus(x, unread))
+        assertEquals("Ready" to ChatStatus.Idle, said(s))
+        assertEquals("Done" to ChatStatus.Done, said(s.copy(replyAt = 5)))
+        assertEquals("Failed" to ChatStatus.Failed, said(s.copy(replyAt = 5, failed = true)))
+        assertEquals("Working" to ChatStatus.Working, said(s.copy(replyAt = 5, busy = true)))
+        assertEquals("Needs you" to ChatStatus.NeedsYou, said(s.copy(replyAt = 5, busy = true, prompt = ask)))
+    }
+
     @Test fun theListsPutWhatNeedsYouFirst() {
         val l = listOf(s.copy(name = "idle"), s.copy(name = "new"), s.copy(name = "busy", busy = true), s.copy(name = "ask", prompt = ask))
         assertEquals(listOf("ask", "busy", "new", "idle"), activeOrder(l, setOf("new")).map { it.name })

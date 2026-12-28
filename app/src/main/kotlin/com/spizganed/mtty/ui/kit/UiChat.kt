@@ -383,10 +383,8 @@ internal fun UiChat(
             val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
             // No internet: the agents that use a cloud service cannot reach it. Without this line the chat only waits.
             val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).network.online.collectAsState()
-            val cardShape = RoundedCornerShape(UiTokens.groupRadius)
-            val cardBorder = p.edge
             UiReveal(!online) {
-                Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                Row(Modifier.fillMaxWidth().glass().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                     Text("No internet. Cloud agents wait until you are back online.", style = UiTokens.footnote, color = p.label)
                 }
@@ -394,7 +392,7 @@ internal fun UiChat(
             // The last update stays drawn while the banner closes (the update is gone, or Not Now).
             var shownUpdate by remember { mutableStateOf(update) }
             if (update != null) shownUpdate = update
-            UiReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            UiReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().glass().padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${update.name} ${update.version} Ready", style = UiTokens.headline, color = p.label)
                 Text(
                     if (updating) "Updating. The next chat uses the new version." else "Running ${update.have}. Next chat uses the update.",
@@ -411,7 +409,7 @@ internal fun UiChat(
             var shownPaused by remember { mutableStateOf(paused) }
             if (paused > 0) shownPaused = paused
             UiReveal(paused > 0 && session?.busy != true && !wentOn) {
-                Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                Row(Modifier.fillMaxWidth().glass().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     Text("Paused after $shownPaused steps", Modifier.weight(1f), style = UiTokens.subhead, color = p.label)
                     UiButton("Go On", prominent = true, small = true) { wentOn = true; pinned = true; mttyd.sendMessage(GO_ON, emptyList(), GO_ON) }
                 }
@@ -428,11 +426,9 @@ internal fun UiChat(
             // The pill of the usage limit sits above the composer, flat as the banners.
             val limit = session?.limit
             val showLimit = limit != null && session.busy != true
-            val pillShape = Corners.pill
             val warn = p.accent
-            val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
-                .background(p.group, pillShape).background(warn.copy(alpha = 0.10f), pillShape)
-                .border(1.dp, warn.copy(alpha = 0.38f), pillShape)
+            val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip)
+                .glass(Corners.pill, tint = warn.copy(alpha = 0.10f), line = warn.copy(alpha = 0.38f))
             if (fresh != null) fresh.pills() else UiReveal(showLimit) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showLimit) limit?.let { l ->
@@ -538,7 +534,8 @@ internal fun BoxScope.ScrollToNewest(visible: Boolean, bottomBar: androidx.compo
         enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.6f),
         exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.6f),
     ) {
-        UiIconButton(Icons.Rounded.ArrowDownward, "Latest", onClick)
+        // It stands on the text: it needs a ground.
+        Box(Modifier.glass(Corners.pill)) { UiIconButton(Icons.Rounded.ArrowDownward, "Latest", onClick) }
     }
 }
 
@@ -647,7 +644,7 @@ private fun RenameDialog(title: String, onName: (String) -> Unit, onClose: () ->
 @Composable
 internal fun UiOpenAppButton(onOpenApp: () -> Unit) {
     val p = uiPalette()
-    val shape = RoundedCornerShape(UiTokens.buttonRadius)
+    val shape = Corners.row
     Box(
         Modifier.pressScale().size(UiTokens.hit).clip(shape)
             .clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
@@ -685,7 +682,7 @@ internal fun DockButton(label: String, status: ChatStatus, onClick: () -> Unit, 
     Box(Modifier.pressScale().size(UiTokens.composerButton).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         mark()
         val at = Modifier.align(Alignment.Center).offset(8.dp, 8.dp)
-        val ink = if (status == ChatStatus.Working) p.accent else statusColor(status)
+        val ink = statusColor(status)
         if (count != null) Text("$count", at.clip(Corners.pill).background(p.group).padding(horizontal = 2.dp), style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = ink)
         else Box(at.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.group).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink))
     }

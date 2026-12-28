@@ -345,7 +345,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
     Column(
         Modifier.statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP + UiTokens.hit).width(QUICK_WIDTH)
             .graphicsLayer { alpha = grow.value; scaleX = 0.8f + 0.2f * grow.value; scaleY = scaleX; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
-            .clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, RoundedCornerShape(UiTokens.groupRadius)),
+            .glass(),
     ) {
         for (i in 0..chats.size) {
             val s = chats.getOrNull(i)
@@ -360,7 +360,8 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { AgentMark(s.window, p.label, UiTokens.menuMark) }
                     Column(Modifier.weight(1f)) {
                         Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.chatRow, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val (words, said) = listWords(s, status)
+                        Text(listOfNotNull(words, folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = statusColor(said), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     StatusMark(status)
                 } else {
@@ -452,7 +453,7 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             // A new search starts at its first hit, also when the list was far down.
-            UiSearchField(query, { query = it; list.requestScrollToItem(0) }, Modifier.weight(1f).onFocusChanged { typing = it.hasFocus }, fill = p.control)
+            UiSearchField(query, { query = it; list.requestScrollToItem(0) }, Modifier.weight(1f).onFocusChanged { typing = it.hasFocus })
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(ButtonKind.Agent)
@@ -572,7 +573,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
 private fun RowScope.MenuButton(label: String, named: Boolean, here: Boolean, onClick: () -> Unit, words: String = label, icon: @Composable (ink: Color) -> Unit) {
     val p = uiPaletteOf()
     Column(
-        Modifier.weight(1f).pressScale().heightIn(min = UiTokens.rowHeight).clip(RoundedCornerShape(UiTokens.buttonRadius))
+        Modifier.weight(1f).pressScale().heightIn(min = UiTokens.rowHeight).clip(Corners.row)
             .clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } }
             .padding(vertical = Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
