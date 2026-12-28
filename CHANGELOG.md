@@ -6,7 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
-## 3.12.0
+## 4.0.0
 
 New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page. Swipe the bar for another set of shortcuts.
@@ -24,6 +24,9 @@ Changed
 - Wide tables keep their full width: drag them to the side.
 - The hourglass moves smoothly.
 - New Chat has a folder browser in place of a typed path.
+
+Fixed
+- mtty checked each local address in a chat every 4 seconds, also its own and that of Tailscale. It checks less often now and leaves those out.
 
 ## 3.11.0
 

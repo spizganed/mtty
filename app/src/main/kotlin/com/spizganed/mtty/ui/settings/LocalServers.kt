@@ -74,8 +74,8 @@ data class LocalServerEntry(
 
 private val LOCAL_URL = Regex("""https?://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s)\]>"]*)?""")
 private val LOCAL_BARE = Regex("""(?<![\w.:/@-])(?:localhost|127\.0\.0\.1):(\d+)(?![\w])""")
-/** System / non-HTTP infra ports (ADB, SSH) that should never show up as unmanaged web servers from chat text. */
-private val IGNORED_CHAT_PORTS = setOf(2222, 5037, 5555, 8022)
+/** Ports that are no server of the user, so a chat that names them starts no checks: ADB, SSH, the proxy of Tailscale, and mtty itself. */
+private val IGNORED_CHAT_PORTS = setOf(2222, 5037, 5555, 8022, 1055, 7777, 8767, 8768, 17777, 18767, 18768)
 
 /** Ports (with the first full URL seen for each) that [texts] name, as localhost or 127.0.0.1. */
 internal fun localUrlsIn(texts: Sequence<String>): Map<Int, String> {
@@ -121,8 +121,11 @@ internal fun PollWhileResumed(vararg keys: Any?, everyMs: Long, tick: suspend ()
 
 private val PROC_WS = Regex("\\s+")
 
+/** Android 10 and later let no app read the port table. Asked once: each try is a denial in the log of the phone. */
+@Volatile private var portTable = true
+
 /** Reads listening TCP ports from /proc/net/tcp and /proc/net/tcp6 with 0 sockets created. Null if unreadable. */
-private suspend fun listeningPorts(): Set<Int>? = withContext(Dispatchers.IO) {
+private suspend fun listeningPorts(): Set<Int>? = if (!portTable) null else withContext(Dispatchers.IO) {
     runCatching {
         val out = HashSet<Int>()
         var readAny = false
@@ -141,8 +144,10 @@ private suspend fun listeningPorts(): Set<Int>? = withContext(Dispatchers.IO) {
             }
         }
         if (readAny) out else null
-    }.getOrNull()
+    }.getOrNull().also { if (it == null) portTable = false }
 }
+
+private const val CHECK_MS = 10_000L
 
 private suspend fun reachable(port: Int): Boolean = withContext(Dispatchers.IO) {
     runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 300); true } }.getOrDefault(false)
@@ -151,7 +156,7 @@ private suspend fun reachable(port: Int): Boolean = withContext(Dispatchers.IO) 
 /**
  * The local servers of this chat: the ports its messages and tool output name, joined with the services of services.toml
  * that have a port. A port from the chat alone shows only while it answers; a registered service stays in the list when
- * stopped, so the dialog can start it. The probe runs again when the ports change and every 4 s while this composes.
+ * stopped, so the dialog can start it. The probe runs again when the ports change and every [CHECK_MS] while this composes.
  */
 @Composable
 fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
@@ -168,7 +173,7 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     val registered = list.filter { (it.port ?: 0) > 0 && !it.feature && it.error == null }
     val ports = (chat.keys + registered.mapNotNull { it.port }).toSortedSet().toList()
     var up by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
-    PollWhileResumed(ports, everyMs = 4000) {
+    PollWhileResumed(ports, everyMs = CHECK_MS) {
         if (ports.isEmpty()) { up = emptyMap(); return@PollWhileResumed }
         val open = listeningPorts()
         up = if (open != null) {
