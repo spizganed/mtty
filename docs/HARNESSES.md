@@ -83,4 +83,4 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 1. To fix a harness feature, change `apCapsFor`, `acpPresets` or the store parser of the harness. Check the other harnesses in the same row of the table.
 2. Verify changes with `CGO_ENABLED=0 go test -C mttyd-go ./...`. The bridge tests (`mttyd-go/chat_bridges_test.go`) run the fake ACP agent `mttyd/fixtures/fake-acp.mjs`; recorded agent output is in `mttyd/fixtures/<harness>/`.
 3. Reference code: T3 Code (`github.com/pingdotgg/t3code`, MIT). Take facts only, or credit copied MIT notices in `NOTICE`.
-4. Smoke test: run `node mtty/tests/run.mjs` and `mtty/tests/claude-canary.mjs` in [agentADB](https://github.com/spizganed/agentADB).
+4. Smoke test: run the protocol tests and the Claude canary in `packages/agentADB/mtty/tests/` (`packages/agentADB/mtty/README.md`).

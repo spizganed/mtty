@@ -48,19 +48,19 @@ The words of a message are its steps: `ask`, `askedit`, `slow N`, `quiet N`, `ed
 ## `tests/claude-canary.mjs`: a real Claude Code through mttyd
 
 ```sh
-node tests/claude-canary.mjs [path/to/mttyd]
+MTTYD_BIN=<binary> node tests/claude-canary.mjs [path/to/mttyd folder]
 ```
 
-Run it after each update of Claude Code. It uses the login of `~/.claude-b` in an isolated `HOME` and the model Haiku. It checks the permission card (hook), the question form, a dialog with no card (`waiting`), the slash command list and the report. A line that fails names the part of the app that the new version broke.
+Run it after each update of Claude Code. It uses the login of `~/.claude-b` in an isolated `HOME` and the model Haiku. It is out of date: its first part tests terminal cards and reads a tmux pane, which mttyd does not have, so it stops there. The checks after that (slash command list, a chat only turn with its permission card, a large picture, a phone tool call, the report) do not run.
 
 ## `tests/run.mjs`: protocol tests for mttyd
 
 ```sh
-node tests/run.mjs [path/to/mttyd]   # default: ~/projects/mtty/mtty/mttyd, else ~/projects/Purrminal/mttyd
+MTTYD_BIN=<binary> node tests/run.mjs [path/to/mttyd folder]   # default folder: mttyd/ of this repo
 ```
 
-It starts an isolated mttyd (new empty `HOME`, a random port, its own tmux socket through `MTTY_SOCK`) and sends the same WebSocket messages the app sends. It cannot touch your real login, sessions or the running mttyd. No taps, no screenshots. It runs in a few seconds.
+It starts an isolated mttyd (new empty `HOME`, a random port) and sends the same WebSocket messages the app sends. It cannot touch your real login, sessions or the running mttyd. No taps, no screenshots. It runs in a few seconds.
 
-It covers the session list, the agent and account lists, a shell session start and end, a session that another client starts, refused bad input, History (Codex and OpenCode chats), the Claude Code spinner and queue, Claude Code accounts and unknown messages. To add a test, add a `test('name', async () => { ... })` block.
+It covers the session list, the agent and account lists, a shell session start and end, a session that another client starts, refused bad input, History (Codex and OpenCode chats), usage history, the queue file, schedules, the pairing of a PC, Claude Code accounts and unknown messages. To add a test, add a `test('name', async () => { ... })` block.
 
 Limits: it runs a mttyd from the repo with an empty `HOME`, so it does not test the real `gh` or `glab` setup. It does not test Compose screens. Use `pp` for those.

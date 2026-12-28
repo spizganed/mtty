@@ -50,7 +50,7 @@ sh scripts/docs-lint.sh                   # each path in the docs exists
 sh gradlew :app:connectedDebugAndroidTest # smoke tests of the mttyd client on the phone (app/src/androidTest); needs the Dev app's Linux system set up, else they skip
 ```
 
-The check workflow (`.github/workflows/check.yml`) runs the Go vet and tests of mttyd, the protocol tests, the Node tests, the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, on x64: the terminal tests that need the arm64 host library from `tools/libghostty/build.sh host` skip there) on each push and pull request.
+The check workflow (`.github/workflows/check.yml`) runs the Go vet and tests of mttyd and agentADB, the protocol tests, the Node tests, the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, on x64: the terminal tests that need the arm64 host library from `tools/libghostty/build.sh host` skip there) on each push and pull request.
 
 ## Release build
 

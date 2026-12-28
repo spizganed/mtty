@@ -25,11 +25,14 @@
 ## Key Features
 
 *   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
-*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles in **Settings → Navigation** (hold-and-slide menu, swipe title, or face strip over the composer).
+*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, Simple/Detailed density, compact/full tool steps, and plain-word or tool-name labels.
+*   **Navigation Bar:** Swipe between the main pages with your finger. In **Settings → Navigation**, put your shortcuts in order, add sets, and pick how you change chats (hold the menu button, swipe the title, or a chat strip over the message box).
+*   **Keys:** Keep tokens, logins and SSH keys encrypted in mtty (**Settings → Keys**). Agents use them without seeing them.
 *   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (NVIDIA Parakeet), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
-*   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
+*   **mtty Remote:** Use mtty in the browser of your PC over https, at home or through Tailscale. The browser warns once, because mtty makes its own certificate.
+*   **Unified Chat & Connected Drawer:** A new chat stays on the same screen when you send, next to a finger-driven OLED side menu.
 *   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you reopen a cold, high-context chat.
 *   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with an optional JDK module.
 
@@ -38,7 +41,7 @@
 ## Quick Start
 
 1.  **Install the APK** from [Releases](../../releases).
-2.  **Pick an agent in the setup guide** (4 pages). Linux installs in the background (Ubuntu 26.04 LTS by default).
+2.  **Pick an agent in the setup guide** (4 pages). Linux (Ubuntu 26.04 LTS) installs in the background.
     *   Grant notification and battery permissions so `mttyd` stays alive with the screen off.
     *   The picked agent installs by itself. Sign in there, or when its first chat asks.
 3.  **Start Coding:** Pick a project folder and agent on the home screen and send your first prompt.
@@ -84,7 +87,7 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
 | **Android App** | Kotlin, Jetpack Compose (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
 | **Daemon (`mttyd`)** | Go (`mttyd-go/`) | One static program: agent processes, ACP bridge, cross-harness delegation, usage/cache tracking, the page for your PC |
 | **PTY host** | C, libghostty (`tools/ptyhost/`) | Owns the terminals, so they go on when the daemon restarts or updates |
-| **Linux Userland** | `fastroot` | Isolated ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
+| **Linux Userland** | `fastroot` | ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 
 ---
 

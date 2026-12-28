@@ -2,7 +2,7 @@
 
 How a Linux desktop (KDE Plasma) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
 
-One tap in Settings, Linux & Terminal, KDE Plasma installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
+Settings, Linux & Terminal, KDE Plasma downloads a desktop, and **Open** starts it full screen. With "Start when opened" on, opening it from the side menu starts it at once. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
 
 - **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/mtty.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
 - An older Fedora or Arch system has no built-in desktop. A folder in `~/.config/mtty/desktops` adds one.
@@ -58,17 +58,18 @@ Sound outside the desktop is Linux sound (`docs/SERVICES.md`): a second PulseAud
 
 ## Scale and clipboard
 
+- **Size and Sharpness** on the desktop page write `desktop-scale` and `desktop-width`.
 - **Scale:** `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`), less on a smaller screen width (1.33 at 1600 px). A number in `/root/.config/mtty/desktop-scale` overrides it. GTK takes only whole numbers.
 - **Clipboard** (mapped-file path only): `fb.py` owns CLIPBOARD and PRIMARY with the Android text (message `P`; Shift+Insert and a middle click paste PRIMARY). A copy in X goes to the app as `P`. No INCR: 1 MB at most. The app reads the Android clipboard at open and at each change. A highlight in X (PRIMARY) does not go to Android.
 
 ## Controls (trackpad style)
 
-- Drag moves the pointer by the finger distance. Tap clicks; two taps double click. Hold, then drag keeps the button down (move a window).
-- Two fingers drag: scroll. Two fingers tap: right click.
-- Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Linux & Terminal, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
-- A side button shows a gamepad with a camera drag (message `R` of `fb.py`).
+- Drag moves the pointer by the finger distance. Tap clicks; two taps double click. A tap where the pointer is a text cursor opens the Android keyboard. Hold, then drag keeps the button down (move a window).
+- Two fingers drag: scroll. Two fingers tap: right click. Three fingers tap: middle click.
+- Four round buttons at the right edge: Close, the Android keyboard, the gamepad and the keys row (the one of the terminal, Settings, Linux & Terminal, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
+- The gamepad has a camera drag (message `R` of `fb.py`).
 - The desktop opens in landscape only. It flips between the two landscape sides (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`), takes the screen size at open (RFB ExtendedDesktopSize) and hands the orientation back to the phone (auto-rotate) on close.
-- Not done: open the keyboard when a text field gets focus (needs a focus signal from the guest, for example AT-SPI), and hardware keys.
+- Not done: open the keyboard when a text field gets focus with no tap (needs a focus signal from the guest, for example AT-SPI), and hardware keys.
 
 ## A desktop is a folder
 

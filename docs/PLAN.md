@@ -42,9 +42,9 @@ A session runs one harness. New session picks it, and the model picks the real c
 ## Screens
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
-- **Chat:** top bar (menu, title with project icon and folder, usage ring, More with Servers in it, a helpers button under More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic, voice mode and Send.
+- **Chat:** top bar (menu, title with project icon and folder, usage ring, More with Servers in it, a helpers button under More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, the model pill (model, effort, permission mode), mic, voice mode and Send.
 - **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Linux & Terminal, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), Settings (19 rows in 5 groups, a search). Usage, model, servers, helpers and folder are sheets over the chat.
+- **Others:** image viewer, Files (viewer with find, editor), Settings (21 rows in 5 groups, a search). Usage, model, servers, helpers and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 
 ## Projects and sessions

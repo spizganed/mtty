@@ -22,7 +22,7 @@ When `pp` stops with exit code 10, do not work around it. The person uses the ph
 
 ### Limits that the user sets
 
-`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"], "adb": "guard"}`. In mtty, Settings, agentADB writes it.
+`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"], "adb": "guard"}`. In mtty, Settings, Linux & Terminal, agentADB writes it.
 
 - `screen`: `hidden` (only a display of its own) or `any` (the phone screen too).
 - `apps`: `project` (only the app ids that the build files of the git project name, and their variants such as `.debug`) or `any`. `allow` adds single apps.
@@ -165,7 +165,6 @@ With no display on, `pp` works on the phone screen. After `pp display hidden`, a
 - Another program that holds UiAutomation (Appium, `uiautomator dump`) stops `pp`, and the other way round.
 - A node with no text and no description has no label (games, some web pages). Use `pp ui`, or `pp shot` and `pp tapxy`.
 - `perf`: compare a debug build only with a debug build.
-- `settle`, `states`, `motion` and `display overlay` are gone.
 
 ## Files
 
