@@ -29,7 +29,9 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 - OLED has the switch Outlines (`AppTheme.outlines`, on by default): boxes are a line on the clear ground; off, they have a dark grey fill too. It changes colors only (`Palette.outlined`), never a shape. Dark and Light always have the fill.
 - Bar buttons have no border and no fill except on touch.
 - Buttons use flat, solid colors by role (`ButtonKind`, `buttonColors`): light grey for main action (Open, Save, Allow), accent for agent actions (Send, New Chat), red for Stop/Delete, green for starting a server, grey for the rest. No tint, no rim. Dark surfaces use deep fills with white ink, never bright slabs. Two big buttons stand side by side. A small destructive button in a list is grey with red ink.
+- `Hue` (`ui/kit/Ui.kt`: Blue, Teal, Green, Amber, Red, Pink, Violet) tells things apart: permission modes (`modeHue`), effort parts, task kinds, terminal keys. The icons of Settings, menus and action sheets stay grey (user, 2026-12-28), only a destructive row is red. It is never a state: state uses `green`, `blue`, `accent` and `error`.
 - Color is never the only sign: pair it with a mark or word.
+- The server list and server page have round action buttons (`CircleButton`, a circle in the color of its `ButtonKind`).
 - Sheets are solid over a dark scrim. The message box and floating controls are solid (`Modifier.glass`): nothing shines through.
 
 ## Shape and size
@@ -49,20 +51,21 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 - Pickers (`ui/kit/Picker.kt`): nobody types a path or a model.
 - Bottom bar (`UiBottomBar`, off by default), a pill-shaped box: chat always first, then up to 5 tools per set (`NavLayout`). 1:1 swipe (`PageSlide`) yields to horizontal scrollers first; `UiNav` owns the active page; sheets and full screens hide it (`CoversBottomBar`). The terminal stays beneath other pages without resizing.
 - One screen where possible: quick looks (usage, model, servers, subagents, folder) are sheets (`UiSheet`); only long pages (Settings, file viewer, Usage Stats) are screens.
-- Chat top bar (`UiSessionTop`): no agent mark beside the title; More menu has no title.
-- Terminal: tab strip (`TabPill`) shows only from 2+ terminals; `KeysTray` takes at most 2 rows; End pill shows only while scrolled up.
+- Chat top bar (`UiSessionTop`): no agent mark beside the title. A tap on the title opens a menu under it with every action of the chat (Pin, Rename, Servers, Terminal Here, Summarize, account, Close Chat in red). A chevron after the title says that it opens. No More button. Model and effort stay at the message box, permissions at the shield in the color of the mode.
+- Side menu: a swipe to the right opens it (Settings, Navigation: Open With a Swipe From: Anywhere, the default, Left Half or Left Edge; Swipe Feel: Light, the default, Normal or Firm). With the bottom bar on, a swipe to the left goes to the next page.
+- Terminal: a tap on the title opens its menu (`TerminalMenu`). The tab strip (`TabPill`) shows only from 2+ terminals. `KeysTray` is one grid of equal columns, 2 rows at most; a key has the color of its kind; a double tap locks Ctrl, Alt or Shift. End pill shows only while scrolled up.
 - Voice mode replaces the message box, not the chat: a box on `p.content`, plain live text above the card (no bubble), `VoiceWave` (static with Reduce Motion), and three 48 dp icon-only buttons (Mute, Volume, End). `UiVolume` never touches phone volume.
 - Programs playing sound ask muted (`SoundBar`); only the agent's own program plays immediately.
 - Effort in the model sheet waits for Apply (changing it makes the agent re-read the chat).
-- `RunningPill` (>10 s jobs/monitors/schedules) sits under the title bar at the start. `SideDock` under More holds subagents and the hidden-screen viewer (`ScreenButton`): watch-only, never auto-opens, blocks touches, draws nothing when closed. Space over the message box is reserved for open chat faces (`ChatStrip`, off by default) and the usage limit.
+- `RunningPill` (>10 s jobs/monitors/schedules) sits under the title bar at the start, with an icon and color for the kind of task (`TaskMark`: shell, monitor, timer). `SideDock` holds subagents and the hidden-screen viewer (`ScreenButton`): each in a status ring; drag it to either side and any height, and the place is kept. The viewer is watch-only, never auto-opens, blocks touches, draws nothing when closed. Chat tabs with titles (`ChatStrip`, off by default) sit under the title bar.
 
 ## Settings
-- First page is one flat list in 5 groups (no grouping-only subpages); Linux & Terminal is the one nested list. Add a detail line only when the title does not tell.
+- First page is one flat list in 5 groups (no grouping-only subpages); Linux & Terminal is the one nested list (Terminal, KDE Plasma, Always-on ADB, agentADB, Android builds). Update mtty (the app) and Update Ubuntu (the apt packages) are two pages. Add a detail line only when the title does not tell.
 - New pages register as `SettingsEntry`; single switches use `inside` (search-only). Keep old names in search keywords. Never cut a look option.
 - Agent tools (`AgentTools.kt`): switches take effect immediately and roll back if mttyd refuses.
 - Keys (`KeysPage.kt`): one list of keys in mtty (search from 8+), then Linux keys (names only). No how-it-works text. Adding picks a service/shape or imports via `KeyImportPage.kt` (search, Select All, never show values on the list); each entry opens its own page (`EntryPage`, `FormPage` with `KeyForm`), never a sheet. Menu exports plain Bitwarden JSON after an alert and the screen lock. Secrets show/copy only after screen lock inside `SecureWindow`. Secret inputs use `SecretField`.
 - Servers lists only user-run services; Tailscale lives in Tunnels; Hermes gateway is one switch on its own page.
-- Show no log or log button while things go well. A failed step replaces its button with "Failed. Tap for log" (`UiFailedRow`/`UiFailedButton`) plus retry, opening full-screen `UiLogScreen` (never a dialog). Check & Logs is the single home for app logs.
+- Show no log or log button while things go well. One exception: a server page shows the last lines of its log. A failed step replaces its button with "Failed. Tap for log" (`UiFailedRow`/`UiFailedButton`) plus retry, opening full-screen `UiLogScreen` (never a dialog). Check & Logs is the single home for app logs.
 - Downloadable features use `UiDownloadHead` and keep their settings visible but greyed out (`UiEnabled`) until installed.
 - Look (`LookPage`) previews with real `UiChatRows`, never a custom drawing.
 
@@ -80,7 +83,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 
 ## The chat
 - Only live-arriving rows rise, once (`ChatMotionMemory`): never on history, tab switch, reload or scroll-back. Rows do not glide or fade out. Final replies keep the live row.
-- Replies are full-width plain text or bubbles (Replies setting); your message is always a bubble.
+- Replies are full-width plain text or bubbles (Replies setting); your message is always a bubble. With Collapse Thinking off, thinking looks like a reply in dim text: no bubble with plain replies.
 - `TableBlock` fills width, never squeezes columns, scrolls sideways with a sticky first column and faded cut edge.
 - Steps (`StepStrip`, `UiToolStep`): full-width `glass(Corners.row)`; the line takes the color of failed or needs-you. Color is state-only (accent while running or needs-you, red on failure). No leading icon; `ToolState` mark (hourglass, check, X) goes at the end. Only commands, patterns, output and diffs are monospace. Never guess missing facts.
 - Spacing: 4 dp between adjacent steps, 8 dp otherwise (`closeRows`).
@@ -91,7 +94,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 
 ## Chats and their state
 - `ChatStatus` (Needs you, Working, Failed, Done, At the limit, Idle) is the single source of truth across side menu, new chat, chat bar, bubbles and alerts. Never word a state in a screen. A list of open chats always says the state in one colored word (`listWords`): Needs you (accent), Working (blue), Done (green), Failed (red), Ready (grey). What you did not see yet is bold with a dot.
-- Open chats (`OpenChatRow`: title, status word with folder, `StatusMark` at the end) and past chats (`PastChatRow`: dim, one line, time at the end) never look alike. A search adds a line to a past chat: its folder, or the text that matched. The status ring (`ChatFace`) is only for faces with no words (`ChatStrip`).
+- Open chats (`OpenChatRow`: title, status word with folder, `StatusMark` at the end) and past chats (`PastChatRow`: dim, one line, time at the end) never look alike. A search adds a line to a past chat: its folder, or the text that matched. The status ring (`ChatFace`) is for the chat tabs (`ChatStrip`), which carry a title and no state word.
 - One chat list; tapping any chat opens it. "Close Chat" stops the agent and keeps the chat in the list.
 - Bubbles mirror the status ring; an unfolded bubble gets a thick solid accent ring (`Notify.unfolded`).
 - Alerts fire only when the chat is not visible and clear when no longer true or the end is seen (`Notify.seen`). A turn with running subagents or a queued message is not done.
@@ -130,7 +133,7 @@ Rules of the look and feel. Changing a token, sheet, navigation rule or shared p
 | agent | An AI coding program (Claude Code, Codex, OpenCode, etc.) | harness |
 | folder | A directory on disk or in the chat picker | workspace; never mix with "project" on the same screen |
 | project | A git repo or codebase (e.g. New Project, project icon) | folder (when contrasting with a git repo) |
-| Linux system | The installed OS environment (Ubuntu) | distro |
+| Ubuntu | The installed Linux system | Linux system (only for an older Debian, Fedora or Arch, and in technical text), distro |
 | KDE Plasma | The Linux desktop on the phone | Desktop, Linux desktop (as a title) |
 | server | A background program managed by mtty (`services.toml`, local servers) | service (for mtty-managed servers) |
 | provider | An AI API or auth provider (OpenCode, own providers) | service (for AI providers) |

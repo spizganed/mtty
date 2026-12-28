@@ -2,7 +2,7 @@
 
 This is a reference for the Linux system that mtty installs: where the image comes from, how the app checks it, and what stays for older systems.
 
-mtty installs only Ubuntu. No screen offers a choice. The code is `DistroInstaller.kt`; the page is Settings, Linux & Terminal, Linux system (`Distros.kt`).
+mtty installs only Ubuntu. No screen offers a choice. The code is `DistroInstaller.kt`; the page is Settings, Update Ubuntu (`UbuntuPage.kt`).
 
 ## Ubuntu
 
@@ -17,8 +17,8 @@ The setup turns the download sandbox of apt off, keeps the man pages, and leaves
 mtty does not install them. A phone that has one keeps it:
 
 - The `Distro` enum keeps their entries: the name is the folder (`files/debian`) and the saved choice (the pref `distro`). Do not rename or remove one.
-- The app starts on it. `mtty-run`, the backups, the package updates, the sound module and (on Debian) the desktop work in it.
-- The Linux System page shows it only when it is installed. The way out: Install Ubuntu, Use, Copy from it to Ubuntu, Remove.
+- The app starts on it. `mtty-run`, the backups, the sound module and (on Debian) the desktop work in it.
+- Settings, Update Ubuntu shows it only when it is installed (`LinuxSystemsPanel` in `Distros.kt`). The way out: Install Ubuntu, Use, Copy from it to Ubuntu, Remove.
 - The fix of the file modes needs the tarball, so only Ubuntu has it.
 
 A restore:

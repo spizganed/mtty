@@ -24,9 +24,10 @@
 
 ## Key Features
 
-*   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
+*   **Multi-Agent ACP Harness & Live Subagents:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up subagents from other agents, watch their steps live, stop them, or message them while they work.
 *   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, Simple/Detailed density, compact/full tool steps, and plain-word or tool-name labels.
-*   **Navigation Bar:** Swipe between the main pages with your finger. In **Settings → Navigation**, put your shortcuts in order, add sets, and pick how you change chats (hold the menu button, swipe the title, or a chat strip over the message box).
+*   **Navigation Bar:** Swipe between the main pages with your finger. In **Settings → Navigation**, put your shortcuts in order, add sets, and pick how you change chats (hold the menu button, swipe the title, or chat tabs under the title bar).
+*   **Terminal:** Your own keys row, text size, cursor, scroll-back and more in **Settings → Linux & Terminal → Terminal**. A tap on the title has search, copy all and close.
 *   **Keys:** Keep tokens, logins and SSH keys encrypted in mtty (**Settings → Keys**). Agents use them without seeing them.
 *   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (NVIDIA Parakeet), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).

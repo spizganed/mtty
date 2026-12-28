@@ -15,7 +15,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 
 ## First start
 
-The setup guide has 4 pages: the Linux system installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads Ubuntu, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
+The setup guide has 4 pages: Ubuntu installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads Ubuntu, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
 A new install asks when a step is risky (permission mode `auto`).
 
 Downloads and images (`DistroInstaller.kt`, `Pgp.kt`, `TarExtract.kt`):
@@ -42,9 +42,9 @@ A session runs one harness. New session picks it, and the model picks the real c
 ## Screens
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
-- **Chat:** top bar (menu, title with project icon and folder, usage ring, More with Servers in it, a helpers button under More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, the model pill (model, effort, permission mode), mic, voice mode and Send.
-- **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Linux & Terminal, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), Settings (21 rows in 5 groups, a search). Usage, model, servers, helpers and folder are sheets over the chat.
+- **Chat:** top bar (menu, title with project icon and folder, usage ring). A tap on the title opens a menu with every action of the chat. Replies are plain text at full width (a bubble is a choice), your messages are bubbles, with live streaming, thinking, step cards, diffs, images, error cards and file links. Subagents and the hidden screen sit in a dock at the side. The message box holds attach, the model pill (model, effort), the permission shield, mic, voice mode and Send.
+- **Terminal:** a tap on the title opens its menu (search, copy all, clear screen, text size, settings, close). The editable keys tray has Esc, Tab, Ctrl, Alt and the arrows in the lower row, and a scrolling row over it: Paste, Ctrl-C, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab. Ctrl and Alt hold for one key; a double tap locks. Links are tappable. Settings, Linux & Terminal, Terminal sets the text, the behavior, the keys and the shell.
+- **Others:** image viewer, Files (viewer with find, editor), Settings (one list in 5 groups, a search). Usage, model, servers, subagents and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 
 ## Projects and sessions

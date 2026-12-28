@@ -20,7 +20,7 @@ env = { REPORT_PORT = "48766" }
 - As an agent with the MCP server `mtty`, use its tool `service` (`action`, `id`) for the same.
 - `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
 - Logs: `~/.config/mtty/logs/<id>.log` (past 512 KB it moves to `<id>.log.1` and a new one starts; `mtty-svc logs` shows only the new one). Python services get `PYTHONUNBUFFERED=1`.
-- The user sees each service on `Settings, Servers` (state, log, a switch, Edit) and in the chat: `mtty-svc start|stop|restart` shows as a row with Open, Log and Stop.
+- The user sees each service on `Settings, Servers` (state, the end of its log, start, stop, restart, edit) and in the chat: `mtty-svc start|stop|restart` shows as a row with Open, Log and Stop.
 - A Minecraft server: use Paper, and ask the user to accept the Minecraft EULA before you write `eula=true`.
 - A server that the user wants to keep: make a service of it. A server from a plain command ends with that command.
 - Built-in app features (not entries of `services.toml`): Tailscale (`Settings, Tunnels`, see `mtty-help network`), Hermes gateway (`Settings, Hermes gateway`), and mtty Remote (`Settings, mtty Remote`: browser access on port `7777`, dev `17777`, or portless over Tailscale).
@@ -28,7 +28,7 @@ env = { REPORT_PORT = "48766" }
 
 ## systemctl and journalctl
 
-The Linux system has no systemd. `systemctl` and `journalctl` are mtty commands: they run a unit file as an mtty service.
+Ubuntu runs with no systemd. `systemctl` and `journalctl` are mtty commands: they run a unit file as an mtty service.
 
 - `systemctl start <unit>`: add the unit to `~/.config/mtty/services.toml` and start it. The service id is the unit name (`postgresql@18-main` gives `postgresql-18-main`).
 - `systemctl enable [--now] <unit>`: set autostart (and start it now). `disable` turns autostart off.

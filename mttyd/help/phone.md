@@ -1,4 +1,4 @@
-# phone: reach the phone from the Linux system
+# phone: reach the phone from Ubuntu
 
 `mtty-api <command>` asks the app. It waits for one answer (20 s; `dialog` 5 min). Exit 3: the app did not answer.
 - `clipboard-get`, `clipboard-set [text]` (no text: reads stdin)

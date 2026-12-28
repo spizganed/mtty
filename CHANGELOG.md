@@ -12,6 +12,7 @@ I am really proud of this whole project. It is amazing to me what it has become,
 
 New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
+- Settings, Navigation: choose where a swipe to the right opens the side menu (anywhere, left half or left edge) and how light the swipe is.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
 - Keys (Settings, Keys): keep tokens, logins, SSH keys, app signing and other key files in mtty, encrypted. Agents use them without seeing them: mtty gives a key to one command and hides it in the output. SSH keys never leave the app.
 - Keys for web services such as GitHub, OpenAI or Cloudflare do not even enter Linux: the command gets a placeholder, and mtty puts the real key into the request, only for that service.
@@ -20,15 +21,29 @@ New
 - An agent can ask for a key: you type it into a card, and it stays out of the chat. A key that you paste into a message is noticed before it is saved or sent.
 - Settings, Agent tools: turn off what agents may use (clipboard, location, other agents, app control, servers and more), and read what they are told. pi and Oh My Pi can use the phone too.
 - Voice mode is black, your words stand above it as you talk, and you can change the microphone and open the settings from it. The volume is a slim line, and you can type the number. Settings, Voice lets you try the voice and the microphone.
-- Effort is a ring in the message box, and its levels come from the agent itself, for each model, also for providers that you added. A new chat shows the level it will start with.
+- Effort is a ring in the message box, and its levels come from the agent itself, for each model, also for providers that you added. A new chat shows the level it will start with. Its colors are yours: Settings, Look, Effort Colors.
 - Agents say if you are signed in. When a chat fails because you are not, every agent has a Sign In button.
 - Scheduled chats pick the project, the agent, the model and the effort from lists. New Chat has a folder browser.
 - Cleanup finds empty folders and files and old temp files, and shows them before it deletes them.
+- Settings, Terminal: a live preview, text size, lock zoom, blinking cursor, scroll-back lines, keep the screen on, vibrate on bell, and the shell.
+- Tap the title of a terminal for its actions: search, copy all, clear screen, text size and close.
+- Settings, Update Ubuntu: see which packages have an update, and install them.
 - mtty Remote (was: mtty on your PC) has a short address, https://mtty.local:7777, and one with no port when Tailscale runs. It is encrypted now, also on your Wi-Fi: the browser warns once, because mtty makes its own certificate. Paired a PC on a Wi-Fi that you do not trust? Remove it and pair it again. It shows your usage.
+- mtty Remote follows the app: the message box is at the bottom, with the same words and the effort ring. On a touch screen the keyboard stays down until you tap, and lists stay open when it hides.
 - Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
 
 Changed
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.
+- Tap the title of a chat for every action: pin, rename, servers, terminal, summarize, account and close. A chevron marks it. The More button is gone.
+- Colors tell things apart: the permission modes, running tasks and the keys of the terminal.
+- Subagents and the hidden screen sit in a bigger dock with a status ring. Drag it to either side and any height.
+- Chat tabs (off by default) are under the title bar, with titles.
+- Running tasks show an icon and color for their kind: shell, monitor or timer.
+- Terminal keys: one even grid, colored by what they do. A double tap locks Ctrl, Alt or Shift. The key editor shows the tray and lets you move a key.
+- With Collapse Thinking off and plain replies, thinking is plain dim text.
+- Servers has a new list, page and add form (Website From a Folder, or Command or Script), and a small "i" explains each setting. A server page shows the end of its log.
+- Ask Agent rows say what the agent will do, then open a new chat with the request for you to send.
+- One word for the system: Ubuntu. Settings has Update mtty and Update Ubuntu, and Agents has Update All Agents.
 - One look everywhere: steps, chats, cards, code, dialogs, menus and bars all have the line, the corners and the color of the message box.
 - OLED has a switch, Outlines (Settings, Look): on, everything is a thin line on clear black. Off, boxes are dark grey, as the message box was.
 - OpenCode chats show their context right after you open them again, and how much of it came from the cache.
@@ -39,15 +54,17 @@ Changed
 - The lists of subagents, local servers, branches and repos open in a wide dialog.
 - A small "i" beside the settings that need it explains them in a few words, and the update dialog shows much more of what is new.
 - The side menu is one calm list: each chat has its own outline, only one that needs you has a color, and older chats stand under History. Terminals are small pills, and Search and New Chat are at the bottom, near your thumb. Hold a chat to close it.
-- Settings is one list with a page for each thing, and far less text. Updates has its own page, and Donate is at the top.
+- Settings is one list with a page for each thing, and far less text. The app update has its own page, and Donate is at the top.
 - Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A running step has an hourglass that turns over.
-- Buttons are flat and solid, each with a colour for what it does. The thinking wave is new.
+- Buttons are flat and solid, each with a color for what it does. The thinking wave is new.
 - The motion of the chat is faster, with a Chat speed slider in Look. Motion has three levels: Full, Less and Off.
 - Wide tables keep their full width: drag them to the side.
-- Logs show only when something fails: tap the button that failed.
+- A failed step shows its log: tap the button that failed.
 - What mtty tells each agent is almost five times shorter. The rest is in guides that agents open when they need them. Voice mode explains itself once per chat.
 - KDE Plasma waits for you to press Open. "Start when opened" on its page brings the old way back.
 - The terminal uses the monospace font of the phone. The other fonts and the blur are gone.
+- Backup shows its folder (tap to change it, Download/mtty by default) and the name of the file.
+- Auto Clean is off by default. Turn it on in Cleanup.
 - New installs use Ubuntu. A phone with Debian, Fedora or Arch keeps it, and can move to Ubuntu.
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
@@ -65,6 +82,9 @@ Fixed
 - The bottom bar covered the end of Settings, and the screen flashed when the keyboard closed.
 - Settings that did nothing: the shell of a terminal opened from a chat, hidden models with a second Claude account, the desktop in the menu.
 - A change of the MCP servers reaches every Claude account.
+- A crash in the delete dialog of Cleanup and in the dialog of a key found in Ubuntu.
+- A crash when an agent asked a question while the app was not in front.
+- mtty Remote shows the Claude Code models again.
 
 ## 3.9.0
 

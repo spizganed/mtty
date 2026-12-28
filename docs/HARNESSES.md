@@ -57,7 +57,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | New Chat from Here (`handoffPrompt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Rewind Files (`checkpoints.go`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Step limit (own calls; helpers do not count) | Chat only (`tool_use`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) |
-| Usage history (60 days) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
+| Usage history (Usage Stats) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 
 Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the `Stop` hook (Claude Code), the turn end of the chat-only stream (`chat.go`, `stream.go`), or an OSC notification in a terminal.
 
