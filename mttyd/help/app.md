@@ -4,7 +4,7 @@ Point the user to the right place instead of a guess. The menu button (top left 
 - Chats: open chats, then all earlier chats by folder; the search finds chats by title and inside messages; a tap resumes. New Chat at the foot of the menu drawer starts one (agent, folder, model).
 - Files and Cleanup (`Settings, Files`, `Settings, Cleanup`): entries that open the home folder, the Linux system and the logs in the system Files app; Space (the folders by size); and Cleanup, including `empty` (empty folders and files) and `temp` (old temp files). A file link in a chat opens the file viewer (find, small editor).
 - Settings:
-  - Look, Navigation, Agents (sign-in, accounts, models, skills, MCP servers, CLI settings), Voice, Alerts, Scheduled chats
+  - Look, Navigation, Agents (sign-in, accounts, models, skills, MCP servers, CLI settings), Agent tools (what agents may use), Voice, Alerts, Scheduled chats
   - mtty Remote, Servers, Tunnels, Hermes gateway
   - Files, Cleanup, Backup
   - Permissions & access (Child process limit, Setup guide), Safety, Linux & Terminal (Terminal, KDE Plasma, Linux system, Always-on ADB, agentADB, Android builds)

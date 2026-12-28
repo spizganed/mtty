@@ -602,6 +602,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val rewind = RewindClient(this)
     /** mtty in the browser of a PC: the switch, the code and the paired PCs. */
     val web = WebClient(this)
+    /** The groups of tools that agents get, and what they are told. */
+    val agentTools = AgentToolsClient(this)
+    /** The questions of agents for a key, and the keys that lie in Linux. */
+    val keys = KeysClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** The ids of the rows of the last reset batch (a tab switch, a reload). The chat does not animate these rows as new. */
     @Volatile var resetIds: Set<String> = emptySet()
@@ -731,6 +735,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             ?: JSONObject().put("ok", false).put("error", "The call failed")
         ws?.send(answer.put("t", "api").put("req", req).toString())
     }
+
+    /** Answers a `key-ask`. Only over the link as it is: a new link knows nothing of the question. */
+    internal fun answerKey(o: JSONObject) { ws?.send(o.toString()) }
 
     /** Who calls mtty-api, for the user: the agent (MCP `initialize`) and the title of its chat, or "A script". */
     private fun asker(from: String, session: String): String {
@@ -1093,7 +1100,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         }
         if (storage.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
             accountSetup.handle(type, m) || viewer.handle(type, m) ||
-            providers.handle(type, m) || selfCheck.handle(type, m) || rewind.handle(type, m) || web.handle(type, m)
+            providers.handle(type, m) || selfCheck.handle(type, m) || rewind.handle(type, m) || web.handle(type, m) || agentTools.handle(type, m) || keys.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))

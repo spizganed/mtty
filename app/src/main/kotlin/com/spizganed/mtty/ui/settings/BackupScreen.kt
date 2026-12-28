@@ -261,7 +261,7 @@ internal fun BackupSettings() {
     val resultText = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(resultText) }
 
-    UiGroup(header = "Options", footer = if (encrypt) null else "Unencrypted files expose your sign-ins and keys.") {
+    UiGroup(header = "Options", footer = if (encrypt) null else "Unencrypted files expose your sign-ins and the key files in Linux. The keys in mtty are left out.") {
         row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
             UiToggleRow("Encrypt", null, encrypt, icon = UiIcons.Lock, enabled = !job.busy) {

@@ -14,16 +14,13 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Psychology
 
-import androidx.compose.material.icons.rounded.EmojiEmotions
 
 import androidx.compose.material.icons.rounded.Reorder
 
 import androidx.compose.material.icons.rounded.FormatSize
 
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Speed
 
@@ -96,7 +93,6 @@ private const val PREVIEW_SHARE = 0.42f
 private fun LookRows() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
-    var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
     var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
     UiGroup {
         row {
@@ -114,7 +110,6 @@ private fun LookRows() {
             UiToggleRow("Soft black", "Reduces scroll smearing.", AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
         } }
         row { AccentRow() }
-        row { UiToggleRow("Glass blur", "Off is faster and cooler.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
     }
     UiGroup(header = "Text") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
@@ -164,22 +159,6 @@ private fun ChatSpeedRow() {
             AppTheme.chatSpeed, { AppTheme.pickChatSpeed(kotlin.math.round(it * 10) / 10) }, Modifier.fillMaxWidth().semantics { contentDescription = "Chat speed" }, valueRange = range,
             colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.control),
         )
-    }
-}
-
-/** What agents may add to a chat: on the page Agents. */
-@Composable
-internal fun AgentExtraRows() {
-    val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
-    UiGroup(header = "Extras") {
-        row {
-            var react by remember { mutableStateOf(userland.quickReactions) }
-            UiToggleRow("Quick reactions", "Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
-        }
-        row {
-            var offer by remember { mutableStateOf(userland.projectIconOffer) }
-            UiToggleRow("Offer project icons", null, offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
-        }
     }
 }
 

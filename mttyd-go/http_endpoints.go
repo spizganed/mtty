@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,91 +41,6 @@ func prop(kind, about string) Msg {
 }
 
 func argStr(a Msg, k string) string { return ssJStr(a[k]) }
-
-// phoneTool is one MCP tool. call gives the command and the text of the `api` message that the app knows; a delegate
-// tool has none and runs in mttyd.
-type phoneTool struct {
-	name, about string
-	schema      Msg
-	call        func(a Msg) (cmd, text string)
-}
-
-func sameCmd(cmd string) func(Msg) (string, string) {
-	return func(Msg) (string, string) { return cmd, "" }
-}
-
-func argCmd(cmd, key string) func(Msg) (string, string) {
-	return func(a Msg) (string, string) { return cmd, argStr(a, key) }
-}
-
-var phoneTools = []phoneTool{
-	{"clipboard_get", "Read the text on the Android clipboard of the phone. Android allows it only while the mtty app is in front.", toolSchema(nil, nil), sameCmd("clipboard-get")},
-	{"clipboard_set", "Put text on the Android clipboard of the phone, so the user can paste it into another app.",
-		toolSchema([]string{"text"}, Msg{"text": prop("string", "The text to copy")}), argCmd("clipboard-set", "text")},
-	{"notify", "Post a notification on the phone. Use it to tell the user that a long job ended or needs them.",
-		toolSchema([]string{"title"}, Msg{"title": prop("string", "One short line"), "text": prop("string", "More detail (optional)")}),
-		func(a Msg) (string, string) {
-			return "notify", strings.ReplaceAll(argStr(a, "title"), "\n", " ") + "\n" + argStr(a, "text")
-		}},
-	{"toast", "Show a short message at the bottom of the phone screen for a few seconds.", toolSchema([]string{"text"}, Msg{"text": prop("string", "")}), argCmd("toast", "text")},
-	{"speak", "Read a text aloud on the phone with the Android voice, after the texts that already wait. Use it only when the user asks to hear something. An empty text stops the speech.",
-		toolSchema([]string{"text"}, Msg{"text": prop("string", "")}), argCmd("speak", "text")},
-	{"ask_user", "Ask the user a question in a phone notification and wait up to 5 minutes for the answer. kind \"confirm\" gives yes or no, \"choice\" one of 1 to 3 options, \"text\" a typed answer. The notification shows your agent name and chat. An error means no answer.",
-		toolSchema([]string{"question"}, Msg{
-			"question": prop("string", ""),
-			"kind":     Msg{"type": "string", "enum": []string{"confirm", "choice", "text"}, "description": "confirm by default"},
-			"options":  Msg{"type": "array", "items": prop("string", ""), "maxItems": 3, "description": "The options for kind \"choice\""},
-		}),
-		func(a Msg) (string, string) {
-			kind := argStr(a, "kind")
-			if kind == "" {
-				kind = "confirm"
-			}
-			options := []string{}
-			if l, ok := a["options"].([]any); ok {
-				for _, o := range l[:min(len(l), 3)] {
-					options = append(options, ssJStr(o))
-				}
-			}
-			b, _ := encodeJSON(Msg{"kind": kind, "question": argStr(a, "question"), "options": options})
-			return "dialog", string(b)
-		}},
-	{"location", "Get the location of the phone as JSON: latitude, longitude, accuracy in m, altitude, provider, time. The user sees a notification that your agent read it. Needs the Location permission of mtty.", toolSchema(nil, nil), sameCmd("location")},
-	{"battery", "Get the battery of the phone as JSON: percent, charging, temperature.", toolSchema(nil, nil), sameCmd("battery")},
-	{"network", "Get the network of the phone as JSON: connected, transport (wifi, cellular, vpn), internet, metered.", toolSchema(nil, nil), sameCmd("network")},
-	{"share", "Open the Android share sheet for a file of the Linux system (an absolute path) or for a text, so the user can send it to another app.",
-		toolSchema(nil, Msg{"path": prop("string", "Absolute path of a file"), "text": prop("string", "Text to share, when there is no path")}),
-		func(a Msg) (string, string) {
-			if p := argStr(a, "path"); p != "" {
-				return "share", p
-			}
-			return "share-text", argStr(a, "text")
-		}},
-	{"open", "Open an http: or https: link in the matching app of the phone.", toolSchema([]string{"url"}, Msg{"url": prop("string", "")}), argCmd("open", "url")},
-	{"delegate", "Run another installed CLI coding agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked subagent of this chat. The user sees it live in mtty with its icon, model, effort and steps. When a user message names one of these agents with an @ (for example @Codex check this), give that part to that agent with this tool.",
-		toolSchema([]string{"harness", "prompt"}, Msg{
-			"harness": Msg{"type": "string", "enum": []string{"claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"}, "description": "Target CLI harness"},
-			"prompt":  prop("string", "Clear task prompt for the delegated agent"),
-			"role":    prop("string", "Short 2-5 word title shown in mtty"),
-			"model":   prop("string", "Optional model id for the target harness"),
-			"effort":  prop("string", "Optional effort/thinking level (low, medium, high, xhigh)"),
-			"cwd":     prop("string", "Optional working directory (defaults to session folder)"),
-		}), nil},
-	{"delegate_status", "Check the status of a delegated subagent by id, or list all delegates of this chat when id is omitted.",
-		toolSchema(nil, Msg{"id": prop("string", "Optional delegate id (omit to list all delegates)")}), nil},
-	{"delegate_result", "Read the full saved answer (or latest streaming reply) of a delegated subagent by id.",
-		toolSchema([]string{"id"}, Msg{"id": prop("string", "Delegate id")}), nil},
-	{"delegate_wait", "Wait for a delegated subagent to finish and return its full answer, with an optional timeout in seconds.",
-		toolSchema([]string{"id"}, Msg{"id": prop("string", "Delegate id"), "timeout": prop("integer", "Optional timeout in seconds (default 600)")}), nil},
-}
-
-func toolList() []Msg {
-	out := make([]Msg, 0, len(phoneTools))
-	for _, t := range phoneTools {
-		out = append(out, Msg{"name": t.name, "description": t.about, "inputSchema": t.schema})
-	}
-	return out
-}
 
 // mcpAgents is the name of the agent of each chat, from its `initialize`: the app shows who asks.
 var (
@@ -301,6 +215,10 @@ func (h *Hub) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	if r.Method == http.MethodGet {
+		streamMCP(w, r)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -389,52 +307,24 @@ func (h *Hub) handleMCPRPC(ctx context.Context, req Msg, session string) Msg {
 		return nil
 	}
 
-	switch method {
-	case "initialize":
-		proto := "2025-06-18"
-		if params, ok := req["params"].(map[string]any); ok {
-			if p, ok := params["protocolVersion"].(string); ok && p != "" {
-				proto = p
-			}
-			if info, ok := params["clientInfo"].(map[string]any); ok {
-				noteMCPAgent(session, Msg(info).Str("name"))
-			}
-		}
-		return rpcResult(id, Msg{
-			"protocolVersion": proto,
-			"capabilities":    Msg{"tools": Msg{}},
-			"serverInfo":      Msg{"name": "mtty-phone", "version": "1"},
-			"instructions":    "Tools for the Android phone that runs this Linux system (the mtty app).",
-		})
-	case "ping":
-		return rpcResult(id, Msg{})
-	case "tools/list":
-		return rpcResult(id, Msg{"tools": toolList()})
-	case "tools/call":
-		params, _ := req["params"].(map[string]any)
+	params, _ := req["params"].(map[string]any)
+	if method == "initialize" {
+		info, _ := params["clientInfo"].(map[string]any)
+		noteMCPAgent(session, Msg(info).Str("name"))
+	}
+	return mcpReply(id, method, params, toolsOff(h.configDir), func() Msg {
 		name, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
-		i := slices.IndexFunc(phoneTools, func(t phoneTool) bool { return t.name == name })
-		if i < 0 {
+		r := h.callTool(ctx, name, session, args)
+		if r == nil {
 			return rpcError(id, -32602, "Unknown tool: "+name)
 		}
-		return rpcResult(id, h.callMCPTool(ctx, phoneTools[i], Msg(args), session))
-	default:
-		return rpcError(id, -32601, "Method not found: "+method)
-	}
+		return rpcResult(id, toolResult(r))
+	})
 }
 
-func (h *Hub) callMCPTool(ctx context.Context, tool phoneTool, args Msg, session string) Msg {
-	if args == nil {
-		args = Msg{}
-	}
-	var r Msg
-	if tool.call == nil {
-		r = h.delegateCall(ctx, tool.name, session, args)
-	} else {
-		cmd, text := tool.call(args)
-		r = h.phoneAPI(ctx, cmd, text, mcpAgent(session), session)
-	}
+// toolResult is the answer of tools/call for {ok, text?, data?, error?}.
+func toolResult(r Msg) Msg {
 	out, failed := "", !isTruthy(r["ok"])
 	switch {
 	case failed:

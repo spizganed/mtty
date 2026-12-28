@@ -198,7 +198,7 @@ func TestACPModelLevels(t *testing.T) {
 
 func TestACPPhoneOverHTTP(t *testing.T) {
 	home := t.TempDir()
-	servers := []any{map[string]any{"name": "phone", "command": "x"}, map[string]any{"name": "own", "command": "y"}}
+	servers := []any{map[string]any{"name": "mtty", "command": "x"}, map[string]any{"name": "own", "command": "y"}}
 	env := map[string]string{"MTTY_SESSION": "chat", "MTTY_PORT": "18767"}
 	same(t, "no token", httpPhone(servers, env, home), servers)
 	_ = os.MkdirAll(filepath.Join(home, ".config/mtty"), 0o700)

@@ -58,6 +58,16 @@ func (h *Hub) handleSettingsMsg(c *Client, t string, m Msg) bool {
 		r := h.mcpRequest(m)
 		r["t"] = "mcp"
 		_ = c.SendJSON(r)
+	case "key", "key-answer", "keys-scan":
+		h.handleKeysMsg(c, t, m)
+	case "agent-tools":
+		_ = c.SendJSON(h.agentToolsState())
+	case "agent-tools-set":
+		if err := h.setAgentTool(m.Str("id"), m["on"] != false); err != nil {
+			h.sendErrorID(c, m["id"], err.Error())
+		} else {
+			h.Broadcast(h.agentToolsState())
+		}
 	case "agent_config":
 		r := h.agentConfigRequest(m)
 		r["t"] = "agent_config"

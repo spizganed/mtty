@@ -10,6 +10,9 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`apAgentLogin` in `agents_providers_extra.go`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
+| `agent-tools` | | Answers `agent-tools`. |
+| `agent-tools-set` | `id`, `on` | Turns a group of agent tools on or off (`mcptools.go`, `~/.config/mtty/agent-tools.json`: `{"off":[...]}`). Writes the notes of the agents again and tells the running chats (`notifications/tools/list_changed`). Every client gets `agent-tools`. |
+| `keys-scan` | | Looks for keys in Linux (`scanKeys` in `keys.go`) and answers `keys-scan`: names only. It never enters the login folders of the agents (`keySkip`). |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
 | `agy-usage` | | Runs `agy usage --json` and answers `agy-usage`. Also cached for `usage-all`. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
@@ -31,6 +34,8 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 
 | Message | Fields |
 | --- | --- |
+| `agent-tools` | `groups`: `{ id, on }` (`alerts`, `clipboard`, `device`, `location`, `share`, `agents`, `apps`, `servers`, `browser`, `keys`), `prompt` (the text that a Claude Code chat gets now), `promptChars` |
+| `keys-scan` | `ssh`: `{ path, type, fingerprint, comment }` (private keys in `~/.ssh`), `gpg`: `{ id, name }`, `keystores`: `{ path }` (`*.jks`, `*.keystore`, 4 levels in the home folder and in `~/projects`) |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |

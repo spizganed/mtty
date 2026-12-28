@@ -20,6 +20,8 @@ func TestDelegateCallIsACard(t *testing.T) {
 	same(t, "help", bash("mtty-delegate --help"), none)
 	same(t, "only the words", bash("rg -n 'mtty-delegate claude' docs"), none)
 	same(t, "mcp", card("mcp__phone__delegate", map[string]any{"harness": "pi", "role": "Look", "prompt": "x"}), []any{true, "pi", nil, nil, "Look"})
+	same(t, "mcp start", card("mcp__mtty__delegate", map[string]any{"action": "start", "agent": "codex", "role": "Look", "prompt": "x"}), []any{true, "codex", nil, nil, "Look"})
+	same(t, "mcp wait", card("mcp__mtty__delegate", map[string]any{"action": "wait", "agent": "codex", "id": "del-1"}), none)
 	same(t, "mcp status", card("mcp__phone__delegate_status", map[string]any{"id": "del-1"}), none)
 }
 

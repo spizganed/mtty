@@ -9,71 +9,39 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## 4.0.0
 
 New
-- The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page. Swipe the bar for another set of shortcuts.
+- The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
+- Keys (Settings, Keys): keep keys and logins in mtty, encrypted. Agents use an SSH key for git without seeing it, and get other keys as private files that are gone after an hour. Keys that are in Linux are listed, and you can copy them in.
+- An agent can ask for a key: you type it into a card, and it stays out of the chat. A key that you paste into a message is noticed before it is saved or sent.
+- Settings, Agent tools: turn off what agents may use (clipboard, location, other agents, app control, servers and more), and read what they are told. pi and Oh My Pi can use the phone too.
 - Voice mode is black, your words stand above it as you talk, and you can change the microphone and open the settings from it. The volume is a slim line, and you can type the number. Settings, Voice lets you try the voice and the microphone.
-- Scheduled chats pick the project, the agent, the model and the effort from lists.
-- Cleanup finds empty folders and files and old temp files, and shows them before it deletes them.
-- mtty Remote (was: mtty on your PC) shows your usage. With Tailscale it has an address with no port.
-- The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
-
-Changed
-- Settings is one list with a page for each thing. Updates has its own page, and Donate is at the top.
-- Effort levels come from the agent itself, for each model, also for providers that you added.
-- Logs show only when something fails: tap the button that failed.
-- Wide tables keep their full width: drag them to the side.
-- The hourglass moves smoothly.
-- New Chat has a folder browser in place of a typed path.
-
-Fixed
-- mtty checked each local address in a chat every 4 seconds, also its own and that of Tailscale. It checks less often now and leaves those out.
-
-## 3.11.0
-
-New
-- Effort shows only the levels that the model really has. A new chat shows the level it will start with.
+- Effort is a ring in the message box, and its levels come from the agent itself, for each model, also for providers that you added. A new chat shows the level it will start with.
 - Agents say if you are signed in. When a chat fails because you are not, every agent has a Sign In button.
-- Skills can be removed.
-- The motion of the chat is faster, with a Chat speed slider in Look. The summary of changed files can be turned off there.
-- The bottom bar shows on terminals too.
+- Scheduled chats pick the project, the agent, the model and the effort from lists. New Chat has a folder browser.
+- Cleanup finds empty folders and files and old temp files, and shows them before it deletes them.
+- mtty Remote (was: mtty on your PC) has a short address, http://mtty.local:7777, and one with no port when Tailscale runs. It shows your usage.
+- Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
 
 Changed
-- The hourglass of a running step is bigger and as bold as the check and the X.
-- Tables with up to 4 columns always fit the screen.
+- Settings is one list with a page for each thing, and far less text. Updates has its own page, and Donate is at the top.
+- Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A running step has an hourglass that turns over.
+- Buttons are flat and solid, each with a colour for what it does. The thinking wave is new.
+- The motion of the chat is faster, with a Chat speed slider in Look. Motion has three levels: Full, Less and Off.
+- Wide tables keep their full width: drag them to the side.
+- Logs show only when something fails: tap the button that failed.
+- What mtty tells each agent is almost five times shorter. The rest is in guides that agents open when they need them. Voice mode explains itself once per chat.
 - KDE Plasma waits for you to press Open. "Start when opened" on its page brings the old way back.
-- Voice mode explains itself to the agent once per chat, not with every message.
-- The terminal uses the monospace font of the phone. The other fonts are gone, and the app is smaller.
-- mtty on your PC has an easier address: http://mtty.local:7777.
+- The terminal uses the monospace font of the phone. The other fonts and the blur are gone.
+- New installs use Ubuntu. A phone with Debian, Fedora or Arch keeps it, and can move to Ubuntu.
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- The output files of chats grew without end. They shrink after each turn, and go when a chat closes.
 - Antigravity and other agents showed Sign In although you were signed in. A network error no longer counts as signed out.
-- Usage loads the new numbers after a reset.
-
-## 3.10.0
-
-New
-- Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A run of steps says what it did.
-- The effort in the message box is a ring with one part for each level of the model. It also shows the effort that comes from the settings of the agent.
-- mtty on your PC opens at a short address in your home network: http://mtty.local:8768. It is in the side menu too.
-- Motion has three levels: Full, Less and Off.
-- KDE Plasma and Voice have a page with a real download button. Their settings show before the download too. Plasma has a size and a sharpness.
-- The bubble of the chat you have open has a thick ring.
-- The default model of an agent is picked from its list. The MCP page of Claude Code shows all its servers, also the connectors of claude.ai.
-
-Changed
-- Settings have a new order and far less text.
-- Buttons are flat and solid, each with a colour for what it does. The thinking wave is new and the only one. A running step has an hourglass that turns over, in place of the hammer.
-- The bottom bar shows your pinned tools and Settings. The side menu shows the others.
-- Usage in the side menu opens all accounts. Quit is only in Settings.
-- New installs use Ubuntu. A phone with Debian, Fedora or Arch keeps it, and can move to Ubuntu.
-- One style of corners and one chat font.
-
-Fixed
-- Usage Stats opens at once after a restart. Slide over the days to read them.
+- Usage loads the new numbers after a reset, and Usage Stats opens at once after a restart.
+- mtty checked each local address in a chat every 4 seconds, also its own. It checks less often now and leaves those out.
 - The bottom bar covered the end of Settings, and the screen flashed when the keyboard closed.
-- Subagents of Antigravity show their effort.
-- Settings that did nothing: the shell of a terminal opened from a chat, hidden models with a second Claude account, the desktop in the menu, the fields of My PC.
+- Settings that did nothing: the shell of a terminal opened from a chat, hidden models with a second Claude account, the desktop in the menu.
 - A change of the MCP servers reaches every Claude account.
 
 ## 3.9.0

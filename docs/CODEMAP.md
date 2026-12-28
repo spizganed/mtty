@@ -80,7 +80,7 @@ Core:
 - `ptyhost.go`: the client of the PTY host and the host process.
 - `reopen.go`: the file of open sessions, and their start after a kill of the app.
 - `web.go`: the listener for the browser of a PC, pairing, `pcMay`.
-- `http_endpoints.go`: `/upload`, `/mcp` and the phone tool table, the sweep of old attachments.
+- `http_endpoints.go`: `/upload`, `/mcp`, the sweep of old attachments. `mcptools.go`: the tools of the MCP server `mtty`, their switches, `mcp.json` of pi and Oh My Pi. `notes.go`: what agents are told.
 - `startup.go`: the start work: agent start scripts, the `mtty-*` command links, git and npm defaults, missing system tools.
 
 Chat:
@@ -130,7 +130,7 @@ Agents, history, settings:
 Commands:
 
 - `cli.go`: `runCLI`, `mtty-api`, `mtty-screen`, `mtty-help`.
-- `cli_extra.go`: `mtty-run`, `mtty-browser`, the stdio MCP server, `mtty-svc`, `systemctl` and `journalctl`, the `mtty-delegate` engine.
+- `cli_extra.go`: `mtty-run`, `mtty-browser`, `mtty-api mcp` (stdio to the MCP server of mttyd), `mtty-svc`, `systemctl` and `journalctl`, the `mtty-delegate` engine.
 - `svc.go`: `services.toml` entries and systemd unit files.
 
 Files that stay in `mttyd/`: `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`). Tests of the Node parts: `node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js`.

@@ -1,0 +1,10 @@
+# The default rules. The four files of the key detector are left out: they hold key patterns and made-up keys.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "key detector and its tests"
+paths = [
+  '''^app/src/main/kotlin/com/spizganed/mtty/keys/(PastedKeys|SshKeys)\.kt$''',
+  '''^app/src/test/kotlin/com/spizganed/mtty/(PastedKeysTest|SshKeysTest)\.kt$''',
+]

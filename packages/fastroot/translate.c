@@ -2724,9 +2724,9 @@ int fr_sys_chain(int sig, char *si, char *uc) {
 }
 /* FR_LOG for a SIGSYS that the handler answers with ENOSYS. Only a block of the app filter (data 0) in a program with no SIGSYS
    handler of its own: a program filter can block openat, and the log write in the handler would then die. Not io_uring (425 to 427):
-   libuv probes it at each start of node and falls back. */
+   libuv probes it at each start of node and falls back. Not set_robust_list and rseq (99, 293): each libc asks at each start. */
 void fr_log_sys(long nr, char *si) {
-  if (*(int *)(si + 4) || prog_sys[0] > 1 || (nr >= 425 && nr <= 427)) return;
+  if (*(int *)(si + 4) || prog_sys[0] > 1 || (nr >= 425 && nr <= 427) || nr == 99 || nr == 293) return;
   char t[48] = "ENOSYS for syscall "; size_t k = 19; put_num(t, &k, nr); t[k] = 0;
   fr_log(t);
 }

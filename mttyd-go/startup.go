@@ -47,6 +47,8 @@ func (h *Hub) setupSystem(ctx context.Context) {
 	h.writeAgentScripts(installed)
 	h.setupPiFolders()
 	h.writeAgentNotes()
+	_ = os.Unsetenv("SSH_AUTH_SOCK") // git in the background never asks the user for a key
+	h.spawn("ssh agent", func() { h.serveSSHAgent(ctx) })
 	if dir != "" {
 		h.installCommands(exe, dir, installed)
 	}
@@ -106,7 +108,7 @@ func (h *Hub) writeAgentScripts(installed bool) {
 // installCommands puts the commands into dir. mtty-<name>, systemctl, journalctl and pp (agentADB) are links to this binary: it runs the
 // command that the link names (runCLI). The folder comes before /usr/bin in PATH.
 func (h *Hub) installCommands(exe, dir string, installed bool) {
-	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-systemctl", "systemctl", "journalctl", "pp", "adb-ready"} {
+	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-key", "mtty-systemctl", "systemctl", "journalctl", "pp", "adb-ready"} {
 		link := filepath.Join(dir, name)
 		if to, err := os.Readlink(link); err == nil && to == exe || !mayWrite(link, installed) {
 			continue
@@ -164,6 +166,7 @@ func (h *Hub) desktopShell() string {
 	if os.Getuid() == 0 {
 		env = "IS_SANDBOX=1 " + env
 	}
+	env += " SSH_AUTH_SOCK=" + shellQuote(sshAgentSocket(h.configDir))
 	return "export " + env + "\n" + h.userShell("")
 }
 

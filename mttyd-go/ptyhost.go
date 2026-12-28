@@ -469,6 +469,7 @@ func (pm *PTYManager) lookAtHost() bool {
 		s := live[ps.name]
 		if s.PID != ps.cmd.Process.Pid {
 			delete(pm.hosted, ps)
+			ps.gone.Store(true)
 			ps.setExited()
 			go func() {
 				defer pm.h.guard("pty end")
@@ -665,12 +666,15 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 	in := os.NewFile(uintptr(fd), statusFile+".in")
 	var files []*os.File
 	for _, x := range []string{".stream", ".err"} {
-		f, err := os.Open(statusFile + x)
+		f, err := os.OpenFile(statusFile+x, os.O_RDWR, 0)
 		if err == nil && old {
 			err = seekToEnd(f, x == ".stream")
 		}
-		if err == nil && old && x == ".stream" {
-			pm.readOldHead(ps, f)
+		if err == nil && x == ".stream" {
+			ps.holes.f = f
+			if old {
+				pm.readOldHead(ps, f)
+			}
 		}
 		if err != nil {
 			_ = in.Close()
@@ -691,6 +695,9 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 			defer f.Close()
 			defer pm.h.guard("headless reader")
 			pm.readHeadless(ps, newFileTail(f, ps.exited), i == 0)
+			if i == 0 && ps.gone.Load() { // nobody reads it again; the hourly clean removes the empty file
+				_ = f.Truncate(0)
+			}
 		}()
 	}
 	go ps.writeInput(in)
@@ -698,7 +705,8 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 }
 
 // readOldHead notes how much of the output is old. The part that a session keeps can lack the init event, which names the
-// model and the mode, an open permission request and the start of the turn: they come from the output before it.
+// model and the mode, an open permission request, the queue of Claude Code and the start of the turn: they come from the
+// output before it.
 func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 	from, err := f.Seek(0, io.SeekCurrent)
 	fi, serr := f.Stat()
@@ -707,38 +715,140 @@ func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 	}
 	ps.oldBytes, ps.oldAt = fi.Size()-from, fi.ModTime()
 	ps.stream.replays.Store(ps.oldBytes > 0)
-	head, err := os.Open(f.Name())
-	if err != nil {
-		return
-	}
-	defer head.Close()
-	started := []byte(`{"type":"assistant"}`)
 	works := false
-	r := bufio.NewReaderSize(io.LimitReader(head, from), 64*1024)
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			break
+	lines := bufio.NewScanner(io.NewSectionReader(f, 0, from))
+	lines.Buffer(make([]byte, 64*1024), int(from)+1)
+	lines.Split(func(data []byte, _ bool) (int, []byte, error) {
+		if rest := bytes.TrimLeft(data, "\x00"); len(rest) < len(data) { // freed by streamHoles
+			ps.holes.at += int64(len(data) - len(rest))
+			return len(data) - len(rest), nil, nil
 		}
-		typ := lineType(line)
-		// Most lines are pieces of a reply: they are not parsed.
-		switch {
-		case typ == "stream_event" || (typ == "assistant" && !bytes.Contains(line, []byte(`"parent_tool_use_id":"`))):
-			works = true
-		case typ == "result" || strings.HasPrefix(typ, "control_") || typ == "system" || (typ == "user" && len(ps.stream.asks) > 0) || namesJob(line):
-			works = works && typ != "result"
+		end := bytes.IndexByte(data, '\n') + 1
+		if end == 0 {
+			end = len(data)
+		}
+		if i := bytes.IndexByte(data[:end], 0); i > 0 {
+			end = i // the rest of a line whose end was freed
+		} else if end == 0 || data[end-1] != '\n' {
+			return 0, nil, nil
+		}
+		return end, data[:end], nil
+	})
+	for lines.Scan() {
+		line := lines.Bytes()
+		needed, ended := ps.stream.neededLater(line), lineType(line) == "result"
+		ps.holes.note(len(line), needed, ended)
+		works = !ended && (works || startsWork(line))
+		if needed { // most lines are pieces of a reply: they are not parsed
 			pm.noteStream(ps, line, true)
 		}
 	}
+	if err := lines.Err(); err != nil {
+		pm.h.logError("old output of "+ps.name, err.Error())
+	}
+	ps.holes.at = from
 	if works {
-		pm.noteStream(ps, started, true)
+		pm.noteStream(ps, []byte(`{"type":"assistant"}`), true)
 	}
 	pm.publishBusy(ps)
+}
+
+// startsWork is true for a line that only a running turn writes.
+func startsWork(line []byte) bool {
+	typ := lineType(line)
+	return typ == "stream_event" || (typ == "assistant" && !bytes.Contains(line, []byte(`"parent_tool_use_id":"`)))
+}
+
+// System lines of Claude Code that feed takes nothing from.
+var (
+	thinkingTokens = []byte(`{"type":"system","subtype":"thinking_tokens"`)
+	taskProgress   = []byte(`{"type":"system","subtype":"task_progress"`)
+)
+
+// neededLater is true for a line that the next mttyd reads also when it is not in the end of the output. Ask before feed.
+func (s *streamState) neededLater(line []byte) bool {
+	switch typ := lineType(line); {
+	case typ == "stream_event", bytes.HasPrefix(line, thinkingTokens), bytes.HasPrefix(line, taskProgress): // half of the system lines
+		return false
+	case typ == "result", typ == "system", typ == "command_lifecycle", strings.HasPrefix(typ, "control_"):
+		return true
+	case typ == "user":
+		s.mu.Lock()
+		asks := len(s.asks) > 0
+		s.mu.Unlock()
+		return asks || namesJob(line)
+	}
+	return namesJob(line)
 }
 
 // namesJob is true for a line that starts or ends a scheduled job.
 func namesJob(line []byte) bool {
 	return bytes.Contains(line, []byte(`"humanSchedule"`)) || bytes.Contains(line, []byte(`"CronDelete"`)) || bytes.Contains(line, []byte(`"KillShell"`))
+}
+
+const holeBlock = 4096
+
+// streamHoles gives the disk space of old output back while the program goes on writing: it makes holes in the file where the
+// lines are that no mttyd reads again. Size and offsets stay. The other lines, the last turn and the last ptyBufCap bytes stay
+// whole, so a stop between any two holes changes nothing, and a start needs no state of its own. Only the reader uses it.
+type streamHoles struct {
+	f       *os.File   // nil: none to make
+	at      int64      // the end of the output so far
+	runs    [][2]int64 // the lines that can go, as ranges
+	turnEnd int64      // the end of the last result
+}
+
+// note takes the next line. free: how far the output can be freed when this line ended a turn, for the call of free.
+func (h *streamHoles) note(size int, needed, ended bool) (free int64) {
+	from := h.at
+	h.at += int64(size)
+	if ended {
+		free = min(h.turnEnd, h.at-ptyBufCap)
+		h.turnEnd = h.at
+	}
+	if needed || h.f == nil {
+		return free
+	}
+	n := len(h.runs)
+	if n > 0 && h.runs[n-1][1] == from {
+		h.runs[n-1][1] = h.at
+		return free
+	}
+	if n > 0 {
+		if lo, hi := wholeBlocks(h.runs[n-1]); lo >= hi { // too small for a hole
+			h.runs = h.runs[:n-1]
+		}
+	}
+	h.runs = append(h.runs, [2]int64{from, h.at})
+	return free
+}
+
+func wholeBlocks(r [2]int64) (lo, hi int64) {
+	return (r[0] + holeBlock - 1) / holeBlock * holeBlock, r[1] / holeBlock * holeBlock
+}
+
+// free makes the holes before the offset end.
+func (h *streamHoles) free(end int64) error {
+	for h.f != nil && len(h.runs) > 0 && h.runs[0][0] < end {
+		r := &h.runs[0]
+		lo, hi := wholeBlocks([2]int64{r[0], min(r[1], end)})
+		if lo < hi {
+			err := unix.Fallocate(int(h.f.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, lo, hi-lo)
+			if errors.Is(err, unix.EINTR) {
+				return nil // at the end of the next turn
+			}
+			if err != nil { // this file system has no holes: the file only grows
+				h.f, h.runs = nil, nil
+				return err
+			}
+		}
+		if r[1] > end {
+			r[0] = max(r[0], hi)
+			return nil
+		}
+		h.runs = h.runs[1:]
+	}
+	return nil
 }
 
 // seekToEnd goes to the first whole line of the last ptyBufCap bytes, or to the end.

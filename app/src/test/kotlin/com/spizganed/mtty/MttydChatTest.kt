@@ -20,6 +20,12 @@ class MttydChatTest {
     private fun userLine(id: String) = JSONObject().put("t", "chat")
         .put("items", JSONArray(listOf(JSONObject().put("id", id).put("kind", "user").put("text", "say banana"))))
 
+    @Test fun theAgentToolsOfMttydBecomeTheState() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.handle(JSONObject("""{"t":"agent-tools","groups":[{"id":"alerts","on":true},{"id":"location","on":false}],"prompt":"Hi","promptChars":2}"""))
+        assertEquals(AgentToolsState(listOf(AgentToolGroup("alerts", true), AgentToolGroup("location", false)), "Hi", 2), link.agentTools.state.value)
+    }
+
     /** User bug (2026-11-24): queued, then Stop. The transcript line came before the empty queue: the message showed twice. */
     @Test fun aQueuedMessageShowsOnceWhenItsLineComesBeforeTheEmptyQueue() {
         val link = Mttyd("ws://127.0.0.1:1")

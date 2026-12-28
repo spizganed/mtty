@@ -193,10 +193,13 @@ func markDelegate(item Msg, input map[string]any) {
 			of[f[1]] = cmp.Or(of[f[1]], f[2], f[3], f[4])
 		}
 	} else if name == "delegate" || strings.HasSuffix(name, "__delegate") || strings.HasSuffix(name, "_delegate") {
+		if a := jstr(input["action"]); a != "" && a != "start" {
+			return // status, result and wait are plain steps
+		}
 		for _, k := range []string{"harness", "role", "model", "effort"} {
 			of[k] = jstr(input[k])
 		}
-		of["harness"] = strings.ToLower(of["harness"])
+		of["harness"] = strings.ToLower(cmp.Or(jstr(input["agent"]), of["harness"])) // older calls say harness
 	}
 	if !slices.Contains(dlgHarnesses, of["harness"]) {
 		return
@@ -364,6 +367,21 @@ func delegateArgv(args Msg, cwd string) []string {
 	return append(argv, "--", args.Str("prompt"))
 }
 
+// chatEnv is what a command of an agent gets when mttyd starts it: the SSH agent, and the name and the guard of its chat.
+func (h *Hub) chatEnv(session string) []string {
+	env := []string{"SSH_AUTH_SOCK=" + sshAgentSocket(h.configDir)}
+	if session == "" {
+		return env
+	}
+	env = append(env, "MTTY_SESSION="+session)
+	if s := h.sessionByName(session); s != nil && s.StatusFile != "" {
+		if g, err := os.ReadFile(s.StatusFile + ".guard"); err == nil && len(g) > 0 {
+			env = append(env, "FR_GUARD="+string(g))
+		}
+	}
+	return env
+}
+
 // startBackgroundDelegate starts `mttyd delegate <agent> --bg`. It gives the id and the marker that names the run.
 func (h *Hub) startBackgroundDelegate(ctx context.Context, session string, args Msg) (id, marker string, err error) {
 	exe, err := os.Executable()
@@ -377,16 +395,7 @@ func (h *Hub) startBackgroundDelegate(ctx context.Context, session string, args 
 	cmd := exec.CommandContext(ctx, exe, argv...)
 	cmd.Dir = cwd
 	cmd.WaitDelay = 2 * time.Second // the run in the background may hold the pipes
-	cmd.Env = os.Environ()
-	if session != "" {
-		cmd.Env = append(cmd.Env, "MTTY_SESSION="+session)
-		// mttyd starts it, not the agent: it gets the guard of the chat here.
-		if s := h.sessionByName(session); s != nil && s.StatusFile != "" {
-			if g, err := os.ReadFile(s.StatusFile + ".guard"); err == nil && len(g) > 0 {
-				cmd.Env = append(cmd.Env, "FR_GUARD="+string(g))
-			}
-		}
-	}
+	cmd.Env = append(os.Environ(), h.chatEnv(session)...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()

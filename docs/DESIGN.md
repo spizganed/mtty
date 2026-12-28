@@ -30,7 +30,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Fills make depth. A line goes only round a card, a sheet, a menu and code. A bar button has no line and no ground: a ground shows only on a touch.
 - A button is one flat, solid colour that says what it does (`ButtonKind`, `buttonColors`): a light grey for the main action (Open, Save, Allow), the accent for what goes to the agent (Send, New Chat), red for Stop and Delete, green for what starts and runs on (a server), grey for the rest. No tint, no rim. On a dark ground the colours are deep with white words, never bright slabs. Its ink reads on it in each theme. Two big buttons stand side by side. A small destructive button in a list is grey with red words.
 - Color is never the only sign: a mark or a word goes with it.
-- A sheet is solid over a dark scrim. Blur is only for the message box and small floating parts.
+- A sheet is solid over a dark scrim. The message box and small floating parts are solid too (`Modifier.glass`): nothing shines through.
 
 ## Shape and size
 - Every radius comes from `Corners` or `UiTokens`. There is one style, with no choice. `Corners.pill` is the fully round end. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
@@ -64,13 +64,15 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the subagents button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings
-- The first page is one flat list in five groups, with no page that only groups others: Look, Navigation, Agents, Voice, Alerts, Scheduled Chats; mtty Remote, Servers, Tunnels, Hermes Gateway; Files, Cleanup, Backup; Permissions & Access, Safety, Linux & Terminal; Updates, Check & Logs, About. Donate (Ko-fi) is a small button at the top right. A row has a detail line only when its title does not tell. Linux & Terminal is the one list inside: Terminal, KDE Plasma, the Linux system, Always-on ADB, agentADB, Android builds, Linux sound.
+- The first page is one flat list in five groups, with no page that only groups others: Look, Navigation, Agents, Agent tools, Voice, Alerts, Scheduled Chats; mtty Remote, Servers, Tunnels, Hermes Gateway; Files, Cleanup, Backup, Keys; Permissions & Access, Safety, Linux & Terminal; Updates, Check & Logs, About. Donate (Ko-fi) is a small button at the top right. A row has a detail line only when its title does not tell. Linux & Terminal is the one list inside: Terminal, KDE Plasma, the Linux system, Always-on ADB, agentADB, Android builds, Linux sound.
+- Agent tools (`AgentTools.kt`): a switch for each group that mttyd names, then the extras and agentADB, then What agents are told: the prompt as a full page. A switch changes at once and falls back when mttyd says no.
+- Keys (`KeysPage.kt`): the keys in mtty, then what lies in Linux (names only), then in plain words what this protects against and what not. A key opens a sheet. A secret shows and copies only after the screen lock, in a window that no screenshot takes (`SecureWindow`). Each field for a secret is a `SecretField`.
 - A new page is a `SettingsEntry` on the first page, and a single switch is one that only the search lists (`inside`). An old name stays in its search words. Never cut a look option.
 - Servers has only what the user runs. Tailscale is on Tunnels, one part for each tunnel program. The Hermes gateway is one switch on its own page.
 - A page shows no log and no log button while things go well. A job that runs says in one line what it does now. A step that fails puts "Failed. Tap for log" in the place of its button (`UiFailedRow`, in a list `UiFailedButton`), with a button to run it again. The log opens full screen in the look of the file viewer (`UiLogScreen`), never in a dialog. Check & Logs is the one place for the logs of the app.
 - Cleaning runs by itself. Cleanup is the page to do it by hand.
 - Something to download (KDE Plasma, voice) has its mark, its name and one download button with the size on top (`UiDownloadHead`). Its settings stay in view, greyed out, until it is there (`UiEnabled`).
-- Look (`LookPage`): a real chat with made-up messages stays on top (in landscape at the side), and the settings scroll under it. The preview is the list of the chat itself (`UiChatRows`), never a drawing of it. Order: detail level, colors, text, chat, motion. The ways around the app are on Navigation. What an agent may add to a chat (reactions, icons) is on Agents.
+- Look (`LookPage`): a real chat with made-up messages stays on top (in landscape at the side), and the settings scroll under it. The preview is the list of the chat itself (`UiChatRows`), never a drawing of it. Order: detail level, colors, text, chat, motion. The ways around the app are on Navigation. What an agent may use and add to a chat (tool groups, reactions, icons) is on Agent tools.
 
 ## Motion
 - `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.
@@ -114,6 +116,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - There is one list of chats, and a tap on any of them opens it. "Close Chat" ends its agent, and the chat stays in the list. Say "close" and "open", never "sleep", "wake", "history" or "resume": the process does not wait in memory.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now. The bubble that is unfolded has a thick solid ring in the accent (`Notify.unfolded`).
 - An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves subagents at work, or a queued message next, is not done.
+- An agent that asks for a key, or wants to use one with "Ask each time", shows a card over the message box as an approval does (`KeyCard`). It says who asks as a claim ("Says it is from …"). The alert only opens the card: nobody types a key into an alert. Settings, Keys shows all open cards, also those of no chat.
+- A pasted key gets one quiet bar over the message box (`PastedKeyBar`): Leave, or Keep Out of Chat. It blocks nothing, also not Send. A false alarm on normal text is worse than a missed key.
 - A step that an approval holds back says "Needs you", never "Running".
 
 ## Subagents
@@ -168,6 +172,6 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 | Show All / Show Less | Expanding or collapsing a truncated list | Show Fewer |
 
 ## Never
-- `WorkingMark` or `ShimmerText` inside a `LazyColumn` that is a `hazeSource`: the working row of the chat draws over the list (`liftFromBlur`). A working mark runs at 30 fps at most and stops when the app is not resumed.
+- A moving mark that runs on while the app is not resumed. The wave, the hourglass and `ShimmerText` run at 60 fps, any other mark at 30.
 - Work on the main thread when a screen opens.
 - Our own form for the sign-in of an agent that has one in its CLI: open a terminal.

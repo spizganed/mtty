@@ -191,7 +191,7 @@ internal fun ColumnScope.GuideQuestion(step: GuideStep, onOpenSettings: ((String
                 UiGroup {
                     row { UiRow("Voice mode", "Talk to agents out loud.", icon = UiIcons.Voice, chevron = true, copy = false) { onOpenSettings("Voice") } }
                     row { UiRow("mtty Remote", "Use mtty from a PC browser.", icon = UiIcons.Laptop, chevron = true, copy = false) { onOpenSettings("Browser") } }
-                    row { UiRow("Look", "Theme, accent color, and blur.", icon = UiIcons.Look, chevron = true, copy = false) { onOpenSettings("Appearance") } }
+                    row { UiRow("Look", "Theme and accent color.", icon = UiIcons.Look, chevron = true, copy = false) { onOpenSettings("Appearance") } }
                 }
             }
             GuidePermissions()

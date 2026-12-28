@@ -14,11 +14,14 @@ env = { REPORT_PORT = "48766" }
 ```
 
 - Ports from 1024 to 65535 only. Listen on 127.0.0.1, not 0.0.0.0 (the app warns).
+- Pick a free port.
 - Put no secrets in the file. A service reads its secrets from its own files.
 - Control: `mtty-svc list [--json] | status <id> | start <id> | stop <id> | restart <id> | logs <id> [lines]`. It waits for the real state. Exit 0 ok, 1 the app said no, 3 no answer.
+- As an agent with the MCP server `mtty`, use its tool `service` (`action`, `id`) for the same.
 - `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
 - Logs: `~/.config/mtty/logs/<id>.log` (past 512 KB it moves to `<id>.log.1` and a new one starts; `mtty-svc logs` shows only the new one). Python services get `PYTHONUNBUFFERED=1`.
 - The user sees each service on `Settings, Servers` (state, log, a switch, Edit) and in the chat: `mtty-svc start|stop|restart` shows as a row with Open, Log and Stop.
+- A Minecraft server: use Paper, and ask the user to accept the Minecraft EULA before you write `eula=true`.
 - A server that the user wants to keep: make a service of it. A server from a plain command ends with that command.
 - Built-in app features (not entries of `services.toml`): Tailscale (`Settings, Tunnels`, see `mtty-help network`), Hermes gateway (`Settings, Hermes gateway`), and mtty Remote (`Settings, mtty Remote`: browser access on port `7777`, dev `17777`, or portless over Tailscale).
 - The user reaches a port from other devices over Tailscale: `http://<phone name>:<port>`.

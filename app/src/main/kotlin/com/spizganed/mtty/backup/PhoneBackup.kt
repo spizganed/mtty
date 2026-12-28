@@ -98,11 +98,12 @@ object PhoneBackup {
         }.getOrElse { throw IOException("Set the backup password again. This phone does not have it.") }
     }
 
-    private fun storeKey(): SecretKey {
+    /** The AES key [alias] of the Android key store. The first call makes it. */
+    internal fun storeKey(alias: String = "phone-backup"): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("phone-backup", null) as? SecretKey)?.let { return it }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("phone-backup", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
 
@@ -298,6 +299,8 @@ object PhoneBackup {
             if (Owners.modesFile(root).exists()) ours["${d.name.lowercase()}/${BackupWalk.OWNERS}"] = scan.owners.toString().toByteArray()
             val agents = agents(app)?.filter { it.installed }?.map { it.id }.orEmpty()
             if (agents.isNotEmpty()) ours[AGENTS] = agents.joinToString("\n", postfix = "\n").toByteArray()
+            // The secrets of the vault only under the password: a plain backup has none.
+            app.keys.vault.export(password)?.let { ours[Manifest.KEYS] = it }
             val signIns = signIns(app)
             val manifest = Manifest(BuildConfig.VERSION_NAME, System.currentTimeMillis(), d.name, signIns, scan.files, scan.bytes, scan.workLeft, scan.left)
 
@@ -574,9 +577,10 @@ object PhoneBackup {
             File(dir, Manifest.PREFS).takeIf { it.isFile }?.let { Backup.jsonToPrefs(JSONObject(it.readText()), prefs(app), all = true); it.delete() }
             // The Dev app must not take the network identity of the release app: its Tailscale stays off until the user turns it on.
             if (devApp) prefs(app).edit().putBoolean("ts", false).commit()
+            val keys = Backup.takeKeys(app.keys.vault, File(dir, Manifest.KEYS), password)
             app.userland.use(d)
             mark.delete()
-            if (failed.isEmpty()) null else "${failed.size} files could not be written, for example ${failed.first().take(160)}"
+            listOfNotNull(if (failed.isEmpty()) null else "${failed.size} files could not be written, for example ${failed.first().take(160)}", keys).joinToString(" ").ifEmpty { null }
         }
     }
 

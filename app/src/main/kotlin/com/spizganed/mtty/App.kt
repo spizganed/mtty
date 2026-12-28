@@ -46,6 +46,12 @@ class App : Application() {
     val sound by lazy { com.spizganed.mtty.platform.LinuxSound(this) }
     val pins by lazy { Pins(getSharedPreferences("mtty", MODE_PRIVATE)) }
 
+    private fun linuxRoot() = userland.installed.value?.let(userland::root)
+    /** The keys of the user, and the questions of agents for one. The first use reads a file. */
+    val keys by lazy {
+        com.spizganed.mtty.keys.KeyDesk(com.spizganed.mtty.keys.KeyVault(java.io.File(filesDir, com.spizganed.mtty.keys.KeyVault.FILE), com.spizganed.mtty.keys.PhoneSealer), com.spizganed.mtty.keys.KeyFiles(::linuxRoot), ::linuxRoot, scope, answer = mttyd::answerKey)
+    }
+
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Mttyd("ws://127.0.0.1") { userland.installed.value?.let(userland::mttydSocket) }
 
@@ -229,6 +235,18 @@ class App : Application() {
         scope.launch { mttyd.connected.collect { if (it) mttyd.web.ask() } }
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
+        mttyd.keys.onAsk = { keys.take(it) }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            keys.sweep()
+            launch { mttyd.connected.collect { if (!it) keys.drop() } }
+            var before = emptyList<com.spizganed.mtty.keys.KeyAsk>()
+            keys.asks.collect { now ->
+                (before - now.toSet()).forEach { Notify.keyDone(this@App, it) }
+                // A card on screen needs no alert: it says so in its first frames.
+                (now - before.toSet()).forEach { a -> launch { kotlinx.coroutines.delay(KEY_ALERT_MS); if (!a.seen && a in keys.asks.value) Notify.keyAsk(this@App, a, mttyd.sessions.value.firstOrNull { it.name == a.session }) } }
+                before = now
+            }
+        }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
         scope.launch { Schedules.list.collect { it?.let { l -> ScheduleAlarm.arm(this@App, l) } } }
@@ -275,6 +293,7 @@ class App : Application() {
 
 /** The name of the agent of a harness, for people: "Claude Code", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
 private const val QUIT = "quit"
+private const val KEY_ALERT_MS = 700L
 
 fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
     "claudecode" -> "Claude Code"
@@ -348,6 +367,7 @@ object Notify {
     // and the last extras win. [open] with no chat takes 0, and STOPPED_ID to SCHEDULE_ID are taken too.
     const val WIDGET_SERVICES_CODE = 6
     const val WIDGET_SCRIPTS_CODE = 7
+    private const val KEYS_CODE = 8
 
     /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
     fun backupFailed(context: Context, error: String) {
@@ -427,6 +447,21 @@ object Notify {
 
     private const val SERVICE_TAG = "service"
     const val EXTRA_FIX = "fix"
+
+    private const val KEY_TAG = "key"
+
+    /** An agent asks for a key. A tap opens the card: in its chat, or on the page Keys when no chat shows it. Nothing is typed here. */
+    fun keyAsk(context: Context, a: com.spizganed.mtty.keys.KeyAsk, chat: Session?) {
+        val tap = if (chat != null && chat.window != SHELL) open(context, chat.name) else PendingIntent.getActivity(
+            context, KEYS_CODE, Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, "Keys").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = com.spizganed.mtty.ui.kit.keyAskWords(a) + "\nTap to answer."
+        post(context, a.req, builder(context, ALERTS).setContentTitle(com.spizganed.mtty.ui.kit.keyAskTitle(a)).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true), KEY_TAG)
+    }
+
+    fun keyDone(context: Context, a: com.spizganed.mtty.keys.KeyAsk) = context.getSystemService(NotificationManager::class.java).cancel(KEY_TAG, a.req)
 
     /** The tap on a notification: the app, or with a [session] its chat, as a bubble when they are on ([OpenChat]). */
     fun open(context: Context, session: String?): PendingIntent = PendingIntent.getActivity(

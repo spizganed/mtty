@@ -982,7 +982,7 @@ func TestCoreCommands(t *testing.T) {
 		t.Error("the MCP file")
 	}
 	for _, kv := range h.sessionEnv("s", "/f") {
-		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "SSH_") {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "SSH_") && kv != "SSH_AUTH_SOCK="+sshAgentSocket(h.configDir) {
 			t.Errorf("%s reaches the session", k)
 		}
 	}

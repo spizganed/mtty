@@ -64,7 +64,7 @@ private val WAIT_COMMAND = Regex("""^(?:sleep\s+[^\s;&|]+\s*["']?$|wait(?=[\s;&|
 
 /** A step that only waits: its words say Waiting. A pause before work ("sleep 2; make") is work. */
 internal fun waits(t: ChatItem.Tool): Boolean {
-    if (t.name != "Bash") return WAIT_TOOL.containsMatchIn(t.name.substringAfterLast("__"))
+    if (t.name != "Bash") return WAIT_TOOL.containsMatchIn(t.name.substringAfterLast("__")) || delegateAction(t) == "wait"
     if (isTests(t) || isBuild(t)) return false
     val command = shellParts(t.input["command"].orEmpty()).second.replace(WAIT_LEAD, "")
     return WAIT_COMMAND.containsMatchIn(command) || sleepDurationMs(command) != null

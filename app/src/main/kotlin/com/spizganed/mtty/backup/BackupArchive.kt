@@ -273,6 +273,8 @@ class Manifest(val app: String, val made: Long, val system: String, val signIns:
         const val OURS = "mtty-backup"
         const val NAME = "$OURS/manifest.json"
         const val PREFS = "$OURS/app-settings.json"
+        /** The keys of the vault, encrypted under the password of the backup. */
+        const val KEYS = "$OURS/keys"
         const val PACKAGES = "$OURS/packages"
 
         fun of(o: JSONObject): Manifest {

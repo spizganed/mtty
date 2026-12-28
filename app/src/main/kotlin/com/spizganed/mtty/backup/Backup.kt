@@ -47,6 +47,8 @@ object Backup {
     const val MIN_PASS = 8
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
+    /** The keys of the vault under the password of the backup, in the data folder while a backup or a restore runs. */
+    private const val KEYS = "keys-in-backup"
     /** Where a home backup (MEOWBAK1) keeps the app settings. */
     private const val PREFS_FILE = ".config/mtty/app-prefs.json"
     // Prefs that belong to one install: the distro.
@@ -63,12 +65,16 @@ object Backup {
         if (passphrase != null && passphrase.size < MIN_PASS) throw IOException("Type a password of $MIN_PASS characters or more first.")
         val dir = context.filesDir
         val prefsFile = File(dir, ALL_PREFS)
+        val keysFile = File(dir, KEYS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("mtty", Context.MODE_PRIVATE), all = true).toString())
         try {
+            (context.applicationContext as App).keys.vault.export(passphrase)?.let(keysFile::writeBytes)
             // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
             val skip = mutableListOf("./shm", "./restore-unfinished")
             skip += downloads()
+            // The vault itself opens only on this phone.
+            skip += listOf("", ".part", ".broken").map { "./${com.spizganed.mtty.keys.KeyVault.FILE}$it" }
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
                 val r = "./${d.name.lowercase()}"
@@ -99,6 +105,7 @@ object Backup {
             ).joinToString("\n").ifEmpty { null }
         } finally {
             prefsFile.delete()
+            keysFile.delete()
             passphrase?.fill('\u0000')
         }
     }
@@ -193,9 +200,15 @@ P
         return write {
             open().use { input ->
                 val (tar, full) = unpacked(Counting.reader(input) { progress("Restoring", it) }, passphrase)
-                writeAll(context, tar, full, folder(full), marks)
+                writeAll(context, tar, full, folder(full), marks, passphrase)
             }.also { mark.delete() }
         }
+    }
+
+    /** Adds the keys of a restored backup to the vault and deletes [file]. Null, or a line for the user: a bad key list does not stop the restore. */
+    internal fun takeKeys(vault: com.spizganed.mtty.keys.KeyVault, file: File, password: CharArray?): String? {
+        if (!file.isFile) return null
+        return try { if (password != null) vault.import(file.readBytes(), password); null } catch (e: IOException) { "The keys are not back. ${e.message}" } finally { file.delete() }
     }
 
     /** The Settings page of the backup, by its name there. */
@@ -220,9 +233,10 @@ P
         return GZIPInputStream(dec, 1 shl 16) to (plain || (dec as Decrypt).magic == MAGIC)
     }
 
-    private fun writeAll(context: Context, tar: InputStream, full: Boolean, dir: File, marks: List<File>): String? {
+    private fun writeAll(context: Context, tar: InputStream, full: Boolean, dir: File, marks: List<File>, passphrase: CharArray): String? {
         // Our own unpack, not toybox tar: toybox stops at a read-only folder of the old system and follows its absolute symlinks.
         val failed = TarExtract.extract(tar, dir, marks.map { it.name }, lenient = true, linkTarget = { moveLink(it, context.packageName) })
+        val keys = if (full) takeKeys((context.applicationContext as App).keys.vault, File(dir, KEYS), passphrase) else null
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         val prefsFile = File(dir, if (full) ALL_PREFS else PREFS_FILE)
         if (prefsFile.exists()) {
@@ -242,7 +256,7 @@ P
         }
         // Last: with its marks a system counts as installed, and Install skips its steps.
         marks.forEach { it.createNewFile() }
-        return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
+        return listOfNotNull(if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}", keys).joinToString(" ").ifEmpty { null }
     }
 
     // The earlier app name too (Migration): a backup of it restores here.

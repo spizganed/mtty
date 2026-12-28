@@ -86,6 +86,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.AccountTree
@@ -205,10 +206,10 @@ private fun SafetyPage(mttyd: Mttyd) {
 
 /** The pages of Settings. The first page lists the main ones; the others open from a page. A name is also a start page ([SettingsScreen]). */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", UiIcons.Look), Navigation("Navigation", Icons.Rounded.Swipe), Agents("Agents", UiIcons.Helper), Voice("Voice", UiIcons.Voice),
+    Appearance("Look", UiIcons.Look), Navigation("Navigation", Icons.Rounded.Swipe), Agents("Agents", UiIcons.Helper), AgentTools("Agent tools", Icons.Rounded.Extension), Voice("Voice", UiIcons.Voice),
     Alerts("Alerts", Icons.Rounded.Notifications), Schedules("Scheduled chats", UiIcons.Clock),
     Browser("mtty Remote", UiIcons.Laptop), Servers("Servers", UiIcons.Servers), Tunnel("Tunnels", UiIcons.Tunnel), Hermes("Hermes gateway", UiIcons.Chats),
-    Files("Files", UiIcons.Folder), Space("Cleanup", Icons.Rounded.DeleteSweep), Backup("Backup", Icons.Rounded.Save),
+    Files("Files", UiIcons.Folder), Space("Cleanup", Icons.Rounded.DeleteSweep), Backup("Backup", Icons.Rounded.Save), Keys("Keys", Icons.Rounded.Key),
     Permissions("Permissions & access", UiIcons.Lock), Safety("Safety", UiIcons.Ask), LinuxTools("Linux & Terminal", UiIcons.Terminal),
     Updates("Updates", Icons.Rounded.Update), SelfCheck("Check & logs", Icons.Rounded.CheckCircle), About("About", UiIcons.Info),
 
@@ -340,9 +341,10 @@ fun SettingsScreen(
     // The first page, group by group. The search reads the same lists.
     val groups = listOf(
         listOf(
-            entry(SettingsPage.Appearance, "appearance theme dark oled black light accent blur motion animation calm simple detailed effort bubbles colours changed files diff chat speed text size scale replies steps thinking", value = AppTheme.mode.label),
+            entry(SettingsPage.Appearance, "appearance theme dark oled black light accent motion animation calm simple detailed effort bubbles colours changed files diff chat speed text size scale replies steps thinking", value = AppTheme.mode.label),
             entry(SettingsPage.Navigation, "bottom bar hold menu button swipe title chat strip change chats tabs"),
             entry(SettingsPage.Agents, "agents & accounts and claude codex opencode pi hermes antigravity cursor grok deepseek account key login sign in model skills mcp helper update install", value = agents.count { it.installed }.takeIf { it > 0 }?.toString()),
+            entry(SettingsPage.AgentTools, "mcp phone tools prompt notes clipboard location delegate quick reactions project icons agentadb"),
             entry(SettingsPage.Voice, "doosha parakeet speech microphone dictate speak volume pause noise model"),
             entry(SettingsPage.Alerts, "alerts & bubbles and chats notifications sound bubble"),
             entry(SettingsPage.Schedules, "cron daily timer repeat chats"),
@@ -357,6 +359,7 @@ fun SettingsScreen(
             entry(SettingsPage.Files, "files & storage open in files projects notes linux system folder"),
             entry(SettingsPage.Space, "free up space files & storage cache clean delete disk memory"),
             entry(SettingsPage.Backup, "backup and restore export import cloud nightly google drive password", value = if (lastBackup > 0) backupTime(lastBackup) else "Never"),
+            entry(SettingsPage.Keys, "api key token secret ssh signing git github vault password credentials"),
         ),
         listOf(
             entry(SettingsPage.Permissions, "phone access permission battery background storage local network install apps notifications"),
@@ -384,8 +387,8 @@ fun SettingsScreen(
         inside(SettingsPage.Safety, "File checkpoints", "undo rewind restore files git"),
         inside(SettingsPage.Safety, "Step limit", "pause after many steps limit stop turn tool calls"),
         inside(SettingsPage.Safety, "Auto-deny subagent requests", "auto-deny waiting subagents timeout permission"),
-        inside(SettingsPage.Agents, "Quick reactions", "emoji react short"),
-        inside(SettingsPage.Agents, "Offer project icons", "agents offer project icons logo picture"),
+        inside(SettingsPage.AgentTools, "Quick reactions", "emoji react short"),
+        inside(SettingsPage.AgentTools, "Offer project icons", "agents offer project icons logo picture"),
         inside(SettingsPage.LinuxTools, "Linux sound", "audio play music"),
         inside(SettingsPage.Alerts, "Chat bubbles", "bubble floating"),
         inside(SettingsPage.Permissions, "Phone storage", "sdcard all files access"),
@@ -417,6 +420,7 @@ fun SettingsScreen(
     else if (shown == SettingsPage.Guide) FirstStartGuide(mttyd) { back() }
     else if (shown == SettingsPage.Servers) ServicesScreen(app.services, onBack = { back() })
     else if (shown == SettingsPage.About) AboutScreen { back() }
+    else if (shown == SettingsPage.Keys) KeysPage(mttyd, pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }) { back() }
     else ScreenFrame(when (shown) {
         SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
@@ -474,8 +478,8 @@ fun SettingsScreen(
                 }
                 SettingsPage.Agents -> {
                     AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
-                    AgentExtraRows()
                 }
+                SettingsPage.AgentTools -> AgentToolsPage(mttyd) { openFrom(SettingsPage.AgentTools, SettingsPage.Pp) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
                     AgentPage(
                         mttyd, a, launch,
@@ -563,7 +567,7 @@ fun SettingsScreen(
                         row { UiRow("Quit mtty", icon = UiIcons.Quit, destructive = true) { askQuit = true } }
                     }
                 }
-                SettingsPage.ErrorLogs, SettingsPage.Servers, SettingsPage.About -> Unit // they draw their own frame
+                SettingsPage.ErrorLogs, SettingsPage.Servers, SettingsPage.About, SettingsPage.Keys -> Unit // they draw their own frame
             }
         }
     }

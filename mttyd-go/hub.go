@@ -76,6 +76,7 @@ type outFrame struct {
 type Client struct {
 	conn     *websocket.Conn
 	isPC     bool
+	isApp    bool // the link of the app, not of a command: it gets `key-ask`
 	pcID     string
 	attached string
 	followed map[string]bool
@@ -681,7 +682,7 @@ func (h *Hub) dropSession(name string, gen int) bool {
 func queueOf(t string) string {
 	switch t {
 	case "list", "visible", "new", "follow", "attach", "resize", "scroll-end", "scrollbar", "scroll-to", "screen", "capture", "kill",
-		"svc", "api", "api-res", "run":
+		"svc", "api", "api-res", "run", "key", "key-answer", "keys-scan":
 		return ""
 	case "models", "oc-auth-list":
 		return "models"
@@ -778,6 +779,7 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(wsReadLimit)
 	c := newClient(conn, false, "")
+	c.isApp = strings.HasPrefix(r.UserAgent(), "okhttp/") // the commands and pt send another one
 	h.registerClient(c)
 	defer h.unregisterClient(c)
 	h.replayAlerts(c)
@@ -808,6 +810,7 @@ func (h *Hub) unregisterClient(c *Client) {
 	visibleMu.Unlock()
 	ssDropScans(c)
 	dropAPIWaiters(c)
+	dropKeyAsks(c)
 	c.Close()
 	h.dropScreen(c)
 }

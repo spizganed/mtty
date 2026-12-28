@@ -14,16 +14,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -31,15 +26,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -58,7 +46,7 @@ import kotlin.math.sqrt
 fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
     val still = Motion.off()
-    val clock = rememberMarkClock(!still)
+    val clock = rememberMarkClock(!still, frameMs = FAST_FRAME_MS)
     val rail = Color(0xFF6E7681)
     val accent = p.accent
     val rim = remember(accent) { lerp(accent, Color.White, MARK_RIM) }
@@ -94,7 +82,7 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
 @Composable
 fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Waiting") {
     val p = uiPaletteOf()
-    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, HOURGLASS_FRAME_MS)
+    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, FAST_FRAME_MS)
     val sand = remember { androidx.compose.ui.graphics.Path() }
     Canvas(modifier.size(size).semantics { contentDescription = label }) {
         val t = clock?.value ?: (HOURGLASS_RUN / 2)
@@ -225,7 +213,7 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps or one step each [frameMs], and it stands still while the app is not resumed. Marks sit under the blur, so each step can cost a blur. */
+/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps or one step each [frameMs], and it stands still while the app is not resumed. */
 @Composable
 internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, frameMs: Long = MARK_FRAME_MS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -256,7 +244,7 @@ internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, frameMs
 @Composable
 fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val sweep = if (Motion.off()) null else rememberMarkClock(true, SHIMMER_MS)
+    val sweep = if (Motion.off()) null else rememberMarkClock(true, SHIMMER_MS, FAST_FRAME_MS)
     Text(
         text,
         modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -276,38 +264,10 @@ fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier
     )
 }
 
-/**
- * The working row, drawn over the chat and not in it. The chat is the source of the blur: a mark that moves in it blurs every glass part
- * again at each step. The row keeps its place in the list; [drawLifted] draws it there. While `still` is false the list draws it itself.
- */
-internal class LiftedRow {
-    class Row(val layer: GraphicsLayer, val still: () -> Boolean) {
-        var at by mutableStateOf(Offset.Unspecified)
-        val lifted get() = at.isSpecified && still()
-    }
-    var row by mutableStateOf<Row?>(null)
-    var ground: LayoutCoordinates? = null
-}
-
-@Composable
-internal fun Modifier.liftFromBlur(to: LiftedRow?, still: () -> Boolean): Modifier {
-    if (to == null) return this
-    val layer = rememberGraphicsLayer()
-    val own = remember(layer) { LiftedRow.Row(layer, still) }
-    DisposableEffect(to, own) { to.row = own; onDispose { own.at = Offset.Unspecified; if (to.row === own) to.row = null } }
-    return onGloballyPositioned { c -> to.ground?.takeIf { it.isAttached }?.let { own.at = it.localPositionOf(c) } }
-        .drawWithContent { if (to.row === own && own.lifted) layer.record { this@drawWithContent.drawContent() } else drawContent() }
-}
-
-/** The place of [LiftedRow]: a part of the size of the chat, over it and under the glass. */
-internal fun Modifier.drawLifted(from: LiftedRow) = onPlaced { from.ground = it }.drawBehind {
-    from.row?.takeIf { it.lifted }?.let { translate(it.at.x, it.at.y) { drawLayer(it.layer) } }
-}
-
 private const val MARK_LOOP_MS = 9600
 private const val MARK_FRAME_MS = 33L
-/** 60 fps: a glass that turns shows each missing step. */
-private const val HOURGLASS_FRAME_MS = 15L
+/** 60 fps, for the marks that are watched: a turning glass, the wave and the shimmer show each missing step. */
+private const val FAST_FRAME_MS = 15L
 private const val MARK_STILL = 0.04f
 private const val MARK_RIM = 0.45f
 private const val SHIMMER_MS = 1800

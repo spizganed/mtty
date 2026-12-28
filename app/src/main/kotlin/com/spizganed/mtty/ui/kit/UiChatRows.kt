@@ -83,8 +83,6 @@ internal fun UiChatRows(
     mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
     topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
     pendingApproval: Boolean = false, workingSubagents: Int = 0, onOpenSubagents: (() -> Unit)? = null,
-    /** Where the working row draws while the list rests and no switch of the chat runs ([switching]). Null: always in the list. */
-    lift: LiftedRow? = null, switching: () -> Boolean = { false },
     /** A sign-in opens its terminal, and there is no [LocalSessionNav] to show it (a bubble): the app opens it. */
     onStarted: () -> Unit = {},
 ) {
@@ -262,7 +260,7 @@ internal fun UiChatRows(
             }
         }
         item(key = "working", contentType = "working") {
-            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth().rowGap().liftFromBlur(lift) { !switching() && !list.isScrollInProgress }, pendingApproval, workingSubagents, onOpenSubagents)
+            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth().rowGap(), pendingApproval, workingSubagents, onOpenSubagents)
         }
     }
     }

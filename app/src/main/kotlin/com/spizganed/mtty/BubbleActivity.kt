@@ -84,29 +84,24 @@ class BubbleActivity : ComponentActivity() {
                 val terminal = terminalShown(current, chatAvailable)
                 // The bubble shows the Glass chat. Its terminal button opens a shell window of the chat in the app (one
                 // session per bubble).
-                // A change in Settings, Look reaches an open bubble (B11).
-                val blur = rememberPref(prefs, "glass_blur") { it.getBoolean("glass_blur", true) }
                 // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9).
                 SessionLinkEffects(mttyd, term, session, follow = true, termView = terminal)
                 TermLookEffects(term)
                 if (!terminal) {
-                    val haze = remember { dev.chrisbanes.haze.HazeState() }
-                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null)) {
-                        // A bubble shows one chat: a chat that starts from it opens in the app.
-                        val started = remember { androidx.compose.runtime.mutableStateOf(false) }
-                        val created by mttyd.newSession.collectAsState()
-                        androidx.compose.runtime.LaunchedEffect(created, started.value) {
-                            val to = created ?: return@LaunchedEffect
-                            if (!started.value) return@LaunchedEffect
-                            started.value = false
-                            mttyd.newSession.value = null
-                            mttyd.attach(session)
-                            openApp { it.putExtra(Notify.EXTRA_SESSION, to) }
-                        }
-                        UiChat(mttyd, sessionWindow.of(session), snackbar, onStarted = { mttyd.newSession.value = null; started.value = true }, onClosed = host::onClosed, onTerminal = {
-                            openApp { it.putExtra(EXTRA_OPEN_SHELL, true) }
-                        }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
+                    // A bubble shows one chat: a chat that starts from it opens in the app.
+                    val started = remember { androidx.compose.runtime.mutableStateOf(false) }
+                    val created by mttyd.newSession.collectAsState()
+                    androidx.compose.runtime.LaunchedEffect(created, started.value) {
+                        val to = created ?: return@LaunchedEffect
+                        if (!started.value) return@LaunchedEffect
+                        started.value = false
+                        mttyd.newSession.value = null
+                        mttyd.attach(session)
+                        openApp { it.putExtra(Notify.EXTRA_SESSION, to) }
                     }
+                    UiChat(mttyd, sessionWindow.of(session), snackbar, onStarted = { mttyd.newSession.value = null; started.value = true }, onClosed = host::onClosed, onTerminal = {
+                        openApp { it.putExtra(EXTRA_OPEN_SHELL, true) }
+                    }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                 } else UiTheme(keepAccent = true) {
                     Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                         Column(Modifier.fillMaxSize().sessionInsets(terminal)) {

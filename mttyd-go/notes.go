@@ -10,22 +10,19 @@ import (
 
 // The notes that mtty gives each agent: where it runs and how the user sees it.
 
-// noteTools are the programs that the notes name when they are on PATH.
-var noteTools = []string{"git", "gh", "curl", "node", "npm", "tmux", "python3", "rg", "jq", "adb", "gcc", "make", "java", "tailscale", "pp"}
-
-// iconSearchRule is the search of project icons in words.
-const iconSearchRule = "a PNG, JPEG or WebP file named icon, logo, favicon, apple-touch-icon, app-icon, ic_launcher, <project>-icon or <project>-logo, in the first 6 folder levels (not in build, node_modules, target, dist, out, vendor or a hidden folder)"
+// usualTools are the programs that an agent expects: the notes name the ones that are missing.
+var usualTools = []string{"git", "curl", "node", "python3", "rg", "jq", "gcc", "make"}
 
 type noteFacts struct {
-	distro                              string // "Ubuntu 26.04 LTS"
-	tools                               []string
-	androidBuilds, iconOffer, reactions bool
-	adb                                 bool // ADB was set up here: pp can work
+	distro               string // "Ubuntu 26.04 LTS"
+	missing              []string
+	iconOffer, reactions bool
+	off                  map[string]bool // the groups of tools that the user turned off (mcptools.go)
 }
 
-// noteFacts reads the facts of this system. A module or a tool can come later: each start of a session reads them.
+// noteFacts reads the facts of this system. A tool can come later: each start of a session reads them.
 func (h *Hub) noteFacts() noteFacts {
-	var f noteFacts
+	f := noteFacts{off: toolsOff(h.configDir)}
 	release, _ := os.ReadFile("/etc/os-release")
 	for _, l := range strings.Split(string(release), "\n") {
 		if v, ok := strings.CutPrefix(l, "PRETTY_NAME="); ok {
@@ -33,124 +30,65 @@ func (h *Hub) noteFacts() noteFacts {
 		}
 	}
 	dirs := append([]string{filepath.Join(h.home, ".local/bin")}, filepath.SplitList(os.Getenv("PATH"))...)
-	for _, t := range noteTools {
-		if slices.ContainsFunc(dirs, func(d string) bool { return d != "" && pathExists(filepath.Join(d, t)) }) {
-			f.tools = append(f.tools, t)
+	for _, t := range usualTools {
+		if !slices.ContainsFunc(dirs, func(d string) bool { return d != "" && pathExists(filepath.Join(d, t)) }) {
+			f.missing = append(f.missing, t)
 		}
 	}
-	sdk := cmp.Or(os.Getenv("ANDROID_HOME"), filepath.Join(h.home, "android-sdk"))
-	f.androidBuilds = pathExists(filepath.Join(sdk, "cmdline-tools/latest/bin/sdkmanager"))
 	f.iconOffer = pathExists(filepath.Join(h.configDir, "project-icons"))
 	f.reactions = pathExists(filepath.Join(h.configDir, "reactions"))
-	f.adb = pathExists(filepath.Join(h.home, ".android/adbkey"))
 	return f
 }
 
 const (
 	viewChat     = "in a chat view (this session has no terminal)"
-	viewTerminal = "in a chat view; they can also open your terminal"
+	viewTerminal = "in a chat view, and can open your terminal"
 	viewAny      = "in a chat view or in your terminal"
 )
 
-// envNotes is the text for an agent of this kind: claude, pi, codex, opencode, hermes or antigravity.
-func envNotes(f noteFacts, kind, view string) string {
-	has := func(t string) bool { return slices.Contains(f.tools, t) }
-	web := "Use your web tools or curl to reach the internet."
-	switch kind {
-	case "claude":
-		web = "Use the WebSearch and WebFetch tools or curl to reach the internet."
-	case "pi":
-		web = "Use the web_search and web_fetch tools or curl to reach the internet."
-	}
-	var installed, missing, lines []string
-	for _, t := range f.tools {
-		switch t {
-		case "pp", "tailscale":
-		case "rg":
-			installed = append(installed, "ripgrep (rg)")
-		default:
-			installed = append(installed, t)
-		}
-	}
-	for _, t := range []string{"gcc", "make"} {
-		if !has(t) {
-			missing = append(missing, t)
-		}
-	}
-	names := cmp.Or(strings.Join(installed, ", "), "few tools")
-	if len(missing) > 0 {
-		names += ". Not installed: " + strings.Join(missing, ", ")
-	}
-	add := func(s string) { lines = append(lines, s) }
-	add("You run inside mtty, an Android app. The user is on their phone and reads your replies " + view + ".")
-	add("These notes are a short index. mtty has more (the desktop, sync, scheduled chats, backup, the phone API and others): run \"mtty-help\" for the list of guides and \"mtty-help <topic>\" for one, before you guess how mtty works or say that it cannot do something.")
-	add("")
-	add("Where you run")
-	add("- The phone of the user (Android, ARM64), in the " + cmp.Or(f.distro, "Linux") + " userland under fastroot, inside the mtty app. fastroot is chroot-like: it gives a normal app its own Linux system. Not a PC, a server or a cloud sandbox.")
-	add("- You look like root, but only inside this Linux system: the phone itself is not rooted. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.")
-	add("- Your commands run in bash. The user's own terminal windows run fish.")
-	add("- Installed: " + names + ". Check with \"command -v\". \"apt install\" (or the package manager of the system) adds what you need.")
-	add("- The projects are in ~/projects. Each session starts in one project folder: work there.")
-	add("- File-heavy commands (git status in a big repo, find, a build) are slower than on a PC. Prefer narrow paths. Prefix one-thread file work with mtty-fast (mtty-fast git status): it runs on the fastest CPU core. Not for builds or other parallel work.")
-	add("- You have network access. " + web + " Do not say that you are sandboxed or offline.")
-	if has("adb") {
-		add("- adb reaches this phone (emulator-5554, but no emulator): for adb install, logcat, push and pull.")
-	}
-	if f.adb && has("pp") {
-		add("- pp (agentADB) opens, taps, types in, reads and pictures Android apps, on a hidden screen beside the one of the user. Use it for that, not adb. Run \"pp help\" when you need it. When pp cannot do something, tell the user: do not go around it.")
-	}
-	add("")
-	add("How the user sees you")
-	add("- Your replies show as Markdown on a small screen. Keep them short. Use fenced code blocks for code and commands. Avoid wide tables.")
-	add("- To show an image file, put Markdown on its own line: ![short description](path), absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.")
-	add("- The user may be away from the phone. Say what you need from them.")
-	add("")
-	add("Servers, services and scripts")
-	add("- To host something (a website, a game server, an API, a script that keeps running), prepare its files, then add an entry [service.<id>] (label, command, cwd, port, autostart, restart, env) to ~/.config/mtty/services.toml. The app shows it at once in Settings, \"Servers, services and scripts\". mtty-svc list|status|start|stop|restart|logs controls it.")
-	add("- No systemd, but systemctl and journalctl work: \"systemctl enable --now <unit>\" runs a unit file as an mtty service; \"journalctl -u <unit>\" shows its log.")
-	if kind == "antigravity" {
-		add("- The Stop button of the app cancels your turn, and you then stop every command and task you started (\"user force cancellation\"). A job that must outlive Stop (a long script, a download, a training run) must not be your child: start it detached with `setsid nohup <command> > <log> 2>&1 < /dev/null &`, or as a service in services.toml. Do not use tmux for this. Then read its log with a short command.")
-	}
-	add("- Ports below 1024 do not work. Pick a free port from 1024 up.")
-	add("- Your own mtty session id is in $MTTY_SESSION. Give it to a script or another agent that must reach your session.")
-	add("- mtty-screen <session> prints the screen of another session (no session: your own); \"mtty-screen last <session>\" the output and exit code of its last command; \"mtty-screen list\" names the sessions.")
-	add("- mtty-browser is a real browser (headless Chromium) for pages that need scripts: \"mtty-browser text <url>\" prints the page text, \"mtty-browser shot <url> <file.png>\" saves a screenshot. Run \"mtty-browser install\" once (about 150 MB). Claude Code and the ACP agents (Antigravity, Grok, Cursor, Hermes, DeepSeek) then also get it as browser tools (Playwright MCP) in new chat-only sessions.")
-	add("- mtty-api reaches the phone: clipboard-get, clipboard-set, speak <text> (reads it aloud), toast, vibrate, battery, network, location, open <url>, notify <title> [text], share <file>, dialog [--text | --choice a,b,c] <question> (asks the user on the phone, waits up to 5 minutes). \"mtty-api notify\" tells the user that a long job ended. In a chat, the same calls are MCP tools of the server \"phone\" when the agent has it.")
-	add("- A program that refuses root (makepkg, Homebrew, a browser, PostgreSQL): \"mtty-as-user <program>\" runs it as the normal user \"user\". sudo works there with no password.")
-	add("- mtty-run runs a command in another installed Linux system or copies files into this one: \"mtty-run list\", \"mtty-run ubuntu <command>\", \"mtty-run copy debian projects|logins|everything\".")
-	if has("tailscale") {
-		add("- Tailscale: the user's other devices reach a port at http://<name>:<port>. The name: tailscale --socket=$HOME/.local/share/tailscale/tailscaled.sock status. \"mtty-svc start tailscale\" and \"mtty-svc stop tailscale\" turn this tunnel on and off: you may do it when the task needs it. Tell the user.")
-	}
-	if f.androidBuilds {
-		add("- Android builds are set up (JDK 21, the SDK in ~/android-sdk). No Gradle is installed: use the gradlew of the project.")
-	} else {
-		add("- Large optional installs are modules: \"mtty-module list\". \"mtty-module install android-builds\" sets up Android app builds (several minutes).")
-	}
-	add("- For a Minecraft server use Paper, and ask the user to accept the Minecraft EULA before you write eula=true.")
-	add("")
-	add("Project icons")
-	add("- mtty shows an icon before each project name. It takes the first of " + strings.Join(projectIconFiles, ", ") + " (a fixed list), else the best file of this kind: " + iconSearchRule + ". Check the project folder with the same rule (for example `find . -maxdepth 6 -iname '*icon*' -o -iname '*logo*'` without build folders) before you decide that it has no icon.")
-	if f.iconOffer {
-		add("- Only when that check finds no icon, offer once to make one, at a natural pause, never in the middle of a task. Ask two or three quick questions (colours, style, what it shows) or ask for the user's own idea. Save a square 256 px PNG as .mtty/icon.png. If the user says no, do not ask again in this chat.")
-	}
-	add("")
-	add("Other agents")
-	add("- To delegate a task to another installed and signed-in agent so the user sees it live in mtty (with its icon, model, effort and steps), use `mtty-delegate <agent> [--role \"Title\"] [--model M] [--effort E] \"<task>\"` (agents: claude, codex, opencode, antigravity, pi, pimono, hermes) or the MCP tool `delegate`. Never run an agent CLI with no screen (`claude -p`, `agy -p`, `codex exec`, `opencode run`): the user can neither see nor stop it. For work of more than a minute add --bg: go on or end your turn, and the answer comes to this chat as a message.")
-	add("- When a user message names one of these agents with an @ (for example `@Codex check this`), hand that part to that agent with `mtty-delegate` and tell the user what it answered.")
-	out := strings.Join(lines, "\n") + "\n"
-	if f.reactions {
-		out += reactNotes
-	}
-	return out
+// can names what mtty does, for the groups of tools that are on.
+var can = [][2]string{
+	{"alerts", "notify and ask the user"}, {"clipboard", "use the clipboard"}, {"share", "open links, share files, speak"}, {"device", "read battery and network"},
+	{"location", "read the location"}, {"apps", "drive Android apps"}, {"servers", "keep servers running"}, {"browser", "read web pages that need scripts"}, {"keys", "give you API keys"},
 }
 
-// reactNotes: quick reactions (Settings, Look). They cost tokens.
-const reactNotes = `
-Quick reactions
-- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: <emoji>], as the first and only text of the reply. The app shows it as a mark on the message. If a short sentence must follow, put it after the mark.
-- Pick any one emoji that fits the message, as a friend in a messenger does. Do not use the same emoji for all.
-- Never use a reaction for a question, a task or a request for an opinion.
-`
+// envNotes is the text for an agent of this kind: claude, pi, codex, opencode, hermes or antigravity. It costs tokens in each
+// chat: what an agent needs only sometimes is in a guide (mttyd/help).
+func envNotes(f noteFacts, kind, view string) string {
+	var lines []string
+	add := func(s string) { lines = append(lines, s) }
+	add("You run inside mtty, an Android app, on the user's ARM64 phone. The user reads you " + view + ".")
+	add("- System: " + cmp.Or(f.distro, "Linux") + " under fastroot (chroot-like). You are root only in here: the phone is not rooted. No systemd, Docker, kernel modules or x86 programs. Ports from 1024 up.")
+	system := "- You have network access, and `apt install` works: you are not sandboxed or offline. Projects are in ~/projects."
+	if len(f.missing) > 0 {
+		system += " Not installed: " + strings.Join(f.missing, ", ") + "."
+	}
+	add(system)
+	add("- Replies show as Markdown on a small screen: short, code in fenced blocks, no wide tables. To show an image, put ![description](path) on its own line.")
+	var does []string
+	for _, c := range can {
+		if !f.off[c[0]] {
+			does = append(does, c[1])
+		}
+	}
+	does = append(does, "run a Linux desktop and scheduled chats")
+	add("- mtty can " + strings.Join(does, ", ") + ", and more. Call the tool `help` (or run `mtty-help <topic>`) before you guess or say it is not possible.")
+	hand := "- Never run another agent CLI without a screen (`claude -p`, `codex exec`, `agy -p`, `opencode run`): the user cannot see or stop it."
+	if !f.off["agents"] {
+		hand += " Use the tool `delegate` (or `mtty-delegate`). @Codex or another @Agent in a message means: delegate that part to it and tell the user its answer."
+	}
+	add(hand)
+	if kind == "antigravity" {
+		add("- The Stop button cancels your turn, and you then stop every command that you started. A job that must outlive Stop must not be your child: run `setsid nohup <command> > <log> 2>&1 < /dev/null &` (not tmux) or make it a service, then read its log.")
+	}
+	if f.iconOffer {
+		add("- Project icons: if a project has none (check as `help icons` says), offer once, at a natural pause, to make one.")
+	}
+	if f.reactions {
+		add("- Reactions: if a message needs no full answer (thanks, ok, a yes), reply only [react: <emoji>], any emoji that fits, not always the same; a short sentence may follow it. Never for a question, a task or an opinion.")
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
 
 const (
 	notesStart = "<!-- mtty: start. mtty writes this block; your text outside it stays. -->"
@@ -173,10 +111,12 @@ func withNotes(old, notes string) string {
 	return strings.TrimRight(old, " \t\r\n") + "\n\n" + block + "\n"
 }
 
-// writeAgentNotes updates the notes of the agents that read one file for all sessions. Claude Code gets its own (claudeNotes).
+// writeAgentNotes updates the notes of the agents that read one file for all sessions, and the MCP server of pi and Oh My Pi. Claude Code gets its own (claudeNotes).
 func (h *Hub) writeAgentNotes() {
 	h.notesMu.Lock()
 	defer h.notesMu.Unlock()
+	h.firstAgentTools()
+	h.writePiMCP()
 	f := h.noteFacts()
 	for _, x := range [][2]string{
 		{filepath.Join(h.apPiDir(), "AGENTS.md"), "pi"}, {filepath.Join(h.apOmpDir(), "AGENTS.md"), "pi"},

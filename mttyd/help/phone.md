@@ -9,7 +9,11 @@
 - `battery`, `network`, `location`
 - `open <url>`: opens a link or a page on the phone.
 - `share <file>`, `share-text [text]`: the Android share sheet.
-- `mcp`: the same calls as MCP tools on stdio (or HTTP `POST /mcp`). mtty gives this server to Claude Code and the ACP agents: as an agent, use the tools of the server `phone`.
+- `mcp`: the MCP server `mtty` on stdio (mttyd also serves it over HTTP, `POST /mcp`). Claude Code, pi, Oh My Pi and each agent in chat only have it: use its tools `notify`, `ask_user`, `clipboard`, `device`, `open` (also the share sheet) and `speak` in place of these commands. `toast` and `vibrate` are only commands.
+
+Android lets mtty read the clipboard only while mtty is in front. The location needs the Location permission of mtty, and the user sees a notification that you read it. Read a text aloud only when the user asks to hear it.
+The user can turn groups of tools off (Settings, Agent tools). Then the tool is not in your list, and the command answers "The user turned this off in Settings, Agent tools." (exit 13). Do not work around it.
+The user may be away from the phone: say what you need from them.
 
 Phone storage: `/sdcard` and `/storage` exist only when the user turned on Settings, Permissions & Access, "Phone Storage". Without it, ask the user to turn it on; do not look for another path.
-Images in a reply: put `![description](path)` on its own line; the chat shows the file.
+Images in a reply: put `![description](path)` on its own line, the path absolute or relative to the working folder; the chat shows the file (PNG, JPEG, GIF, WebP).

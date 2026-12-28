@@ -3,12 +3,15 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -25,6 +28,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/spizganed/agentADB/pp"
 )
 
 // ---- mtty-run: a command in another installed Linux system. The app does the work. ----
@@ -272,52 +277,37 @@ func runBrowser(args []string) int {
 	return die(2, "usage: mtty-browser install | status | text <url> | shot <url> <file.png> | mcp")
 }
 
-// ---- mtty-api mcp: the phone as MCP tools on stdio. ----
+// ---- mtty-api mcp: the server "mtty" on stdio, for an agent that takes no HTTP. mttyd runs the tools. ----
 
-// delegateToolText is the JSON that mttyd takes for a delegate tool: the fields that it needs, and those that are set.
-func delegateToolText(name string, a Msg) string {
-	need, more := []string{"id"}, []string{}
-	switch name {
-	case "delegate":
-		need, more = []string{"harness", "prompt"}, []string{"role", "model", "effort", "cwd"}
-	case "delegate_status":
-		need, more = nil, []string{"id"}
+// mcpHTTP sends a request to /mcp on the socket of mttyd.
+func mcpHTTP(ctx context.Context, method string, body []byte) (*http.Response, error) {
+	tok, err := readMttydToken()
+	if err != nil {
+		return nil, errors.New("no token in ~/.config/mtty/token. Open mtty first.")
 	}
-	o := Msg{}
-	for _, k := range need {
-		o[k] = argStr(a, k)
+	req, err := http.NewRequestWithContext(ctx, method, "http://mttyd/mcp", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
-	for _, k := range more {
-		if truthyVal(a[k]) {
-			o[k] = argStr(a, k)
-		}
+	req.Header.Set("X-Mtty-Token", tok)
+	req.Header.Set("X-Mtty-Session", os.Getenv("MTTY_SESSION"))
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", filepath.Join(userHome(), ".config", "mtty", "mttyd.sock"))
+	}}}
+	res, err := client.Do(req)
+	if err == nil && res.StatusCode >= 300 {
+		res.Body.Close()
+		err = errors.New(res.Status)
 	}
-	if t, ok := a["timeout"].(float64); ok && name == "delegate_wait" && t >= 0 && t == float64(int64(t)) {
-		o["timeout"] = int64(t)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach mttyd: %w", err)
 	}
-	b, _ := json.Marshal(o)
-	return string(b)
+	return res, nil
 }
 
-// phoneCallResult is the tools/call answer for the result of the mtty-api call.
-func phoneCallResult(r cliReply) Msg {
-	ok := truthyVal(r.Msg["ok"])
-	out := "Done"
-	switch {
-	case !ok && truthyVal(r.Msg["error"]):
-		out = asStr(r.Msg["error"])
-	case !ok:
-		out = "The call failed"
-	case r.Msg["text"] != nil:
-		out = asStr(r.Msg["text"])
-	case truthyVal(r.Msg["data"]):
-		out = string(unescapeHTML(r.raw["data"]))
-	}
-	return Msg{"content": []Msg{{"type": "text", "text": out}}, "isError": !ok}
-}
-
-// phoneMCP answers one JSON-RPC message, or gives nil for a notification. from is the name of the agent that asks.
-func phoneMCP(line []byte, from string, api func(cmd, text, from string) (cliReply, int)) Msg {
+// stdioMCP answers one JSON-RPC message, or gives nil for a notification.
+func stdioMCP(line []byte) Msg {
 	var req struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -327,67 +317,75 @@ func phoneMCP(line []byte, from string, api func(cmd, text, from string) (cliRep
 	if len(req.ID) == 0 || string(req.ID) == "null" {
 		return nil
 	}
-	switch req.Method {
-	case "initialize":
-		info, _ := req.Params["clientInfo"].(map[string]any)
-		noteMCPAgent("", Msg(info).Str("name"))
-		var proto any = "2025-06-18"
-		if truthyVal(req.Params["protocolVersion"]) {
-			proto = req.Params["protocolVersion"]
+	if req.Method == "initialize" { // mttyd keeps the name of the agent
+		if res, err := mcpHTTP(context.Background(), http.MethodPost, line); err == nil {
+			res.Body.Close()
 		}
-		return rpcResult(req.ID, Msg{"protocolVersion": proto, "capabilities": Msg{"tools": Msg{}},
-			"serverInfo":   Msg{"name": "mtty-phone", "version": "1"},
-			"instructions": "Tools for the Android phone that runs this Linux system (the mtty app)."})
-	case "ping":
-		return rpcResult(req.ID, Msg{})
-	case "tools/list":
-		return rpcResult(req.ID, Msg{"tools": toolList()})
-	case "tools/call":
-		i := slices.IndexFunc(phoneTools, func(t phoneTool) bool { return t.name == req.Params.Str("name") })
-		if i < 0 {
-			return rpcError(req.ID, -32602, "Unknown tool: "+argStr(req.Params, "name"))
-		}
-		a, _ := req.Params["arguments"].(map[string]any)
-		tool := phoneTools[i]
-		cmd, text := tool.name, ""
-		if tool.call != nil {
-			cmd, text = tool.call(a)
-		} else {
-			text = delegateToolText(tool.name, a)
-		}
-		r, _ := api(cmd, text, from)
-		return rpcResult(req.ID, phoneCallResult(r))
 	}
-	return rpcError(req.ID, -32601, "Unknown method: "+req.Method)
+	return mcpReply(req.ID, req.Method, req.Params, toolsOff(filepath.Join(userHome(), ".config", "mtty")), func() Msg {
+		res, err := mcpHTTP(context.Background(), http.MethodPost, line)
+		var a struct{ Result, Error json.RawMessage }
+		if err == nil {
+			err = json.NewDecoder(res.Body).Decode(&a)
+			res.Body.Close()
+		}
+		if err != nil {
+			return rpcResult(req.ID, toolResult(toolFail(err.Error())))
+		}
+		if a.Error != nil {
+			return Msg{"jsonrpc": "2.0", "id": req.ID, "error": a.Error}
+		}
+		return rpcResult(req.ID, a.Result) // the id as it came: a big number stays exact
+	})
 }
 
 // runAPIMCP is the MCP server: one JSON-RPC message per line in, one answer per line out.
 func runAPIMCP(in io.Reader, out io.Writer) int {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	answer := func(m Msg) {
-		if m == nil {
-			return
-		}
+	ctx, cancel := context.WithCancel(context.Background())
+	answer := func(m any) {
 		mu.Lock()
 		defer mu.Unlock()
-		_ = json.NewEncoder(out).Encode(m)
+		if ctx.Err() == nil {
+			_ = json.NewEncoder(out).Encode(m)
+		}
 	}
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		cancel()
+	}()
+	go func() { // the changes of the list
+		res, err := mcpHTTP(ctx, http.MethodGet, nil)
+		if err != nil {
+			return
+		}
+		defer res.Body.Close()
+		for s := bufio.NewScanner(res.Body); s.Scan(); {
+			if data, ok := strings.CutPrefix(s.Text(), "data: "); ok {
+				answer(json.RawMessage(data))
+			}
+		}
+	}()
 	for r := bufio.NewReader(in); ; {
 		line, err := r.ReadBytes('\n')
 		if line = bytes.TrimSpace(line); len(line) > 0 {
 			var head struct {
 				Method string `json:"method"`
 			}
+			reply := func() {
+				if m := stdioMCP(line); m != nil {
+					answer(m)
+				}
+			}
 			switch {
 			case !json.Valid(line):
 				answer(rpcError(nil, -32700, "Parse error"))
 			case json.Unmarshal(line, &head) == nil && head.Method == "tools/call":
-				// A dialog waits for the user: other calls go on meanwhile.
-				from := mcpAgent("")
-				wg.Go(func() { answer(phoneMCP(line, from, callAPI)) })
+				wg.Go(reply) // a question waits for the user: other calls go on meanwhile
 			default:
-				answer(phoneMCP(line, "", callAPI))
+				reply()
 			}
 		}
 		if err != nil {
@@ -1216,6 +1214,7 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 		}
 	}
 	env["PATH"] = filepath.Join(home, ".local", "bin") + ":" + filepath.Join(home, ".opencode", "bin") + ":" + environ["PATH"]
+	env[pp.AgentEnv] = o.harness
 	level := o.effort
 	if level == "default" {
 		level = ""

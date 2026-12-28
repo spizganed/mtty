@@ -47,8 +47,20 @@ func TestLeftoverSpots(t *testing.T) {
 		t.Error("the log of dpkg")
 	}
 	same(t, "count", count, len(gone)+1)
-	n, _ := h.cleanSpots(time.Now(), tmp, root, nil, nil)
+	// The output of a chat that ended goes after an hour, but not one that a program holds.
+	put(status+"/shut.claude.json.stream", "x")
+	put(status+"/open.claude.json.stream", "x")
+	put(status+"/shut.claude.json.keep", "x")
+	held, err := os.Open(put(status+"/held.claude.json.stream", "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	n, _ := h.cleanSpots(time.Now(), tmp, root, nil, []string{"open"})
 	same(t, "new files stay", n, 0)
+	n, _ = h.cleanSpots(time.Now().Add(2*time.Hour), tmp, root, nil, []string{"open"})
+	same(t, "one stream goes", n, 1)
+	same(t, "the stream of a closed chat", pathExists(status+"/shut.claude.json.stream"), false)
 }
 
 func TestLeftoverDelegates(t *testing.T) {

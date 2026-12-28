@@ -77,7 +77,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -203,7 +202,6 @@ internal fun UiChat(
     // These are of the attached session: a new chat has none of them.
     val working = mttyd.working.collectAsState().value.takeIf { fresh == null }
     val list = state.uiScroll.list
-    val haze = LocalGlassHaze.current
     val commands = mttyd.commands.collectAsState().value.takeIf { fresh == null }.orEmpty()
     val usage = mttyd.usage.collectAsState().value.takeIf { fresh == null }
     val models by mttyd.models.collectAsState()
@@ -284,7 +282,7 @@ internal fun UiChat(
             workingSubagents = workingSubagents, subagentsNotEmpty = subagents.isNotEmpty(),
             onOpenSubagents = openHelpers, helpers = helpers, textActions = textActions,
             reducedMotion = reducedMotion, fresh = { lastFresh[0]?.body?.invoke(topBar, bottomBar) },
-            haze = haze, onStarted = onStarted,
+            onStarted = onStarted,
         )
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
@@ -422,6 +420,7 @@ internal fun UiChat(
                 enter = slideInVertically(UiMotion.settle()) { it / 2 } + fadeIn(UiMotion.fade()),
                 exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(UiMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, agentLabel(session?.window.orEmpty()), onTerminal) } }
+            if (fresh == null) KeyCards(name)
             // The pill of the usage limit sits above the composer, flat as the banners.
             val limit = session?.limit
             val showLimit = limit != null && session.busy != true
@@ -552,7 +551,7 @@ private fun ChatListSlot(
     helpers: Helpers, textActions: ChatTextActions, reducedMotion: Boolean,
     /** The rows of the chat with no name ([NewChat.body]). */
     fresh: @Composable () -> Unit,
-    haze: dev.chrisbanes.haze.HazeState?, onStarted: () -> Unit,
+    onStarted: () -> Unit,
 ) {
     val live by mttyd.chat.collectAsState()
     var kept by remember(name) { mutableStateOf(live) }
@@ -568,9 +567,8 @@ private fun ChatListSlot(
     }
     val order = sessions.map { it.name }
     val menu = LocalSideMenu.current
-    val lift = remember(haze) { if (haze != null) LiftedRow() else null }
     androidx.compose.animation.AnimatedContent(
-        state, Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
+        state, Modifier.fillMaxSize(),
         transitionSpec = {
             // The page comes back from the menu with the new chat on it: one motion. A new chat turns into its chat in place.
             if (menu?.shown == true) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -591,11 +589,10 @@ private fun ChatListSlot(
                 pendingApproval = shownSession?.prompt != null,
                 workingSubagents = if (attached == shown.name) workingSubagents else 0,
                 onOpenSubagents = onOpenSubagents.takeIf { attached == shown.name && subagentsNotEmpty },
-                lift = lift, switching = { transition.isRunning }, onStarted = onStarted,
+                onStarted = onStarted,
             )
         }
     }
-    if (lift != null) Box(Modifier.fillMaxSize().drawLifted(lift))
 }
 
 /**

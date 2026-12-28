@@ -1,0 +1,7 @@
+# icons: the icon that mtty shows before a project name
+
+- mtty takes the first of these files in the project folder: .mtty/icon.png, .idea/icon.png, icon.png, logo.png, icon.webp, logo.webp, assets/icon.png, assets/logo.png, art/icon.png, docs/img/icon.png, docs/icon.png, public/apple-touch-icon.png, public/favicon.png, public/logo.png, public/icon.png, static/favicon.png, static/logo.png, src-tauri/icons/128x128.png, src-tauri/icons/icon.png, app/src/main/res/mipmap-xxxhdpi/ic_launcher.png, app/src/main/res/mipmap-xxhdpi/ic_launcher.png, app/src/main/ic_launcher-playstore.png, favicon.png.
+- Else it takes the best file of this kind: a PNG, JPEG or WebP file named icon, logo, favicon, apple-touch-icon, app-icon, ic_launcher, `<project>-icon` or `<project>-logo`, in the first 6 folder levels (not in build, node_modules, target, dist, out, vendor or a hidden folder).
+- Check the folder with the same rule before you decide that it has no icon, for example `find . -maxdepth 6 -iname '*icon*' -o -iname '*logo*'` without build folders.
+- To make one: ask two or three quick questions (colours, style, what it shows), or ask for the user's own idea. Save a square 256 px PNG as `.mtty/icon.png`.
+- Offer it only when the user has that switch on (your notes then say so), only when the check finds no icon, once, at a natural pause and never in the middle of a task. After a no, do not ask again in this chat.

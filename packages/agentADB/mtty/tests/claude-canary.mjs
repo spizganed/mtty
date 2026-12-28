@@ -94,7 +94,7 @@ open('${png}','wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBB
   // 5c. The phone tools reach mttyd over HTTP (no node process for each chat) and name the chat of the call.
   const t4 = await a.ask({ t: 'new', name: 't4', cwd, harness: 'claude', mode: 'bypassPermissions', model: 'haiku', headless: true }, 'created', 60000);
   const call = a.wait(m => m.t === 'api' && m.cmd === 'battery', 120000).catch(() => null);
-  a.send({ t: 'send', session: t4.session, text: 'Call the tool mcp__phone__battery once, then say done.' });
+  a.send({ t: 'send', session: t4.session, text: 'Call the tool mcp__mtty__device once with what: battery, then say done.' });
   const got = await call;
   check('a phone tool call of Claude Code reaches mttyd with its chat', got?.session === t4.session, JSON.stringify(got));
   if (got) a.send({ t: 'api', req: got.req, ok: true, text: '80%' });

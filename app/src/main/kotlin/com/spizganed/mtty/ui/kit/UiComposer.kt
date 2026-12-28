@@ -146,6 +146,7 @@ internal fun UiComposer(
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         // Attachments: one chip each; the cross removes it.
         UiReveal(attachments.isNotEmpty()) { UiAttachmentChips(attachments.toList(), mttyd, onOpenImage) { attachments.remove(it) } }
+        PastedKeyBar(state)
         // Slash commands: vertical glass list that narrows as you type.
         val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) } else emptyList()
         AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
@@ -220,7 +221,8 @@ internal fun UiComposer(
                 // The field has its full height, and this box scrolls it: so the place of the cursor in the text is its place on screen too.
                 Box(Modifier.fillMaxWidth().animateContentSize(UiMotion.drawerClose(), Alignment.BottomStart).heightIn(max = with(LocalDensity.current) { UiTokens.body.lineHeight.toDp() } * MAX_LINES).verticalScroll(rememberScrollState())) {
                     BasicTextField(
-                        shown, { field = it; draft = it.text },
+                        // A key in a paste is found before the draft with it can be saved ([KeepDraft]).
+                        shown, { field = it; if (it.text != draft) { state.pasted = state.pasted.filter { k -> k.secret in it.text } + com.spizganed.mtty.keys.pastedKeys(draft, it.text); draft = it.text } },
                         Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" }.fluidText(fluid, shown.selection, p.accent),
                         textStyle = UiTokens.body.copy(color = p.label), cursorBrush = SolidColor(if (fluid == null) p.accent else Color.Transparent),
                         onTextLayout = { fluid?.laidOut(it) },
@@ -295,10 +297,12 @@ internal fun UiComposer(
             ) {
                 // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                 val stop = draft.isBlank() && attachments.isEmpty() && busy
+                // A pasted key waits for the answer of the user ([PastedKeyBar]): it must not reach the chat by a fast tap.
+                val sendable = state.uploading == 0 && fresh?.ready != false && state.undecided.isEmpty()
                 Box(
                     // Send goes to the agent; Stop ends the turn.
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(if (stop) ButtonKind.Danger else ButtonKind.Agent, enabled = stop || (state.uploading == 0 && fresh?.ready != false))
-                        .clickable(enabled = stop || (state.uploading == 0 && fresh?.ready != false), role = Role.Button) {
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(if (stop) ButtonKind.Danger else ButtonKind.Agent, enabled = stop || sendable)
+                        .clickable(enabled = stop || sendable, role = Role.Button) {
                             if (stop) mttyd.send("stop")
                             else if (fresh != null) { dictation.destroy(); fresh.start() }
                             else {
@@ -315,10 +319,9 @@ internal fun UiComposer(
                         }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Static icon inside .glass(): avoids 120 Hz full-screen Haze re-blur while the agent works.
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
                         if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Danger).second)
-                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Agent, enabled = state.uploading == 0 && fresh?.ready != false).second)
+                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Agent, enabled = sendable).second)
                     }
                 }
             }

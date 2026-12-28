@@ -109,6 +109,8 @@ type ptySession struct {
 	// The bytes of the output that an mttyd before this one had, and when they were written. Set before the read.
 	oldBytes int64
 	oldAt    time.Time
+	holes    streamHoles // hosted and chat only
+	gone     atomic.Bool // hosted: the program ended, and not only this mttyd. Set before exited closes
 
 	mu       sync.Mutex
 	ptmx     *os.File // nil for headless, and after the end
@@ -521,6 +523,7 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 	var seen int64
 	old := stdout && ps.oldBytes > 0
 	for {
+		var free int64
 		part, err := br.ReadSlice('\n')
 		cut := err == bufio.ErrBufferFull
 		if len(part) > 0 {
@@ -535,6 +538,9 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 					line := part
 					if !fresh {
 						line = long
+					}
+					if ps.holes.f != nil {
+						free = ps.holes.note(len(line), ps.stream.neededLater(line), lineType(line) == "result")
 					}
 					inited = inited || pm.noteInit(ps, line)
 					row, end := pm.noteStream(ps, line, old)
@@ -553,6 +559,11 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 				}
 			}
 			pm.handleOutput(ps, part, stdout)
+			if free > 0 && !old { // never for old output: its file time says when it was written
+				if err := ps.holes.free(free); err != nil {
+					pm.h.logError("old output of "+ps.name, err.Error())
+				}
+			}
 			fresh = !cut
 			if seen += int64(len(part)); old && seen >= ps.oldBytes {
 				old = false
@@ -583,11 +594,15 @@ func (pm *PTYManager) noteStream(ps *ptySession, line []byte, old bool) (row boo
 	return row, end
 }
 
-// lineType is the type at the start of a line of stream-json.
+// lineType is the type of a line of stream-json. It is the first key of all lines but the result of Claude Code.
 func lineType(line []byte) string {
 	rest, ok := bytes.CutPrefix(line, []byte(`{"type":"`))
 	if !ok {
-		return ""
+		var e struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(line, &e)
+		return e.Type
 	}
 	kind, _, _ := bytes.Cut(rest[:min(len(rest), 32)], []byte(`"`))
 	return string(kind)

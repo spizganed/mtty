@@ -50,6 +50,10 @@ func (h *Hub) cleanSpots(now time.Time, tmp, root string, chats map[string]bool,
 		fi, err := os.Lstat(filepath.Join(status, n))
 		return err == nil && fi.Mode().IsRegular() && fi.Size() == 0 && !isOpen(n)
 	})
+	// The output of a chat that ended while no mttyd ran. Nothing reads it, and a file that a program holds stays.
+	spot(status, time.Hour, func(n string) bool {
+		return !isOpen(n) && (strings.HasSuffix(n, ".stream") || strings.HasSuffix(n, ".stream.prev"))
+	})
 	spot(h.cacheDir, day, ends(".cpuprofile"))
 	// Build leftovers that the clean of /tmp keeps too long, and lock files that no process holds.
 	spot(tmp, time.Hour, func(n string) bool {

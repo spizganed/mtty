@@ -82,7 +82,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -135,10 +134,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.VisibilityThreshold
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 
 /**
  * The tokens of the look of the app (docs/DESIGN.md).
@@ -149,7 +144,7 @@ object UiTokens {
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
-    /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. Both are crisp with the blur off. */
+    /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. */
     const val BUTTON_ACCENT = 0.22f
     /** Ours: the grey of a plain button and of one that is off: the label colour over a card, drawn solid. */
     const val BUTTON_PLAIN = 0.12f
@@ -164,8 +159,6 @@ object UiTokens {
      * down): the colour as a tint, its icon or text in the colour. The user asked for no solid orange or red fills.
      */
     const val FILL = 0.26f
-    /** Ours: the size of the copy that the glass blur works on, as a part of the screen size. */
-    const val BLUR_SCALE = 0.5f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
     /** Ours: the wash of the label color behind the kind of a step, the widest that kind gets, and the height of the first line of a run. */
@@ -611,9 +604,6 @@ fun UiCountText(value: Int, style: TextStyle, color: Color, modifier: Modifier =
     }
 }
 
-/** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
-val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
-
 /** The fill of a key cap. Glass paints a tray and its caps in one colour, so a cap gets a wash of the label colour. */
 @Composable
 internal fun capColor(): Color = uiPaletteOf().label.copy(alpha = 0.14f)
@@ -631,27 +621,15 @@ internal fun uiPaletteOf(): UiTokens.Palette {
 }
 
 /**
- * A glass element: a translucent fill, a thin light edge (brighter at the top left, as light on a curved edge) and a soft shadow.
+ * A glass element: a solid fill, so nothing under it shows through, and a thin light edge.
  * Apple: glass is for the functional layer only (bars, controls, sheets), never for content. Use it on few elements.
  * [pressed] makes the fill a little stronger: the glass reacts to touch (Apple: interactive glass).
  */
-@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     val p = uiPaletteOf()
-    val haze = LocalGlassHaze.current
-    val press = if (pressed) 0.10f else 0f
     val fill = if (pressed) p.label.copy(alpha = 0.10f).compositeOver(p.group) else p.group
-    val base = this.clip(shape)
-    return (if (haze != null) base.hazeEffect(haze) {
-        blurRadius = 24.dp
-        // A copy at half size, no noise. Noise on a smaller copy turns into square blocks when the GPU scales it up.
-        inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(UiTokens.BLUR_SCALE)
-        backgroundColor = p.content
-        tints = listOf(HazeTint(p.group.copy(alpha = (0.82f + press).coerceAtMost(1f))))
-        noiseFactor = 0f
-    } else base.background(fill))
-        .border(1.dp, p.edge, shape)
+    return clip(shape).background(fill).border(1.dp, p.edge, shape)
 }
 
 /**
@@ -824,7 +802,6 @@ internal fun UiShell(
     page: @Composable (id: String, openMenu: () -> Unit) -> Unit,
 ) {
     val p = uiPaletteOf()
-    val hazeState = remember { HazeState() }
     val sessions by mttyd.sessions.collectAsState()
     // The open chat lives in the caller: it stays open while the terminal screen covers Glass. The new chat page and the
     // sessions that wait to open live there too: the sessions drawer starts them from any screen (SessionNav).
@@ -910,85 +887,79 @@ internal fun UiShell(
             onDismiss = { bigChat = null },
         )
     }
-    // Settings, Look: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
-    val blurContext = androidx.compose.ui.platform.LocalContext.current
-    val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
-    val hot = rememberPhoneHot()
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
-        Box(Modifier.fillMaxSize().then(if (slide == null) Modifier.background(p.content) else Modifier)) {
-            // A switch between two open chats keeps the same UiChat (one content key for every chat): only its list slides,
-            // the bar stays, its labels fade and its tab pill slides.
-            fun isChat(n: String?) = n != null && n != NEW_CHAT
-            val shown = if (newChat && chat == null) NEW_CHAT else chat
-            // One UiChat for every chat and the new one.
-            val chatView: @Composable (String, Dp) -> Unit = { name, barRoom ->
-                UiChat(mttyd, window.of(if (name == NEW_CHAT) "" else name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = barRoom, onSwitch = { other, _ ->
-                    // A shell has no chat: its tab opens its terminal.
-                    if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
-                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other); newChat = false }
-                }, newChat = {
-                    newChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) },
-                        folder = newChatFolder, onStart = { waking = null; onStarted() })
-                })
-            }
-            // A page keeps its state when it leaves the screen, and when the bar turns on under it (it moves to the other branch below).
-            val kept = rememberSaveableStateHolder()
-            val pageNow by rememberUpdatedState(page)
-            val menuNow by rememberUpdatedState(openMenu)
-            val pages = remember { HashMap<String, @Composable () -> Unit>() }
-            fun pageOf(id: String) = pages.getOrPut(id) { movableContentOf { kept.SaveableStateProvider(id) { pageNow(id, menuNow) } } }
-            if (slide != null) listOfNotNull(slide.from, slide.to).filter { it != PAGE_TERMINAL }.forEach { id ->
-                key(id) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.place(id) * size.width }.background(p.content).blockTouches()) {
-                        if (id == PAGE_CHAT) chatView(nav.chatPage ?: NEW_CHAT, UI_BOTTOM_BAR_HEIGHT)
-                        else Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = UI_BOTTOM_BAR_HEIGHT - BAR_FADE)))) { pageOf(id)() }
-                    }
-                }
-            } else {
-            // Without the bar a page that leaves starts new the next time.
-            LaunchedEffect(tab, shown == null) { GLASS_TABS.forEachIndexed { i, t -> if (i != tab || shown != null) kept.removeState(t.id) } }
-            androidx.compose.animation.AnimatedContent(
-                shown, Modifier.fillMaxSize(),
-                // A step back slides back, every other change slides forward (Storage from a chat is a step forward).
-                // New Chat is one place with the home pages and with its chat: it turns into them in place, with no slide (the user
-                // asked: one adaptable screen, not a jump to another screen).
-                transitionSpec = {
-                    val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
-                    // The page comes back from the menu with the new place on it: one motion, not two.
-                    (if (menu?.shown == true) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                    else if (morph) UiMotion.morph() else UiMotion.push(forward = !nav.lastBack, reduced)).apply { targetContentZIndex = 1f }
-                }, label = "uiPush",
-                contentKey = { if (it != null) CHAT_PAGE else null },
-            ) { name ->
-                if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { chatView(name, 0.dp) }
-                // The home is no page here (UiNav.newChat): it is empty only while a page fades out to it.
-                else androidx.compose.animation.AnimatedContent(
-                    tab, Modifier.fillMaxSize(), label = "homePage",
-                    transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
-                ) { i -> Box(Modifier.fillMaxSize()) { pageOf(GLASS_TABS[i].id)() } }
-            }
-            }
-            // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
-            val barRoom = if (slide == null) 0.dp else UI_BOTTOM_BAR_HEIGHT
-            if (front != PAGE_CHAT && front != PAGE_TERMINAL) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + barRoom))
-            // A chat that wakes: the place on screen stays, and says what comes.
-            androidx.compose.animation.AnimatedVisibility(
-                waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
-                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
-            ) {
-                Row(Modifier.clip(Corners.pill).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                    UiSpinner()
-                    Text("Opening ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                slide != null && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
-                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
-            ) { bar() }
-            UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
-            // The first-start guide, once, over every page (Settings, Phone access opens it again).
-            FirstStartGuideAuto(mttyd)
+    Box(Modifier.fillMaxSize().then(if (slide == null) Modifier.background(p.content) else Modifier)) {
+        // A switch between two open chats keeps the same UiChat (one content key for every chat): only its list slides,
+        // the bar stays, its labels fade and its tab pill slides.
+        fun isChat(n: String?) = n != null && n != NEW_CHAT
+        val shown = if (newChat && chat == null) NEW_CHAT else chat
+        // One UiChat for every chat and the new one.
+        val chatView: @Composable (String, Dp) -> Unit = { name, barRoom ->
+            UiChat(mttyd, window.of(if (name == NEW_CHAT) "" else name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = barRoom, onSwitch = { other, _ ->
+                // A shell has no chat: its tab opens its terminal.
+                if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
+                else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other); newChat = false }
+            }, newChat = {
+                newChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) },
+                    folder = newChatFolder, onStart = { waking = null; onStarted() })
+            })
         }
+        // A page keeps its state when it leaves the screen, and when the bar turns on under it (it moves to the other branch below).
+        val kept = rememberSaveableStateHolder()
+        val pageNow by rememberUpdatedState(page)
+        val menuNow by rememberUpdatedState(openMenu)
+        val pages = remember { HashMap<String, @Composable () -> Unit>() }
+        fun pageOf(id: String) = pages.getOrPut(id) { movableContentOf { kept.SaveableStateProvider(id) { pageNow(id, menuNow) } } }
+        if (slide != null) listOfNotNull(slide.from, slide.to).filter { it != PAGE_TERMINAL }.forEach { id ->
+            key(id) {
+                Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.place(id) * size.width }.background(p.content).blockTouches()) {
+                    if (id == PAGE_CHAT) chatView(nav.chatPage ?: NEW_CHAT, UI_BOTTOM_BAR_HEIGHT)
+                    else Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = UI_BOTTOM_BAR_HEIGHT - BAR_FADE)))) { pageOf(id)() }
+                }
+            }
+        } else {
+        // Without the bar a page that leaves starts new the next time.
+        LaunchedEffect(tab, shown == null) { GLASS_TABS.forEachIndexed { i, t -> if (i != tab || shown != null) kept.removeState(t.id) } }
+        androidx.compose.animation.AnimatedContent(
+            shown, Modifier.fillMaxSize(),
+            // A step back slides back, every other change slides forward (Storage from a chat is a step forward).
+            // New Chat is one place with the home pages and with its chat: it turns into them in place, with no slide (the user
+            // asked: one adaptable screen, not a jump to another screen).
+            transitionSpec = {
+                val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
+                // The page comes back from the menu with the new place on it: one motion, not two.
+                (if (menu?.shown == true) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                else if (morph) UiMotion.morph() else UiMotion.push(forward = !nav.lastBack, reduced)).apply { targetContentZIndex = 1f }
+            }, label = "uiPush",
+            contentKey = { if (it != null) CHAT_PAGE else null },
+        ) { name ->
+            if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { chatView(name, 0.dp) }
+            // The home is no page here (UiNav.newChat): it is empty only while a page fades out to it.
+            else androidx.compose.animation.AnimatedContent(
+                tab, Modifier.fillMaxSize(), label = "homePage",
+                transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
+            ) { i -> Box(Modifier.fillMaxSize()) { pageOf(GLASS_TABS[i].id)() } }
+        }
+        }
+        // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
+        val barRoom = if (slide == null) 0.dp else UI_BOTTOM_BAR_HEIGHT
+        if (front != PAGE_CHAT && front != PAGE_TERMINAL) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + barRoom))
+        // A chat that wakes: the place on screen stays, and says what comes.
+        androidx.compose.animation.AnimatedVisibility(
+            waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
+            enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+        ) {
+            Row(Modifier.clip(Corners.pill).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                UiSpinner()
+                Text("Opening ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            slide != null && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
+            enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+        ) { bar() }
+        UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
+        // The first-start guide, once, over every page (Settings, Phone access opens it again).
+        FirstStartGuideAuto(mttyd)
     }
 }
 
@@ -1302,9 +1273,8 @@ fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = f
 internal fun trayColor(): Color = uiPaletteOf().label.copy(alpha = 0.06f)
 
 /**
- * The popup menu of Glass: every popup menu of the app uses it (Apple: a menu is a glass panel). A popup is its own window, so
- * the blur of [LocalGlassHaze] cannot reach it: the panel is the glass tint over the group fill, with the glass edge, the shadow
- * and the group radius of [Modifier.glass]. Items are [UiMenuItem].
+ * The popup menu of Glass: every popup menu of the app uses it (Apple: a menu is a glass panel). The panel has the menu fill,
+ * the glass edge and the group radius. Items are [UiMenuItem].
  */
 @Composable
 fun UiDropdownMenu(
@@ -1408,9 +1378,8 @@ fun androidx.compose.foundation.lazy.LazyItemScope.uiItem(): Modifier =
     Modifier.animateItem(fadeInSpec = UiMotion.fade(Motion.SCREEN), placementSpec = UiMotion.settle(), fadeOutSpec = UiMotion.fade())
 
 /**
- * True while the phone is hot (thermal status MODERATE or worse): the blur of the glass turns off and the flat translucent fill
- * shows, so the GPU does less while the phone cools. Android throttles the CPU at these levels; the blur was the largest GPU
- * cost of a frame (local/OPTIMIZATION-REPORT.md). It comes back when the status drops.
+ * True while the phone is hot (thermal status MODERATE or worse): the screen then gets no 120 Hz vote ([fastVote]), so the phone
+ * can cool. Android throttles the CPU at these levels.
  */
 @Composable
 internal fun rememberPhoneHot(): Boolean {

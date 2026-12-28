@@ -14,6 +14,20 @@ class ToolWordsTest {
 
     private fun words(t: ChatItem.Tool, plain: Boolean = true) = stepHead(t, plain).let { "${it.tag}|${it.subject}|${it.more}" }
 
+    @Test fun mttyToolsSayWhatTheyDo() {
+        for (n in listOf("mcp__mtty__notify", "mcp__phone__notify", "mtty_notify", "mtty.notify", "notify")) assertEquals("Notified|Done|", words(tool(n, "title" to "Done")))
+        assertEquals("Read|the clipboard|", words(tool("mcp__mtty__clipboard")))
+        assertEquals("Copied|abc|", words(tool("mtty_clipboard", "text" to "abc")))
+        assertEquals("Read|the battery|", words(tool("mcp__mtty__device", "what" to "battery")))
+        assertEquals("Handed over|Say hi|", words(tool("mcp__mtty__delegate", "action" to "start", "agent" to "codex", "prompt" to "Say hi")))
+        assertEquals("Waited|d1|", words(tool("mcp__mtty__delegate", "action" to "wait", "id" to "d1")))
+        assertTrue(waits(tool("mcp__mtty__delegate", "action" to "wait")))
+        assertEquals("Tested|open a|", words(tool("mcp__mtty__app", "steps" to """["open a","tap b"]""")))
+        assertEquals("Restarted|web|", words(tool("mcp__mtty__service", "action" to "restart", "id" to "web")))
+        assertEquals("Checked|web logs|", words(tool("mcp__mtty__service", "action" to "logs", "id" to "web")))
+        assertEquals("Used|claude ai Gmail|open", words(tool("mcp__claude_ai_Gmail__open")))
+    }
+
     @Test fun oneCallSaysWhatItDoes() {
         assertEquals("Reading|Theme.kt|/a", words(tool("Read", "file_path" to "/a/Theme.kt", result = null)))
         assertEquals("Read|Theme.kt|ui/kit", words(tool("Read", "file_path" to "/a/b/ui/kit/Theme.kt")))

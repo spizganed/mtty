@@ -123,6 +123,8 @@ android {
 
     // fastroot and the X server run from the native lib folder: Android must unpack the libs to files.
     packaging { jniLibs { useLegacyPackaging = true; excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**") } }
+    // The texts and tables of the other parts of BouncyCastle: R8 takes out classes, not files.
+    packaging { resources { excludes += listOf("org/bouncycastle/**", "META-INF/versions/*/OSGI-INF/**") } }
     androidResources { noCompress += "bin" }
 
     compileOptions {
@@ -150,13 +152,13 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
     implementation(files("libs/sherpa-onnx.aar")) // speech to text (Apache-2.0): tools/fetch-speech.sh
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)
     implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0") // GFM in the Markdown view of the file viewer (Apache-2.0)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87") // Ed25519 signatures of the SSH keys (MIT); R8 keeps only those classes
     testImplementation("junit:junit:4.13.2")
     // The real org.json: the Android stub in unit tests returns empty values.
     testImplementation("org.json:json:20240303")

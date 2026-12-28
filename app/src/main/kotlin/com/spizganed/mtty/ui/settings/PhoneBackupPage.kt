@@ -127,7 +127,8 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     val result = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(result) }
 
-    UiGroup(footer = if (signIns && !password) "Set a password to protect your accounts." else null) {
+    val keys by app.keys.vault.keys.collectAsState()
+    UiGroup(footer = listOfNotNull("Set a password to protect your accounts.".takeIf { signIns && !password }, "Without a password the keys in mtty are left out.".takeIf { keys.isNotEmpty() && !password }).joinToString(" ").ifEmpty { null }) {
         row { UiToggleRow("Every night", "While charging", nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
         row { UiToggleRow("Include sign-ins", "Logins and keys", signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
         row {

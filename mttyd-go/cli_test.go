@@ -317,32 +317,12 @@ func TestCLIPhoneMCP(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("5 answers, got %d: %s", len(lines), out.String())
 	}
-	eq(t, "the name of the agent", mcpAgent(""), "Claude Code")
 	has(t, "initialize", lines[0], `"protocolVersion":"2025-06-18"`)
 	has(t, "parse error", lines[1], "-32700")
 	has(t, "a big id stays exact", lines[2], `"id":9007199254740993`)
-	eq(t, "tools", strings.Count(lines[2], `"inputSchema"`), 15)
-	has(t, "unknown method", lines[3], "Unknown method: x")
+	eq(t, "tools", strings.Count(lines[2], `"inputSchema"`), 12)
+	has(t, "unknown method", lines[3], "Method not found: x")
 	has(t, "no mttyd is an error of the tool", lines[4], `"isError":true`)
-
-	call := func(name, args string) string {
-		res := phoneMCP([]byte(`{"id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":`+args+`}}`), "Codex", func(cmd, text, from string) (cliReply, int) {
-			return cliReply{Msg: Msg{"ok": true, "text": cmd + "|" + text + "|" + from}}, 0
-		})
-		if e, ok := res["error"].(Msg); ok {
-			return asStr(e["message"])
-		}
-		return res["result"].(Msg)["content"].([]Msg)[0].Str("text")
-	}
-	eq(t, "notify", call("notify", `{"title":"a\nb","text":"t"}`), "notify|a b\nt|Codex")
-	eq(t, "clipboard", call("clipboard_get", `{}`), "clipboard-get||Codex")
-	eq(t, "share", call("share", `{"path":"/a"}`), "share|/a|Codex")
-	eq(t, "share text", call("share", `{"text":"t"}`), "share-text|t|Codex")
-	eq(t, "ask_user", call("ask_user", `{"question":"ok?","options":["a","b","c","d"]}`), `dialog|{"kind":"confirm","options":["a","b","c"],"question":"ok?"}|Codex`)
-	eq(t, "delegate", call("delegate", `{"harness":"claude","prompt":"p","role":"R"}`), `delegate|{"harness":"claude","prompt":"p","role":"R"}|Codex`)
-	eq(t, "status", call("delegate_status", `{}`), "delegate_status|{}|Codex")
-	eq(t, "wait", call("delegate_wait", `{"id":"del-1","timeout":30}`), `delegate_wait|{"id":"del-1","timeout":30}|Codex`)
-	eq(t, "unknown", call("nope", `{}`), "Unknown tool: nope")
 }
 
 // ---- screen and help

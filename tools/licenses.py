@@ -29,10 +29,11 @@ APACHE = get("https://www.apache.org/licenses/LICENSE-2.0.txt").decode()
 
 # The app: the Gradle libraries of releaseRuntimeClasspath.
 for n in ("AndroidX and Jetpack Compose (The Android Open Source Project)", "Compose Multiplatform, Kotlin and kotlinx (JetBrains)",
-          "Material Icons (Google)", "Guava ListenableFuture (Google)", "Haze (Chris Banes)", "OkHttp and Okio (Square)",
+          "Material Icons (Google)", "Guava ListenableFuture (Google)", "OkHttp and Okio (Square)",
           "Highlights (SnipMeDev)", "multiplatform-markdown-renderer (Mike Penz)", "mtty-term and fastroot (spizganed)"):
     add(n, APACHE)
 raw = "https://raw.githubusercontent.com"
+add("BouncyCastle (The Legion of the Bouncy Castle)", get(f"{raw}/bcgit/bc-java/main/LICENSE.md").decode())
 add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").decode())
 add("sherpa-onnx (k2-fsa)", APACHE)
 add("Parakeet TDT CTC 110M (NVIDIA), CC BY 4.0, as int8 ONNX by k2-fsa", get("https://raw.githubusercontent.com/spdx/license-list-data/main/text/CC-BY-4.0.txt").decode())

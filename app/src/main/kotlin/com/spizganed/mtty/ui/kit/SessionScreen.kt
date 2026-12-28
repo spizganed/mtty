@@ -61,6 +61,13 @@ class SessionScreenState(val name: String) {
     var draft by mutableStateOf("")
     val attachments = mutableStateListOf<String>()
 
+    /** The keys that a paste put into the draft. While one of them is in it and the user did not pick ([PastedKeyBar]), the draft is not saved. */
+    var pasted by mutableStateOf<List<com.spizganed.mtty.keys.PastedKey>>(emptyList())
+    val undecided get() = pasted.filter { it.secret in draft }
+
+    /** The draft for the disk. Null: not now, a key in it waits for the user. */
+    internal fun toSave() = if (undecided.isEmpty()) Draft(draft, attachments.toList()) else null
+
     /** Files on their way to mttyd. Send waits for them. */
     var uploading by androidx.compose.runtime.mutableIntStateOf(0)
 
@@ -134,13 +141,13 @@ internal fun KeepDraft(state: SessionScreenState, key: String?) {
         }
         state.draftRead = true
         fun save() {
-            val now = Draft(state.draft, state.attachments.toList())
+            val now = state.toSave() ?: return
             if (now == saved) return
             saved = now
             prefs.edit().apply { if (now == Draft()) remove(key) else putString(key, now.json()) }.apply()
         }
         try {
-            snapshotFlow { state.draft to state.attachments.toList() }.collectLatest { delay(DRAFT_SAVE_MS); save() }
+            snapshotFlow { Triple(state.draft, state.attachments.toList(), state.pasted) }.collectLatest { delay(DRAFT_SAVE_MS); save() }
         } finally { save() }
     }
 }

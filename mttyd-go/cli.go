@@ -66,6 +66,9 @@ func runCLI(args []string) (bool, int) {
 		return true, runCommand(name, args[1:])
 	}
 	if base == "pp" { // agentADB: a process of its own, with nothing of the daemon
+		if commandOff("pp", args[1:]) {
+			return true, toolOffCode
+		}
 		pp.Version, pp.Strict = mttydVersion, true
 		return true, pp.Main(args[1:])
 	}
@@ -95,6 +98,9 @@ func runCLI(args []string) (bool, int) {
 }
 
 func runCommand(name string, args []string) int {
+	if commandOff(name, args) {
+		return toolOffCode
+	}
 	switch name {
 	case "api":
 		return runAPI(args)
@@ -106,6 +112,8 @@ func runCommand(name string, args []string) int {
 		return runDelegate(args)
 	case "help":
 		return runHelp(args)
+	case "key":
+		return runKey(args)
 	case "browser":
 		return runBrowser(args)
 	case "run":
@@ -119,7 +127,7 @@ func runCommand(name string, args []string) int {
 	case "pi-bridge":
 		return runPiBridge(args)
 	}
-	fmt.Fprintf(os.Stderr, "mttyd: unknown command %s. Commands: api, delegate, helper-guard, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge, pi-bridge\n", name)
+	fmt.Fprintf(os.Stderr, "mttyd: unknown command %s. Commands: api, key, delegate, helper-guard, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge, pi-bridge\n", name)
 	return 2
 }
 
@@ -404,11 +412,8 @@ func callAPI(cmd, text, from string) (cliReply, int) {
 	defer closeLink(conn)
 	// dialog waits up to 5 minutes for the user, location up to 8 s for a fix.
 	timeout := 20 * time.Second
-	switch cmd {
-	case "dialog":
+	if cmd == "dialog" {
 		timeout = 320 * time.Second
-	case "delegate", "delegate_wait":
-		timeout = 620 * time.Second
 	}
 	_ = conn.WriteJSON(Msg{"t": "api", "cmd": cmd, "text": text, "from": from, "session": os.Getenv("MTTY_SESSION")})
 	r, ok := wsWaitFor(conn, "api-res", timeout)
@@ -589,11 +594,25 @@ func findHelpDir() string {
 }
 
 func runHelp(args []string) int {
+	topic := ""
+	if len(args) > 0 {
+		topic = args[0]
+	}
+	text, err := helpText(topic)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mtty-help: %v\n", err)
+		return 1
+	}
+	fmt.Print(text)
+	return 0
+}
+
+// helpText is a guide, or the list of them for no topic.
+func helpText(topic string) (string, error) {
 	dir := findHelpDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mtty-help: cannot read %s: %v\n", dir, err)
-		return 1
+		return "", fmt.Errorf("cannot read %s: %v", dir, err)
 	}
 	var topics []string
 	for _, e := range entries {
@@ -602,40 +621,20 @@ func runHelp(args []string) int {
 		}
 	}
 	sort.Strings(topics)
-
-	topic := ""
-	if len(args) > 0 {
-		topic = strings.ToLower(args[0])
-	}
-	if topic == "" {
-		fmt.Println("mtty-help <topic> prints a guide. Topics:")
+	if topic = strings.ToLower(topic); topic == "" {
+		out := "mtty-help <topic> prints a guide. Topics:\n"
 		for _, t := range topics {
 			b, _ := os.ReadFile(filepath.Join(dir, t+".md"))
-			first := strings.SplitN(string(b), "\n", 2)[0]
-			if strings.HasPrefix(first, "#") {
-				first = strings.TrimLeft(first[1:], " \t")
-			}
-			fmt.Printf("  %s\n", first)
+			first, _, _ := strings.Cut(string(b), "\n")
+			out += "  " + strings.TrimLeft(strings.TrimPrefix(first, "#"), " \t") + "\n"
 		}
-		return 0
+		return out, nil
 	}
-	okName := true
-	for i := 0; i < len(topic); i++ {
-		c := topic[i]
-		if !((c >= 'a' && c <= 'z') || c == '-') {
-			okName = false
-			break
-		}
+	if slices.Contains(topics, topic) { // a name of the folder: no path
+		b, err := os.ReadFile(filepath.Join(dir, topic+".md"))
+		return string(b), err
 	}
-	if okName {
-		p := filepath.Join(dir, topic+".md")
-		if b, err := os.ReadFile(p); err == nil {
-			_, _ = os.Stdout.Write(b)
-			return 0
-		}
-	}
-	fmt.Fprintf(os.Stderr, "mtty-help: no topic \"%s\". Topics: %s\n", topic, strings.Join(topics, ", "))
-	return 1
+	return "", fmt.Errorf("no topic \"%s\". Topics: %s", topic, strings.Join(topics, ", "))
 }
 
 var (
@@ -702,6 +701,10 @@ func runHelperGuard() int {
 	agent := headlessAgent(v.ToolInput.Command)
 	if agent == "" {
 		return 0
+	}
+	if toolsOff(filepath.Join(userHome(), ".config", "mtty"))["agents"] {
+		fmt.Fprintln(os.Stderr, "The user cannot see or stop an agent that runs this way, and turned handing work to other agents off in Settings, Agent tools. Do the work yourself, or ask the user.")
+		return 2
 	}
 	fmt.Fprintf(os.Stderr, "The user cannot see or stop an agent that runs this way. Use: mtty-delegate %s --bg --role \"Short title\" \"<task>\". It shows live in the app, and its answer comes to this chat. Only if the user asked for a run with no screen, put MTTY_HEADLESS=1 before the command.\n", agent)
 	return 2

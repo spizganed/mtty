@@ -112,7 +112,7 @@ private val DELEGATE_TASK = Regex("""^mtty-delegate\s+\S+\s+(?:--\w+(?:\s+(?!["'
 
 /** The name of a subagent row: its role (or label, title, description); else the first line of the call; a path falls back to its folder name. */
 internal fun subagentTitle(t: ChatItem.Tool): String {
-    val named = listOf("role", "label", "title", "description").firstNotNullOfOrNull { k -> t.input[k]?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } }
+    val named = listOf("role", "label", "title", "description", "prompt").firstNotNullOfOrNull { k -> t.input[k]?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } }
     // A hand-over with no --role: the task itself, not the command around it.
     val text = named ?: summary(t, null).trim().let { s -> DELEGATE_TASK.find(s)?.groupValues?.get(1)?.trim() ?: s }
     return if (text.startsWith("/")) text.trimEnd('/').substringAfterLast('/') else text

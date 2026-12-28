@@ -34,8 +34,63 @@ private fun isEdit(t: ChatItem.Tool) = t.name in setOf("Edit", "MultiEdit", "Not
 
 private val SERVICE = Regex("""${START}(?:mtty-svc\s+(start|stop|restart)|systemctl\s+(?:(start|stop|restart)|(enable|disable)\s+--now))\s+([\w@.-]+)""")
 
+/**
+ * A tool of the MCP server "mtty" (before: "phone"): Claude Code says mcp__mtty__notify, other agents mtty_notify, mtty.notify
+ * or only the name. The old names stay: old chats have them.
+ */
+private val MTTY_TOOL = Regex("""^(?:mcp__(?:mtty|phone)__|(?:mtty|phone)[_.])?(help|notify|ask_user|clipboard(?:_get|_set)?|device|battery|network|location|open|share|speak|toast|vibrate|delegate(?:_status|_result|_wait)?|app|service)$""")
+internal fun mttyTool(name: String) = MTTY_TOOL.find(name)?.groupValues?.get(1)
+
+/** The action of a hand-over: "start", "status", "result" or "wait". Null: not the tool `delegate` or one of its old names. */
+internal fun delegateAction(t: ChatItem.Tool): String? {
+    val tool = mttyTool(t.name)?.takeIf { it.startsWith("delegate") } ?: return null
+    return tool.substringAfter('_', t.input["action"] ?: "start")
+}
+
+private fun firstLine(s: String?) = s?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
+
+/** The first of the lines that `app` runs. An agent sends them as one text or as a list. */
+private fun firstStep(steps: String?) = firstLine(
+    steps?.takeIf { it.startsWith("[") }?.let { runCatching { org.json.JSONArray(it).optString(0) }.getOrNull() } ?: steps,
+)
+
+/** The words of a step of an mtty tool: while it runs, after it, and what it worked on. */
+private fun mttyWords(t: ChatItem.Tool, tool: String): Triple<String, String, String> {
+    fun arg(k: String) = firstLine(t.input[k])
+    fun read(what: String) = Triple("Reading", "Read", what)
+    fun share() = Triple("Sharing", "Shared", arg("path")?.trimEnd('/')?.substringAfterLast('/') ?: arg("text") ?: "a text")
+    delegateAction(t)?.let { action ->
+        return when (action) {
+            "status" -> Triple("Checking", "Checked", arg("id") ?: "the subagents")
+            "result" -> read(arg("id") ?: "the answer")
+            "wait" -> Triple("Waiting", "Waited", arg("id") ?: "a subagent")
+            else -> Triple("Handing over", "Handed over", arg("role") ?: arg("prompt") ?: arg("agent") ?: "a task")
+        }
+    }
+    return when (tool) {
+        "help" -> read(arg("topic")?.let { "help on $it" } ?: "the help of mtty")
+        "notify" -> Triple("Notifying", "Notified", arg("title") ?: arg("text") ?: "you")
+        "ask_user" -> Triple("Asking", "Asked", arg("question") ?: "a question")
+        "clipboard", "clipboard_get", "clipboard_set" ->
+            if (tool != "clipboard_get" && t.input["text"] != null) Triple("Copying", "Copied", arg("text") ?: "to the clipboard") else read("the clipboard")
+        "device", "battery", "network", "location" -> read("the " + (if (tool == "device") arg("what") ?: "phone" else tool))
+        "open" -> if (arg("url") != null) Triple("Opening", "Opened", host(arg("url")) ?: "a link") else share()
+        "share" -> share()
+        "speak" -> Triple("Speaking", "Said", arg("text") ?: "a text")
+        "toast" -> Triple("Showing", "Showed", arg("text") ?: "a message")
+        "vibrate" -> Triple("Vibrating", "Vibrated", "the phone")
+        "app" -> Triple("Testing", "Tested", firstStep(t.input["steps"]) ?: "an app")
+        // service: a start, stop or restart is a [serviceStep].
+        else -> Triple("Checking", "Checked", listOfNotNull(arg("id") ?: "the servers", arg("action")?.takeIf { it == "logs" }).joinToString(" "))
+    }
+}
+
 /** A step that starts, stops or restarts a service: the action and the service id. The tunnel is the service "tailscale". */
 internal fun serviceStep(t: ChatItem.Tool): Pair<String, String>? {
+    if (mttyTool(t.name) == "service") {
+        val action = t.input["action"]?.takeIf { it == "start" || it == "stop" || it == "restart" } ?: return null
+        return t.input["id"]?.let { action to it }
+    }
     if (t.name != "Bash") return null
     val g = SERVICE.findAll(t.input["command"].orEmpty()).lastOrNull()?.groupValues ?: return null
     val action = g[1] + g[2] + when (g[3]) { "enable" -> "start"; "disable" -> "stop"; else -> "" }
@@ -69,6 +124,7 @@ internal fun stepHead(t: ChatItem.Tool, plain: Boolean = true): StepHead {
         val folder = if (names.size == 1) filePath(t).orEmpty().trimEnd('/').substringBeforeLast('/', "").split('/').takeLast(2).joinToString("/") else ""
         return head(now, done, names.joinToString().ifEmpty { "a file" }, folder)
     }
+    mttyTool(t.name)?.let { val (now, done, subject) = mttyWords(t, it); return head(now, done, subject) }
     val said = summary(t, null)
     return when (t.name) {
         "Read" -> file("Reading", "Read")

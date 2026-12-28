@@ -463,7 +463,7 @@ func (h *Hub) sessionEnv(name, statusFile string) []string {
 	}
 	path := strings.Join([]string{filepath.Join(h.home, ".opencode/bin"), filepath.Join(h.home, ".local/bin"), os.Getenv("PATH"), filepath.Join(h.home, ".local/share/mtty/lfm3/node/bin")}, ":")
 	return append(env, "PATH="+path, "SHELL=/bin/bash", "UV_LINK_MODE=copy", "pnpm_config_package_import_method=copy",
-		"MTTY_STATUS="+statusFile, "MTTY_SESSION="+name, "TERM=xterm-256color", "COLORTERM=truecolor")
+		"MTTY_STATUS="+statusFile, "MTTY_SESSION="+name, "TERM=xterm-256color", "COLORTERM=truecolor", "SSH_AUTH_SOCK="+sshAgentSocket(h.configDir))
 }
 
 // sessionBaseName is a safe name for a session: it becomes a part of file names. No leading "_": a hidden window.
@@ -942,7 +942,7 @@ func (h *Hub) harnessCommand(harness string, o newOpts) (string, error) {
 		return cmd, nil
 	}
 	// When the agent ends, the window becomes the shell of the user.
-	return cmd + "; " + userShell, nil
+	return cmd + "; unset " + pp.AgentEnv + "; " + userShell, nil
 }
 
 // userShell runs the shell of the user: fish, or bash when fish is not there, with the hooks of mtty.
@@ -1042,8 +1042,8 @@ func (h *Hub) claudeSettings(exe string, headless bool) (string, error) {
 }
 
 func (h *Hub) mcpServers() Msg {
-	servers := Msg{"phone": Msg{"command": "mtty-api", "args": []string{"mcp"}}}
-	if pathExists(filepath.Join(h.home, ".local/share/mtty/browser/node_modules/@playwright/mcp/cli.js")) {
+	servers := Msg{"mtty": Msg{"command": "mtty-api", "args": []string{"mcp"}}}
+	if !toolsOff(h.configDir)["browser"] && pathExists(filepath.Join(h.home, ".local/share/mtty/browser/node_modules/@playwright/mcp/cli.js")) {
 		servers["browser"] = Msg{"command": "mtty-browser", "args": []string{"mcp"}}
 	}
 	return servers
@@ -1063,10 +1063,10 @@ func (h *Hub) writeMCP(name string, servers Msg) string {
 	return file
 }
 
-// claudeMCP gives Claude Code the phone over HTTP: no process for each chat. The file holds the token.
+// claudeMCP gives Claude Code the server mtty over HTTP: no process for each chat. The file holds the token.
 func (h *Hub) claudeMCP() string {
 	servers := h.mcpServers()
-	servers["phone"] = Msg{"type": "http", "url": fmt.Sprintf("http://127.0.0.1:%d/mcp", h.port), "headers": Msg{"X-Mtty-Token": h.token, "X-Mtty-Session": "${MTTY_SESSION}"}}
+	servers["mtty"] = h.httpMCP()
 	return h.writeMCP("tools-mcp-claude.json", servers)
 }
 

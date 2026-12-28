@@ -37,20 +37,20 @@ func TestMCPOfAllAccounts(t *testing.T) {
 		return h.mcpRequest(m)
 	}
 	const rest = " claude.ai/Gmail claude.ai/Drive P/local P/shared"
-	same(t, "list", list(ask("list", "", nil)), "mtty/phone /a /b"+rest)
+	same(t, "list", list(ask("list", "", nil)), "mtty/mtty /a /b"+rest)
 	same(t, "a list writes nothing", strings.Contains(readText(t, second), "secret1"), false)
 
-	same(t, "add", list(ask("save", "c", Msg{"command": "y"})), "mtty/phone /a /b /c"+rest)
-	same(t, "off", list(ask("toggle", "a", Msg{"enabled": false})), "mtty/phone /b /c /a off"+rest)
-	same(t, "rename", list(ask("save", "d", Msg{"oldName": "a", "command": "z", "env": map[string]any{"KEY": nil}})), "mtty/phone /b /c /d off"+rest)
+	same(t, "add", list(ask("save", "c", Msg{"command": "y"})), "mtty/mtty /a /b /c"+rest)
+	same(t, "off", list(ask("toggle", "a", Msg{"enabled": false})), "mtty/mtty /b /c /a off"+rest)
+	same(t, "rename", list(ask("save", "d", Msg{"oldName": "a", "command": "z", "env": map[string]any{"KEY": nil}})), "mtty/mtty /b /c /d off"+rest)
 	for _, f := range []string{main, second} {
 		doc := ceReadJSONMap(f)
 		same(t, "c in "+f, mapOf(mapOf(doc["mcpServers"])["c"])["command"], "y")
 		same(t, "d in "+f, mapOf(mapOf(mapOf(doc[mcpDisabled])["d"])["env"])["KEY"], "secret1")
 	}
 	same(t, "the other keys stay", strings.Contains(readText(t, second), "12345678901234567890"), true)
-	same(t, "remove", list(ask("remove", "b", nil)), "mtty/phone /c /d off"+rest)
-	same(t, "a built-in name", ask("save", "phone", Msg{"command": "y"})["error"] != nil, true)
+	same(t, "remove", list(ask("remove", "b", nil)), "mtty/mtty /c /d off"+rest)
+	same(t, "a built-in name", ask("save", "mtty", Msg{"command": "y"})["error"] != nil, true)
 
 	// A broken file of one account: no file changes.
 	writeText(t, second, "{broken")
