@@ -113,7 +113,8 @@ class KeyProxy internal constructor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         runCatching { server.close() }
-        open.toList().forEach { runCatching { it.close() } }
+        // Not toList(): with one entry that goes away in between, it throws.
+        for (s in open) runCatching { s.close() }
         open.clear()
         pool.shutdownNow()
     }
