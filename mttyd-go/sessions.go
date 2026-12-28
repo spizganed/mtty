@@ -508,6 +508,7 @@ func (h *Hub) reserveChat(info SessionInfo, id, replaces string) (s *SessionInfo
 	info.Title = info.Name
 	info.StatusFile = filepath.Join(h.cacheDir, "status", info.Name+"."+info.Window+".json")
 	h.sessions[info.Name] = &info
+	h.open.news.Store(true)
 	return &info, false
 }
 
@@ -1198,6 +1199,7 @@ func (h *Hub) killSession(name string) {
 	h.chat.userCids.forget(name)
 	h.mu.Lock()
 	delete(h.sessions, name)
+	h.open.news.Store(true)
 	h.mu.Unlock()
 	h.chat.OnSessionKilled(name)
 	h.BroadcastSessions()

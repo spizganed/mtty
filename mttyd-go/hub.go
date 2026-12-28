@@ -81,6 +81,7 @@ type Client struct {
 	attached string
 	followed map[string]bool
 	mu       sync.Mutex
+	mayRun   func() bool // of a PC: it is still paired
 	usageAll atomic.Bool // it asked for usage-all: it gets a new one after a reset
 
 	writeMu    sync.Mutex // guards the fields below; never held during a socket write
@@ -360,7 +361,7 @@ func (c *Client) runModule(q string, latest bool, fn func()) {
 			next := l[0]
 			c.mods[q] = l[1:]
 			c.modMu.Unlock()
-			if !c.isClosed() { // a PC that was removed gets nothing more
+			if c.mayRun == nil || c.mayRun() { // a PC that was removed gets nothing more
 				next()
 			}
 		}
@@ -399,6 +400,7 @@ type Hub struct {
 	missed    missedAlerts
 	screens   screenViews
 	open      openState
+	dlgRows   sync.Map   // session -> dlgSeen
 	dlgScans  sync.Map   // session -> *delegateScan
 	notesMu   sync.Mutex // one writer of the agent notes
 	rewoundMu sync.Mutex
@@ -599,6 +601,7 @@ func (h *Hub) BroadcastSessions() {
 	h.tellMu.Lock()
 	defer h.tellMu.Unlock()
 	p := h.SessionsPayload()
+	h.open.news.Store(true)
 	h.Broadcast(p)
 	if busy := h.anyBusy(); busy != h.lastBusy {
 		h.lastBusy = busy
@@ -671,6 +674,7 @@ func (h *Hub) updateSession(name string, gen int, fn func(*SessionInfo) bool) bo
 		return false
 	}
 	h.sessions[name] = &cp
+	h.open.news.Store(true)
 	return true
 }
 

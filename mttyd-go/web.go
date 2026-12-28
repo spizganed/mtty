@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -53,12 +55,13 @@ var pcMay = func() map[string]bool {
 }()
 
 type webPC struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Hash  string `json:"hash"`
-	Added int64  `json:"added"`
-	Seen  int64  `json:"seen"`
-	TLS   bool   `json:"tls,omitempty"` // its key never went over plain http
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Hash    string `json:"hash"`
+	Added   int64  `json:"added"`
+	Seen    int64  `json:"seen"`
+	TLSHash string `json:"tlsHash,omitempty"` // of the key for https. Hash is the one for http, which only `tailscale serve` takes
+	TLS     bool   `json:"tls,omitempty"`     // the PC has that key
 }
 
 type webConf struct {
@@ -74,11 +77,6 @@ type webCode struct {
 	tries int
 }
 
-type webSpent struct {
-	hash  string
-	until time.Time
-}
-
 type WebServer struct {
 	h *Hub
 
@@ -86,9 +84,9 @@ type WebServer struct {
 	conf     webConf
 	code     *webCode
 	lastErr  string
-	bound    int                 // the port that ln has
-	print    string              // of the certificate
-	spent    map[string]webSpent // id -> the key before a change, for the requests that still have it
+	bound    int               // the port that ln has
+	print    string            // of the certificate
+	fresh    map[string]string // id -> a key for https that the PC did not show yet
 	srv      *http.Server
 	ln       net.Listener
 	tailURL  string        // the address through Tailscale, "": none
@@ -171,29 +169,38 @@ func (w *WebServer) setCookie(rw http.ResponseWriter, r *http.Request, id, key s
 	rw.Header().Set("Set-Cookie", fmt.Sprintf("%s=%s.%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s", name, id, key, webCookieAge, more))
 }
 
-// freshKey gives a PC that paired over plain http a new key on its first visit over https: the old one was on the air.
+// freshKey gives a PC that paired over plain http a key for https: the other one was on the air. The answer can get lost, so the same
+// key goes out again until the PC shows it (pcOf).
 func (w *WebServer) freshKey(rw http.ResponseWriter, r *http.Request, id string) {
 	if r.TLS == nil {
 		return
 	}
-	key, change := webRandHex(32), false
+	w.mu.Lock()
+	need := slices.ContainsFunc(w.conf.PCs, func(p webPC) bool { return p.ID == id && !p.TLS })
+	key := w.fresh[id]
+	if need && key == "" {
+		if w.fresh == nil {
+			w.fresh = map[string]string{}
+		}
+		key = webRandHex(32)
+		w.fresh[id] = key
+	}
+	w.mu.Unlock()
+	if !need {
+		return
+	}
 	err := w.save(func(cfg *webConf) {
 		for i := range cfg.PCs {
 			if pc := &cfg.PCs[i]; pc.ID == id && !pc.TLS {
-				if w.spent == nil {
-					w.spent = map[string]webSpent{}
-				}
-				w.spent[id] = webSpent{pc.Hash, time.Now().Add(time.Minute)}
-				pc.Hash, pc.TLS, change = webHash(key), true, true
+				pc.TLSHash = webHash(key)
 			}
 		}
 	})
 	if err != nil {
 		w.h.logError("web.json", err.Error())
+		return
 	}
-	if change {
-		w.setCookie(rw, r, id, key)
-	}
+	w.setCookie(rw, r, id, key)
 }
 
 func webHash(key string) string {
@@ -306,34 +313,39 @@ func (w *WebServer) takeCode(given string) string {
 }
 
 func (w *WebServer) pcOf(r *http.Request) string {
-	names := []string{w.cookieName()}
-	if r.TLS != nil {
-		names = []string{w.tlsCookieName(), w.cookieName()}
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.conf.On {
 		return ""
 	}
-	cookies := []*http.Cookie{}
-	for _, name := range names {
-		cookies = append(cookies, r.CookiesNamed(name)...)
-	}
-	for _, ck := range cookies {
-		id, key, ok := strings.Cut(ck.Value, ".")
-		if !ok {
-			continue
-		}
-		kh := webHash(key)
-		for _, pc := range w.conf.PCs {
-			if pc.ID == id {
-				if old := w.spent[id]; webSame(pc.Hash, kh) || webSame(old.hash, kh) && time.Now().Before(old.until) {
-					return pc.ID
+	find := func(name string, ok func(pc *webPC, hash string) bool) string {
+		for _, ck := range r.CookiesNamed(name) {
+			id, key, _ := strings.Cut(ck.Value, ".")
+			for i := range w.conf.PCs {
+				if pc := &w.conf.PCs[i]; pc.ID == id && ok(pc, webHash(key)) {
+					return id
 				}
 			}
 		}
+		return ""
 	}
-	return ""
+	if r.TLS == nil {
+		return find(w.cookieName(), func(pc *webPC, hash string) bool { return webSame(pc.Hash, hash) })
+	}
+	id := find(w.tlsCookieName(), func(pc *webPC, hash string) bool {
+		if !webSame(pc.TLSHash, hash) {
+			return false
+		}
+		if !pc.TLS { // on disk with the next link
+			pc.TLS = true
+			delete(w.fresh, pc.ID)
+		}
+		return true
+	})
+	if id == "" { // its first visits over https
+		id = find(w.cookieName(), func(pc *webPC, hash string) bool { return !pc.TLS && webSame(pc.Hash, hash) })
+	}
+	return id
 }
 
 func (w *WebServer) stillPaired(id string) bool {
@@ -747,6 +759,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		}
 		conn.SetReadLimit(16 << 20)
 		c := newClient(conn, true, pcID)
+		c.mayRun = func() bool { return w.stillPaired(pcID) }
 		w.h.registerClient(c)
 		// A removal between the look at the cookie and now did not see this link.
 		if !w.stillPaired(pcID) {
@@ -819,7 +832,10 @@ func (w *WebServer) handlePair(rw http.ResponseWriter, r *http.Request, m Msg) {
 	id := webRandHex(8)
 	key := webRandHex(32)
 	now := time.Now().UnixMilli()
-	pc := webPC{ID: id, Name: name, Hash: webHash(key), Added: now, Seen: now, TLS: r.TLS != nil}
+	pc := webPC{ID: id, Name: name, Hash: webHash(key), Added: now, Seen: now}
+	if r.TLS != nil {
+		pc.Hash, pc.TLSHash, pc.TLS = "", pc.Hash, true
+	}
 	if err := w.save(func(cfg *webConf) {
 		cfg.PCs = append(cfg.PCs, pc)
 	}); err != nil {
@@ -907,6 +923,15 @@ func (w *WebServer) servePage(rw http.ResponseWriter, r *http.Request) {
 	}
 	rw.Header().Set("Content-Type", webMime(name))
 	rw.Header().Set("Cache-Control", cache)
+	rw.Header().Set("Vary", "Accept-Encoding")
+	if ext := filepath.Ext(name); ext != ".png" && ext != ".woff2" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		var b bytes.Buffer
+		z := gzip.NewWriter(&b)
+		_, _ = z.Write(data)
+		_ = z.Close()
+		data = b.Bytes()
+		rw.Header().Set("Content-Encoding", "gzip")
+	}
 	rw.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = rw.Write(data)

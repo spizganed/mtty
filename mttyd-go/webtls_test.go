@@ -12,7 +12,7 @@ import (
 )
 
 func TestWebHostOK(t *testing.T) {
-	for host, want := range map[string]bool{"mtty.local:7777": true, "localhost:1": true, "192.168.1.5:7777": true, "100.100.1.2": true, "[::1]:7777": true, "phone": true, "phone.tail1.ts.net": true,
+	for host, want := range map[string]bool{"mtty.local:7777": true, "localhost:1": true, "192.168.1.5:7777": true, "100.100.1.2": true, "[::1]:7777": true, "phone": true, "phone.tail1.ts.net": true, "phone.fritz.box": true, "phone.lan": true,
 		"evil.example:7777": false, "8.8.8.8": false, "": false, "mtty.local.evil.example": false, "ts.net.evil": false} {
 		same(t, host, webHostOK(host), want)
 	}
@@ -75,21 +75,19 @@ func TestWebTLS(t *testing.T) {
 	same(t, "me", []any{res.StatusCode, res.Header.Get("Set-Cookie")}, []any{204, ""})
 	same(t, "that cookie over http", call("http", "GET", "/me", "", cookie).StatusCode, 401)
 
-	// A key of plain http changes on the first visit over https. The old one ends a minute later.
+	// A key of plain http changes on the first visit over https. An answer that got lost comes again with the same key.
 	old, _, _ := strings.Cut(pair("http"), ";")
-	res = call("https", "GET", "/me", "", old)
-	fresh, _, _ := strings.Cut(res.Header.Get("Set-Cookie"), ";")
-	same(t, "a new key", []any{res.StatusCode, strings.HasPrefix(fresh, "__Host-")}, []any{204, true})
-	same(t, "the new key", call("https", "GET", "/me", "", fresh).StatusCode, 204)
-	res = call("https", "GET", "/me", "", old)
-	same(t, "the old key for a minute, with no second change", []any{res.StatusCode, res.Header.Get("Set-Cookie")}, []any{204, ""})
-	w.mu.Lock()
-	for id, s := range w.spent {
-		s.until = time.Now()
-		w.spent[id] = s
+	fresh := ""
+	for range 2 {
+		res = call("https", "GET", "/me", "", old)
+		got, _, _ := strings.Cut(res.Header.Get("Set-Cookie"), ";")
+		same(t, "a new key", []any{res.StatusCode, strings.HasPrefix(got, "__Host-"), fresh == "" || got == fresh}, []any{204, true, true})
+		fresh = got
 	}
-	w.mu.Unlock()
-	same(t, "the old key later", call("https", "GET", "/me", "", old).StatusCode, 401)
+	res = call("https", "GET", "/me", "", fresh)
+	same(t, "the new key", []any{res.StatusCode, res.Header.Get("Set-Cookie")}, []any{204, ""})
+	same(t, "the old key is over for https", call("https", "GET", "/me", "", old).StatusCode, 401)
+	same(t, "and stays for tailscale serve", call("http", "GET", "/me", "", old).StatusCode, 204)
 
 	// Another device: never plain http.
 	from := func(host, path string) *httptest.ResponseRecorder {
@@ -129,4 +127,23 @@ func TestMCPToken(t *testing.T) {
 	same(t, "no token", code("DELETE", "/mcp", ""), 403)
 	same(t, "a link", code("GET", "/", h.mcpToken), 401)
 	same(t, "a file", code("POST", "/upload", h.mcpToken), 401)
+}
+
+// A message that was read before its link broke still goes to the agent. A PC that was removed gets nothing more.
+func TestWorkOfAClosedLink(t *testing.T) {
+	for _, paired := range []bool{true, false} {
+		c := newClient(nil, true, "x")
+		c.mayRun = func() bool { return paired }
+		hold, ran := make(chan struct{}), make(chan bool, 1)
+		c.runModule("chat", false, func() { <-hold })
+		c.runModule("chat", false, func() { ran <- true })
+		c.Close()
+		close(hold)
+		got := false
+		select {
+		case got = <-ran:
+		case <-time.After(300 * time.Millisecond):
+		}
+		same(t, "ran", got, paired)
+	}
 }

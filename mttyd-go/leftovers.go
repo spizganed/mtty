@@ -568,15 +568,15 @@ func (d *delegateScan) look(file string) map[string]bool {
 	if file != d.file || d.ids == nil {
 		d.file, d.at, d.ids = file, 0, map[string]bool{}
 	}
-	f, err := os.Open(file)
-	if err != nil {
+	st, err := os.Stat(file)
+	if err != nil || st.Size() == d.at {
 		return maps.Clone(d.ids) // the next look writes d.ids
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.Size() == d.at {
+	f, err := os.Open(file)
+	if err != nil {
 		return maps.Clone(d.ids)
 	}
+	defer f.Close()
 	if st.Size() < d.at { // written again
 		d.at, d.ids = 0, map[string]bool{}
 	}
@@ -662,6 +662,7 @@ func (h *Hub) watchDelegates(ctx context.Context) {
 		h.dlgScans.Range(func(k, _ any) bool {
 			if h.sessionByName(k.(string)) == nil {
 				h.dlgScans.Delete(k)
+				h.dlgRows.Delete(k)
 			}
 			return true
 		})

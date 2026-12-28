@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,9 @@ func (c *peekedConn) Read(b []byte) (int, error) {
 	return c.Conn.Read(b)
 }
 
+// webHomeNames end the names of home networks, routers and the tailnet. Nobody can buy one of them.
+var webHomeNames = []string{".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box", ".ts.net"}
+
 // webHostOK is false for a name of the internet: a page there could point its name at this phone (DNS rebinding).
 func webHostOK(host string) bool {
 	name := host
@@ -165,7 +169,7 @@ func webHostOK(host string) bool {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return webNear(name)
 	}
-	return name != "" && (!strings.Contains(name, ".") || strings.HasSuffix(name, ".local") || strings.HasSuffix(name, ".ts.net"))
+	return name != "" && (!strings.Contains(name, ".") || slices.ContainsFunc(webHomeNames, func(s string) bool { return strings.HasSuffix(name, s) }))
 }
 
 func webLoopback(addr string) bool {

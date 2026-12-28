@@ -7,15 +7,20 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // The open sessions, kept in a file. Android ends the PTY host when it ends the whole app, and the agents stop with it. The
 // next start opens each session again in its folder, with its chat.
 
-const openLook = 2 * time.Second
+const (
+	openLook = 2 * time.Second
+	openFull = 30 * time.Second // with no news: a look reads a few files for each session
+)
 
 type openState struct {
+	news  atomic.Bool // the sessions changed since the last look
 	mu    sync.Mutex
 	ready bool           // the saved sessions are open again: before that, an empty list must not clear the file
 	last  string         // what the file holds
@@ -189,8 +194,15 @@ func (h *Hub) runOpen(ctx context.Context) {
 	h.reopen(ctx, false)
 	tick := time.NewTicker(openLook)
 	defer tick.Stop()
+	var last time.Time
 	for {
-		h.saveOpen(ctx)
+		h.open.mu.Lock()
+		again := h.open.fewer || h.open.last == ""
+		h.open.mu.Unlock()
+		if h.open.news.Swap(false) || again || time.Since(last) > openFull {
+			h.saveOpen(ctx)
+			last = time.Now()
+		}
 		select {
 		case <-ctx.Done():
 			return

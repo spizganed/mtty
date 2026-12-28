@@ -204,7 +204,7 @@ The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen acros
 
 `web.go` listens on port 7777 (the Dev app 17777; any other mttyd: its own port + 1) on every network, only while the switch of mtty Remote is on. When that port is taken it uses its own port + 1 (8768, 18768); `port` of `web` is the real one. It answers only peers of a private network or of the tailnet. Behind a proxy on the phone each address in `X-Forwarded-For` counts too, and a request with `Tailscale-Funnel-Request` gets 403.
 
-The port takes TLS and plain http (`webtls.go`). Plain http from another device goes to https with a 308; from this phone it stays, for `tailscale serve`. The certificate is `~/.config/mtty/web-cert.pem`, made on the phone, 800 days. A PC that paired over plain http gets a new key on its first `/me` over https.
+The port takes TLS and plain http (`webtls.go`). Plain http from another device goes to https with a 308; from this phone it stays, for `tailscale serve`. The certificate is `~/.config/mtty/web-cert.pem`, made on the phone, 800 days. A PC that paired over plain http gets a second key for https on its first `/me` over https; the first one then works only over plain http from this phone.
 
 While the switch is on and Tailscale runs, mttyd gives the page an address with no port: `tailscale serve --bg --http=80 http://127.0.0.1:<port>`, `tailUrl` is `http://<name>`. It does so only when there is no serve config at all, and keeps its port as `tail` in `web.json`. Off removes only that port 80, and only while it is as mttyd made it; when Tailscale is down then, as soon as it is back. With another config `tailUrl` is null. A PC pairs again there: a cookie belongs to one host name.
 

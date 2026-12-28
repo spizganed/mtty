@@ -109,7 +109,15 @@ func markNoted(root, session, id string) {
 }
 
 func (h *Hub) delegateRows(session string) []Msg {
-	rows := []Msg{}
+	// Each write of a run is a rename in its folder. The rows of ended runs stay as they are until then.
+	at := time.Time{}
+	if st, err := os.Stat(filepath.Join(h.delegatesRoot(), session)); err == nil && safeID(session) {
+		at = st.ModTime()
+	}
+	if v, ok := h.dlgRows.Load(session); ok && !at.IsZero() && v.(dlgSeen).at.Equal(at) {
+		return slices.Clone(v.(dlgSeen).rows)
+	}
+	rows, ended := []Msg{}, true
 	for _, d := range dlgList(h.delegatesRoot(), session) {
 		row := Msg{"done": truthyVal(d["done"]), "stopped": truthyVal(d["stopped"]), "error": nil}
 		for _, k := range []string{"id", "session", "harness", "role", "model", "effort", "waiting", "startedAt", "endedAt"} {
@@ -118,9 +126,17 @@ func (h *Hub) delegateRows(session string) []Msg {
 		if truthyVal(d["error"]) {
 			row["error"] = d["error"]
 		}
-		rows = append(rows, row)
+		rows, ended = append(rows, row), ended && row["done"] == true
+	}
+	if ended && time.Since(at) > 2*time.Second { // a write in the same moment could have the same time
+		h.dlgRows.Store(session, dlgSeen{at, slices.Clone(rows)})
 	}
 	return rows
+}
+
+type dlgSeen struct {
+	at   time.Time // of the folder
+	rows []Msg
 }
 
 // stopDelegate ends a helper. False: this session has none with that id.
