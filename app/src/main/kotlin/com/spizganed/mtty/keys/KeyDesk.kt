@@ -243,7 +243,7 @@ class KeyDesk(
         private val GIT = mapOf("github" to ("github.com" to "x-access-token"), "gitlab" to ("gitlab.com" to "oauth2"), "login" to null)
 
         /** The host of [address], with its port when it names one. */
-        internal fun hostOf(address: String) = address.trim().substringAfter("://").substringBefore('/').substringAfterLast('@').lowercase().ifEmpty { null }
+        internal fun hostOf(address: String) = address.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@').lowercase().ifEmpty { null }
 
         /** [text] for the card, with nothing hidden: a new line and a sign with no shape are shown as one, and a cut end says so. */
         internal fun commandWords(text: String) = text.take(COMMAND_MAX).trim().replace(Regex("""\s*\n\s*"""), " ⏎ ").replace(Regex("""\s+"""), " ").replace(Regex("""\p{C}"""), "\uFFFD").let {

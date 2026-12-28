@@ -1491,3 +1491,33 @@ func BenchmarkCoreOutput(b *testing.B) {
 		pm.handleOutput(ps, chunk, true)
 	}
 }
+
+func TestCoreCheckpointRewindToTheOldestOfAFullStore(t *testing.T) {
+	h := coreHub(t)
+	dir := filepath.Join(h.home, "projects", "p")
+	file := filepath.Join(dir, "a.txt")
+	_ = os.MkdirAll(dir, 0o755)
+	coreGit(t, dir, "init", "-q")
+	h.sessions["s"] = &SessionInfo{Name: "s", Path: dir}
+	var oldest string
+	for i := range maxCheckpointKeep {
+		_ = os.WriteFile(file, []byte(strconv.Itoa(i)), 0o644)
+		cp, err := h.checkpointSnapshot("s", "", "", "words")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			oldest = cp.ID
+		}
+	}
+	undo, n, err := h.checkpointRewind("s", oldest, "")
+	if err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "0" {
+		t.Errorf("after the rewind: %q", b)
+	}
+	if _, _, err := h.checkpointRewind("s", undo, ""); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -8,7 +8,8 @@ import { agentName, effortsFor } from "./words"
 
 export interface Pick { cwd: string; agent: string; mode: string; models: Record<string, string | undefined>; efforts: Record<string, string | undefined> }
 /** The last choices stay in the browser: a new chat starts as the last one did. */
-export const [pick, setPick] = createStore<Pick>({ cwd: "/root", agent: "claude", mode: "auto", models: {}, efforts: {}, ...JSON.parse(localStorage.getItem("mtty.new") ?? "{}") })
+const savedPick = (): Partial<Pick> => { try { const v = JSON.parse(localStorage.getItem("mtty.new") ?? "{}"); return v && typeof v === "object" ? v : {} } catch { return {} } }
+export const [pick, setPick] = createStore<Pick>({ cwd: "/root", agent: "claude", mode: "auto", models: {}, efforts: {}, ...savedPick() })
 export const keep = (f: Partial<Pick>) => { setPick(f); localStorage.setItem("mtty.new", JSON.stringify(pick)) }
 export const pickFolder = (cwd: string) => keep({ cwd })
 

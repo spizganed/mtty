@@ -58,6 +58,7 @@ func TestMCPOfAllAccounts(t *testing.T) {
 	r := ask("remove", "c", nil)
 	same(t, "broken", []any{r["error"] != nil, readText(t, main) == before, readText(t, second)}, []any{true, true, "{broken"})
 	same(t, "no folder for an account that is gone", pathExists(filepath.Join(h.home, ".claude-gone")), false)
+
 }
 
 func TestCLISettings(t *testing.T) {
@@ -77,6 +78,13 @@ func TestCLISettings(t *testing.T) {
 	same(t, "the versions stay", strings.Contains(readText(t, filepath.Join(h.home, ".claude/settings.json")), "1.x"), true)
 	same(t, "Claude models", field("claude", "model", nil)["options"].([]string)[:2], []string{"opus", "sonnet"})
 	same(t, "Antigravity models", field("antigravity", "model", nil)["options"], []string{"Gemini Neon (Low)", "Gemini Neon (XHigh)", "Orchestrator (Neon)"})
+
+	// The second file does not parse: the first one does not change.
+	config := filepath.Join(h.home, ".gemini/config/config.json")
+	writeText(t, config, `{}`)
+	writeText(t, filepath.Join(h.home, ".gemini/antigravity-cli/settings.json"), "{broken")
+	r := h.agentConfigRequest(Msg{"harness": "antigravity", "set": map[string]any{"showTips": true, "plugins": map[string]any{"p": true}}})
+	same(t, "both files or none", []any{r["error"] != nil, readText(t, config)}, []any{true, "{}"})
 }
 
 func TestUpdateScriptHalves(t *testing.T) {

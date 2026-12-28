@@ -356,7 +356,11 @@ private class FormDraft {
     var picks by mutableStateOf<Map<String, Set<String>>>(emptyMap())
     /** "Something else": the questions that take own words, with the words typed so far. */
     var own by mutableStateOf<Map<String, String>>(emptyMap())
-    companion object { val kept = HashMap<String, FormDraft>() }
+    companion object {
+        val kept = object : LinkedHashMap<String, FormDraft>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FormDraft>?) = size > 16
+        }
+    }
 }
 
 /**
@@ -410,8 +414,10 @@ private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         UiButton("Skip", Modifier.weight(1f)) { answer(null) }
-        // The last answer can come before the others: Send shows as soon as all are there.
-        if (answers != null || at == form.lastIndex) UiButton("Send", Modifier.weight(1f), prominent = true, enabled = answers != null) { answers?.let { answer(org.json.JSONObject(it)) } }
+        // The last answer can come before the others: Send shows as soon as all are there; on the last question with earlier ones open, Next jumps to the first unanswered one.
+        val missing = form.indexOfFirst { !done(it) }
+        if (answers != null || (at == form.lastIndex && missing == at)) UiButton("Send", Modifier.weight(1f), prominent = true, enabled = answers != null) { answers?.let { answer(org.json.JSONObject(it)) } }
+        else if (at == form.lastIndex) UiButton("Next", Modifier.weight(1f), prominent = true) { draft.at = missing }
         else UiButton("Next", Modifier.weight(1f), prominent = true, enabled = done(form[at])) { draft.at = at + 1 }
     }
 }

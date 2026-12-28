@@ -329,8 +329,8 @@ func (p *cpProject) tree(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// keep saves a tree as a checkpoint of the moment at (ms) and drops the old ones.
-func (p *cpProject) keep(ctx context.Context, tree string, left []string, at int64, chat, text string) (*checkpointRecord, error) {
+// keep saves a tree as a checkpoint of the moment at (ms) and drops the old ones, but none of hold.
+func (p *cpProject) keep(ctx context.Context, tree string, left []string, at int64, chat, text string, hold ...string) (*checkpointRecord, error) {
 	var rb [4]byte
 	_, _ = rand.Read(rb[:])
 	now := time.Now().UnixMilli()
@@ -341,7 +341,7 @@ func (p *cpProject) keep(ctx context.Context, tree string, left []string, at int
 	if _, err := p.own(ctx, nil, "update-ref", "refs/cp/"+rec.ID, tree); err != nil {
 		return nil, err
 	}
-	list, gone := splitOldCheckpoints(append(p.meta().List, rec), now)
+	list, gone := splitOldCheckpoints(append(p.meta().List, rec), now, hold...)
 	if err := p.save(list); err != nil {
 		return nil, err
 	}
@@ -350,10 +350,10 @@ func (p *cpProject) keep(ctx context.Context, tree string, left []string, at int
 	return &rec, nil
 }
 
-// splitOldCheckpoints keeps the newest ones, none older than two weeks.
-func splitOldCheckpoints(list []checkpointRecord, now int64) (keep, gone []checkpointRecord) {
+// splitOldCheckpoints keeps the newest ones, none older than two weeks, and those of hold.
+func splitOldCheckpoints(list []checkpointRecord, now int64, hold ...string) (keep, gone []checkpointRecord) {
 	for i, r := range list {
-		if i < len(list)-maxCheckpointKeep || r.At+checkpointKeepMs < now {
+		if (i < len(list)-maxCheckpointKeep || r.At+checkpointKeepMs < now) && !slices.Contains(hold, r.ID) {
 			gone = append(gone, r)
 		} else {
 			keep = append(keep, r)
@@ -672,12 +672,10 @@ func (h *Hub) checkpointRewind(session, id, seen string) (string, int, error) {
 	if seen != "" && seen != now {
 		return "", 0, errors.New("The files changed in the meantime. Try again.")
 	}
-	undo, err := p.keep(ctx, now, left, time.Now().UnixMilli(), "", "")
+	// The room for this one must not cost the checkpoint that the rewind goes to.
+	undo, err := p.keep(ctx, now, left, time.Now().UnixMilli(), "", "", id)
 	if err != nil {
 		return "", 0, err
-	}
-	if !p.has(id) {
-		return "", 0, errors.New("This checkpoint is too old.")
 	}
 	if len(plan.kept) > 0 {
 		if _, err := p.own(ctx, join0(plan.kept), "update-index", "--force-remove", "-z", "--stdin"); err != nil {

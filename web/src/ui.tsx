@@ -128,10 +128,11 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
   function position() {
     const a = p.at()?.getBoundingClientRect()
     if (!box || !a) return
-    const w = Math.min(p.width ?? 280, innerWidth - 16), up = a.top > innerHeight - a.bottom, right = a.left + w > innerWidth - 8
+    const h = visualViewport?.height ?? innerHeight
+    const w = Math.min(p.width ?? 280, innerWidth - 16), up = a.top > h - a.bottom, right = a.left + w > innerWidth - 8
     Object.assign(box.style, {
-      width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : innerHeight - a.bottom) - 20}px`,
-      top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${innerHeight - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
+      width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : h - a.bottom) - 20}px`,
+      top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${h - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
     })
   }
   function place() {

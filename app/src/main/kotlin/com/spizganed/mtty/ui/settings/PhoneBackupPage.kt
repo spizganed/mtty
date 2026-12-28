@@ -78,11 +78,18 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     /** The folder was asked for by Back Up Now, not by the row Folder. */
     var runAfterPick by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val after = runAfterPick
+        runAfterPick = false
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.onFailure { Logs.w("Backup", "no lasting access to the folder", it) }
+        val ok = runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            .onFailure { Logs.w("Backup", "no lasting access to the folder", it) }.isSuccess
+        if (!ok) {
+            android.widget.Toast.makeText(context, "Could not keep access to that folder. Pick another.", android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
         PhoneBackup.setFolder(context, uri)
         folder = PhoneBackup.folderName(context)
-        if (runAfterPick) backUp()
+        if (after) backUp()
     }
     // Without "All files access" the user picks a folder, as on the old page.
     val askFiles = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (PhoneBackup.hasPlace(context)) backUp() else pickFolder.launch(null) }

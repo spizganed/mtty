@@ -480,3 +480,25 @@ func TestGitCredential(t *testing.T) {
 	code, text, _ := capture(t, in, func() int { _, c := runCLI([]string{"git-credential-mtty", "store"}); return c })
 	same(t, "store", []any{code, text}, []any{0, ""})
 }
+
+func TestTakeKeyFileOnlyInItsFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	out := filepath.Join(t.TempDir(), "other")
+	writeFile(t, out, `{}`, 0o600)
+	_ = os.MkdirAll(keyFilesDir(), 0o700)
+	if err := os.Symlink(filepath.Dir(out), filepath.Join(keyFilesDir(), "sub")); err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	for _, path := range []string{keyFilesDir() + "/sub/other", keyFilesDir() + "/sub/../x", keyFilesDir() + "/..", keyFilesDir(), out} {
+		if takeKeyFile(path, &v) == nil {
+			t.Errorf("%s is read", path)
+		}
+	}
+	if !pathExists(out) {
+		t.Error("a file outside the folder is gone")
+	}
+	if err := takeKeyFile(putKeyFile(t, Msg{}), &v); err != nil {
+		t.Error(err)
+	}
+}

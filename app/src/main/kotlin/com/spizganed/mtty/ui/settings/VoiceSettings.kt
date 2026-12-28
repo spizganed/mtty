@@ -140,13 +140,21 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
 private fun ModelRows(app: App) {
     val update by SpeechModel.voiceUpdate.collectAsState()
     val updating by SpeechModel.voiceUpdating.collectAsState()
+    var confirmDelete by remember { mutableStateOf(false) }
     UiGroup(header = "Models") {
         val part = updating
         val next = update
         if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
         else if (next != null) row { UiRow("Update to ${next.version}", listOfNotNull(next.notes.ifBlank { null }, "${next.bytes / 1_000_000} MB").joinToString(" · "), icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
-        row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
+        row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { confirmDelete = true } }
     }
+    if (confirmDelete) UiAlert(
+        { confirmDelete = false },
+        { Text("Delete Models?") },
+        { Text("Frees ${SpeechModel.megabytes} MB. Voice mode needs a download again.") },
+        { UiAlertButton("Delete", destructive = true, main = true) { confirmDelete = false; SpeechModel.remove(app) } },
+        { UiAlertButton("Cancel") { confirmDelete = false } },
+    )
 }
 
 /** The microphone for voice mode and dictation. The list follows what is plugged in. */

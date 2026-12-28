@@ -143,6 +143,11 @@ class PhoneBackupTest {
         val m = Manifest.read(BackupArchive.open(locked.bytes.inputStream(), pass).tar)!!
         assertEquals("Ubuntu", m.system); assertEquals(1, m.format); assertFalse(m.signIns)
         assertEquals(m.json().toString(), Manifest.of(JSONObject(m.json().toString())).json().toString())
+        val bad = ByteArray(512).apply {
+            Manifest.NAME.toByteArray(Charsets.US_ASCII).copyInto(this, 0)
+            "-1".toByteArray(Charsets.US_ASCII).copyInto(this, 124)
+        }
+        assertNull(Manifest.read(bad.inputStream()))
     }
 
     @Test fun moreThan8GbHasTheRightHeader() {

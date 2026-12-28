@@ -120,6 +120,8 @@ object SpeechModel {
         }
     }
 
+    private class UserError(message: String) : java.io.IOException(message)
+
     fun download(app: App) {
         if (job?.isActive == true) return
         state.value = State.Loading(0f)
@@ -127,7 +129,7 @@ object SpeechModel {
             state.value = try {
                 dir(app).mkdirs(); voiceDir(app).mkdirs()
                 val latest = fetchLatestVoice()
-                    ?: throw java.io.IOException("Could not check the latest voice model. Check the internet and try again.")
+                    ?: throw UserError("Could not check the latest voice model. Check the internet and try again.")
                 val voicePart = Part("model.bin", latest.bytes, latest.sha, latest.url)
                 val parts = Stt.parts + voicePart
                 val all = parts.sumOf { it.bytes }
@@ -144,7 +146,7 @@ object SpeechModel {
                 State.Ready
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Logs.w("Speech", "download", e)
-                State.Failed(if (e is java.io.IOException && e.message?.startsWith("The file") == true) e.message!! else "The download stopped. Check the internet and try again.")
+                State.Failed(if (e is UserError) e.message!! else "The download stopped. Check the internet and try again.")
             }
         }
     }
@@ -205,13 +207,13 @@ object SpeechModel {
                 }
             } finally { c.disconnect() }
         }
-        if (part.length() != p.bytes) { part.delete(); throw java.io.IOException("The downloaded file is damaged. Try again.") }
+        if (part.length() != p.bytes) { part.delete(); throw UserError("The downloaded file is damaged. Try again.") }
         if (p.sha.isNotEmpty()) {
             val hash = MessageDigest.getInstance("SHA-256")
             part.inputStream().use { i -> val b = ByteArray(128 * 1024); while (true) { val n = i.read(b); if (n < 0) break; hash.update(b, 0, n) } }
-            if (hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw java.io.IOException("The downloaded file is damaged. Try again.") }
+            if (hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw UserError("The downloaded file is damaged. Try again.") }
         }
-        if (target.exists() && !target.delete()) throw java.io.IOException("The old file could not be replaced.")
-        if (!part.renameTo(target)) throw java.io.IOException("The file could not be saved.")
+        if (target.exists() && !target.delete()) throw UserError("The old file could not be replaced.")
+        if (!part.renameTo(target)) throw UserError("The file could not be saved.")
     }
 }

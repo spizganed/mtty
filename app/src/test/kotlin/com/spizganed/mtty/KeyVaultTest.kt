@@ -297,6 +297,9 @@ class KeyVaultTest {
         assertNull(a.form)
         assertEquals("curl\uFFFD https://a ⏎ rm -rf x", a.command)
         assertTrue(KeyDesk.commandWords("y".repeat(500)).endsWith("(cut)"))
+        assertEquals("gitlab.example.com", KeyDesk.hostOf("https://gitlab.example.com?foo=bar"))
+        assertEquals("gitlab.example.com", KeyDesk.hostOf("https://gitlab.example.com#frag"))
+        assertEquals("gitlab.example.com:8443", KeyDesk.hostOf("https://user@gitlab.example.com:8443?a=b@c"))
         assertNull(File(linux, KeyFiles.FOLDER).list())
         desk.allow(a); desk.allow(a); desk.refuse(a) // the first tap counts
         assertEquals(1, answers.size)

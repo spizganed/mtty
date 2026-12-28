@@ -73,6 +73,11 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
+- Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
+- Usage says why an account shows old numbers, and its lines fit on the screen.
+- Rewind to the oldest checkpoint works when the store is full.
+- A form jumps to the question that still needs an answer. Voice settings ask before they delete the models.
 - mtty Remote no longer gets slower the longer a reply streams. A message sent while the agent writes keeps its place, and a file goes to the chat where you picked it.
 - An open dialog no longer stays over another chat, and a cut-off swipe no longer leaves the side menu half open.
 - The password of the key proxy is hidden in the output of a command, and the page with the backup password takes no screenshots.

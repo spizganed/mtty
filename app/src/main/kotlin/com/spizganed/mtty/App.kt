@@ -252,7 +252,7 @@ class App : Application() {
         scope.launch { Schedules.list.collect { it?.let { l -> ScheduleAlarm.arm(this@App, l) } } }
         // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again at once
         // when its process ended, else after 10 s with no link. startMttyd does nothing while a mttyd still holds the port:
-        // after 30 s with no link a mttyd that holds the port but does not answer (a hung event loop) is stopped first.
+        // after 90 s with no link a mttyd that holds the port but does not answer (a hung event loop) is stopped first.
         scope.launch {
             awake.first { it }
             mttyd.connected.collectLatest { up ->

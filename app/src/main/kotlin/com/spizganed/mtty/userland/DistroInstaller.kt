@@ -128,7 +128,7 @@ internal class DistroInstaller(private val u: Userland) {
             if (code == 416) { part.delete(); error("The partial download did not fit. Try again.") }
             if (code !in 200..299) throw java.io.IOException("HTTP $code for $url")
             val append = code == 206
-            val total = c.contentLengthLong + if (append) have else 0
+            val total = if (c.contentLengthLong >= 0) c.contentLengthLong + (if (append) have else 0) else -1L
             var done = if (append) have else 0L
             totalBytes = total
             var shown = 0L
@@ -142,7 +142,7 @@ internal class DistroInstaller(private val u: Userland) {
                         done += r
                         if (done - shown > 1 shl 20) {
                             shown = done
-                            u.stepProgress(i, done, total, "${done shr 20} of ${total shr 20} MB")
+                            u.stepProgress(i, done, total, if (total > 0) "${done shr 20} of ${total shr 20} MB" else "${done shr 20} MB")
                         }
                     }
                 }

@@ -450,8 +450,8 @@ func keyFilesDir() string { return filepath.Join(userHome(), ".cache", "mtty", "
 func takeKeyFile(path string, v any) error {
 	bad := errors.New("The key could not be read.")
 	base := keyFilesDir()
-	rel, err := filepath.Rel(base, path)
-	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+	// Only a file directly in it: a folder below could be a link to anywhere.
+	if path != filepath.Join(base, filepath.Base(path)) {
 		return bad
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -461,9 +461,6 @@ func takeKeyFile(path string, v any) error {
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 32<<20))
 	_ = os.Remove(path)
-	if dir := filepath.Dir(path); dir != base {
-		_ = os.Remove(dir) // only when it is empty
-	}
 	if err != nil || json.Unmarshal(b, v) != nil {
 		return bad
 	}

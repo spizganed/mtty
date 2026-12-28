@@ -896,14 +896,10 @@ func (h *Hub) mcpRequest(m Msg) Msg {
 		for _, d := range docs {
 			mcpFill(all, d)
 		}
-		for _, f := range files {
-			if err = h.editJSON(f, func(doc map[string]any) error {
-				mcpFill(doc, all, m.Str("name"), m.Str("oldName")) // an account that does not have the server gets it
-				return h.mcpApply(harness, doc, m)
-			}); err != nil {
-				break
-			}
-		}
+		err = h.editJSONs(files, func(_ int, doc map[string]any) error {
+			mcpFill(doc, all, m.Str("name"), m.Str("oldName")) // an account that does not have the server gets it
+			return h.mcpApply(harness, doc, m)
+		})
 		docs, _ = h.mcpDocs(files)
 	}
 	r["servers"] = h.mcpView(harness, docs)
@@ -1045,31 +1041,44 @@ func (h *Hub) agentConfigRequest(m Msg) Msg {
 			break
 		}
 	}
+	// First all changes, in all files or in none. Then the values, as the files are.
+	var paths, changed []string
+	for _, name := range sortedKeys(map[string]any{"settings": files["settings"], "config": files["config"]}) {
+		if slices.ContainsFunc(fields, func(f cfgField) bool { _, asked := set[f.key]; return asked && f.file == name }) {
+			paths, changed = append(paths, filepath.Join(h.home, files[name])), append(changed, name)
+		}
+	}
+	err := h.editJSONs(paths, func(i int, doc map[string]any) error {
+		next := map[string]any{}
+		for _, f := range fields {
+			v, asked := set[f.key]
+			if f.file != changed[i] || !asked {
+				continue
+			}
+			if v != nil {
+				var err error
+				if v, err = f.stored(v, doc[f.key]); err != nil {
+					return err
+				}
+			}
+			next[f.key] = v
+		}
+		for k, v := range next {
+			if delete(doc, k); v != nil {
+				doc[k] = v
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		r["error"] = err.Error()
+	}
 	values := map[string]any{}
 	for _, name := range sortedKeys(map[string]any{"settings": files["settings"], "config": files["config"]}) {
 		if files[name] == "" {
 			continue
 		}
 		err := h.editJSON(filepath.Join(h.home, files[name]), func(doc map[string]any) error {
-			next := map[string]any{}
-			for _, f := range fields {
-				v, asked := set[f.key]
-				if f.file != name || !asked {
-					continue
-				}
-				if v != nil {
-					var err error
-					if v, err = f.stored(v, doc[f.key]); err != nil {
-						return err
-					}
-				}
-				next[f.key] = v
-			}
-			for k, v := range next {
-				if delete(doc, k); v != nil {
-					doc[k] = v
-				}
-			}
 			for _, f := range fields {
 				if f.file == name {
 					values[f.key] = f.shown(jsonShape(doc[f.key]))

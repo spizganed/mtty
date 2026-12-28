@@ -289,7 +289,7 @@ class Manifest(val app: String, val made: Long, val system: String, val signIns:
             try {
                 d.readFully(h)
                 if (String(h, 0, 100, Charsets.US_ASCII).trimEnd('\u0000') != NAME) return null
-                val size = String(h, 124, 11, Charsets.US_ASCII).toLongOrNull(8)?.takeIf { it < 1 shl 26 } ?: return null
+                val size = String(h, 124, 11, Charsets.US_ASCII).toLongOrNull(8)?.takeIf { it in 0L until (1L shl 26) } ?: return null
                 return of(JSONObject(String(ByteArray(size.toInt()).also { d.readFully(it) })))
             } catch (_: EOFException) { return null } catch (_: org.json.JSONException) { return null }
         }

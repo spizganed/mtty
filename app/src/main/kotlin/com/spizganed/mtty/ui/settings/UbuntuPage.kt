@@ -50,7 +50,7 @@ internal fun UbuntuPage(mttyd: Mttyd) {
                 }
                 if (system.error != null) row { UiFailedRow("Update Log", logOf(system.error, system.log), again = "Update") { mttyd.agentSetup.updatePackages() } }
                 else if (list.isNotEmpty() || !ubuntu) row { UiActionRow("Update Packages", icon = Icons.Rounded.Download, info = "Installs the newest versions of the programs in Linux. Your files, chats and settings stay. Keep mtty open until it is done.") { mttyd.agentSetup.updatePackages() } }
-                if (packages != null && error == null) row { UiRow("Check Now", icon = Icons.Rounded.Refresh) { mttyd.agentSetup.checkPackages(true) } }
+                if (ubuntu && packages != null && error == null) row { UiRow("Check Now", icon = Icons.Rounded.Refresh) { mttyd.agentSetup.checkPackages(true) } }
             }
         }
     }

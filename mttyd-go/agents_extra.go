@@ -416,7 +416,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		return true
 
 	case "commands":
-		_ = c.SendJSON(Msg{"t": "commands", "list": h.slashCommands(strings.TrimSpace(m.Str("harness")), target)})
+		_ = c.SendJSON(Msg{"t": "commands", "session": target, "list": h.slashCommands(strings.TrimSpace(m.Str("harness")), target)})
 		return true
 
 	case "shell-commands":

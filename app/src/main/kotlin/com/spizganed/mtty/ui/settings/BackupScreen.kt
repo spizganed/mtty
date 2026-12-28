@@ -77,7 +77,7 @@ internal object BackupJob {
     private var app: App? = null
 
     /** Runs [work] in the app scope. [work] reports progress with [progress]. False when a job runs already. */
-    fun start(app: App, label: String, canCancel: Boolean = false, work: suspend () -> String): Boolean {
+    @Synchronized fun start(app: App, label: String, canCancel: Boolean = false, work: suspend () -> String): Boolean {
         if (state.value.busy) return false
         cancel = false
         process = null

@@ -1402,8 +1402,33 @@ func (h *Hub) schedulesPath() string {
 // editJSON changes a JSON object that the user edits too: a file that does not parse is an error and stays, a link stays
 // a link, and an unchanged object is not written.
 func (h *Hub) editJSON(path string, fn func(map[string]any) error) error {
+	return h.editJSONs([]string{path}, func(_ int, doc map[string]any) error { return fn(doc) })
+}
+
+// editJSONs is editJSON for several files: it writes none until every one has read and changed well.
+func (h *Hub) editJSONs(paths []string, fn func(int, map[string]any) error) error {
 	h.confMu.Lock()
 	defer h.confMu.Unlock()
+	var writes []func() error
+	for i, path := range paths {
+		write, err := changeJSON(path, func(doc map[string]any) error { return fn(i, doc) })
+		if err != nil {
+			return err
+		}
+		if write != nil {
+			writes = append(writes, write)
+		}
+	}
+	for _, write := range writes {
+		if err := write(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changeJSON reads and changes one file of editJSONs. write stores the result, nil: there is nothing to store.
+func changeJSON(path string, fn func(map[string]any) error) (write func() error, err error) {
 	perm := os.FileMode(0o600)
 	obj := map[string]any{}
 	data, err := os.ReadFile(path)
@@ -1419,29 +1444,29 @@ func (h *Hub) editJSON(path string, fn func(map[string]any) error) error {
 			d := json.NewDecoder(bytes.NewReader(data))
 			d.UseNumber() // a large number keeps its digits
 			if err := d.Decode(&obj); err != nil || obj == nil {
-				return fmt.Errorf("%s: not a JSON object", path)
+				return nil, fmt.Errorf("%s: not a JSON object", path)
 			}
 		}
 	case errors.Is(err, fs.ErrNotExist):
 		if _, err := os.Lstat(path); err == nil {
-			return fmt.Errorf("%s: a link to a missing file", path)
+			return nil, fmt.Errorf("%s: a link to a missing file", path)
 		}
 	default:
-		return err
+		return nil, err
 	}
 	before, _ := json.Marshal(obj)
 	if err := fn(obj); err != nil {
-		return err
+		return nil, err
 	}
 	if after, err := json.Marshal(obj); err != nil || bytes.Equal(before, after) {
-		return err
+		return nil, err
 	}
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	e.SetIndent("", "  ")
 	if err := e.Encode(obj); err != nil {
-		return err
+		return nil, err
 	}
-	return writeAtomicFile(path, b.Bytes(), perm)
+	return func() error { return writeAtomicFile(path, b.Bytes(), perm) }, nil
 }

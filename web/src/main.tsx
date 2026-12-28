@@ -1,4 +1,4 @@
-import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on } from "solid-js"
+import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup } from "solid-js"
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
@@ -94,7 +94,7 @@ function RewindDialog() {
 }
 
 function Toast() {
-  createEffect(on(toast, t => { if (t) { const id = setTimeout(() => setToast(now => (now === t ? null : now)), t.action ? 9000 : 5000); return id } }))
+  createEffect(on(toast, t => { if (t) { const id = setTimeout(() => setToast(now => (now === t ? null : now)), t.action ? 9000 : 5000); onCleanup(() => clearTimeout(id)) } }))
   return <Show when={toast()} keyed>{t => <div class="toast" classList={{ bad: t.error }} role="status" ref={el => enter(el, [{ opacity: 0, transform: "translate(-50%, 24px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], "settle")}><span>{t.text}</span><Show when={t.action}><Button class="link" onClick={() => { t.run?.(); setToast(null) }}>{t.action}</Button></Show></div>}</Show>
 }
 

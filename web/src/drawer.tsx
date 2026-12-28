@@ -52,7 +52,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Show when={!needle() && !open().length && !past().length && !terminals().length}><p class="note">No chats yet. Tap the pen below.</p></Show>
       </div>
       <footer>
-        <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.key === "Escape" && setQ("")} placeholder="Search" aria-label="Search chats" /></label>
+        <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Escape" && q()) { e.preventDefault(); setQ("") } }} placeholder="Search" aria-label="Search chats" /></label>
         <Button kind="main" class="round" label="New Chat" onClick={() => { go(null); p.onDone() }}><Icon name="NewChat" size={20} /></Button>
       </footer>
       <div class="places"><For each={PAGES}>{([id, text, icon]) => <button type="button" aria-current={page() === id ? "page" : undefined} onClick={() => { show(id); p.onDone() }}><Icon name={icon} size={20} />{text}</button>}</For></div>
