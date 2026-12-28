@@ -9,6 +9,8 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -247,9 +249,10 @@ internal fun HelperCard(harness: String?, title: String, status: ChatStatus, lin
  * [SubagentScreen]). Each row: the state ([SubagentStatus]), the title, and the agent mark with model and effort.
  */
 @Composable
-fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
+fun SubagentsDialog(visible: Boolean, subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
     val p = uiPaletteOf()
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) onClose() }
+    if (subagents.isEmpty()) return
     val workingCount = subagents.count { it.working }
     val doneCount = subagents.size - workingCount
     val title = when {
@@ -257,25 +260,22 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
         workingCount > 0 -> "$workingCount working, $doneCount done"
         else -> if (subagents.size == 1) "1 subagent" else "${subagents.size} subagents"
     }
-    UiAlert(
-        onDismiss = onClose, title = { Text(title) },
-        text = {
-            Column {
+    UiDialog(visible, onClose, at = DialogAt.Bar) {
+        Text(title, Modifier.padding(start = UiTokens.margin * 2, bottom = UiTokens.gap), style = UiTokens.footnote, color = p.secondary)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.xs)) { UiGroup {
                 subagents.forEach { entry ->
                     val t = entry.tool
-                    UiRow(
+                    row { UiRow(
                         subagentTitle(t).ifBlank { "Subagent" },
                         detail = subagentModelLine(t.model, t.effort),
                         detailMark = { SubagentMark(t.harness, p.secondary, UiTokens.detailIcon) },
                         leading = { SubagentStatus(entry) },
                         chevron = !entry.gone, copy = false,
                         onClick = if (entry.gone) null else ({ onClose(); onPick(t) }),
-                    )
+                    ) }
                 }
-            }
-        },
-        confirm = { UiAlertButton("Close") { onClose() } }, dismiss = null, wide = true,
-    )
+        } }
+    }
 }
 
 /** The state of one subagent: the working mark (amber) while it runs, a green check when done, a red X on error or stop. */
@@ -423,7 +423,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 HelperBox { mttyd.sayToHelper(to, subagentTitle(tool).ifBlank { steps?.title.orEmpty() }, it) }
             }
             }
-            UiDialog(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
+            UiDialog(shellsOpen, onDismiss = { shellsOpen = false }, at = DialogAt.Bar) { UiShells(shells) }
             UiCover(picking, "Select Text", onDismiss = { picking = false }) { PickText(picked, textActions.quote) }
         }
         }

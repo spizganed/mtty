@@ -111,8 +111,9 @@ internal fun UiSessionTop(
     val sideMenu = LocalSideMenu.current
     // Ours: the bottom edge of this bar, so the switch reveal leaves it in place (SwitchMemory.keepTop). Only the bar in front writes it.
     val memory = LocalSwitchMemory.current
+    val spots = LocalDialogSpots.current
     Row(
-        modifier.fillMaxWidth().onGloballyPositioned { if (active) memory.keepTop = it.boundsInRoot().bottom }
+        modifier.fillMaxWidth().onGloballyPositioned { if (active) { memory.keepTop = it.boundsInRoot().bottom; spots?.bar = memory.keepTop } }
             .padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {

@@ -77,6 +77,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -207,7 +209,8 @@ internal fun UiComposer(
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
         val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
         FocusFollowsKeyboard()
-        Column(Modifier.fillMaxWidth().glass().padding(COMPOSER_PAD)) {
+        val spots = LocalDialogSpots.current
+        Column(Modifier.fillMaxWidth().onGloballyPositioned { spots?.box = it.positionInRoot().y }.glass().padding(COMPOSER_PAD)) {
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }

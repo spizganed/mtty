@@ -150,6 +150,8 @@ internal fun newChat(
     // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
     // and the model. [sheet]: the picker that is open.
     var sheet by remember { mutableStateOf<String?>(null) }
+    /** Where the folder dialog stands: under the title or on the message box, as it was opened. */
+    var folderAt by remember { mutableStateOf(DialogAt.Box) }
     var firstText by draft::draft
     val firstFiles = draft.attachments
     val pick = rememberAttachPicker(mttyd, uploadTo(draft.name)) { draft.uploading = maxOf(0, draft.uploading + it) }
@@ -283,7 +285,7 @@ internal fun newChat(
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HomePill(folderMark(cwd), null, folderTitle(cwd), pickedIcon) { browse = false; sheet = "folder" }
+                    HomePill(folderMark(cwd), null, folderTitle(cwd), pickedIcon) { browse = false; folderAt = DialogAt.Box; sheet = "folder" }
                     if (branches != null && branches.list.size > 1) {
                         HomePill(Icons.Rounded.AccountTree, null, branchPick ?: branches.current) { branchOpen = true }
                     }
@@ -295,7 +297,7 @@ internal fun newChat(
             if (path == "/" || path == "/sdcard" || choices.any { it.path == path }) { project = path; otherPath = null } else otherPath = path
             sheet = null
         }
-        UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }) {
+        UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }, at = folderAt) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
             // Folder first: where the chat works is the pick that changes most.
             FolderList(
@@ -326,7 +328,7 @@ internal fun newChat(
         UiCover(sheet == "folder" && browse, "Choose Folder", onDismiss = { browse = false }) {
             FolderBrowser(cwd, ::take, onSave = { take(it); mttyd.send("workspace-add", "path" to it); mttyd.send("projects") })
         }
-        UiDialog(sheet == "model", onDismiss = { sheet = null }) {
+        UiDialog(sheet == "model", onDismiss = { sheet = null }, at = DialogAt.Box) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
                 AgentPicker(mttyd, choice, chips, launch)
             }
@@ -403,7 +405,7 @@ internal fun newChat(
     if (cloning) RepoPage(mttyd, projects.map { it.name }.toSet()) { cloning = false }
     }
     return NewChat(
-        folderTitle(cwd) + branchSuffix, onFolder = { browse = false; sheet = "folder" }, onModel = { sheet = "model" },
+        folderTitle(cwd) + branchSuffix, onFolder = { browse = false; folderAt = DialogAt.Bar; sheet = "folder" }, onModel = { sheet = "model" },
         box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked) { launch.setMode(it); if (it == "bypassPermissions") launch.setBypass(true) },
         body = body, pills = pills, sheets = sheets,
     )

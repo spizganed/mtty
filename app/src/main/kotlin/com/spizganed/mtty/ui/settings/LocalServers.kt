@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -179,7 +181,7 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
 
 /** Every local server of the chat, running first: a card each with round, named buttons. */
 @Composable
-fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
+fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val services = (context.applicationContext as App).services
     val entries by services.list.collectAsState()
@@ -187,10 +189,8 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
     val stoppable = servers.filter { it.running && it.serviceId != null }
     var keeping by remember { mutableStateOf<LocalServerEntry?>(null) }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
-    UiAlert(
-        onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+    UiDialog(visible, onClose, at = DialogAt.Bar) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                 servers.sortedByDescending { it.running }.forEach { s ->
                     // The key keeps a card with its server when the order changes.
                     key(s.port) {
@@ -216,13 +216,9 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
                         }
                     }
                 }
+                if (stoppable.size >= 2) UiButton("Stop All", Modifier.fillMaxWidth(), destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } }
             }
-        },
-        confirm = { UiAlertButton("Close") { onClose() } },
-        dismiss = if (stoppable.size >= 2) {
-            { UiAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
-        } else null, wide = true,
-    )
+    }
     keeping?.let { s ->
         AskDialog(
             "Keep It Running", "The agent of this chat makes port ${s.port} a server of mtty, so you can start and stop it here.",

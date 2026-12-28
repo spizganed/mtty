@@ -37,7 +37,7 @@ Changed
 - Tap the title of a chat for every action: pin, rename, servers, terminal, summarize, account and close. A chevron marks it. The More button is gone.
 - Colors tell things apart: the permission modes, running tasks and the keys of the terminal.
 - Subagents and the hidden screen sit in a bigger dock with a status ring. Drag it to either side and any height.
-- No more sheets from the bottom: usage, model, folder, tasks and sign-in are dialogs in the middle, and long ones (folder browser, Select Text, GitHub repos) have a page.
+- No more sheets from the bottom: usage, model, folder, tasks and sign-in are dialogs right at the button that opens them, and long ones (folder browser, Select Text, GitHub repos) have a page.
 - Permissions are only at the shield, also in a new chat.
 - Each agent remembers the last model and effort you used with it. There is no default to set any more.
 - Chat tabs (off by default) are under the title bar, with titles.

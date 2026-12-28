@@ -272,7 +272,7 @@ internal fun UiChat(
     if (subagentOpen != null) CoversBottomBar()
     Box(Modifier.fillMaxSize()) {
     // A path in a reply opens the file viewer (rememberFileLinks).
-    CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, LocalOpenHelper provides openHelper, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path)) {
+    CompositionLocalProvider(LocalDialogSpots provides remember { DialogSpots() }, LocalMttyd provides mttyd, LocalOpenImage provides openImage, LocalOpenHelper provides openHelper, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path)) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
@@ -374,9 +374,6 @@ internal fun UiChat(
             ScreenButton(mttyd, name)
         }
         if (renaming && session?.chat != null) RenameDialog(session.title, { mttyd.rename(session.chat, it) }) { renaming = false }
-        if (serversOpen) LocalServersDialog(localServers, onKeep = { s -> pinned = true; keepRequest(s.port).let { mttyd.sendMessage(it, emptyList(), it) } }) { serversOpen = false }
-        // One subagent opens at once; with more, a small glass list showing working/done state.
-        if (subagentsOpen) SubagentsDialog(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         traceBegin("UiChat:bottom")
         Column(
@@ -491,21 +488,24 @@ internal fun UiChat(
             )
         }
         LaunchedEffect(session?.limit == null) { if (session?.limit == null) limitSheetOpen = false }
-        UiDialog(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }) {
+        UiDialog(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }, at = DialogAt.Box) {
             val s = session ?: return@UiDialog
             val l = s.limit ?: return@UiDialog
             LimitDialog(l, s, mttyd) { limitSheetOpen = false }
         }
         UiCover(picking, "Select Text", onDismiss = { picking = false }) { PickText(picked, textActions.quote) }
-        UiDialog(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
-        UiDialog(modelOpen, onDismiss = { modelOpen = false }) {
+        LocalServersDialog(serversOpen, localServers, onKeep = { s -> pinned = true; keepRequest(s.port).let { mttyd.sendMessage(it, emptyList(), it) } }) { serversOpen = false }
+        // One subagent opens at once; with more, a small glass list showing working/done state.
+        SubagentsDialog(subagentsOpen, subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
+        UiDialog(shellsOpen, onDismiss = { shellsOpen = false }, at = DialogAt.Bar) { UiShells(shells) }
+        UiDialog(modelOpen, onDismiss = { modelOpen = false }, at = DialogAt.Box) {
             UiModels(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts),
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, done) },
             ) { modelOpen = false }
         }
         // The usage lies over the chat, as every quick look: the chat stays where it is.
-        UiDialog(usageOpen, onDismiss = { usageOpen = false }) {
+        UiDialog(usageOpen, onDismiss = { usageOpen = false }, at = DialogAt.Bar) {
             UiUsage(
                 usage, window = session?.window,
                 sheet = true,
