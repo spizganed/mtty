@@ -31,7 +31,7 @@ const (
 )
 
 type procRow struct {
-	pid          int
+	pid, ppid    int
 	comm, state  string
 	ticks, start uint64
 	rss          uint64
@@ -49,7 +49,35 @@ func parseProcStat(text string) (r procRow, ok bool) {
 		return r, false
 	}
 	n := func(i int) uint64 { v, _ := strconv.ParseUint(f[i], 10, 64); return v }
-	return procRow{comm: text[open+1 : end], state: f[0], ticks: n(11) + n(12), start: n(19), rss: n(21) * 4096}, true
+	return procRow{ppid: int(n(1)), comm: text[open+1 : end], state: f[0], ticks: n(11) + n(12), start: n(19), rss: n(21) * 4096}, true
+}
+
+func readProcStat(pid int) (procRow, bool) {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return procRow{}, false
+	}
+	r, ok := parseProcStat(string(b))
+	if !ok {
+		return procRow{}, false
+	}
+	r.pid = pid
+	return r, true
+}
+
+func readProcSnapshot() []procRow {
+	dirs, _ := os.ReadDir("/proc")
+	rows := make([]procRow, 0, len(dirs))
+	for _, d := range dirs {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		if r, ok := readProcStat(pid); ok {
+			rows = append(rows, r)
+		}
+	}
+	return rows
 }
 
 // buildDaemon names a build daemon by its command line, or gives "". Only java: a prompt can hold these words too.

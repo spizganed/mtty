@@ -187,10 +187,16 @@ internal fun UiChat(
     }
     // One object: a static local with a new value composes the whole chat again.
     val onStartHere by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { startHere(it) }
+    val onRunAgain by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { cmd ->
+        state.uiScroll.pinned = true
+        val msg = runAgainPrompt(cmd)
+        mttyd.sendMessage(msg, emptyList(), msg)
+    }
     val textActions = remember(state) {
         ChatTextActions(
             { picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }, { onStartHere(it) },
             { id -> mttyd.rewind.marks.value?.takeIf { it.first == name }?.second?.get(id)?.let { mttyd.rewind.ask(name, it) } },
+            runAgain = { onRunAgain(it) },
         )
     }
     val looking by mttyd.rewind.look.collectAsState()
@@ -597,6 +603,8 @@ private fun ChatListSlot(
                 workingSubagents = if (attached == shown.name) workingSubagents else 0,
                 onOpenSubagents = onOpenSubagents.takeIf { attached == shown.name && subagentsNotEmpty },
                 onStarted = onStarted,
+                cwd = shownSession?.path,
+                skippable = working?.skippable.takeIf { attached == shown.name }.orEmpty(),
             )
         }
     }

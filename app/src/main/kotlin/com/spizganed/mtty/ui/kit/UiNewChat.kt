@@ -406,7 +406,7 @@ internal fun newChat(
     }
     return NewChat(
         folderTitle(cwd) + branchSuffix, onFolder = { browse = false; folderAt = DialogAt.Bar; sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked) { launch.setMode(it); if (it == "bypassPermissions") launch.setBypass(true) },
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked, { launch.setMode(it); if (it == "bypassPermissions") launch.setBypass(true) }, cwd),
         body = body, pills = pills, sheets = sheets,
     )
 }

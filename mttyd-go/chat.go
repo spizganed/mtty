@@ -565,6 +565,58 @@ func (cm *ChatManager) StopTurn(name string) bool {
 	return ps != nil && cm.stopTurn(ps, "stop-")
 }
 
+// SkipStep ends one running step of a chat-only session so the agent can go on with its turn.
+func (cm *ChatManager) SkipStep(name, toolID string) bool {
+	if name == "" || toolID == "" {
+		return false
+	}
+	ps := cm.h.pty.get(name)
+	if ps == nil || !ps.headless {
+		return false
+	}
+	ps.stream.mu.Lock()
+	bridgeOwned := ps.stream.skippable[toolID]
+	rc, hasCmd := ps.stream.runningCmds[toolID]
+	var allCmds map[string]runningCmd
+	if !bridgeOwned && hasCmd && !rc.background && strings.TrimSpace(rc.cmd) != "" {
+		allCmds = maps.Clone(ps.stream.runningCmds)
+	}
+	ps.stream.mu.Unlock()
+
+	if bridgeOwned {
+		return cm.h.writeControlRequest(name, "skip-"+strconv.FormatInt(time.Now().UnixMilli(), 10), Msg{"subtype": "skip_tool", "tool_use_id": toolID})
+	}
+	rootPid := ps.livePid()
+	if len(allCmds) == 0 || rootPid <= 1 {
+		return false
+	}
+	matched := findSkippableSteps(rootPid, allCmds)
+	target, ok := matched[toolID]
+	if !ok {
+		ps.stream.mu.Lock()
+		delete(ps.stream.procSkippable, toolID)
+		ps.stream.mu.Unlock()
+		return false
+	}
+	if !killProcTree(target, skipKillGrace) {
+		return false
+	}
+	ps.stream.mu.Lock()
+	delete(ps.stream.procSkippable, toolID)
+	ps.stream.mu.Unlock()
+	return true
+}
+
+func (h *Hub) handleSkipStep(c *Client, m Msg) {
+	name := m.Str("session")
+	if name == "" {
+		c.writeMu.Lock()
+		name = c.session
+		c.writeMu.Unlock()
+	}
+	h.chat.SkipStep(name, m.Str("tool"))
+}
+
 // stopTurn is StopTurn with the start of the request id, which says who stops.
 func (cm *ChatManager) stopTurn(ps *ptySession, id string) bool {
 	name := ps.name

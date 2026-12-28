@@ -90,6 +90,8 @@ internal class ChatStart(
     val harness: String, val model: String, val effort: String?, val levels: List<String>, val mode: String?, val ready: Boolean, val start: () -> Unit,
     /** Sets the permission mode of new chats. */
     val setMode: (String) -> Unit,
+    /** The folder of the new chat, for `@` file autocomplete. */
+    val cwd: String? = null,
 )
 
 /**
@@ -185,10 +187,28 @@ internal fun UiComposer(
                 }
             }
         }
-        // "@" and an agent: that agent helps with the message. The notes of mttyd tell the agent of the chat to hand it over (mtty-delegate).
+        // "@" and an agent: that agent helps with the message. Under them, files of the project matching the typed text.
         val agents by mttyd.agentSetup.agents.collectAsState()
         val typed = draft.substringAfterLast(' ').substringAfterLast('\n')
-        val helpers = if (typed.startsWith("@") && window != SHELL) agents.filter { it.installed && it.id in HELPER_AGENTS && it.id != window && it.name.replace(" ", "").startsWith(typed.drop(1), true) } else emptyList()
+        val atMode = typed.startsWith("@") && window != SHELL
+        val helpers = if (atMode) agents.filter { it.installed && it.id in HELPER_AGENTS && it.id != window && it.name.replace(" ", "").startsWith(typed.drop(1), true) } else emptyList()
+        val branchInfo by mttyd.branchInfo.collectAsState()
+        val lastProject = remember(composerPrefs) { LaunchPrefs(composerPrefs).lastProject }
+        val projectCwd = fresh?.cwd ?: session?.path ?: if (fresh != null) branchInfo?.path ?: lastProject else null
+        val atQuery = if (atMode) typed.drop(1) else null
+        LaunchedEffect(projectCwd, atQuery) {
+            if (projectCwd.isNullOrBlank() || atQuery == null) return@LaunchedEffect
+            if (atQuery.isNotEmpty()) kotlinx.coroutines.delay(80L)
+            mttyd.findProjectFiles(projectCwd, atQuery)
+        }
+        val foundFiles by mttyd.projectFiles.collectAsState()
+        val matchedFiles = remember(atMode, atQuery, projectCwd, foundFiles) {
+            if (!atMode || atQuery == null || projectCwd.isNullOrBlank()) emptyList()
+            else {
+                val pf = foundFiles?.takeIf { it.cwd == projectCwd } ?: return@remember emptyList()
+                if (pf.query == atQuery) pf.files else filterProjectFiles(pf.files, atQuery)
+            }
+        }
         AnimatedVisibility(helpers.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 helpers.forEach { a ->
@@ -199,6 +219,40 @@ internal fun UiComposer(
                     ) {
                         AgentMark(a.id, p.label, 16.dp)
                         Text(a.name, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(matchedFiles.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 210.dp).glass(),
+            ) {
+                items(matchedFiles.size) { i ->
+                    val rel = matchedFiles[i]
+                    val fileName = rel.substringAfterLast('/')
+                    val dir = rel.substringBeforeLast('/', "")
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).height(UiTokens.hairline).background(p.separator))
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { draft = replaceAtToken(draft, rel) }
+                            .padding(horizontal = UiTokens.margin, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            fileName,
+                            style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (dir.isNotEmpty()) Text(
+                            dir,
+                            Modifier.weight(1f),
+                            style = UiTokens.caption1,
+                            color = p.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

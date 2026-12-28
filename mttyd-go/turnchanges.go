@@ -20,12 +20,13 @@ const (
 	maxTurnText = 400 << 10
 )
 
-// cpChange is one file of a turn. Binary: it has no lines to count.
+// cpChange is one file of a turn. Binary: it has no lines to count. Deleted: the file was removed in the turn.
 type cpChange struct {
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Removed int    `json:"removed"`
 	Binary  bool   `json:"binary,omitempty"`
+	Deleted bool   `json:"deleted,omitempty"`
 }
 
 func afterRef(id string) string { return "refs/cp/" + id + "-after" }
@@ -84,6 +85,12 @@ func (p *cpProject) changed(ctx context.Context, id, tree string, left []string)
 	if err != nil {
 		return nil, err
 	}
+	deleted := map[string]bool{}
+	if delOut, err := p.own(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--diff-filter=D", "--name-only", "refs/cp/"+id, tree); err == nil {
+		for _, pth := range split0(delOut) {
+			deleted[pth] = true
+		}
+	}
 	var files []cpChange
 	for _, line := range split0(out) {
 		f := strings.SplitN(line, "\t", 3)
@@ -92,7 +99,7 @@ func (p *cpProject) changed(ctx context.Context, id, tree string, left []string)
 		}
 		add, addErr := strconv.Atoi(f[0])
 		del, _ := strconv.Atoi(f[1])
-		files = append(files, cpChange{Path: f[2], Added: add, Removed: del, Binary: addErr != nil})
+		files = append(files, cpChange{Path: f[2], Added: add, Removed: del, Binary: addErr != nil, Deleted: deleted[f[2]]})
 		if len(files) == maxTurnFiles {
 			break
 		}

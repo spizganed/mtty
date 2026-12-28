@@ -1940,11 +1940,24 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 	if changed {
 		b.assistantLocked(map[string]any{"type": "tool_use", "id": id, "name": t.name, "input": t.input})
 	}
-	if prev == nil {
-		b.emit(map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": id})
+	emitStart := func() {
+		m := map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": id, "name": t.name}
+		if cmd := jstr(t.input["command"]); t.name == "Bash" && cmd != "" {
+			m["command"] = cmd
+		}
+		if isTruthy(t.input["run_in_background"]) {
+			m["run_in_background"] = true
+		}
+		b.emit(m)
+	}
+	if prev == nil || (changed && !acpDone(call) && t.name == "Bash" && jstr(t.input["command"]) != "") {
+		emitStart()
 	}
 	b.tools[id] = call
 	b.showsTermsLocked(id, u)
+	if !acpDone(call) && (b.hasLiveTermLocked(id) || (b.preset.Key == "grok" && t.name == "Bash")) {
+		b.emit(map[string]any{"type": "system", "subtype": "tool_skippable", "tool_use_id": id})
+	}
 	b.noteAskLocked(id, call)
 	// The output can come after the status: a new text writes the result again.
 	ended := acpDone(call) && (!acpDone(prev) || acpResultText(call) != acpResultText(prev))
@@ -3253,11 +3266,37 @@ func (b *acpBridge) setLocked(what, value string, fn func(string) string) {
 	}})
 }
 
+func (b *acpBridge) hasLiveTermLocked(toolID string) bool {
+	if toolID == "" {
+		return false
+	}
+	for _, t := range b.terms {
+		if t.tool == toolID && t.exit == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// skipToolLocked kills the client-managed terminal of a running step so the command exits and the agent can go on.
+func (b *acpBridge) skipToolLocked(toolID string) {
+	if toolID == "" {
+		return
+	}
+	for _, t := range b.terms {
+		if t.tool == toolID && t.exit == nil {
+			t.kill()
+		}
+	}
+}
+
 func (b *acpBridge) controlLocked(m map[string]any) {
 	req := mapOf(m["request"])
 	switch sub := jstr(req["subtype"]); sub {
 	case "interrupt":
 		b.stopLocked()
+	case "skip_tool":
+		b.skipToolLocked(jstr(req["tool_use_id"]))
 	case "set_model":
 		b.setLocked(sub, jstr(req["model"]), b.setModel)
 	case "set_effort":
@@ -4179,7 +4218,17 @@ func (p *piBridge) onRecord(line string) {
 				for _, raw := range content {
 					c, _ := raw.(map[string]any)
 					if c != nil && jstr(c["type"]) == "toolCall" && jstr(c["id"]) != "" {
-						p.emit(map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": c["id"]})
+						name := jstr(c["name"])
+						if mapped := piTools[strings.ToLower(name)]; mapped != "" {
+							name = mapped
+						}
+						m := map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": c["id"], "name": name}
+						if args, _ := c["arguments"].(map[string]any); name == "Bash" && args != nil {
+							if cmd := jstr(args["command"]); cmd != "" {
+								m["command"] = cmd
+							}
+						}
+						p.emit(m)
 					}
 				}
 			}

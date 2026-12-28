@@ -386,10 +386,15 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
 
 /**
  * The agent works: the chat shows a spinner. [detail]: why the agent waits, when it does: a request failed and goes again
- * ("Retry 2/10: No connection to the service · next try in 4 s").
+ * ("Retry 2/10: No connection to the service · next try in 4 s"). [skippable]: running tool ids whose bridge can end the
+ * step and let the agent go on.
  */
 @Immutable
-data class Working(val detail: String? = null)
+data class Working(val detail: String? = null, val skippable: Set<String> = emptySet())
+
+/** Matching project files returned by `project-files` for `@` autocomplete in the message box. */
+@Immutable
+data class ProjectFiles(val cwd: String, val query: String, val files: List<String>)
 
 /** A message that waits for the running turn to end. mttyd sends it when the agent stops. [failed]: why it could not go in; it waits for the user. */
 @Immutable
@@ -576,6 +581,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val delegates = MutableStateFlow<List<DelegateRun>>(emptyList())
     /** The hidden screen that the agent of a session tests an app on (agentADB), by session. No entry: none. */
     val screens = MutableStateFlow<Map<String, HiddenScreen>>(emptyMap())
+
+    /** Matching files of a project for `@` in the message box. */
+    val projectFiles = MutableStateFlow<ProjectFiles?>(null)
+    fun findProjectFiles(cwd: String, query: String, limit: Int = 15) = send("project-files", "cwd" to cwd, "query" to query, "limit" to limit)
+    /** Ends one running step where the agent protocol lets the turn go on. */
+    fun skipStep(session: String, tool: String) = send("skip-step", "session" to session, "tool" to tool)
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
     fun askSubagent(tool: String, session: String? = wanted.value) = send("subagent", "tool" to tool, "session" to session?.takeIf { it.isNotEmpty() })
@@ -1249,8 +1260,16 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 showQueued()
             }
             "working" -> {
-                working.value = m.optJSONObject("working")?.let { s -> Working(s.text("detail")) }
+                working.value = m.optJSONObject("working")?.let { s ->
+                    val skip = s.optJSONArray("skippable")?.let { a -> (0 until a.length()).mapTo(HashSet()) { a.getString(it) } }.orEmpty()
+                    Working(s.text("detail"), skip)
+                }
                 if (working.value == null && chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) }) applyChat(emptyList(), false, null)
+            }
+            "project-files" -> {
+                val arr = m.optJSONArray("files")
+                val list = if (arr == null) emptyList() else List(arr.length()) { arr.getString(it) }
+                projectFiles.value = ProjectFiles(m.optString("cwd"), m.optString("query"), list)
             }
             "usage" -> usage.value = withModelName(m.optJSONObject("usage")?.let { u ->
                 Usage(

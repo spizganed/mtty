@@ -51,8 +51,12 @@ type streamState struct {
 	errAt               int64
 	retry               string
 	retryUntil          time.Time
-	errShown            bool            // the text of the chat has err already
-	running             map[string]bool // the tool calls with no result yet
+	errShown            bool                  // the text of the chat has err already
+	running             map[string]bool       // the tool calls with no result yet
+	skippable           map[string]bool       // running tool calls whose bridge owns their terminal
+	runningCmds         map[string]runningCmd // running Bash steps for process-based Skip
+	procSkippable       map[string]procTarget // running Bash steps >= skipAfter with a uniquely matched process
+	lastSkipScan        time.Time
 	lastAt              time.Time
 
 	lastUsage, windows, limits map[string]any
@@ -200,7 +204,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 			defer s.mu.Unlock()
 			s.lastAt = at
 			if s.running == nil {
-				s.running, s.steps = map[string]bool{}, map[string]bool{}
+				s.running, s.skippable, s.steps = map[string]bool{}, map[string]bool{}, map[string]bool{}
 			}
 			s.retry = ""
 			switch se.Event.Type {
@@ -233,7 +237,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 	defer s.mu.Unlock()
 	s.lastAt = at
 	if s.running == nil {
-		s.running, s.steps = map[string]bool{}, map[string]bool{}
+		s.running, s.skippable, s.steps = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	}
 	jobs := s.jobs.feed(e)
 	defer func() { row = row || jobs }()
@@ -305,10 +309,18 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		for _, x := range listOf(msg["content"]) {
 			switch b := mapOf(x); b["type"] {
 			case "tool_use":
-				s.toolBegan(jstr(b["id"]), own)
+				id := jstr(b["id"])
+				s.toolBegan(id, own)
+				if own {
+					in := mapOf(b["input"])
+					s.noteRunningCmd(id, jstr(b["name"]), jstr(in["command"]), isTruthy(in["run_in_background"]), at)
+				}
 			case "tool_result":
 				id := jstr(b["tool_use_id"])
 				delete(s.running, id)
+				delete(s.skippable, id)
+				delete(s.runningCmds, id)
+				delete(s.procSkippable, id)
 				row = s.dropAsks(func(a openAsk) bool { return id != "" && a.tool == id }) || row
 			}
 		}
@@ -349,6 +361,9 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		s.busy, s.turnSeen = false, false
 		s.live, s.think, s.toolID, s.toolText, s.retry = nil, nil, "", "", ""
 		clear(s.running)
+		clear(s.skippable)
+		clear(s.runningCmds)
+		clear(s.procSkippable)
 		clear(s.steps)
 		if v := e["total_cost_usd"]; v != nil {
 			s.cost = v
@@ -428,10 +443,25 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 			s.windows = map[string]any{m: map[string]any{"contextWindow": e["size"]}}
 			s.hitRatio, _ = ceAsFloat(e["cached"])
 		}
+	case "task_started":
+		if id := jstr(e["tool_use_id"]); id != "" && isTruthy(e["is_backgrounded"]) {
+			delete(s.runningCmds, id)
+			delete(s.procSkippable, id)
+		}
 	case "tool_started":
-		s.toolBegan(jstr(e["tool_use_id"]), true)
+		id := jstr(e["tool_use_id"])
+		s.toolBegan(id, true)
+		s.noteRunningCmd(id, jstr(e["name"]), jstr(e["command"]), isTruthy(e["run_in_background"]), at)
+	case "tool_skippable":
+		if id := jstr(e["tool_use_id"]); id != "" {
+			s.skippable[id] = true
+		}
 	case "tool_ended":
-		delete(s.running, jstr(e["tool_use_id"]))
+		id := jstr(e["tool_use_id"])
+		delete(s.running, id)
+		delete(s.skippable, id)
+		delete(s.runningCmds, id)
+		delete(s.procSkippable, id)
 	case "api_retry":
 		s.retry = "Retry " + cmp.Or(jstr(e["attempt"]), "1")
 		if m := jstr(e["max_retries"]); m != "" && m != "0" {
@@ -572,19 +602,37 @@ func (s *streamState) working(now time.Time, retries bool) any {
 	if !s.busy {
 		return nil
 	}
+	out := Msg{"detail": nil}
+	if len(s.skippable) > 0 || len(s.procSkippable) > 0 {
+		ids := make([]string, 0, len(s.skippable)+len(s.procSkippable))
+		for id := range s.skippable {
+			ids = append(ids, id)
+		}
+		for id := range s.procSkippable {
+			if !s.skippable[id] {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		out["skippable"] = ids
+	}
 	if s.retry != "" {
 		if wait := math.Ceil(s.retryUntil.Sub(now).Seconds()); wait > 0 {
-			return Msg{"detail": fmt.Sprintf("%s · next try in %.0f s", s.retry, wait)}
+			out["detail"] = fmt.Sprintf("%s · next try in %.0f s", s.retry, wait)
+		} else {
+			out["detail"] = s.retry
 		}
-		return Msg{"detail": s.retry}
+		return out
 	}
 	if quiet := now.Sub(s.lastAt); !retries && len(s.asks) == 0 && len(s.running) == 0 && quiet >= stallAfter {
 		if quiet < time.Minute {
-			return Msg{"detail": fmt.Sprintf("Thinking for %d s", int(quiet.Seconds()))}
+			out["detail"] = fmt.Sprintf("Thinking for %d s", int(quiet.Seconds()))
+		} else {
+			out["detail"] = fmt.Sprintf("Thinking for %d min", int(quiet.Minutes()))
 		}
-		return Msg{"detail": fmt.Sprintf("Thinking for %d min", int(quiet.Minutes()))}
+		return out
 	}
-	return Msg{"detail": nil}
+	return out
 }
 
 func streamLimits(w map[string]any) map[string]any {
@@ -721,10 +769,14 @@ func workingSig(w any) string {
 	if !ok {
 		return "null"
 	}
+	sig := "{}"
 	if d, ok := m["detail"].(string); ok {
-		return "d:" + d
+		sig = "d:" + d
 	}
-	return "{}"
+	if sk, ok := m["skippable"].([]string); ok && len(sk) > 0 {
+		sig += "|s:" + strings.Join(sk, ",")
+	}
+	return sig
 }
 
 // streamMsgs is all that a link must know of the stream of a chat now. items: the chat as the transcript has it.
@@ -750,10 +802,12 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 		}
 		return false
 	}
+	now := time.Now()
 	s := &ps.stream
+	s.refreshSkippable(ps.livePid(), now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(time.Now(), retries)
+	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(now, retries)
 	out := []streamMsg{
 		{"usage", sigOf(u), Msg{"t": "usage", "session": ps.name, "usage": u}},
 		{"working", workingSig(w), Msg{"t": "working", "session": ps.name, "working": w}},

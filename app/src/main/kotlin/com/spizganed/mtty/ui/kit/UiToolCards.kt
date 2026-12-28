@@ -34,8 +34,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Stop
@@ -170,8 +177,8 @@ private fun StepPeek(peek: List<DiffLine>, running: Boolean, p: UiTokens.Palette
  * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
  */
 @Composable
-internal fun UiToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
-    if (flat) ToolStep(item, p, held, true) else StepPictures(listOf(item)) { ToolStep(item, p, held, false) }
+internal fun UiToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false, skippable: Set<String> = emptySet()) {
+    if (flat) ToolStep(item, p, held, true, skippable) else StepPictures(listOf(item)) { ToolStep(item, p, held, false, skippable) }
 }
 
 /** [content] (a step or a run) with the pictures that [tools] read under it, as the pictures of a message. */
@@ -186,20 +193,49 @@ private fun StepPictures(tools: List<ChatItem.Tool>, content: @Composable () -> 
 }
 
 @Composable
-private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean) {
+private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean, skippable: Set<String>) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
     val news = remember(item) { stepNews(item) }
     val running = toolRunning(item)
+    val mttyd = LocalMttyd.current
+    val session = LocalChatSession.current
+    val chat = LocalChatText.current
+    val canSkip = running && !held && item.id in skippable && mttyd != null && session.isNotEmpty()
+    val command = if (item.name == "Bash") item.input["command"]?.trim()?.takeIf { it.isNotEmpty() } else null
     StepStrip(p, open = open, flat = flat, line = if (held) p.accent else if (item.error && !running) MaterialTheme.colorScheme.error else null) {
         // Only this part folds the step: the open content below takes a long press to select its text.
         Column(Modifier.fillMaxWidth().foldTap(if (open) "Hide step" else "Show step") { open = !open }) {
             Row(Modifier.stepHead(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 StepLine(item, news.facts, p, held, Modifier.weight(1f))
+                if (canSkip) UiButton("Skip", small = true) { mttyd?.skipStep(session, item.id) }
+                else if (!running && command != null && chat?.runAgain != null) CommandStepMenu(command, p, chat.runAgain)
                 ToolState(running, item.error, null, p, held, waits(item))
             }
             if (!open) StepPeek(news.peek, running, p)
         }
         if (open) ToolDetails(item, p)
+    }
+}
+
+/** Menu on a finished command step: "Run Again" sends it to the agent of the chat as a message. */
+@Composable
+private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Box {
+        Box(
+            Modifier.pressScale().size(32.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Step actions") { menu = true }
+                .semantics { contentDescription = "Step actions" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(16.dp), tint = p.secondary) }
+        UiDropdownMenu(menu, { menu = false }) {
+            UiMenuItem("Run Again", Icons.Rounded.Refresh) { menu = false; onRunAgain(command) }
+            UiMenuItem("Copy Command", Icons.Rounded.ContentCopy) {
+                menu = false
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Command", command))
+            }
+        }
     }
 }
 
@@ -337,14 +373,16 @@ private const val TOOL_ALL_MAX = 40_000
 internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }?.let { t.images.firstOrNull() ?: it }
 
 /**
- * What a finished turn changed, under its last reply: the number of files with the lines added and removed. A tap opens the files,
- * a tap on a file its diff.
+ * What a finished turn changed, under its last reply: the number of files with the lines added and removed. A tap opens the files;
+ * tapping an existing file opens it in the viewer, with a share button beside it (deleted files have no share button) and a chevron for the diff.
  */
 @Composable
-internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, session: String) {
+internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, session: String, cwd: String? = null) {
     var open by remember(changes.first().path) { mutableStateOf(false) }
     var all by remember(changes.first().path) { mutableStateOf(false) }
-    val shape = Corners.row
+    val mttyd = LocalMttyd.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().glass(Corners.row).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
             Modifier.fillMaxWidth().foldTap(if (open) "Hide changes" else "Show changes") { open = !open }
@@ -357,13 +395,41 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
         }
         if (open) changes.take(if (all) changes.size else TURN_FILES).forEach { c ->
             var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
-            if (changes.size > 1) Row(
-                Modifier.fillMaxWidth().foldTap(if (diff) "Hide change" else "Show change") { diff = !diff }
-                    .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+            val exists by androidx.compose.runtime.produceState(false, cwd, c.path) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val app = context.applicationContext as? App ?: return@withContext false
+                    val distro = app.userland.installed.value ?: return@withContext false
+                    resolveChatFile(app.userland.root(distro), cwd, c.path) != null
+                }
+            }
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (diff) 180f else 0f, UiMotion.settle(), label = "changeChevron")
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).padding(start = UiTokens.margin, end = Space.sm),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ChangeCount(c.added, c.removed, p, cut = c.cut)
+                Row(
+                    Modifier.weight(1f).heightIn(min = UiTokens.rowHeight)
+                        .clickable(role = Role.Button, onClickLabel = if (exists) "Open ${c.name}" else if (diff) "Hide diff" else "Show diff") {
+                            if (exists && mttyd != null) mttyd.send("open", "path" to c.path, "cwd" to cwd)
+                            else diff = !diff
+                        },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+                ) {
+                    Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = if (exists) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ChangeCount(c.added, c.removed, p, cut = c.cut)
+                }
+                if (exists) Box(
+                    Modifier.pressScale().size(36.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Share ${c.name}") { scope.launch { shareLinuxFile(context, cwd, c.path) } }
+                        .semantics { contentDescription = "Share ${c.name}" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = p.secondary) }
+                Box(
+                    Modifier.pressScale().size(36.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = if (diff) "Hide diff" else "Show diff") { diff = !diff }
+                        .semantics { contentDescription = if (diff) "Hide diff" else "Show diff" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
             }
             if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) {
                 if (c.checkpoint == null) c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } else ComparedDiff(session, c.checkpoint, c.path)
@@ -496,16 +562,19 @@ internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNO
  * step works, that step is the first line. A tap opens it and shows each item in order. The pictures that its steps read are under it.
  */
 @Composable
-internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean = false) {
+internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean = false, skippable: Set<String> = emptySet()) {
     val tools = remember(run) { run.filterIsInstance<ChatItem.Tool>() }
-    StepPictures(tools) { ToolRun(run, tools, p, held) }
+    StepPictures(tools) { ToolRun(run, tools, p, held, skippable) }
 }
 
 @Composable
-private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean) {
+private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean, skippable: Set<String>) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(run.first().key) { mutableStateOf(false) }
     val plain = AppTheme.stepWords == StepWords.Plain
     val now = tools.lastOrNull(::toolRunning)
+    val mttyd = LocalMttyd.current
+    val session = LocalChatSession.current
+    val canSkipNow = now != null && !held && now.id in skippable && mttyd != null && session.isNotEmpty()
     // The changed lines take a diff of each edit: they come a moment later, into the line that is there already.
     val first = remember(tools) { runFacts(tools, lines = false) }
     val counted by androidx.compose.runtime.produceState(first, tools) {
@@ -529,12 +598,16 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
                 }
                 if (tools.size > 1) FactsText(facts, p)
             }
+            val singleCmd = if (now == null) tools.singleOrNull()?.takeIf { it.name == "Bash" }?.input?.get("command")?.trim()?.takeIf { it.isNotEmpty() } else null
+            val chat = LocalChatText.current
+            if (canSkipNow && now != null) UiButton("Skip", small = true) { mttyd?.skipStep(session, now.id) }
+            else if (singleCmd != null && chat?.runAgain != null) CommandStepMenu(singleCmd, p, chat.runAgain)
             ToolState(now != null, tools.any { it.error }, open, p, held, now?.let(::waits) == true)
         }
         if (open) run.forEach { item ->
             when (item) {
                 // One step: the head of the run says its name already.
-                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, p) else UiToolStep(item, p, held && item == now, flat = true)
+                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, p) else UiToolStep(item, p, held && item == now, flat = true, skippable = skippable)
                 is ChatItem.Thinking -> UiThinkingStep(item, item.id == "live-think", p, flat = true)
                 else -> {}
             }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -79,6 +80,10 @@ func (h *Hub) handleFilesStorageMsg(c *Client, t string, m Msg) bool {
 		h.handleSaveFile(c, m)
 	case "open-path", "open":
 		h.handleOpenPath(c, t, m)
+	case "project-files":
+		h.handleProjectFiles(c, m)
+	case "skip-step":
+		h.handleSkipStep(c, m)
 	case "project-icon":
 		h.handleProjectIcon(c, m)
 	case "workspaces":
@@ -467,6 +472,191 @@ func (h *Hub) handleOpenPath(c *Client, t string, m Msg) {
 		replyType = "open-path"
 	}
 	_ = c.SendJSON(Msg{"t": replyType, "path": full, "dir": isDir(full), "line": line})
+}
+
+const (
+	projectFilesDefaultLimit = 15
+	projectFilesMaxLimit     = 30
+	projectFilesWalkDepth    = 6
+	projectFilesWalkMax      = 15000
+	projectFilesCacheTTL     = 5 * time.Second
+	projectFilesCacheMax     = 4
+)
+
+type projectFilesCacheEntry struct {
+	at    time.Time
+	files []string
+}
+
+var (
+	projectFilesCacheMu sync.Mutex
+	projectFilesCache   = make(map[string]projectFilesCacheEntry)
+)
+
+// isAgentLoginFile returns true for agent credential files that mtty must never list, read or export.
+func isAgentLoginFile(rel string) bool {
+	base := strings.ToLower(filepath.Base(rel))
+	switch base {
+	case ".credentials.json", "credentials.json", "auth.json", "oauth_creds.json":
+		return true
+	}
+	return false
+}
+
+func listProjectFiles(ctx context.Context, dir string) []string {
+	if !isDir(dir) {
+		return nil
+	}
+	projectFilesCacheMu.Lock()
+	if e, ok := projectFilesCache[dir]; ok && time.Since(e.at) < projectFilesCacheTTL {
+		projectFilesCacheMu.Unlock()
+		return e.files
+	}
+	projectFilesCacheMu.Unlock()
+
+	files := listGitProjectFiles(ctx, dir)
+	if files == nil {
+		files = walkProjectFiles(dir)
+	}
+
+	projectFilesCacheMu.Lock()
+	if len(projectFilesCache) >= projectFilesCacheMax {
+		clear(projectFilesCache)
+	}
+	projectFilesCache[dir] = projectFilesCacheEntry{at: time.Now(), files: files}
+	projectFilesCacheMu.Unlock()
+	return files
+}
+
+func listGitProjectFiles(ctx context.Context, dir string) []string {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	parts := bytes.Split(out, []byte{0})
+	files := make([]string, 0, len(parts))
+	for _, b := range parts {
+		if len(b) == 0 || !utf8.Valid(b) {
+			continue
+		}
+		rel := string(b)
+		if isAgentLoginFile(rel) {
+			continue
+		}
+		files = append(files, rel)
+	}
+	return files
+}
+
+func walkProjectFiles(dir string) []string {
+	type node struct {
+		dir, rel string
+		depth    int
+	}
+	queue := []node{{dir: dir, rel: "", depth: 0}}
+	var files []string
+	seen := 0
+	for len(queue) > 0 && seen < projectFilesWalkMax {
+		cur := queue[0]
+		queue = queue[1:]
+		entries, err := os.ReadDir(cur.dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			seen++
+			if seen > projectFilesWalkMax {
+				break
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			rel := name
+			if cur.rel != "" {
+				rel = cur.rel + "/" + name
+			}
+			if e.IsDir() {
+				if cur.depth+1 < projectFilesWalkDepth && !openSkipDirs[name] && !iconSkipDirs[name] {
+					queue = append(queue, node{dir: filepath.Join(cur.dir, name), rel: rel, depth: cur.depth + 1})
+				}
+				continue
+			}
+			if isAgentLoginFile(rel) {
+				continue
+			}
+			files = append(files, rel)
+		}
+	}
+	return files
+}
+
+func matchProjectFiles(files []string, query string, limit int) []string {
+	if limit <= 0 {
+		limit = projectFilesDefaultLimit
+	}
+	if limit > projectFilesMaxLimit {
+		limit = projectFilesMaxLimit
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	type hit struct {
+		path string
+		tier int
+		base int
+	}
+	var hits []hit
+	for _, p := range files {
+		if q == "" {
+			hits = append(hits, hit{path: p, tier: strings.Count(p, "/"), base: len(filepath.Base(p))})
+			continue
+		}
+		lowerPath := strings.ToLower(p)
+		if !strings.Contains(lowerPath, q) {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(p))
+		tier := 2
+		if strings.HasPrefix(base, q) {
+			tier = 0
+		} else if strings.Contains(base, q) {
+			tier = 1
+		}
+		hits = append(hits, hit{path: p, tier: tier, base: len(base)})
+	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].tier != hits[j].tier {
+			return hits[i].tier < hits[j].tier
+		}
+		if hits[i].base != hits[j].base {
+			return hits[i].base < hits[j].base
+		}
+		if len(hits[i].path) != len(hits[j].path) {
+			return len(hits[i].path) < len(hits[j].path)
+		}
+		return hits[i].path < hits[j].path
+	})
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.path
+	}
+	return out
+}
+
+func (h *Hub) handleProjectFiles(c *Client, m Msg) {
+	rawCwd := m.Str("cwd")
+	query := m.Str("query")
+	limit := m.Int("limit")
+	dir := h.resolveUserPath(rawCwd, h.linkCwd(c, m))
+	h.spawn("project-files", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		files := matchProjectFiles(listProjectFiles(ctx, dir), query, limit)
+		_ = c.SendJSON(Msg{"t": "project-files", "cwd": rawCwd, "query": query, "files": files})
+	})
 }
 
 func iconNameKind(stem, project string) (int, bool) {

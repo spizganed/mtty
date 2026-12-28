@@ -43,9 +43,11 @@ import androidx.compose.ui.unit.dp
 /**
  * What a message can do with its chat: [pick] opens the dialog that selects a part of a text, [quote] puts a text in the message box as a
  * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] sets the files back to before it.
+ * [runAgain] asks the agent of the chat to run a command step again.
  */
 internal class ChatTextActions(
     val pick: (String) -> Unit, val quote: ((String) -> Unit)? = null, val startHere: ((String) -> Unit)? = null, val rewind: ((String) -> Unit)? = null,
+    val runAgain: ((String) -> Unit)? = null,
 )
 
 /** What an action is null for has no menu item: the page of a helper has no message box, so only [ChatTextActions.pick]. */

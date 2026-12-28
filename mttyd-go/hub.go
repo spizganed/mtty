@@ -718,7 +718,7 @@ func queueOf(t string) string {
 		return "find"
 	case "storage-clean", "storage-delete", "tmp-clean":
 		return "storage"
-	case "open", "open-path", "cat", "read-file", "save", "ls", "files":
+	case "open", "open-path", "cat", "read-file", "save", "ls", "files", "project-files":
 		return "files"
 	case "sound", "sound-enable", "sound-set":
 		return "sound"
