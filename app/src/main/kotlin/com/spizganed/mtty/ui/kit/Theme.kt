@@ -87,14 +87,12 @@ object Corners {
 
 /**
  * Fixed sizes of small parts. thumbnail: one image of a row of images in the chat. image: the longest side of one image.
- * tableColumn: the widest column of a chat table; a longer cell wraps. tableColumnMin: the narrowest a column gets to fit
- * the bubble.
+ * tableColumn: the widest column of a chat table; a longer cell wraps.
  */
 object Sizes {
     val thumbnail = 96.dp
     val image = 220.dp
     val tableColumn = 260.dp
-    val tableColumnMin = 96.dp
 }
 
 /** How the chat shows the tool steps of a turn: a run as one card that unfolds, or every step as its own card. */

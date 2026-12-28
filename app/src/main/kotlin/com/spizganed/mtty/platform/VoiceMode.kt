@@ -14,6 +14,7 @@ import com.spizganed.mtty.ui.kit.VOICE_OFF
 import com.spizganed.mtty.ui.kit.VOICE_ON
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.LinkedBlockingQueue
@@ -259,6 +260,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     /** The replies are not spoken. */
     val quiet = MutableStateFlow(false)
     val ears = Ears(context)
+    /** Called when a spoken turn is sent so the chat can scroll to the new message. */
+    var onSent: (() -> Unit)? = null
     private var player: DooshaStreamPlayer? = null
     /** Reads both voices once for this frame into [out]. Each meter is a queue, so call once per frame. */
     fun hear(now: Long, out: VoiceLevels) {
@@ -271,6 +274,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null
     private var releaseJob: Job? = null
+    private var switchJob: Job? = null
+    private var listener: Ears.Listener? = null
     private var session: String? = null
     private var hearing = false
     /** A turn of the user is out and the agent did not start to work on it yet. */
@@ -287,6 +292,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     fun start(session: String) {
         if (state.value != VoiceState.OFF) return
+        DooshaSpeaker.stop()
+        _active.value = true
         this.session = session
         error.value = null
         if (!SpeechModel.look(context)) {
@@ -311,7 +318,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         val app = context.applicationContext as App
         log = if (VoicePrefs.log(context)) VoiceLog { app.userland.voiceLog() } else null
         ears.log = log
-        ears.start(object : Ears.Listener {
+        val l = object : Ears.Listener {
             override fun onStart() { note("start"); sendJob?.cancel(); hearing = true; cut = true; words.value = held; error.value = null; voice.bargeIn(); show() }
             override fun onWords(words: String) { this@VoiceMode.words.value = "$held $words".trim() }
             override fun onTurn(words: String) {
@@ -321,7 +328,9 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
                 endTurn(if (held.isEmpty()) 0 else VoicePrefs.quietMs(context, held))
             }
             override fun onError(why: String) { error.value = why; endTurn(0) }
-        })
+        }
+        listener = l
+        ears.start(l)
         work?.cancel()
         work = scope.launch {
             launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; note(if (it) "voice" else "still"); show() } }
@@ -392,7 +401,9 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         // The words belong to the chat that voice mode started in, never to another one.
         if (mttyd.wanted.value != session) { stop(); return }
         sent = true; silent = true
+        words.value = ""
         mttyd.sendMessage(text, emptyList(), text, spoken = true)
+        onSent?.invoke()
     }
 
     private fun show() {
@@ -404,11 +415,28 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             sent || mttyd.working.value != null -> VoiceState.THINKING
             else -> VoiceState.LISTENING
         }
-        if (state.value == VoiceState.THINKING || state.value == VoiceState.SPEAKING) words.value = if (sent) words.value else ""
+        if (state.value == VoiceState.THINKING || state.value == VoiceState.SPEAKING) words.value = ""
     }
 
     fun setMic(off: Boolean) { micOff.value = off; ears.muted = off }
     fun setQuiet(on: Boolean) { quiet.value = on; if (on) player?.bargeIn() }
+
+    /** Reopens the microphone with the newly picked device without leaving voice mode. */
+    fun switchMic() {
+        val l = listener ?: return
+        if (state.value == VoiceState.OFF || state.value == VoiceState.MODEL) return
+        switchJob?.cancel()
+        ears.stop()
+        show()
+        switchJob = scope.launch {
+            delay(MIC_SWITCH_MS)
+            if (state.value == VoiceState.OFF || state.value == VoiceState.MODEL) return@launch
+            ears.muted = micOff.value
+            ears.guard = VoicePrefs.interrupt(context)
+            ears.start(l)
+            show()
+        }
+    }
 
     private fun releasePlayerIfIdle() {
         if (state.value != VoiceState.OFF) return
@@ -418,11 +446,13 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     fun stop() {
         work?.cancel(); work = null
-        sendJob?.cancel(); held = ""
+        switchJob?.cancel(); switchJob = null
+        sendJob?.cancel(); held = ""; listener = null
         ears.stop()
         player?.bargeIn()
         words.value = ""; error.value = null
         state.value = VoiceState.OFF
+        _active.value = false
         releaseJob?.cancel()
         releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
     }
@@ -440,7 +470,11 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         private const val LIVE = "live"
         private const val NOISE_MAX_MS = 2_500L
         private const val KEEP_MS = 120_000L
+        private const val MIC_SWITCH_MS = 120L
         private val FILLERS = listOf("Let me check.", "One moment.", "Let me look.")
+        private val _active = MutableStateFlow(false)
+        /** True while any voice mode session is active. */
+        val active: StateFlow<Boolean> = _active
         @Volatile private var idleRelease: (() -> Unit)? = null
         @Volatile private var voiceReload: (() -> Unit)? = null
 

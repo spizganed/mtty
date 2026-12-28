@@ -2,7 +2,7 @@
 
 This is a reference for the Linux system that mtty installs: where the image comes from, how the app checks it, and what stays for older systems.
 
-mtty installs only Ubuntu. No screen offers a choice. The code is `DistroInstaller.kt`; the page is Settings, Advanced, Linux System (`Distros.kt`).
+mtty installs only Ubuntu. No screen offers a choice. The code is `DistroInstaller.kt`; the page is Settings, Linux & Terminal, Linux system (`Distros.kt`).
 
 ## Ubuntu
 

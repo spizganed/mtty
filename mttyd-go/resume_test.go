@@ -20,7 +20,7 @@ func TestResumeSettings(t *testing.T) {
 		Msg{"type": "turn_context", "payload": Msg{"model": "gpt-6-luna", "collaboration_mode": Msg{"settings": Msg{"reasoning_effort": "high"}}}})
 	chatWrite(t, filepath.Join(h.home, ".local/share/mtty/pi-history/p.jsonl"), Msg{"type": "model_change", "provider": "opencode-go", "modelId": "beam-free"}, Msg{"type": "thinking_level_change", "thinkingLevel": "high"})
 	chatWrite(t, h.transcriptPath("antigravity", "/w", "a"), Msg{"type": "mtty-meta", "model": "old"}, Msg{"type": "mtty-meta", "model": "neon", "effort": "low"}, Msg{"type": "user"})
-	chatWrite(t, h.transcriptPath("claude", "/w", "bad"), Msg{"type": "assistant", "message": Msg{"model": "x; rm"}}, Msg{"type": "api-request", "params": Msg{"output_config": Msg{"effort": "odd"}}})
+	chatWrite(t, h.transcriptPath("claude", "/w", "bad"), Msg{"type": "assistant", "message": Msg{"model": "x; rm"}}, Msg{"type": "api-request", "params": Msg{"output_config": Msg{"effort": "odd; rm"}}})
 	db, err := sql.Open("sqlite", filepath.Join(h.home, ".local/share/opencode/opencode.db"))
 	if err == nil {
 		_ = os.MkdirAll(filepath.Join(h.home, ".local/share/opencode"), 0o755)

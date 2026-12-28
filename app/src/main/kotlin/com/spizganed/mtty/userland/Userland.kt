@@ -83,7 +83,7 @@ class Userland(internal val context: Context) {
 
     val steps = MutableStateFlow<List<Step>>(emptyList())
     val running = MutableStateFlow(false)
-    /** The output of the install steps and of a module install, the last 200 lines: the app shows it in a small terminal ([LogBox]). */
+    /** The output of the install steps and of a module install, the last 200 lines: the app shows it when a step fails ([UiLogScreen]). */
     val log = MutableStateFlow<List<String>>(emptyList())
     internal fun logLine(l: String) { log.value = (log.value + l).takeLast(200) }
 
@@ -287,12 +287,6 @@ class Userland(internal val context: Context) {
             invalidateLibCache(d)
             if (p.waitFor() != 0) last.ifBlank { "Install failed" } + " (see log)." else null
         }.getOrElse { it.message ?: it.toString() }
-    }
-
-    /** The end of the log of the last module install. */
-    fun moduleLog(): String {
-        val d = installed.value ?: return ""
-        return File(root(d), "tmp/mtty-module-install.log").takeIf { it.isFile }?.readLines()?.takeLast(80)?.joinToString("\n").orEmpty()
     }
 
     internal fun updateStep(i: Int, f: (Step) -> Step) {

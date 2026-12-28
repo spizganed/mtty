@@ -87,7 +87,7 @@ internal fun parseLog(text: String, file: String, errorsFile: Boolean = false): 
     return out.takeLast(PER_FILE)
 }
 
-private fun tailOf(f: File): String {
+internal fun tailOf(f: File): String {
     if (!f.isFile) return ""
     val n = f.length()
     if (n <= TAIL_BYTES) return f.readText()
@@ -111,7 +111,7 @@ private fun timeOf(at: String) = runCatching { TIME.format(Instant.parse(at)) }.
 private fun entryText(e: LogEntry) = "${e.at} ${e.level} ${e.source}: ${e.text}".trim()
 
 /**
- * The logs of the app and of mttyd on one screen (Settings, Logs): level and source pills, a search field and one
+ * The logs of the app and of mttyd on one screen (Settings, Check & logs, Logs): level and source pills, a search field and one
  * card for each entry in monospace. The bar copies every shown entry, shares the bundle for a bug report and clears the logs.
  */
 @Composable

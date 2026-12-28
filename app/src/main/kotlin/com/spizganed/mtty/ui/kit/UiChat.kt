@@ -241,6 +241,7 @@ internal fun UiChat(
     var viewing by remember { mutableStateOf<String?>(null) }
     // A send pins the chat: it follows the end again (UiChatRows).
     var pinned by state.uiScroll::pinned
+    SideEffect { voice.onSent = { pinned = true } }
     // The bars float over the list. Their measured heights pad the list, so the first and last rows are not under them.
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The first guess is the last measured height: a wrong guess composes the whole chat a second time while it slides in.
@@ -363,7 +364,9 @@ internal fun UiChat(
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         traceBegin("UiChat:bottom")
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .then(if (talking) Modifier.background(p.content) else Modifier)
+                .onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
                 // Over the bottom bar, or over the keyboard when that is higher: the box follows the keyboard with no jump.
                 .windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = bottomBarHeight))).padding(horizontal = UiTokens.margin, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
@@ -486,7 +489,7 @@ internal fun UiChat(
         UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> UiShells(shells) }
         UiSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             UiModels(
-                mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
+                mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts), session?.mode,
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session,
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, done) },

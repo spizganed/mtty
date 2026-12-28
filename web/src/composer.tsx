@@ -2,11 +2,11 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
-import { FolderPill, keep, newAgent, newAgents, newMode, newModel, pick, startNew } from "./home"
+import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, pick, startNew } from "./home"
 import { look } from "./look"
 import { current, data, needModels, say, send, session, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, enter } from "./ui"
-import { agentName, modelName } from "./words"
+import { agentName, effortsFor, modelName } from "./words"
 
 const MODE_ICON: Record<string, string> = { manual: "Ask", auto: "Guard", acceptEdits: "Pen", plan: "Plan", bypassPermissions: "Free" }
 export interface Attached { id: number; name: string; path?: string }
@@ -105,7 +105,7 @@ export function Composer() {
         <Show when={name()} fallback={<NewChatPills />}>
           <Show when={s()}>
             <Show when={mode()}><ModePill mode={s()!.mode!} agent={s()!.window} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
-            <ModelPill agent={s()!.window} model={u()?.modelId ?? null} name={u()?.model ? modelName(u()!.model!) : agentName(s()!.window)} effort={u()?.effort ?? null}
+            <ModelPill agent={s()!.window} model={u()?.modelId ?? null} name={u()?.model ? modelName(u()!.model!) : agentName(s()!.window)} effort={u()?.effort ?? null} levels={u()?.efforts}
               onModel={m => send("model", { session: name(), model: m })} onEffort={e => send("effort", { session: name(), level: e })} />
           </Show>
         </Show>
@@ -120,7 +120,7 @@ function NewChatPills() {
     <>
       <FolderPill />
       <ModePill mode={mode()} agent={agent()} onPick={m => keep({ mode: m })} />
-      <ModelPill agent={agent()} model={model() ?? null} name={model() ? modelName(data.models[agent()]?.list.find(m => m.id === model())?.name ?? model()!) : agentName(agent())} effort={pick.efforts[agent()] ?? null}
+      <ModelPill agent={agent()} model={model() ?? null} name={model() ? modelName(data.models[agent()]?.list.find(m => m.id === model())?.name ?? model()!) : agentName(agent())} effort={newEffort() ?? null}
         onModel={m => keep({ models: { ...pick.models, [agent()]: m } })} onEffort={e => keep({ efforts: { ...pick.efforts, [agent()]: e } })} agents={newAgents()} onAgent={h => keep({ agent: h })} />
     </>
   )
@@ -140,18 +140,21 @@ export function ModePill(p: { mode: string; agent: string; onPick: (id: string) 
   )
 }
 
-const BARS = ["minimal", "low", "medium", "high", "xhigh", "max"]
-function Effort(p: { level: string }) {
-  const n = () => Math.min(5, BARS.indexOf(p.level) + (p.level === "max" ? 0 : 1))
-  return <Show when={n() > 0 && look.effort !== "Hidden"}><Show when={look.effort === "Bars"} fallback={<small class="tag">{p.level}</small>}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: p.level === "max" }} />}</For></svg></Show></Show>
+/** The bars show the place of the level among those of the model. */
+function Effort(p: { level: string; levels: string[] }) {
+  const n = () => { const all = p.levels.filter(l => l !== "default"); return Math.ceil((5 * (all.indexOf(p.level) + 1)) / all.length) || 0 }
+  return <Show when={p.level !== "default" && look.effort !== "Hidden"}><Show when={look.effort === "Bars" && n() > 0} fallback={<small class="tag">{p.level}</small>}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: n() === 5 }} />}</For></svg></Show></Show>
 }
 
-export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; onModel: (id: string) => void; onEffort: (level: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {
+export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; levels?: string[]; onModel: (id: string) => void; onEffort: (level: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {
   const [open, setOpen] = createSignal(false)
   const [q, setQ] = createSignal("")
   let at!: HTMLButtonElement
   const list = () => data.models[p.agent]
-  createEffect(() => { if (open()) { setQ(""); needModels(p.agent) } })
+  /** What the session itself says, else the list of its agent. */
+  const levels = () => p.levels ?? effortsFor(list(), p.model)
+  createEffect(() => { if (open()) setQ("") })
+  createEffect(on(() => (open() || p.effort ? p.agent : null), agent => { if (agent) needModels(agent) }))
   const groups = createMemo(() => {
     const words = q().toLowerCase().split(/\s+/).filter(Boolean), out = new Map<string, NonNullable<ReturnType<typeof list>>["list"]>()
     for (const m of list()?.list ?? []) if (m.usable && words.every(w => `${m.name} ${m.id} ${m.group}`.toLowerCase().includes(w))) out.set(m.group ?? "", [...(out.get(m.group ?? "") ?? []), m])
@@ -159,7 +162,7 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
   })
   return (
     <>
-      <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} /></Show></Button>
+      <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} levels={levels()} /></Show></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Model and effort" width={340}>
         <Show when={p.agents}><div class="agents"><For each={p.agents}>{h => <button type="button" class="agent" aria-pressed={h === p.agent} onClick={() => p.onAgent!(h)}><Mark agent={h} size={16} />{agentName(h)}</button>}</For></div></Show>
         <Show when={(list()?.list.length ?? 0) > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search models" autofocus /></label></Show>
@@ -170,7 +173,7 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
             )}</For>
           </Show>
         </div>
-        <Show when={(list()?.efforts.length ?? 0) > 1}><div class="efforts" role="radiogroup" aria-label="Effort"><For each={list()!.efforts}>{e => <button type="button" role="radio" aria-checked={e === (p.effort ?? "default")} onClick={() => p.onEffort(e)}>{e}</button>}</For></div></Show>
+        <Show when={levels().length > 1}><div class="efforts" role="radiogroup" aria-label="Effort"><For each={levels()}>{e => <button type="button" role="radio" aria-checked={e === (p.effort ?? "default")} onClick={() => p.onEffort(e)}>{e}</button>}</For></div></Show>
       </Popup>
     </>
   )

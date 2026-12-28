@@ -12,6 +12,7 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
@@ -34,6 +35,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -285,17 +288,13 @@ internal fun openExtraShell(link: Mttyd, current: Session, sessions: List<Sessio
 /**
  * The insets of the session column. The terminal takes the end size of the keyboard at once: one resize, not one each frame
  * of the keyboard slide, so the program redraws once. The chat follows the keyboard frame by frame.
+ * [bar]: the room of the bottom bar, which the keyboard covers. [keyboard] false: the column is out of view and keeps its size.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun Modifier.sessionInsets(terminal: Boolean): Modifier =
-    windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
-        .then(if (terminal) Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget) else Modifier.imePadding())
-
-/** True from the moment the keyboard starts to open until it starts to close. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-internal fun keyboardOpen(): Boolean = WindowInsets.imeAnimationTarget.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+internal fun Modifier.sessionInsets(terminal: Boolean, bar: Dp = 0.dp, keyboard: Boolean = true): Modifier =
+    windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).add(WindowInsets(bottom = bar)))
+        .then(if (!keyboard) Modifier else if (terminal) Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget) else Modifier.imePadding())
 
 /** The look of the terminal view: the accent for links and the cursor, and the glide. */
 @Composable
@@ -404,12 +403,14 @@ internal fun SessionGoneEffect(link: Mttyd, name: String?, onGone: () -> Unit) {
 internal fun ColumnScope.SessionColumnContent(
     link: Mttyd, term: Term, launch: LaunchPrefs, window: SessionWindow, name: String?, terminal: Boolean, snackbar: SnackbarHostState,
     host: SessionHost, onTab: (Session) -> Unit = {}, covered: Boolean = false,
+    /** The session [name]: the one that the link follows, or with the bottom bar the terminal page's own. */
+    current: Session? = link.current.collectAsState().value,
 ) {
     val connected by link.connected.collectAsState()
-    val current by link.current.collectAsState()
+    val followed by link.wanted.collectAsState()
     val sessions by link.sessions.collectAsState()
     // The usage of a closed session stays in mttyd's last message: show it only while a session is open.
-    val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
+    val usage = link.usage.collectAsState().value.takeIf { current != null && name != null && name == followed }
     val terminalOnScreen = terminal && name != null
     UiTerminalBar(
         session = current,
@@ -426,6 +427,7 @@ internal fun ColumnScope.SessionColumnContent(
         onCloseTab = link::kill,
         onZoom = term::zoomBy,
         onOpenApp = host.onOpenApp,
+        inView = !covered,
     )
     SessionPane(link, term, launch, name, terminal, snackbar, covered)
 }

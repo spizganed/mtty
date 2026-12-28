@@ -27,7 +27,7 @@ var (
 	slugRe     = regexp.MustCompile(`[^a-z0-9]+`)
 	nameBadRe  = regexp.MustCompile(`[^0-9A-Za-z_-]`)
 	modelRe    = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,120}(\[1m\])?$`)
-	effortRe   = regexp.MustCompile(`^[a-z]{1,20}$`)
+	effortRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 	claudeRe   = regexp.MustCompile(`\bclaude\b`)
 
 	permissionModes = []string{"manual", "acceptEdits", "plan", "auto", "bypassPermissions"}

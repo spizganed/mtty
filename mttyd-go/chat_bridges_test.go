@@ -629,7 +629,8 @@ func TestChatAnswerReachesTheAgent(t *testing.T) {
 	request := func(id, cmd string) string {
 		return `{"type":"control_request","request_id":"` + id + `","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"` + cmd + `"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls:*"}]}]}}`
 	}
-	script := "#!/bin/sh\nprintf '%s\\n' '" + request("r0", "old") + `' '{"type":"result"}' '` + request("r1", "ls") + "'\nexec cat > " + got + "\n"
+	writeText(t, filepath.Join(h.claudeDir("claude"), "cache/model-catalog/a-cc.json"), `{"catalog":{"config":{"models":[{"id":"claude-opus-5-5","name":"Opus","runtime":{"effort_levels":["low"]}}]}}}`)
+	script := "#!/bin/sh\nprintf '%s\\n' '" + `{"type":"system","subtype":"init","model":"claude-opus-5-5"}` + "' '" + request("r0", "old") + `' '{"type":"result"}' '` + request("r1", "ls") + "'\nexec cat > " + got + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -647,6 +648,7 @@ func TestChatAnswerReachesTheAgent(t *testing.T) {
 	l.send(Msg{"t": "answer", "session": name, "index": 1, "id": "r1"})
 	l.send(Msg{"t": "answer", "session": name, "index": 0, "id": "r1"}) // a second tap changes nothing
 	l.ask(Msg{"t": "effort", "session": name, "level": "nope"}, "error")
+	l.ask(Msg{"t": "effort", "session": name, "level": "low; ls"}, "error")
 	l.send(Msg{"t": "effort", "session": name, "level": "low"})
 	var lines []string
 	for end := time.Now().Add(5 * time.Second); len(lines) < 2; time.Sleep(10 * time.Millisecond) {

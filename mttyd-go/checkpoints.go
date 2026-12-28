@@ -582,7 +582,7 @@ func (h *Hub) checkpointsOff(p *cpProject, session string) {
 		return
 	}
 	now := time.Now().UnixMilli()
-	text := fmt.Sprintf("File checkpoints are off for %s: they take too long here. To try again, turn File checkpoints off and on in Settings, Chats and alerts.", filepath.Base(p.top))
+	text := fmt.Sprintf("File checkpoints are off for %s: they take too long here. To try again, turn File checkpoints off and on in Settings, Safety.", filepath.Base(p.top))
 	m := Msg{"t": "chat", "session": session, "items": []Msg{{"id": fmt.Sprintf("local-%d-cp", now), "kind": "notice", "text": text, "ts": now}}}
 	for _, c := range h.clientList(func(c *Client) bool { c.mu.Lock(); defer c.mu.Unlock(); return c.followed[session] }) {
 		_ = c.SendJSON(m)

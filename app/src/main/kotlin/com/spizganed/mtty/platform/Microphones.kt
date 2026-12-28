@@ -1,6 +1,7 @@
 package com.spizganed.mtty.platform
 
 import android.content.Context
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -12,6 +13,7 @@ internal data class Mic(val key: String, val name: String, val call: Boolean, va
 internal object Microphones {
     private val CALL = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
     private val WIRED = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)
+    @Volatile private var activeCall: Mic? = null
 
     fun list(context: Context): List<Mic> {
         val am = context.getSystemService(AudioManager::class.java)
@@ -32,15 +34,39 @@ internal object Microphones {
         else -> "Phone, $address"
     }
 
+    /** Short display name for a picked microphone or automatic fallback. */
+    fun shortName(mic: Mic?, savedKey: String?): String = when {
+        mic != null -> mic.name
+        savedKey == null -> "Automatic"
+        else -> savedKey.substringAfter(':')
+    }
+
+    /** Watches connected audio devices and invokes [onChange] when the list changes. Returns an unregister callback. */
+    fun watch(context: Context, onChange: () -> Unit): () -> Unit {
+        val am = context.getSystemService(AudioManager::class.java)
+        val seen = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = onChange()
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = onChange()
+        }
+        am.registerAudioDeviceCallback(seen, null)
+        return { am.unregisterAudioDeviceCallback(seen) }
+    }
+
     /** The picked one, when it is there now. Null: Android decides. */
     fun picked(context: Context): Mic? = VoicePrefs.mic(context)?.let { key -> list(context).firstOrNull { it.key == key } }
 
     /** Opens a Bluetooth microphone. Call [release] when the microphone closes. */
     fun open(context: Context, mic: Mic?) {
-        if (mic?.call == true && Build.VERSION.SDK_INT >= 31) runCatching { context.getSystemService(AudioManager::class.java).setCommunicationDevice(mic.device) }.onFailure { Logs.w("Microphones", "bluetooth microphone", it) }
+        if (mic?.call == true && Build.VERSION.SDK_INT >= 31) {
+            activeCall = mic
+            runCatching { context.getSystemService(AudioManager::class.java).setCommunicationDevice(mic.device) }.onFailure { Logs.w("Microphones", "bluetooth microphone", it) }
+        }
     }
 
     fun release(context: Context, mic: Mic?) {
-        if (mic?.call == true && Build.VERSION.SDK_INT >= 31) runCatching { context.getSystemService(AudioManager::class.java).clearCommunicationDevice() }
+        if (mic?.call == true && Build.VERSION.SDK_INT >= 31 && activeCall == mic) {
+            activeCall = null
+            runCatching { context.getSystemService(AudioManager::class.java).clearCommunicationDevice() }
+        }
     }
 }

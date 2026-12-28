@@ -52,39 +52,25 @@ func writeProgram(t *testing.T, path, script string) {
 	}
 }
 
-func TestOpenCodeEfforts(t *testing.T) {
+// An OpenCode with no `api` command: its ids, and the levels of models.dev for the models that it knows.
+func TestOldOpenCodeEfforts(t *testing.T) {
 	h := modelHub(t)
-	writeProgram(t, filepath.Join(h.home, ".opencode/bin/opencode"),
-		"printf '%s\\n' opencode-go/deepseek-v4.1-flash other/plain other/nones other/budget other/toggle other/untold mine/x\n")
+	writeProgram(t, filepath.Join(h.home, ".opencode/bin/opencode"), `[ "$1" = models ] || { echo help; exit 1; }
+printf '%s\n' opencode-go/deepseek-v4.1-flash other/plain other/nones other/budget other/toggle other/untold mine/x
+`)
 	want := map[string]any{
 		"opencode-go/deepseek-v4.1-flash": []string{"default", "low", "high", "max"},
 		"other/plain":                     []string{}, "other/nones": []string{"default", "none", "low"},
 		"other/budget": []string{"default", "high", "max"}, "other/toggle": []string{}, "other/untold": nil, "mine/x": nil,
 	}
-	same(t, "levels", effortsOf(h.openCodeModels()), want)
-	same(t, "from the kept file", effortsOf(h.openCodeModels()), want)
+	m := h.openCodeModels()
+	same(t, "levels", effortsOf(m), want)
+	same(t, "no levels for all", m["efforts"], []string{})
 
 	// The file of an older mttyd has no levels: it loads again, however new it is.
+	clearModelCache()
 	writeText(t, filepath.Join(h.cacheDir, "go-models.json"), fmt.Sprintf(`{"at":%d,"list":[{"id":"deepseek-v4.1-flash","provider":"opencode-go"}]}`, nowMs()))
 	same(t, "old file", effortsOf(h.openCodeModels()), want)
-}
-
-func TestPiEfforts(t *testing.T) {
-	h := modelHub(t)
-	h.goModels()
-	writeText(t, filepath.Join(h.apPiDir(), "models-store.json"), `{"opencode-go":{"models":[
-		{"id":"deepseek-v4.1-flash","reasoning":true,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
-		{"id":"rule","reasoning":true,"thinkingLevelMap":{"minimal":null}},{"id":"no","reasoning":false}]}}`)
-	list := []Msg{{"id": "opencode-go/deepseek-v4.1-flash"}, {"id": "opencode-go/rule"}, {"id": "opencode-go/no"}, {"id": "other/nones"},
-		{"id": "other/budget"}, {"id": "mine/x"}, {"id": "mine/own", "efforts": []string{"off"}}}
-	same(t, "levels", effortsOf(Msg{"list": h.withPiEfforts(list)}), map[string]any{
-		"opencode-go/deepseek-v4.1-flash": []string{"low", "high", "max"}, "opencode-go/rule": []string{"off", "low", "medium", "high"},
-		"opencode-go/no": []string{}, "other/nones": []string{"off", "low"}, "other/budget": nil, "mine/x": nil, "mine/own": []string{"off"}})
-	same(t, "the kept list", list[0]["efforts"], nil)
-
-	script := filepath.Join(h.home, "omp.sh")
-	writeText(t, script, `echo '{"models":[{"kind":"chat","provider":"p","id":"a","reasoning":true,"thinking":["low","persistent","max"]},{"kind":"chat","provider":"p","id":"b","reasoning":false,"thinking":null}]}'`)
-	same(t, "Oh My Pi", effortsOf(Msg{"list": piModels("pi", script)}), map[string]any{"p/a": []string{"off", "low", "max"}, "p/b": []string{}})
 }
 
 func TestDefaultEffort(t *testing.T) {
@@ -119,6 +105,26 @@ func TestDefaultEffort(t *testing.T) {
 
 	writeText(t, h.apOpenCodeFile(), `{"model":"a/n#max"}`)
 	same(t, "opencode", got("opencode"), []any{nil, "low", "max"})
+}
+
+// The levels of a chat that names no model: those of the model in the settings of the agent.
+func TestEffortsOfTheDefaultModel(t *testing.T) {
+	h := chatHub(t)
+	got := func(harness string) any {
+		return h.withDefaultEffort(harness, Msg{"efforts": []string{}, "list": []Msg{{"id": "a/m", "efforts": []string{"low", "turbo"}}, {"id": "a/n"}}})["efforts"]
+	}
+	levels, none := []string{"low", "turbo"}, []string{}
+	for _, c := range []struct{ harness, file, text, no string }{
+		{"claude", filepath.Join(h.home, ".claude/settings.json"), `{"model":"a/m[1m]"}`, `{"model":"opus"}`},
+		{"codex", filepath.Join(h.home, ".codex/config.toml"), `model = "a/m"`, "profile = \"p\"\nmodel = \"a/m\""},
+		{"pimono", filepath.Join(h.apPiDir(), "settings.json"), `{"defaultProvider":"a","defaultModel":"m"}`, `{"defaultProvider":"a","defaultModel":"n"}`},
+		{"opencode", h.apOpenCodeFile(), `{"model":"a/m"}`, `{}`},
+	} {
+		writeText(t, c.file, c.text)
+		same(t, c.harness, got(c.harness), levels)
+		writeText(t, c.file, c.no)
+		same(t, c.harness+" with none", got(c.harness), none)
+	}
 }
 
 // ---- sign-in

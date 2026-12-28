@@ -34,6 +34,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -173,6 +188,8 @@ object UiTokens {
     const val OFF = 0.4f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    /** The one large number of a page (Cleanup). */
+    val bigNumber = title2.let { it.copy(fontSize = it.fontSize * 2, lineHeight = it.lineHeight * 2) }
     val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp) // 0: else the 0.5 sp of Material stays
     val subhead = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
@@ -212,6 +229,8 @@ object UiTokens {
     /** The icon in a bar button and in a tab of the bottom bar; the pill behind the active tab. */
     val barIcon: Dp = 24.dp
     val tabPill: Dp = 68.dp
+    /** With the bottom bar on, a swipe opens the side menu only from this strip, which starts where the Back gesture of Android ends. */
+    val menuEdge: Dp = 28.dp
     val gap: Dp = 8.dp
     val rowHeight: Dp = 48.dp
     /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
@@ -727,12 +746,18 @@ data class UiTab(val id: String, val label: String, val icon: ImageVector)
 
 /**
  * The top pages of the home, in the order of the menu drawer. Index 0 is the home screen ([UiNav] root):
- * Back from another page goes there. The chats have no page: they are in the drawer.
+ * Back from another page goes there. The chats have no page: they are in the drawer. The pages from "usage" on show only with the
+ * bottom bar: without it Usage is a window of its own and the others open inside Settings.
  */
 internal val GLASS_TABS = listOf(
     UiTab("home", "Chat", UiIcons.Chat),
     UiTab("servers", "Servers", UiIcons.Servers),
     UiTab("settings", "Settings", UiIcons.Settings),
+    UiTab("usage", "Usage", UiIcons.Usage),
+    UiTab("scheduled", "Scheduled", UiIcons.Clock),
+    UiTab("desktop", "KDE Plasma", UiIcons.Desktop),
+    UiTab("pc", "mtty Remote", UiIcons.Laptop),
+    UiTab("tunnel", "Tunnel", UiIcons.Tunnel),
 )
 
 /** The pref of Settings, Look: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
@@ -740,9 +765,6 @@ const val COLLAPSE_THINKING = "collapse_thinking"
 
 /** A chat of this many tokens or more asks before a send to a cold prompt cache (a resume, or a send after the cache expired): it sends them all again. */
 const val BIG_CHAT_TOKENS = 100_000L
-
-/** The index of the Settings tab, for callers that open Settings. */
-val GLASS_SETTINGS_TAB = GLASS_TABS.indexOfFirst { it.id == "settings" }
 
 
 /** The free space at the end of a home page: the system navigation bar and a margin. */
@@ -785,8 +807,10 @@ private const val EXIT_WINDOW_MS = 2000L
  * The Glass home. One top page shows at a time ([GLASS_TABS]); the side menu ([SideMenu]) moves between them and opens the
  * sessions, the same menu as in a chat. A page change cross-fades. A chat opens as a push over the page. Welcome is the chat with no name ([newChat]): one [UiChat] shows it and every open chat. The system Back goes
  * to the place before ([UiNav]); on Welcome, a second Back closes the app.
- * [tab] and [chat] live in the caller, so the page stays when a shared screen (About, Servers) covers Glass. [storage] and [settings]
- * draw their pages; each gets the action that opens the menu drawer.
+ * [tab] and [chat] live in the caller, so the page stays when a shared screen (the file viewer) covers Glass. [page] draws a top page; it
+ * gets the action that opens the side menu.
+ * With the bottom bar on ([slide]) the chat and the top pages stand beside each other. Only the one or two in view compose. The terminal is
+ * a page too, but the caller draws it under this shell, so nothing is drawn in its place. [front]: the page in view.
  */
 @Composable
 internal fun UiShell(
@@ -796,8 +820,8 @@ internal fun UiShell(
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Boolean>, onStarted: () -> Unit,
     resuming: androidx.compose.runtime.MutableState<HistoryEntry?>, newChatFolder: androidx.compose.runtime.MutableState<String?>,
-    servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
-    settings: @Composable (menu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
+    slide: PageSlide?, front: String, bar: @Composable () -> Unit,
+    page: @Composable (id: String, openMenu: () -> Unit) -> Unit,
 ) {
     val p = uiPaletteOf()
     val hazeState = remember { HazeState() }
@@ -818,7 +842,7 @@ internal fun UiShell(
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
     var exitArmed by remember { mutableStateOf(0L) }
-    androidx.activity.compose.BackHandler {
+    androidx.activity.compose.BackHandler(slide == null || front != PAGE_TERMINAL) {
         if (nav.back(sessions.map { it.name }.toSet())) return@BackHandler
         val now = android.os.SystemClock.uptimeMillis()
         if (now - exitArmed < EXIT_WINDOW_MS) activity?.moveTaskToBack(true)
@@ -826,7 +850,8 @@ internal fun UiShell(
     }
     // A chat that closed (Close Chat, or the agent exited) leaves the screen.
     val known by mttyd.sessionsKnown.collectAsState()
-    SessionGoneEffect(mttyd, chat) { chat?.let(nav::closed) }
+    val chatHere = if (slide == null) chat else nav.chatPage
+    SessionGoneEffect(mttyd, chatHere) { chatHere?.let(nav::closed) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var waiting by opening
     // A shell and an agent in a terminal window have no chat: they open in the terminal (the terminal screen). A chat-only agent
@@ -890,16 +915,38 @@ internal fun UiShell(
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     val hot = rememberPhoneHot()
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
-        Box(Modifier.fillMaxSize().background(p.content)) {
+        Box(Modifier.fillMaxSize().then(if (slide == null) Modifier.background(p.content) else Modifier)) {
             // A switch between two open chats keeps the same UiChat (one content key for every chat): only its list slides,
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
-            val sessionNav = LocalSessionNav.current
-            // A page inside Servers or Settings: the bar is only on their first page.
-            var subpage by remember { mutableStateOf(false) }
-            val showBottomBar = AppTheme.bottomBar.value && sessionNav != null && !(shown == null && subpage)
-            val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
+            // One UiChat for every chat and the new one.
+            val chatView: @Composable (String, Dp) -> Unit = { name, barRoom ->
+                UiChat(mttyd, window.of(if (name == NEW_CHAT) "" else name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = barRoom, onSwitch = { other, _ ->
+                    // A shell has no chat: its tab opens its terminal.
+                    if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
+                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other); newChat = false }
+                }, newChat = {
+                    newChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) },
+                        folder = newChatFolder, onStart = { waking = null; onStarted() })
+                })
+            }
+            // A page keeps its state when it leaves the screen, and when the bar turns on under it (it moves to the other branch below).
+            val kept = rememberSaveableStateHolder()
+            val pageNow by rememberUpdatedState(page)
+            val menuNow by rememberUpdatedState(openMenu)
+            val pages = remember { HashMap<String, @Composable () -> Unit>() }
+            fun pageOf(id: String) = pages.getOrPut(id) { movableContentOf { kept.SaveableStateProvider(id) { pageNow(id, menuNow) } } }
+            if (slide != null) listOfNotNull(slide.from, slide.to).filter { it != PAGE_TERMINAL }.forEach { id ->
+                key(id) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.place(id) * size.width }.background(p.content).blockTouches()) {
+                        if (id == PAGE_CHAT) chatView(nav.chatPage ?: NEW_CHAT, UI_BOTTOM_BAR_HEIGHT)
+                        else Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = UI_BOTTOM_BAR_HEIGHT - BAR_FADE)))) { pageOf(id)() }
+                    }
+                }
+            } else {
+            // Without the bar a page that leaves starts new the next time.
+            LaunchedEffect(tab, shown == null) { GLASS_TABS.forEachIndexed { i, t -> if (i != tab || shown != null) kept.removeState(t.id) } }
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
                 // A step back slides back, every other change slides forward (Storage from a chat is a step forward).
@@ -913,28 +960,17 @@ internal fun UiShell(
                 }, label = "uiPush",
                 contentKey = { if (it != null) CHAT_PAGE else null },
             ) { name ->
-                if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(if (name == NEW_CHAT) "" else name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
-                    // A shell has no chat: its tab opens its terminal.
-                    if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
-                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other); newChat = false }
-                }, newChat = {
-                    newChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) },
-                        folder = newChatFolder, onStart = { waking = null; onStarted() })
-                }) }
+                if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { chatView(name, 0.dp) }
+                // The home is no page here (UiNav.newChat): it is empty only while a page fades out to it.
                 else androidx.compose.animation.AnimatedContent(
                     tab, Modifier.fillMaxSize(), label = "homePage",
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
-                ) { i ->
-                    when (GLASS_TABS[i].id) {
-                        "servers" -> servers(openMenu, bottomBarPad) { subpage = it }
-                        "settings" -> settings(openMenu, bottomBarPad) { subpage = it }
-                        // The home is no page here (UiNav.newChat): this shows only while a page fades out to it.
-                        else -> Box(Modifier.fillMaxSize())
-                    }
-                }
+                ) { i -> Box(Modifier.fillMaxSize()) { pageOf(GLASS_TABS[i].id)() } }
+            }
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
-            if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
+            val barRoom = if (slide == null) 0.dp else UI_BOTTOM_BAR_HEIGHT
+            if (front != PAGE_CHAT && front != PAGE_TERMINAL) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + barRoom))
             // A chat that wakes: the place on screen stays, and says what comes.
             androidx.compose.animation.AnimatedVisibility(
                 waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
@@ -946,11 +982,9 @@ internal fun UiShell(
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
-                showBottomBar && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
+                slide != null && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
                 enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
-            ) {
-                sessionNav?.let { UiBottomBar(mttyd, GLASS_TABS[tab].id.takeIf { shown == null }, it, onLeave = { nav.back(sessions.map { s -> s.name }.toSet()) }) }
-            }
+            ) { bar() }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
             // The first-start guide, once, over every page (Settings, Phone access opens it again).
             FirstStartGuideAuto(mttyd)
@@ -960,57 +994,62 @@ internal fun UiShell(
 
 /** The height of the bottom bar above the system navigation bar: the 44 dp tabs and the space over and under them. */
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
+/** The top of the bar, where the page under it fades out. */
+private val BAR_FADE = 12.dp
+
+/** The drag of the bar changes its set only: at the last set it does not go on to the pages. */
+private object StaysInBar : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = Offset(available.x, 0f)
+}
 
 /**
- * The bottom bar: the pinned tools of the side menu ([menuTools]) and Settings, one tap away. A soft pill is behind the page on screen
- * ([active]), and a tap on that one goes back to where the user came from ([onLeave]). It has no chats: the side menu has them.
- * The keyboard covers it. It hides in the pages inside Settings and Servers.
+ * The bottom bar: the chat and the shortcuts of the user, in sets ([NavLayout.sets]). A swipe on the bar goes to the next set, and dots show
+ * only when there are two or more. A soft pill is behind the page on screen, and it moves with the pages ([slide], [barMark]). A tap on
+ * the lit one goes back, one step as the system Back. The keyboard covers the bar.
  */
 @Composable
-internal fun UiBottomBar(mttyd: Mttyd, active: String?, nav: SessionNav, onLeave: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UiBottomBar(mttyd: Mttyd, layout: NavLayout, sets: PagerState, slide: PageSlide, front: String, nav: SessionNav) {
     val p = uiPaletteOf()
     val prefs = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { c.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) } }
-    val pins = rememberPins(prefs)
-    val items = remember(nav, pins) { barTools(menuTools(nav), pins) + MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") } }
+    val tools = remember(nav) { (menuTools(nav) + MenuTool(PAGE_CHAT, "Chats", UiIcons.Chat) { nav.page(PAGE_CHAT) }).associateBy { it.id } }
+    val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     // A list scrolls out under the bar: the ground fades in over it.
-    val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(fade)
-            .navigationBarsPadding()
-            .height(UI_BOTTOM_BAR_HEIGHT)
-            .padding(horizontal = UiTokens.margin * 2),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            val fade = BAR_FADE.toPx()
+            drawRect(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content), endY = fade), size = Size(size.width, fade))
+            drawRect(p.content, Offset(0f, fade), Size(size.width, size.height - fade))
+        }.navigationBarsPadding().height(UI_BOTTOM_BAR_HEIGHT),
     ) {
-        items.forEach { t ->
-            val selected = active == t.id
-            val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
-                if (selected) UiTokens.SELECTED else 0f, UiMotion.fade(), label = "tabPill",
-            )
-            val tint by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accentText else p.secondary, UiMotion.fade(), label = "tabTint",
-            )
-            Box(
-                Modifier
-                    .weight(1f, fill = false)
-                    .size(UiTokens.tabPill, UiTokens.hit)
-                    .pressScale(UiMotion.PRESS_PILL)
-                    .clip(Corners.pill)
-                    .background(p.accent.copy(alpha = pillAlpha))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                    ) { if (selected) onLeave() else t.go() }
-                    .semantics { contentDescription = t.name; this.selected = selected },
-                contentAlignment = Alignment.Center,
+        HorizontalPager(sets, Modifier.fillMaxSize().nestedScroll(StaysInBar), userScrollEnabled = layout.sets.size > 1) { i ->
+            val ids = barPages(layout.sets.getOrElse(i) { emptyList() })
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = UiTokens.margin).drawBehind {
+                    val (place, shows) = barMark(ids, slide.from, slide.to, slide.at)
+                    if (shows <= 0f) return@drawBehind
+                    val cell = size.width / ids.size
+                    val pill = Size(minOf(UiTokens.tabPill.toPx(), cell), UiTokens.hit.toPx())
+                    drawRoundRect(p.accent.copy(alpha = UiTokens.SELECTED * shows), Offset(cell * (place + 0.5f) - pill.width / 2, (size.height - pill.height) / 2), pill, CornerRadius(pill.height / 2))
+                },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val usage = if (t.id == "usage") rememberMenuUsage(mttyd, prefs) else null
-                if (usage != null) UsageDial(usage, UiTokens.barIcon, p.accentText, number = true)
-                else Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = tint)
+                ids.forEach { id ->
+                    val t = tools[id] ?: return@forEach
+                    val ink by androidx.compose.animation.animateColorAsState(if (slide.near == id) p.accentText else p.secondary, UiMotion.fade(), label = "tabTint")
+                    Box(
+                        Modifier.weight(1f).height(UiTokens.hit).pressScale(UiMotion.PRESS_PILL)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
+                                val ask = FormGuard.ask
+                                if (ask != null) ask() else if (front != id) t.go() else if (id != PAGE_CHAT) back?.onBackPressed()
+                            }
+                            .semantics { contentDescription = t.name; selected = front == id },
+                        contentAlignment = Alignment.Center,
+                    ) { ToolIcon(mttyd, prefs, t, ink) }
+                }
             }
+        }
+        if (layout.sets.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = Space.xxs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            layout.sets.indices.forEach { i -> Box(Modifier.size(Space.xs).clip(CircleShape).background(if (i == sets.currentPage) p.label else p.edge)) }
         }
     }
 }

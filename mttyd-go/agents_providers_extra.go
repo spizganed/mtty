@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1340,15 +1341,15 @@ func (h *Hub) apAgyPlan() Msg {
 	}
 }
 
-func apExpandOrch(names []string) []string {
+// apExpandOrch names each model once for each of its levels, as the settings of Antigravity do. The levels are those that
+// Antigravity told in its last chat: before that there are none to pick.
+func (h *Hub) apExpandOrch(names []string) []string {
+	list, _ := h.modelsForHarness("antigravity")["list"].([]Msg)
 	out := []string{}
 	for _, n := range names {
-		efforts := []string{"Low", "Medium", "High"}
-		if n == "Gemini 4 Neon" || n == "Gemini 4 Hydrogen" {
-			efforts = []string{"Low", "Medium", "High", "XHigh"}
-		}
-		for _, e := range efforts {
-			out = append(out, fmt.Sprintf("%s (%s)", n, e))
+		for _, e := range toldLevels(findModel(list, strings.NewReplacer(" ", "-", ".", "-").Replace(strings.ToLower(n)))["efforts"]) {
+			label := cmp.Or(map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh"}[e], e)
+			out = append(out, fmt.Sprintf("%s (%s)", n, label))
 		}
 	}
 	return out
@@ -1368,8 +1369,8 @@ func (h *Hub) apOrchestratorState() Msg {
 	return Msg{
 		"planner":   pick("planner", "Gemini 4 Neon (Medium)"),
 		"executor":  pick("executor", "Gemini 4 Hydrogen (Medium)"),
-		"planners":  apExpandOrch(apPlanners),
-		"executors": apExpandOrch(apExecutors),
+		"planners":  h.apExpandOrch(apPlanners),
+		"executors": h.apExpandOrch(apExecutors),
 	}
 }
 

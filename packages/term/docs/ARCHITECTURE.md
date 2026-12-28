@@ -19,11 +19,12 @@ keys, touch ──▶ TermView ──▶ Keys (encode from the modes of the core
 - `Glyphs.kt`, `BoxTable.kt` (from `tools/gen-box.py` in mtty): box drawing, block elements and Powerline separators drawn as shapes. libghostty measures the column widths.
 - `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
 - `Find.kt`: case-insensitive search in history and screen, one row at a time (a hit does not cross a row end). `OneLine.kt`: "Copy as one line" joins lines that a program wrapped; a line starting with `!` or `$ ` keeps its break.
+- `Glide.kt`: spring/gliding cursor used by `TermView` and the message box.
 - `TermView.kt`: the Android view. It draws the core and turns touch, keys and the soft keyboard into input. The app side goes through `TermView.Client`.
 
 ## Main flow
 
-1. The app (`Term.kt` in mtty) makes a `GhosttyTerminal(columns, rows, history, host)` and a `TermView`.
+1. The app (`app/src/main/kotlin/com/spizganed/mtty/ui/kit/Term.kt` in mtty) makes a `GhosttyTerminal(columns, rows, history, host)` and a `TermView`.
 2. Bytes from mttyd go to `feed()`. libghostty changes the rows.
 3. The view draws on the next frame. With synchronized output (mode 2026) on, it waits for the end mark or a time out.
 4. A key goes from `TermView` to `Keys`, then to `Client`, which sends the bytes to mttyd.

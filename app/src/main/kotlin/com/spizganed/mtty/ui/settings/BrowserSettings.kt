@@ -3,6 +3,7 @@ package com.spizganed.mtty.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -29,39 +30,45 @@ import com.spizganed.mtty.platform.LocalName
 import com.spizganed.mtty.ui.kit.*
 import kotlinx.coroutines.delay
 
-/** Settings, mtty on your PC: the switch, the address, the pairing code and the paired PCs. */
+/** Settings, mtty Remote: the switch, the address, the pairing code and the devices that mtty remembers. */
 @Composable
 internal fun BrowserSettings(mttyd: Mttyd) {
     val state by mttyd.web.state.collectAsState()
     LaunchedEffect(Unit) { mttyd.web.ask() }
     val s = state ?: return
-    UiGroup(footer = "Paired PCs get full mtty access.") {
-        row { UiToggleRow("mtty on your PC", checked = s.on, icon = UiIcons.Laptop) { mttyd.web.turn(it) } }
+    UiGroup(footer = "A paired device gets full access to mtty.") {
+        row { UiToggleRow("Use in a browser", checked = s.on, icon = UiIcons.Laptop) { mttyd.web.turn(it) } }
     }
     s.error?.let { UiNote("Cannot start: $it", error = true) }
     UiReveal(s.on) {
         Column {
-            Addresses(s.port)
+            Addresses(s)
             PairCode(s, onNew = mttyd.web::newCode)
-            if (s.pcs.isNotEmpty()) PairedPcs(s.pcs, mttyd.web::remove)
+            if (s.pcs.isNotEmpty()) Devices(s.pcs, mttyd.web::remove)
         }
     }
 }
 
+/** Where a browser finds mtty: through Tailscale first (with no port when mttyd could set it up), then in the home network. */
 @Composable
-private fun Addresses(port: Int) {
+private fun Addresses(s: WebState) {
     val app = LocalContext.current.applicationContext as App
     val net by app.network.online.collectAsState()
     val home = remember(net) { LocalName.homeNetwork()?.second?.hostAddress }
     val tail by produceState<String?>(null, net) { value = app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.let { it.name?.substringBefore('.') ?: it.ip } }
-    UiGroup(
-        header = "Addresses",
-        footer = if (home != null) "Home address is unencrypted on Wi-Fi." else null,
-    ) {
-        home?.let { a -> row { UiRow("http://${LocalName.NAME}.local:$port", "Fallback: http://$a:$port", icon = UiIcons.Laptop, detailLines = 2) } }
-        tail?.let { a -> row { UiRow("http://$a:$port", "Tailscale", icon = UiIcons.Tunnel) } }
-        if (tail == null && home == null) row { UiRow("No network", "Connect Wi-Fi or Tailscale.", icon = UiIcons.Warning, copy = false) }
+    val far = s.tailUrl ?: tail?.let { "http://$it:${s.port}" }
+    UiGroup(header = "Address", footer = if (home != null) "The home address is not encrypted." else null) {
+        far?.let { row { Address(it, "Tailscale") } }
+        home?.let { row { Address("http://${LocalName.NAME}.local:${s.port}", "At home, or $it:${s.port}") } }
+        if (far == null && home == null) row { UiRow("No network", "Connect Wi-Fi or Tailscale.", icon = UiIcons.Warning, copy = false) }
     }
+}
+
+@Composable
+private fun Address(url: String, where: String) = Column(Modifier.fillMaxWidth().padding(UiTokens.margin)) {
+    val p = uiPaletteOf()
+    SelectionContainer { Text(url, style = UiTokens.title2, color = p.accentText) }
+    Text(where, style = UiTokens.footnote, color = p.secondary)
 }
 
 @Composable
@@ -69,7 +76,7 @@ private fun PairCode(s: WebState, onNew: () -> Unit) {
     var left by remember(s.code, s.codeEnds) { mutableStateOf(secondsTo(s.codeEnds)) }
     LaunchedEffect(s.code, s.codeEnds) { while (s.code != null && left > 0) { delay(1000); left = secondsTo(s.codeEnds) } }
     val code = s.code?.takeIf { left > 0 }
-    UiGroup(header = "Pair a PC", footer = if (code != null) "Expires in ${left}s." else null) {
+    UiGroup(header = "Pair a Device", footer = if (code != null) "Expires in ${left}s." else null) {
         if (code != null) row {
             Text(
                 "${code.take(3)} ${code.drop(3)}", Modifier.fillMaxWidth().padding(UiTokens.margin).semantics { contentDescription = code.toList().joinToString(" ") },
@@ -81,16 +88,26 @@ private fun PairCode(s: WebState, onNew: () -> Unit) {
 }
 
 @Composable
-private fun PairedPcs(pcs: List<WebPc>, onRemove: (String) -> Unit) {
-    UiGroup(header = "Paired PCs") {
+private fun Devices(pcs: List<WebPc>, onRemove: (String) -> Unit) {
+    var asking by remember { mutableStateOf<WebPc?>(null) }
+    UiGroup(header = "Devices") {
         pcs.forEach { pc ->
             row {
-                UiInfoRow(
-                    pc.name, if (pc.open) null else "Used ${ago(pc.seen)}", icon = UiIcons.Laptop, status = if (pc.open) "Connected" else null, tone = PillTone.Good,
-                    actions = listOf(RowAction("Remove", Icons.Rounded.DeleteOutline, destructive = true) { onRemove(pc.id) }),
+                UiRow(
+                    pc.name, if (pc.open) "Connected" else "Used ${ago(pc.seen)}", icon = UiIcons.Laptop, copy = false, detailColor = if (pc.open) uiPaletteOf().green else null,
+                    trailing = { UiIconButton(Icons.Rounded.DeleteOutline, "Remove ${pc.name}", { asking = pc }) },
                 )
             }
         }
+    }
+    asking?.let { pc ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Remove ${pc.name}?") },
+            text = { Text("It must pair again to use mtty.") },
+            confirmButton = { UiAlertButton("Remove", destructive = true) { onRemove(pc.id); asking = null } },
+            dismissButton = { UiAlertButton("Cancel") { asking = null } },
+        )
     }
 }
 

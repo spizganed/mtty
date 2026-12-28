@@ -6,6 +6,25 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 3.12.0
+
+New
+- The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page. Swipe the bar for another set of shortcuts.
+- Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
+- Voice mode is black, your words stand above it as you talk, and you can change the microphone and open the settings from it. The volume is a slim line, and you can type the number. Settings, Voice lets you try the voice and the microphone.
+- Scheduled chats pick the project, the agent, the model and the effort from lists.
+- Cleanup finds empty folders and files and old temp files, and shows them before it deletes them.
+- mtty Remote (was: mtty on your PC) shows your usage. With Tailscale it has an address with no port.
+- The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
+
+Changed
+- Settings is one list with a page for each thing. Updates has its own page, and Donate is at the top.
+- Effort levels come from the agent itself, for each model, also for providers that you added.
+- Logs show only when something fails: tap the button that failed.
+- Wide tables keep their full width: drag them to the side.
+- The hourglass moves smoothly.
+- New Chat has a folder browser in place of a typed path.
+
 ## 3.11.0
 
 New

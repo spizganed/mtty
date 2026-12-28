@@ -22,9 +22,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -66,11 +65,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -84,6 +87,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
 import com.spizganed.mtty.LogoHead
@@ -160,11 +165,12 @@ internal fun rememberSideMenu(): SideMenu {
 
 /**
  * Lays [menu] over the page ([content]). The page and the menu move together with the finger, over any screen of the app.
- * [swipe]: a swipe to the right on the page opens the menu (off on the terminal, which needs its own swipes).
+ * [swipe]: a swipe to the right on the page opens the menu. With the bottom bar on ([slide]) only one from the left edge does, and any
+ * other swipe across moves the pages of the bar.
  */
 @Composable
 internal fun SideMenuHost(
-    menu: SideMenu, swipe: Boolean, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, bar: Boolean, onTab: (Session) -> Unit,
+    menu: SideMenu, swipe: Boolean, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, slide: PageSlide?, onTab: (Session) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -177,7 +183,7 @@ internal fun SideMenuHost(
     LaunchedEffect(place) { if (place != before) { before = place; if (menu.isOpen) menu.close() } }
     // The place in the list and the search stay between two visits.
     val list = remember { LazyListState() }
-    BoxWithConstraints(Modifier.fillMaxSize().background(p.content).menuSwipe(menu, swipe)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.content).menuSwipe(menu, swipe, slide)) {
         val width = minOf(maxWidth * MENU_SHARE, MENU_WIDTH)
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -196,60 +202,118 @@ internal fun SideMenuHost(
             )
             BackHandler(menu.isOpen) { menu.close() }
             Box(Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = (menu.fraction - 1f) * size.width }) {
-                MenuPanel(menu, nav, sessions, current, page, bar, list, onTab)
+                MenuPanel(menu, nav, sessions, current, page, list, onTab)
             }
         }
         if (menu.quick) QuickList(menu, nav, sessions, current, onTab)
     }
 }
 
+/** Who has the finger. [None]: not decided. [Child]: a part of the page that takes the drag (a code block, a slider). */
+private enum class Hand { None, Child, Menu, Pages }
+
 /**
- * The swipe of the menu. It reads the events after the children (the Main pass), so a code block that scrolls across, the title
- * (next chat) or a text field keeps its drag. Two fingers cancel it. A haptic tick marks the point where a release opens it.
+ * What a part of the page that scrolls across does with the finger. While it can scroll the drag is its own, to the end of the touch. One
+ * that has no room from the start is [idle]: the pages take the drag over ([taken]), and it gets nothing more of it.
+ */
+private class ChildScroll : NestedScrollConnection {
+    var idle = false
+        private set
+    var taken = false
+    private var moved = false
+
+    fun reset() { idle = false; taken = false; moved = false }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource) = if (taken) Offset(available.x, 0f) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (consumed.x != 0f) moved = true
+        if (moved || available.x == 0f) return Offset.Zero
+        idle = true
+        return Offset(available.x, 0f)
+    }
+
+    override suspend fun onPreFling(available: Velocity) = if (taken) Velocity(available.x, 0f) else Velocity.Zero
+}
+
+/**
+ * The swipes across the whole window: the menu, and the pages of the bottom bar ([slide]). It reads the events after the children (the
+ * Main pass), so a code block that scrolls across, the title (next chat) or a text field keeps its drag. Two fingers cancel it. A haptic
+ * tick marks the point where a release opens the menu.
  */
 @Composable
-private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean): Modifier {
+private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean, slide: PageSlide?): Modifier {
     val view = LocalView.current
     val on by rememberUpdatedState(enabled)
-    return pointerInput(menu) {
+    val density = LocalDensity.current
+    // The strip at the edge of the screen is the Back gesture of Android: the edge of the menu starts behind it.
+    val edge by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr) + with(density) { UiTokens.menuEdge.toPx() })
+    val child = remember { ChildScroll() }
+    return (if (slide != null) nestedScroll(child) else this).pointerInput(menu, slide) {
         val far = MENU_SWIPE.toPx()
         val panel = minOf(size.width * MENU_SHARE, MENU_WIDTH.toPx())
-        val fling = MENU_FLING_DP * density
+        val fling = MENU_FLING_DP * this.density
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            child.reset()
             val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
             val wasOpen = menu.isOpen
             var from = menu.fraction
             var dx = 0f
             var dy = 0f
-            // null: not decided yet; true: a menu swipe; false: something else.
-            var mine: Boolean? = null
+            var hand = Hand.None
             var ticked = false
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                val c = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (event.changes.count { it.pressed } > 1 || (mine != true && c.isConsumed)) { if (mine == true) menu.go(wasOpen); mine = false; break }
-                // The lift can carry the last move (a fast swipe): count it before the loop ends.
-                val d = c.positionChangeIgnoreConsumed()
-                dx += d.x; dy += d.y
-                if (!c.pressed) break
-                speed.addPosition(c.uptimeMillis, c.position)
-                if (mine == null && (abs(dx) > slop || abs(dy) > slop)) {
-                    mine = abs(dx) > abs(dy) * MENU_SLANT && (if (wasOpen) dx < 0 else on && dx > 0)
-                    if (mine == true) from = menu.fraction
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (event.changes.count { it.pressed } > 1) {
+                        if (hand == Hand.Menu) menu.go(wasOpen)
+                        if (hand == Hand.Pages) slide?.letGo(0f)
+                        hand = Hand.Child
+                        break
+                    }
+                    if (hand == Hand.None && c.isConsumed) hand = Hand.Child
+                    // The lift can carry the last move (a fast swipe): count it before the loop ends.
+                    val d = c.positionChangeIgnoreConsumed()
+                    dx += d.x; dy += d.y
+                    if (!c.pressed) break
+                    speed.addPosition(c.uptimeMillis, c.position)
+                    if (hand == Hand.Child) {
+                        if (slide == null || wasOpen) break
+                        if (!child.idle || !slide.can()) continue
+                        hand = Hand.Pages
+                        child.taken = true
+                        slide.hold()
+                    } else if (hand == Hand.None && (abs(dx) > slop || abs(dy) > slop)) {
+                        val across = abs(dx) > abs(dy) * MENU_SLANT
+                        if (across && (if (wasOpen) dx < 0 else on && dx > 0 && (slide == null || down.position.x <= edge))) {
+                            hand = Hand.Menu
+                            from = menu.fraction
+                        } else if (across && !wasOpen && slide != null && slide.can()) {
+                            hand = Hand.Pages
+                            slide.hold()
+                            slide.drag((dx - d.x) / size.width)
+                        } else break
+                    }
+                    if (hand == Hand.Menu) {
+                        c.consume()
+                        menu.drag(from + dx / panel)
+                        if (!wasOpen && !ticked && dx >= far) { ticked = true; Haptic.threshold(view) }
+                    }
+                    if (hand == Hand.Pages) { c.consume(); slide?.drag(d.x / size.width) }
                 }
-                if (mine == false) break
-                if (mine == true) {
-                    c.consume()
-                    menu.drag(from + dx / panel)
-                    if (!wasOpen && !ticked && dx >= far) { ticked = true; Haptic.threshold(view) }
-                }
-            }
-            if (mine == true) {
                 val v = speed.calculateVelocity().x
-                val open = if (wasOpen) -dx < panel * MENU_CLOSE_SHARE && v > -fling else dx >= far && v > -fling || dx >= far / 2 && v >= fling
-                menu.go(open, v / panel)
+                if (hand == Hand.Menu) {
+                    val open = if (wasOpen) -dx < panel * MENU_CLOSE_SHARE && v > -fling else dx >= far && v > -fling || dx >= far / 2 && v >= fling
+                    menu.go(open, v / panel)
+                }
+                if (hand == Hand.Pages) { hand = Hand.Child; slide?.letGo(v / size.width) }
+            } finally {
+                // The touch was cut off (another window took it): the pages must not stay between two places.
+                if (hand == Hand.Pages) slide?.letGo(0f)
             }
         }
     }
@@ -331,7 +395,7 @@ internal fun Modifier.quickHold(menu: SideMenu): Modifier = pointerInput(menu) {
     }
 }
 
-/** The ways to change between open chats (Settings, Look). The side menu always works. */
+/** The ways to change between open chats (Settings, Navigation). The side menu always works. */
 internal object SwitchWays {
     const val TITLE = "switch_title"
     const val HOLD = "switch_hold"
@@ -360,7 +424,7 @@ internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Sessio
 
 /** What the menu holds: the search (a button until it is used) and New Chat, the one list of chats ([ChatList]), and the tools ([MenuTools]). */
 @Composable
-private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, bar: Boolean, list: LazyListState, onTab: (Session) -> Unit) {
+private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, list: LazyListState, onTab: (Session) -> Unit) {
     val p = uiPaletteOf()
     val mttyd = (LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
@@ -408,56 +472,85 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = buttonColors(ButtonKind.Agent).second) }
         }
         ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
-        MenuTools(mttyd, nav, page, bar, menu::close)
+        MenuTools(mttyd, nav, page, menu::close)
     }
 }
 
-/** One tool of the menu. [id] is the key in the pinned list, [name] the words where there is room for them. */
+/** One tool of the menu. [id] is its key in [TOOL_IDS], [name] the words where there is room for them. */
 internal class MenuTool(val id: String, val label: String, val icon: ImageVector, val name: String = label, val go: () -> Unit)
 
-/** Every tool, in the order of the menu and of the bottom bar. */
+/** Every tool, in the order of [TOOL_IDS]. */
 internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
-    MenuTool("terminal", "Terminal", UiIcons.Terminal) { nav.terminal() },
+    MenuTool(PAGE_TERMINAL, "Terminal", UiIcons.Terminal) { nav.terminal() },
     nav.usage?.let { go -> MenuTool("usage", "Usage", UiIcons.Usage) { go() } },
     MenuTool("servers", "Servers", UiIcons.Servers) { nav.services() },
-    nav.settings?.let { go -> MenuTool("scheduled", "Scheduled", UiIcons.Clock) { go("Schedules") } },
+    nav.settings?.let { go -> MenuTool("scheduled", "Scheduled", UiIcons.Clock, "Scheduled Chats") { go("Schedules") } },
     MenuTool("desktop", "Plasma", UiIcons.Desktop, "KDE Plasma") { nav.desktop() },
-    nav.settings?.let { go -> MenuTool("pc", "PC", UiIcons.Laptop, "mtty on Your PC") { go("Browser") } },
+    nav.settings?.let { go -> MenuTool("pc", "Remote", UiIcons.Laptop, "mtty Remote") { go("Browser") } },
     nav.settings?.let { go -> MenuTool("tunnel", "Tunnel", UiIcons.Tunnel) { go("Tunnel") } },
+    MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") },
 )
 
-/** Ours: the bar and the foot of the menu have room for this many tools with their names. */
-private const val BAR_TOOLS = 4
-
-/** The tools that the bottom bar shows beside Settings: the first pinned ones. */
-internal fun barTools(all: List<MenuTool>, pins: List<String>) = all.filter { it.id in pins }.take(BAR_TOOLS)
-
-/** The pref of the pinned tool ids, comma separated. Unset: the defaults. */
-private const val MENU_TOOLS = "drawer_tiles"
-
-/** The ids of the pinned tools. A change on any screen shows at once. */
+/** The icon of a tool. Usage is its live ring: the first limit of the last chat. */
 @Composable
-internal fun rememberPins(prefs: SharedPreferences): List<String> = rememberPref(prefs, MENU_TOOLS, ::pinsOf)
+internal fun ToolIcon(mttyd: Mttyd, prefs: SharedPreferences, tool: MenuTool, ink: Color) {
+    val usage = if (tool.id == "usage") rememberMenuUsage(mttyd, prefs) else null
+    if (usage != null) UsageDial(usage, UiTokens.barIcon, uiPaletteOf().accentText, number = true)
+    else Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = ink)
+}
 
-// tabbar_desktop: the switch of 3.9.0 and older, until the first change of the pins.
-private fun pinsOf(prefs: SharedPreferences) = prefs.getString(MENU_TOOLS, null)?.split(',')?.filter { it.isNotBlank() }
-    ?: (listOf("terminal", "usage", "servers") + listOfNotNull("desktop".takeIf { prefs.getBoolean("tabbar_desktop", false) }))
+/** The prefs of [NavLayout]. The last two are of 3.11.0 and 3.9.0: read only, until the first change. */
+private const val BAR_SETS = "bar_sets"
+private const val MENU_ROWS = "menu_rows"
+private const val MENU_SECOND = "menu_second_row"
+private const val OLD_TILES = "drawer_tiles"
+private const val OLD_DESKTOP = "tabbar_desktop"
 
-internal fun pinTool(prefs: SharedPreferences, id: String, on: Boolean) =
-    prefs.edit().putString(MENU_TOOLS, (pinsOf(prefs) - id + listOfNotNull(id.takeIf { on })).joinToString(",")).apply()
+private fun secondOf(prefs: SharedPreferences) = if (prefs.contains(MENU_SECOND)) prefs.getBoolean(MENU_SECOND, false) else null
+
+private fun navLayout(prefs: SharedPreferences) = NavLayout.of(
+    prefs.getString(BAR_SETS, null), prefs.getString(MENU_ROWS, null), secondOf(prefs), prefs.getString(OLD_TILES, null), prefs.getBoolean(OLD_DESKTOP, false), AppTheme.bottomBar.value,
+)
+
+/** The bar and the menu as the user set them. A change on any screen shows at once. */
+@Composable
+internal fun rememberNavLayout(prefs: SharedPreferences): NavLayout {
+    val sets = rememberPref(prefs, BAR_SETS) { it.getString(BAR_SETS, null) }
+    val rows = rememberPref(prefs, MENU_ROWS) { it.getString(MENU_ROWS, null) }
+    val second = rememberPref(prefs, MENU_SECOND, ::secondOf)
+    return remember(prefs, sets, rows, second, AppTheme.bottomBar.value) { navLayout(prefs) }
+}
+
+internal fun saveSets(prefs: SharedPreferences, sets: List<List<String>>) = prefs.edit().putString(BAR_SETS, sets.navText()).apply()
+internal fun saveRows(prefs: SharedPreferences, rows: List<List<String>>) = prefs.edit().putString(MENU_ROWS, rows.navText()).apply()
+internal fun saveSecond(prefs: SharedPreferences, on: Boolean) = prefs.edit().putBoolean(MENU_SECOND, on).apply()
+
+/** The ids of the tools in the foot of the menu. */
+@Composable
+internal fun rememberPins(prefs: SharedPreferences): List<String> = rememberNavLayout(prefs).shownRows.flatten()
+
+/** Puts a tool in the foot of the menu, or takes it out. With the first row full it goes to the second, which then shows. */
+internal fun pinTool(prefs: SharedPreferences, id: String, on: Boolean) {
+    val now = navLayout(prefs)
+    val rows = now.rows.pinned(id, on)
+    saveRows(prefs, rows)
+    saveSecond(prefs, now.second || on && id in rows[1])
+}
+
+/** Ours: this many buttons in a row of the foot have room for their names. */
+private const val NAMED_MAX = 6
 
 /**
- * The foot of the menu, the one place of the tools: the pinned ones, Settings, and More at the end, each with its name under it.
- * More holds the others, and Edit, which pins and unpins. With the bottom bar on screen ([bar]) the pinned ones and Settings are there, and the foot has the rest.
+ * The foot of the menu: one row of tools or two, as the user set them (Settings, Navigation), and More at the end. More holds the other
+ * tools, and Edit Tools.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, bar: Boolean, close: () -> Unit) {
+private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () -> Unit) {
     val p = uiPaletteOf()
     val prefs: SharedPreferences = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     val all = remember(nav) { menuTools(nav) }
-    val pins = rememberPins(prefs)
-    var edit by remember { mutableStateOf(false) }
+    val layout = rememberNavLayout(prefs)
+    val rows = layout.shownRows.map { row -> row.mapNotNull { id -> all.firstOrNull { it.id == id } } }
     var more by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().drawBehind {
@@ -465,49 +558,20 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, bar: Boolean
             drawLine(p.separator, Offset(0f, h / 2f), Offset(size.width, h / 2f), h)
         }.padding(horizontal = UiTokens.margin, vertical = Space.xs).animateContentSize(UiMotion.settle()),
     ) {
-        if (edit) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (bar) "Tools in the Bar" else "Pinned Tools", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
-                UiButton("Done", small = true, prominent = true) { edit = false }
-            }
-            FlowRow(Modifier.padding(vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                all.forEach { t ->
-                    val on = t.id in pins
-                    Row(
-                        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.group)
-                            .then(if (on) Modifier.border(UiTokens.sheetBorderWidth, p.accent.copy(alpha = UiTokens.FILL), Corners.pill) else Modifier)
-                            .clickable(role = Role.Checkbox) {
-                                pinTool(prefs, t.id, !on)
-                            }
-                            .semantics { contentDescription = if (on) "Unpin ${t.name}" else "Pin ${t.name}" }
-                            .padding(horizontal = Space.md),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    ) {
-                        Icon(if (on) Icons.Rounded.Check else t.icon, null, Modifier.size(UiTokens.pillIcon), tint = if (on) p.accentText else p.secondary)
-                        Text(t.name, style = UiTokens.footnote, color = if (on) p.accentText else p.secondary, maxLines = 1)
-                    }
+        rows.forEachIndexed { i, row ->
+            val last = i == rows.lastIndex
+            val named = row.size + (if (last) 1 else 0) <= NAMED_MAX
+            if (last || row.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                row.forEach { t ->
+                    val words = if (t.id == "usage") usageWords(rememberMenuUsage(mttyd, prefs)) else t.name
+                    MenuButton(t.label, named, page == t.id, { close(); if (page != t.id) t.go() }, words) { ToolIcon(mttyd, prefs, t, it) }
                 }
-            }
-        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            // A tool that the bottom bar shows is not here a second time: its place goes to the others.
-            val inBar = if (bar) barTools(all, pins) else emptyList()
-            val shown = if (bar) (all - inBar.toSet()).take(BAR_TOOLS) else all.filter { it.id in pins }
-            // More than six in a row leave no room for the names.
-            val named = shown.size <= 4
-            shown.forEach { t ->
-                if (t.id == "usage") {
-                    val first = rememberMenuUsage(mttyd, prefs)
-                    MenuButton(t.label, named, page == t.id, { close(); t.go() }, usageWords(first)) { ink ->
-                        if (first == null) Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = ink) else UsageDial(first, UiTokens.barIcon, p.accentText, number = true)
+                if (last) Box(Modifier.weight(1f)) {
+                    Row { MenuButton("More", named, false, { more = true }) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
+                    UiDropdownMenu(more, { more = false }) {
+                        (all - rows.flatten().toSet()).forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
+                        nav.settings?.let { open -> UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; close(); open("Navigation") } }
                     }
-                } else MenuButton(t.label, named, page == t.id, { close(); t.go() }) { Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = it) }
-            }
-            if (!bar) MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
-            Box(Modifier.weight(1f)) {
-                Row { MenuButton("More", named, false, { more = true }, "More") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
-                UiDropdownMenu(more, { more = false }) {
-                    (all - inBar.toSet() - shown.toSet()).forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
-                    UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; edit = true }
                 }
             }
         }
@@ -536,5 +600,8 @@ internal fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar
     val chat by mttyd.usage.collectAsState()
     val accounts by mttyd.usageAll.collectAsState()
     val last = remember { LaunchPrefs(prefs).lastHarness }
-    return rememberFirstUsage(chat ?: accounts?.firstOrNull { it.harness == last }?.usage?.live(System.currentTimeMillis() / 1000))
+    // A terminal on screen has no usage: the numbers of the last chat stay.
+    var kept by remember { mutableStateOf(chat) }
+    androidx.compose.runtime.SideEffect { if (chat != null) kept = chat }
+    return rememberFirstUsage(chat ?: kept ?: accounts?.firstOrNull { it.harness == last }?.usage?.live(System.currentTimeMillis() / 1000))
 }

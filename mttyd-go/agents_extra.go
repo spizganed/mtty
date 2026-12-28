@@ -15,11 +15,7 @@ import (
 )
 
 var (
-	reModelName = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,100}(\[1m\])?$`)
-	validEffort = map[string]bool{
-		"off": true, "minimal": true, "low": true, "medium": true,
-		"high": true, "xhigh": true, "max": true,
-	}
+	reModelName   = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,100}(\[1m\])?$`)
 	validPermMode = map[string]bool{
 		"default": true, "manual": true, "acceptEdits": true, "plan": true,
 		"auto": true, "bypassPermissions": true, "bypass": true,
@@ -212,8 +208,8 @@ func (h *Hub) switchAccount(name, to string) error {
 		if modelRe.MatchString(model) {
 			m["model"] = model
 		}
-		if slices.Contains(claudeEfforts, effort) {
-			m["effort"] = effort
+		if e := h.keptEffort(to, model, effort); e != "" {
+			m["effort"] = e
 		}
 	}
 	if id := strings.TrimSuffix(filepath.Base(s.JSONLFile), ".jsonl"); s.JSONLFile != "" && pathExists(s.JSONLFile) {
@@ -277,6 +273,21 @@ func copyTranscript(from, to string) error {
 	return writeAtomicFile(to, data, 0o600)
 }
 
+// sessionLevels are the levels of the model that a chat uses now: what its own program says, else the list of its agent.
+func (h *Hub) sessionLevels(s *SessionInfo) []string {
+	model := ""
+	if ps := h.pty.get(s.Name); ps != nil {
+		ps.stream.mu.Lock()
+		told := ps.stream.efforts
+		model = ps.stream.model
+		ps.stream.mu.Unlock()
+		if told != nil {
+			return told
+		}
+	}
+	return h.effortsOf(s.Window, model)
+}
+
 func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 	target := h.targetSession(c, m)
 	switch t {
@@ -318,7 +329,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		if level == "" {
 			level = strings.TrimSpace(m.Str("effort"))
 		}
-		if !validEffort[level] && !slices.Contains(ocVariants, level) {
+		if !effortRe.MatchString(level) {
 			c.SendError("unknown effort: " + level)
 			return true
 		}
@@ -329,6 +340,10 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		}
 		if !s.Headless {
 			c.SendError("Change the effort in the terminal of the agent")
+			return true
+		}
+		if !slices.Contains(h.sessionLevels(s), level) {
+			c.SendError("unknown effort: " + level)
 			return true
 		}
 		// Claude Code takes the level as a message; the bridges take a control request.

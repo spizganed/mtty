@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -59,6 +62,8 @@ type webPC struct {
 type webConf struct {
 	On  bool    `json:"on"`
 	PCs []webPC `json:"pcs"`
+	// Tail is the port that mtty gave to `tailscale serve`, 0: none. Only that config is ours.
+	Tail int `json:"tail,omitempty"`
 }
 
 type webCode struct {
@@ -77,13 +82,16 @@ type WebServer struct {
 	bound    int // the port that ln has
 	srv      *http.Server
 	ln       net.Listener
+	tailURL  string        // the address through Tailscale, "": none
+	tailAsk  chan struct{} // look at Tailscale now
 	saveMu   sync.Mutex
 	upgrader websocket.Upgrader
 }
 
 func NewWebServer(h *Hub) *WebServer {
 	w := &WebServer{
-		h: h,
+		h:       h,
+		tailAsk: make(chan struct{}, 1),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -111,6 +119,7 @@ func (w *WebServer) Start(ctx context.Context) {
 		for ctx.Err() == nil {
 			if w.startListener() {
 				w.tellPhone()
+				w.askTail()
 			}
 			select {
 			case <-ctx.Done():
@@ -118,6 +127,7 @@ func (w *WebServer) Start(ctx context.Context) {
 			}
 		}
 	})
+	w.h.spawn("web tailscale", func() { w.watchTail(ctx) })
 }
 
 func (w *WebServer) confPath() string {
@@ -175,6 +185,22 @@ func webNear(addrStr string) bool {
 		return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || (a[0] == 100 && a[1] >= 64 && a[1] < 128)
 	}
 	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
+}
+
+// webProxyNear looks behind a proxy on this phone: `tailscale serve` and a tunnel come from the loopback address and name the
+// real peer in a header. Nothing from the internet gets in, also not when the user opens a tunnel or a Funnel to this port.
+func webProxyNear(r *http.Request) bool {
+	if len(r.Header.Values("Tailscale-Funnel-Request")) > 0 {
+		return false
+	}
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		for ip := range strings.SplitSeq(v, ",") {
+			if !webNear(strings.TrimSpace(ip)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func webOwnOrigin(r *http.Request) bool {
@@ -302,16 +328,21 @@ func (w *WebServer) view() Msg {
 	if w.lastErr != "" {
 		errVal = w.lastErr
 	}
+	var tail any
+	if w.tailURL != "" && w.conf.On {
+		tail = w.tailURL
+	}
 	port := w.ports()[0]
 	if w.ln != nil {
 		port = w.bound
 	}
 	out := Msg{
-		"t":     "web",
-		"on":    w.conf.On,
-		"port":  port,
-		"error": errVal,
-		"pcs":   pcs,
+		"t":       "web",
+		"on":      w.conf.On,
+		"port":    port,
+		"error":   errVal,
+		"pcs":     pcs,
+		"tailUrl": tail,
 
 		"code": nil, "seconds": nil,
 	}
@@ -378,6 +409,204 @@ func (w *WebServer) stopListener() {
 	}
 }
 
+// ---- the address with no port, through `tailscale serve`
+
+const (
+	tailEvery = 5 * time.Minute // each look starts a program; a dial of its socket is free
+	tailTime  = 15 * time.Second
+)
+
+func (w *WebServer) askTail() {
+	select {
+	case w.tailAsk <- struct{}{}:
+	default:
+	}
+}
+
+// watchTail keeps `tailscale serve` as the switch says. It runs also while the switch is off: a config of ours can wait for
+// Tailscale to come back.
+func (w *WebServer) watchTail(ctx context.Context) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	var last time.Time
+	was := false
+	for {
+		asked := false
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.tailAsk:
+			asked = true
+		case <-tick.C:
+		}
+		w.mu.Lock()
+		need := w.conf.On || w.conf.Tail != 0
+		w.mu.Unlock()
+		up := need && w.tailUp()
+		if asked || up != was || up && time.Since(last) > tailEvery {
+			w.syncTail(ctx, up)
+			last = time.Now()
+		}
+		was = up
+	}
+}
+
+func (w *WebServer) tailSocket() string {
+	return filepath.Join(w.h.home, ".local/share/tailscale/tailscaled.sock")
+}
+
+func (w *WebServer) tailUp() bool {
+	c, err := net.DialTimeout("unix", w.tailSocket(), time.Second)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func (w *WebServer) syncTail(ctx context.Context, up bool) {
+	url := ""
+	if up {
+		url = w.serveTail(ctx)
+	}
+	w.mu.Lock()
+	news := w.tailURL != url
+	w.tailURL = url
+	w.mu.Unlock()
+	if news {
+		w.tellPhone()
+	}
+}
+
+func (w *WebServer) tailscale(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, tailTime)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "tailscale", append([]string{"--socket=" + w.tailSocket()}, args...)...)
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
+}
+
+// serveConfig is what `tailscale serve status --json` says. Known: it answered.
+func (w *WebServer) serveConfig(ctx context.Context) (conf map[string]any, known bool) {
+	out, err := w.tailscale(ctx, "serve", "status", "--json")
+	return conf, err == nil && json.Unmarshal(out, &conf) == nil
+}
+
+func emptyServe(conf map[string]any) bool {
+	for _, v := range conf {
+		if m, ok := v.(map[string]any); v != nil && (!ok || len(m) > 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// ownServe gives the host of the config that mtty made for port. "": there is none, or someone changed it.
+func ownServe(conf map[string]any, port int) string {
+	if !reflect.DeepEqual(mapOf(conf["TCP"])["80"], map[string]any{"HTTP": true}) {
+		return ""
+	}
+	host := ""
+	for at, v := range mapOf(conf["Web"]) {
+		name, ok := strings.CutSuffix(at, ":80")
+		if !ok {
+			continue
+		}
+		page := mapOf(mapOf(mapOf(v)["Handlers"])["/"])
+		if host != "" || len(mapOf(mapOf(v)["Handlers"])) != 1 || len(page) != 1 || isTruthy(mapOf(conf["AllowFunnel"])[at]) ||
+			page["Proxy"] != fmt.Sprintf("http://127.0.0.1:%d", port) {
+			return ""
+		}
+		host = name
+	}
+	return host
+}
+
+// serveTail brings `tailscale serve` to the state of the switch and gives the address, or "". It adds its port 80 only to an
+// empty config, and removes only what ownServe knows. The port is on disk before the change: a crash leaves nothing unknown.
+func (w *WebServer) serveTail(ctx context.Context) string {
+	w.mu.Lock()
+	on, port, ours := w.conf.On, 0, w.conf.Tail
+	if w.ln != nil {
+		port = w.bound
+	}
+	w.mu.Unlock()
+	keep := func(port int) bool {
+		err := w.save(func(c *webConf) { c.Tail = port })
+		if err != nil {
+			w.h.logError("web.json", err.Error())
+		}
+		return err == nil
+	}
+	out, err := w.tailscale(ctx, "status", "--json", "--peers=false")
+	var st struct {
+		BackendState   string
+		Self           struct{ DNSName string }
+		CurrentTailnet struct{ MagicDNSEnabled *bool }
+	}
+	if err != nil || json.Unmarshal(out, &st) != nil || st.BackendState != "Running" {
+		return ""
+	}
+	name := strings.TrimSuffix(st.Self.DNSName, ".")
+	conf, known := w.serveConfig(ctx)
+	if !known || name == "" {
+		return ""
+	}
+	if ours != 0 {
+		host := ownServe(conf, ours)
+		if host != "" && (!on || port != 0 && port != ours || host != name) {
+			off := []string{"serve", "--http=80", "off"}
+			rest := maps.Clone(conf)
+			delete(rest, "TCP")
+			delete(rest, "Web")
+			if host != name && len(mapOf(conf["TCP"])) == 1 && len(mapOf(conf["Web"])) == 1 && emptyServe(rest) { // the phone has a new name: `off` looks for that one
+				off = []string{"serve", "reset"}
+			}
+			if _, err := w.tailscale(ctx, off...); err != nil {
+				w.h.logError("tailscale serve", err.Error())
+				return ""
+			}
+			if conf, known = w.serveConfig(ctx); !known {
+				return ""
+			}
+			host = ownServe(conf, ours)
+			if host != "" {
+				return "" // still there: the next look tries again
+			}
+		}
+		if host == "" { // it is off, or the user has a config of their own now
+			if !keep(0) {
+				return ""
+			}
+			ours = 0
+		}
+	}
+	if !on || port == 0 {
+		return ""
+	}
+	if ours == 0 {
+		if !emptyServe(conf) || !keep(port) {
+			return ""
+		}
+		_, err := w.tailscale(ctx, "serve", "--bg", "--http=80", fmt.Sprintf("http://127.0.0.1:%d", port))
+		if err != nil {
+			w.h.logError("tailscale serve", err.Error())
+		}
+		if conf, known = w.serveConfig(ctx); !known {
+			return ""
+		}
+		if ownServe(conf, port) == "" {
+			keep(0)
+			return ""
+		}
+	}
+	if dns := st.CurrentTailnet.MagicDNSEnabled; dns != nil && !*dns {
+		return "" // the tailnet has no names
+	}
+	short, _, _ := strings.Cut(name, ".")
+	return "http://" + short
+}
+
 func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 	switch t {
 	case "web", "web-code", "web-remove":
@@ -406,6 +635,7 @@ func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 				w.closePCClients("")
 			}
 		}
+		w.askTail() // the page opened, or the switch changed
 	case "web-code":
 		w.newCode()
 	case "web-remove":
@@ -428,7 +658,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
 	on := w.conf.On
 	w.mu.Unlock()
-	if !on || !webNear(r.RemoteAddr) {
+	if !on || !webNear(r.RemoteAddr) || !webProxyNear(r) {
 		rw.WriteHeader(http.StatusForbidden)
 		return
 	}

@@ -1,45 +1,60 @@
 package com.spizganed.mtty.ui.settings
 
-import com.spizganed.mtty.platform.Microphones
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.BlurOn
+import android.Manifest
 import android.content.Context
-import android.provider.Settings
+import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.spizganed.mtty.App
 import com.spizganed.mtty.R
+import com.spizganed.mtty.platform.DooshaSpeaker
+import com.spizganed.mtty.platform.Ears
+import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.Patience
 import com.spizganed.mtty.platform.SpeechModel
+import com.spizganed.mtty.platform.VoiceHear
+import com.spizganed.mtty.platform.VoiceMode
 import com.spizganed.mtty.platform.VoicePrefs
+import com.spizganed.mtty.platform.VoiceState
 import com.spizganed.mtty.platform.openLink
+import com.spizganed.mtty.platform.rememberPermissionAsk
 import com.spizganed.mtty.ui.kit.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Settings, Voice: the voice (Doosha) with its download, its volume, how long it waits for you, and the models on the phone. */
 @Composable
@@ -94,7 +109,7 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
         }
     }
     UiGroup(header = "Listening", footer = "Noise filter can cut soft words.") {
-        row { MicrophoneRow(prefs) }
+        row { MicrophoneRow() }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
             UiToggleRow("Noise filter", "Applies next voice mode.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
@@ -107,6 +122,7 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
             }
         }
     }
+    TryItGroup()
     var logSize by remember { mutableLongStateOf(app.userland.voiceLog()?.length() ?: 0L) }
     UiGroup(header = "Voice log", footer = "Saves text and timing locally. No audio.") {
         row {
@@ -135,27 +151,133 @@ private fun ModelRows(app: App) {
 
 /** The microphone for voice mode and dictation. The list follows what is plugged in. */
 @Composable
-private fun MicrophoneRow(prefs: android.content.SharedPreferences) {
+private fun MicrophoneRow() {
     val p = uiPaletteOf()
     val context = LocalContext.current
     var mics by remember { mutableStateOf(Microphones.list(context)) }
-    var pick by remember { mutableStateOf(VoicePrefs.mic(context)) }
+    val pick by VoicePrefs.micFlow(context).collectAsState()
     var open by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        val am = context.getSystemService(android.media.AudioManager::class.java)
-        val seen = object : android.media.AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) { mics = Microphones.list(context) }
-            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) { mics = Microphones.list(context) }
-        }
-        am.registerAudioDeviceCallback(seen, null)
-        onDispose { am.unregisterAudioDeviceCallback(seen) }
+    DisposableEffect(context) {
+        val unwatch = Microphones.watch(context) { mics = Microphones.list(context) }
+        onDispose { unwatch() }
     }
     val now = mics.firstOrNull { it.key == pick }
     // A picked one that is not there now: Android decides until it is back.
     UiExpandRow("Microphone", now?.name ?: if (pick == null) "Automatic" else "${pick!!.substringAfter(':')} (not connected)", open, { open = !open }, UiIcons.Mic) {
-        fun choose(key: String?) { pick = key; prefs.edit().putString(VoicePrefs.MIC, key).apply(); open = false }
+        fun choose(key: String?) { VoicePrefs.setMic(context, key); open = false }
         val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
         UiRow("Automatic", copy = false, trailing = { if (pick == null) check() }) { choose(null) }
         mics.forEach { m -> UiRow(m.name, detail = if (m.call) "Phone-call audio quality." else null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
     }
 }
+
+/** Play a Doosha sample at the set volume or test the set microphone locally without sending anything. */
+@Composable
+private fun TryItGroup() {
+    val p = uiPaletteOf()
+    val context = LocalContext.current
+    val enabled = LocalUiEnabled.current
+    val voiceActive by VoiceMode.active.collectAsState()
+    val speakingId by DooshaSpeaker.speakingId.collectAsState()
+    val playing = speakingId == TRY_SAMPLE_ID
+    val micKey by VoicePrefs.micFlow(context).collectAsState()
+    val ears = remember { Ears(context.applicationContext) }
+    val earsOpen by ears.open.collectAsState()
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var hearing by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf("") }
+    var done by remember { mutableStateOf("") }
+    var testError by remember { mutableStateOf<String?>(null) }
+    var switchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun stopTest() {
+        switchJob?.cancel(); switchJob = null
+        testing = false; hearing = false
+        ears.stop()
+    }
+
+    fun stopAll() {
+        stopTest()
+        if (DooshaSpeaker.speakingId.value == TRY_SAMPLE_ID) DooshaSpeaker.stop()
+    }
+
+    val listener = remember {
+        object : Ears.Listener {
+            override fun onStart() { hearing = true; testError = null }
+            override fun onWords(words: String) { heard = "$done $words".trim() }
+            override fun onTurn(words: String) {
+                hearing = false
+                if (words.any { it.isLetterOrDigit() }) done = "$done $words".trim()
+                heard = done
+            }
+            override fun onError(why: String) { hearing = false; testError = why; stopTest() }
+        }
+    }
+
+    fun startTest() {
+        if (playing) DooshaSpeaker.stop()
+        done = ""; heard = ""; testError = null; hearing = false; testing = true
+        ears.muted = false; ears.guarded = false
+        ears.start(listener)
+    }
+
+    val askMic = rememberPermissionAsk(Manifest.permission.RECORD_AUDIO) { ok ->
+        if (ok) startTest() else testError = "Microphone permission is needed."
+    }
+
+    LaunchedEffect(micKey) {
+        if (!testing) return@LaunchedEffect
+        switchJob?.cancel()
+        ears.stop()
+        switchJob = scope.launch {
+            delay(120L)
+            if (!testing) return@launch
+            ears.start(listener)
+        }
+    }
+
+    LaunchedEffect(voiceActive, enabled) { if (voiceActive || !enabled) stopAll() }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopAll() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); stopAll() }
+    }
+
+    val hear = remember(ears) { VoiceHear { now, out -> out.user = ears.meter.read(now); out.doosha = 0f } }
+    val canRun = enabled && !voiceActive
+    UiGroup(header = "Try it") {
+        row {
+            Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    UiButton(if (playing) "Stop" else "Play Voice", Modifier.weight(1f), icon = UiIcons.Volume, enabled = canRun) {
+                        if (playing) DooshaSpeaker.stop() else { stopTest(); DooshaSpeaker.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
+                    }
+                    UiButton(if (testing) "Stop" else "Test Mic", Modifier.weight(1f), icon = UiIcons.Mic, prominent = testing, enabled = canRun) {
+                        if (testing) stopTest()
+                        else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startTest()
+                        else askMic()
+                    }
+                }
+                UiReveal(testing) {
+                    VoiceWave(
+                        state = if (!earsOpen) VoiceState.LOADING else if (hearing) VoiceState.HEARING else VoiceState.LISTENING,
+                        micOff = false,
+                        quiet = true,
+                        hear = hear,
+                    )
+                }
+                when {
+                    testError != null -> Text(testError!!, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error)
+                    heard.isNotBlank() -> Text(heard, style = UiTokens.body, color = p.label)
+                    testing -> Text(if (earsOpen) "Say something…" else "Getting ready…", style = UiTokens.footnote, color = p.secondary)
+                }
+            }
+        }
+    }
+}
+
+private const val TRY_SAMPLE_ID = "voice_settings_sample"
+private const val TRY_SAMPLE_LINE = "This is how Doosha sounds at this volume."

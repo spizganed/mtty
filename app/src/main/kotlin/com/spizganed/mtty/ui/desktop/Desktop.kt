@@ -498,13 +498,13 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
                 k.label,
                 when { busy -> download?.lines?.lastOrNull() ?: "Starting download…"; starting -> "Starting…"; running -> "Running"; installed -> "Opens in landscape"; else -> k.line },
                 if (installed || busy) null else "Download" + if (k.sizeMb > 0) " · %.1f GB".format(k.sizeMb / 1000f) else "",
-                download?.part?.takeIf { busy }, download?.error ?: "Failed to start. See log below.".takeIf { failed != null }, { DesktopDownload.start(app, k) },
+                download?.part?.takeIf { busy }, download?.error ?: "Failed to start.".takeIf { failed != null }, { DesktopDownload.start(app, k) },
             ) { BrandIcon(brandOfName(k.id) ?: "kde", p.label, UiTokens.voiceLogo) }
             UiReveal(installed) { Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                 UiButton(if (starting) "Starting…" else "Open", Modifier.weight(1f), icon = UiIcons.Desktop, prominent = true, enabled = !starting) { start(k) }
                 if (running) UiButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } }
             } }
-            (failed ?: download?.takeIf { it.error != null }?.lines)?.takeIf { it.isNotEmpty() }?.let { LogBox(it, Modifier.padding(bottom = UiTokens.margin)) }
+            (failed ?: download?.takeIf { it.error != null }?.lines)?.takeIf { it.isNotEmpty() }?.let { UiGroup { row { UiFailedRow("${k.label} Log", it) } } }
             if (defs.size > 1) UiGroup(header = "Desktop") {
                 defs.forEach { def -> row { UiRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = p.accent) }) { pick(def) } } }
             }
@@ -930,24 +930,25 @@ fun ToolsSettings() {
     var busy by remember { mutableStateOf<String?>(null) }
     var line by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var log by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) } // the module that failed
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
     fun install(m: ModuleDef) {
-        error = null; busy = m.id; line = "Starting…"
-        scope.launch { error = userland.installModule(m) { line = it }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
+        error = null; failed = null; busy = m.id; line = "Starting…"
+        scope.launch { error = userland.installModule(m) { line = it }; if (error != null) failed = m.id; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
     }
     Column {
-        UiGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
+        UiGroup(footer = if (failed != null) "Tap the row to try again." else null) {
             MODULES.forEach { m ->
                 val fits = distro?.let { it in m.distros } ?: false
                 row {
                     UiRow(
-                        m.label,
+                        m.label, onClick = if (failed == m.id && busy == null) ({ install(m) }) else null,
                         icon = androidx.compose.material.icons.Icons.Rounded.Android,
                         detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()
+                                failed == m.id -> UiFailedButton("${m.label} Log", logOf(error, liveLog))
                                 fits -> { if (m.id in done) { InstalledMark(); Spacer(Modifier.width(Space.sm)) }; UiButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) Icons.Rounded.Refresh else Icons.Rounded.Download, small = true, enabled = busy == null) { install(m) } }
                             }
                         },
@@ -955,17 +956,5 @@ fun ToolsSettings() {
                 }
             }
         }
-        error?.let { UiNote(it, error = true) }
-        // The output of the install, live and after a failure.
-        UiReveal(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = UiTokens.margin)) }
-        UiGroup { row { UiRow("Install log", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article, chevron = true) { log = userland.moduleLog() } } }
-    }
-    log?.let { text ->
-        AlertDialog(
-            onDismissRequest = { log = null },
-            title = { Text("Install log") },
-            text = { Text(text, style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textAlign = androidx.compose.ui.text.style.TextAlign.Start)) },
-            confirmButton = { UiAlertButton("Close", main = true) { log = null } },
-        )
     }
 }

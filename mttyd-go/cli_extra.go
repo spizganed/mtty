@@ -817,7 +817,7 @@ var dlgHarnesses = []string{"claude", "codex", "opencode", "antigravity", "pi", 
 
 var (
 	dlgModelRe  = regexp.MustCompile(`^[0-9A-Za-z_./:@-]{1,100}(\[1m\])?$`)
-	dlgEffortRe = regexp.MustCompile(`^[a-z]{1,12}$`)
+	dlgEffortRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 	// How long a run waits for a next turn after a message of the user: an agent that took it into the turn that just
 	// ended (Antigravity) starts none.
 	dlgSaidWait = 6 * time.Second

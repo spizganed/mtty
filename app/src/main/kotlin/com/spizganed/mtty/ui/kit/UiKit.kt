@@ -135,6 +135,12 @@ fun uiTitle(text: String): String {
 }
 
 /**
+ * Set around a page that the bottom bar shows beside the others, but that opens as a window of its own without the bar (Usage, a page of
+ * Settings): the action of its menu button. Its [FadeDialog] draws in place, and its [UiFrame] has the menu button in the place of Back.
+ */
+internal val LocalPageMenu = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * A page frame: one bar with a button, the title next to it and the page [actions] at the end, then [content], which fades under the
  * bar when it scrolls. The title stays: it does not scroll away. The [subtitle] sits under it.
  * The bar starts with one button: [menu] given (a top page of the home) opens the menu drawer; else a back arrow runs [onBack],
@@ -149,6 +155,7 @@ fun UiFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = uiPaletteOf()
+    @Suppress("NAME_SHADOWING") val menu = menu ?: LocalPageMenu.current
     val shown = if (copy) uiTitle(title) else title
     val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var scrolled by remember { mutableFloatStateOf(0f) } // how far the content scrolled, for the edge fade
@@ -189,7 +196,7 @@ fun UiFrame(
             ) { Row(Modifier.height(UiTokens.hit), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
         }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(connection)) {
-            Column(Modifier.fillMaxSize(), content = content)
+            Column(Modifier.fillMaxSize()) { androidx.compose.runtime.CompositionLocalProvider(LocalPageMenu provides null) { content() } }
             // The scroll edge effect: content fades under the bar once it scrolls.
             Box(Modifier.fillMaxWidth().height(UiTokens.margin).alpha(edge).background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))))
         }
@@ -609,6 +616,7 @@ internal fun FadeDialog(
     page: Boolean = false,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
+    if (page && LocalPageMenu.current != null) { content(onDismiss); return }
     val fade = remember { androidx.compose.animation.core.Animatable(0f) }
     val ms = if (Motion.off()) 0 else Motion.SMALL
     val slides = page && !Motion.reduced()

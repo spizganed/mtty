@@ -38,6 +38,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -213,3 +229,316 @@ internal fun startsChatOnly(harness: String, caps: Caps?): Boolean {
     if (caps != null) return caps.has("chat")
     return harness.startsWith("claude") || harness in setOf("codex", "opencode", "antigravity", "hermes", "cursor", "grok", "deepseek", "pi", "pimono")
 }
+
+/** The agents that a chat can start with: only installed ones; before mttyd answers, all. It asks mttyd for them, their accounts and models. */
+@Composable
+internal fun agentChips(mttyd: Mttyd): List<String> {
+    val agents by mttyd.agentSetup.agents.collectAsState()
+    val harnesses by mttyd.harness.collectAsState()
+    LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude() }
+    LaunchedEffect(harnesses) { harnesses.forEach { mttyd.send("models", "harness" to it) } }
+    // The shell is no agent.
+    return listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek").filter { c ->
+        (agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true) && c in harnesses
+    }
+}
+
+/** The sheet body for the agent, the Claude Code account, the model and the effort. */
+@Composable
+internal fun androidx.compose.foundation.layout.ColumnScope.AgentPicker(mttyd: Mttyd, choice: AgentChoice, chips: List<String>, launch: LaunchPrefs) {
+    val p = uiPaletteOf()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hidden by remember { HiddenModels(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.map.collectAsState()
+    val agents by mttyd.agentSetup.agents.collectAsState()
+    val models by mttyd.models.collectAsState()
+    val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
+    val harness = choice.harness
+    Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
+    // No agent installed (mttyd has answered).
+    if (agents.isNotEmpty() && chips.isEmpty()) UiNote("No agent is installed yet. Install one in Settings, Agents.")
+    else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = UiTokens.gap)) { choice.pickAgent(it, launch.agentDefault(it)) }
+    if (harness == "claude" && claudeAccounts.size > 1) {
+        UiGroup(header = "Account") {
+            claudeAccounts.forEach { a ->
+                row { PickRow(a.name, if (a.signedIn) null else "Signs in at the first chat", a.harness == choice.account, null) { choice.account = a.harness } }
+            }
+        }
+    }
+    ModelSection(choice, harness, models, hidden, launch)
+}
+
+/** The projects with the ones of the newest chat first, and the time of the last chat in each folder. It asks mttyd for both. */
+@Composable
+internal fun folderChoices(mttyd: Mttyd): Pair<List<Project>, Map<String, Long>> {
+    val history by mttyd.history.collectAsState()
+    val folders by mttyd.projects.collectAsState()
+    LaunchedEffect(Unit) { mttyd.send("projects"); if (mttyd.history.value == null) mttyd.send("history") }
+    // The last chat in each folder: the projects you worked in last come first, and each row says when (the user asked).
+    val lastChat = remember(history) { history.orEmpty().groupBy { it.cwd }.mapValues { g -> g.value.maxOf { it.modified } } }
+    return remember(folders, lastChat) { sortByLastChat(folders, lastChat) } to lastChat
+}
+
+/** The name of a folder that a chat can start in. */
+internal fun folderTitle(cwd: String?): String = when (cwd) {
+    "/" -> "Linux System"
+    "/sdcard" -> "Phone Storage"
+    "/root" -> "Home Folder"
+    else -> folderName(cwd) ?: "Folder"
+}
+
+internal fun folderMark(cwd: String?) = when (cwd) {
+    "/" -> UiIcons.Terminal
+    "/sdcard" -> Icons.Rounded.PhoneAndroid
+    else -> UiIcons.Folder
+}
+
+/**
+ * The folder list of a sheet. One row for each project: the branch and the other repos of a group are pills in the row, not rows of
+ * their own (the user asked). The newest projects show; the rest are one tap away. [picked]: the folder in use; [other]: it is
+ * none of the list. [branch]: the pill of the picked row. [onHold]: a hold on a project.
+ */
+@Composable
+internal fun FolderList(
+    projects: List<Project>, lastChat: Map<String, Long>, picked: String?, other: Boolean, all: androidx.compose.runtime.MutableState<Boolean>,
+    onPick: (String) -> Unit, onOther: () -> Unit, onRepos: (Project) -> Unit,
+    footer: String? = null, branch: String? = null, onBranch: () -> Unit = {}, onHold: ((Project) -> Unit)? = null,
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val pickedProject = projects.firstOrNull { pr -> !other && (pr.path == picked || pr.repos.any { it.path == picked }) }
+    val shortList = !all.value && projects.size > FOLDERS_SHORT + 1
+    val listed = if (shortList) (projects.take(FOLDERS_SHORT) + listOfNotNull(pickedProject)).distinct() else projects
+    UiGroup(header = "Folder", footer = footer) {
+        listed.forEach { pr ->
+            row {
+                val repo = pr.repos.firstOrNull { !other && it.path == picked }
+                val shown = repo ?: pr
+                val on = pr == pickedProject
+                // The branch pill: only on the picked row.
+                val branchPill = branch.takeIf { on }
+                val detail = listOfNotNull(
+                    repo?.let { "in ${pr.name}" },
+                    if (branchPill != null) null else shown.branch,
+                    shown.changed.takeIf { it > 0 }?.let { "$it changed" },
+                    lastChatOf(pr, lastChat)?.let { ago(it) },
+                ).joinToString(" · ")
+                FolderRow(
+                    shown.name, detail, on, branchPill, pr.repos.size,
+                    onBranch = onBranch,
+                    onRepos = if (pr.repos.isEmpty()) null else ({ onRepos(pr) }),
+                    onLongClick = onHold?.let { hold -> { Haptic.confirm(view); hold(pr) } }, icon = pr.icon,
+                ) { onPick(if (on) shown.path else pr.path) }
+            }
+        }
+        if (projects.size > FOLDERS_SHORT + 1) row {
+            UiActionRow(if (all.value) "Show Less" else "Show All ${projects.size} Folders", icon = if (all.value) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { all.value = !all.value }
+        }
+        row { PickRow("Phone Storage", null, !other && picked == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { onPick("/sdcard") } }
+        row { PickRow("Linux System", null, !other && picked == "/", null, icon = UiIcons.Terminal) { onPick("/") } }
+        row { PickRow("Other Folder", null, other, null, icon = UiIcons.Folder, onClick = onOther) }
+    }
+}
+
+/** The repos of the group [pr]. */
+@Composable
+internal fun ReposAlert(pr: Project, picked: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val p = uiPaletteOf()
+    UiAlert(
+        onDismiss = onDismiss, title = { Text("Repos in ${pr.name}") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                (listOf(pr) + pr.repos).forEach { r ->
+                    UiRow(r.name, r.branch, copy = false, leading = (r.icon ?: pr.icon)?.let { i -> { ProjectIcon(i, UiTokens.rowIcon) } }, trailing = { if (r.path == picked) Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) }) {
+                        onPick(r.path)
+                    }
+                }
+            }
+        },
+        confirm = { UiAlertButton("Cancel") { onDismiss() } }, dismiss = null,
+    )
+}
+
+/** The file of the phone that holds the Linux folder [path]: /sdcard is the storage of the phone, the rest is in the rootfs. */
+internal fun hostFile(rootfs: java.io.File, sdcard: java.io.File, path: String): java.io.File? =
+    if (path == "/sdcard" || path.startsWith("/sdcard/")) resolveInRoot(sdcard, path.removePrefix("/sdcard")) else resolveInRoot(rootfs, path)
+
+/** Walks the folders from [start] and picks one, so no path is typed. It reads the files itself: they are the app's own. */
+@Composable
+internal fun FolderBrowser(start: String, onPick: (String) -> Unit, onSave: ((String) -> Unit)? = null) {
+    val p = uiPaletteOf()
+    val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
+    val distro by userland.installed.collectAsState()
+    var at by remember { mutableStateOf(start) }
+    // The folder that [dirs] belongs to comes with it: rows of the folder before must not show under the new one.
+    val read by androidx.compose.runtime.produceState<Pair<String, List<String>?>?>(null, at, distro) {
+        val dir = at
+        value = dir to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val rootfs = distro?.let(userland::root) ?: return@withContext null
+            val sdcard = android.os.Environment.getExternalStorageDirectory()
+            hostFile(rootfs, sdcard, dir)?.list()?.filter { hostFile(rootfs, sdcard, "${dir.trimEnd('/')}/$it")?.isDirectory == true }
+                ?.sortedWith(compareBy<String> { it.startsWith(".") }.thenBy { it.lowercase() })
+        }
+    }
+    Text(shortPath(at), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
+    UiButton("Use This Folder", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), prominent = true) { onPick(at) }
+    onSave?.let { save -> UiButton("Save to List", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap)) { save(at) } }
+    val now = read?.takeIf { it.first == at } ?: return
+    UiGroup {
+        if (at != "/") row { UiRow("Up", icon = Icons.AutoMirrored.Rounded.ArrowBack, copy = false) { at = at.substringBeforeLast('/').ifEmpty { "/" } } }
+        now.second?.forEach { name -> row { UiRow(name, icon = UiIcons.Folder, copy = false) { at = "${at.trimEnd('/')}/$name" } } }
+    }
+    if (now.second == null) UiNote("Cannot open this folder.", error = true)
+}
+
+/**
+ * One project in the Folder group: its name and a detail line (the branch, the changed files), and at the end the pills: the other
+ * repos of a group ([repos], a tap opens their list) and the branch of the picked row ([branch], a tap opens the branches).
+ */
+@Composable
+private fun FolderRow(
+    title: String, detail: String, on: Boolean, branch: String?, repos: Int,
+    onBranch: () -> Unit, onRepos: (() -> Unit)?, onLongClick: (() -> Unit)?, icon: String? = null, onClick: () -> Unit,
+) {
+    val p = uiPaletteOf()
+    UiRow(
+        title, detail, copy = false, onLongClick = onLongClick, onClick = onClick,
+        leading = { ProjectIcon(icon, FOLDER_ICON) { Icon(UiIcons.Folder, null, Modifier.size(FOLDER_ICON), tint = p.secondary) } },
+        trailing = {
+            if (onRepos != null) FolderPill(UiIcons.Folder, "$repos", "Other repos in $title", onRepos)
+            if (branch != null) FolderPill(Icons.Rounded.AccountTree, branch, "Branch $branch", onBranch)
+            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.label) }
+        },
+    )
+}
+
+/** A pick pill in a row (an icon and a short text) that opens a choice. */
+@Composable
+private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    UiPickPill(text, label, leading = { Icon(icon, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) }, onClick = onClick)
+}
+
+/** One pick row in a group: it adds the row padding, so the group draws only the separators. */
+@Composable
+internal fun PickRow(
+    title: String, detail: String?, on: Boolean, brand: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    val p = uiPaletteOf()
+    UiRow(
+        title, detail, icon = icon, copy = false, onLongClick = onLongClick,
+        leading = brand?.let { brandOfHarness(it) ?: it }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
+        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) } },
+        onClick = onClick,
+    )
+}
+
+/** The model list, the effort and the default of the agent. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
+    val p = uiPaletteOf()
+    val sources = modelSources(harness)
+    // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
+    val picks = sources.flatMap { h -> models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
+    if (harness == "pi" && models["pi"]?.list.orEmpty().isEmpty()) {
+        UiNote("No model yet. Set a provider key in Settings, Cloud providers.")
+    }
+    val model = choice.model
+    // The default of the agent: "Reset default" at the end of the Model header while the pick is the default; else a row
+    // under the section makes it the default.
+    val changes by launch.defaultsChanged.collectAsState()
+    val saved = remember(harness, changes) { launch.agentDefault(harness) }
+    val isDefault = model != null && saved != null && saved.model == model && saved.source == choice.modelSource && saved.effort == choice.effort
+    var query by remember { mutableStateOf("") }
+    var allModels by remember(harness) { mutableStateOf(false) }
+    if (picks.isNotEmpty()) {
+        val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
+        Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin), verticalAlignment = Alignment.Bottom) {
+            Text(uiTitle("Model"), Modifier.weight(1f).padding(top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
+            if (isDefault) Text(
+                "Reset default",
+                Modifier.clip(Corners.pill).clickable(role = Role.Button) { launch.setAgentDefault(harness, null) }
+                    // The same padding as the title, so the header keeps its height when the reset shows or goes.
+                    .padding(start = UiTokens.margin, end = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp),
+                style = UiTokens.footnote, color = p.accentText,
+            )
+        }
+        Column {
+            if (picks.size > 10) {
+                UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
+                Spacer(Modifier.height(UiTokens.gap))
+            }
+            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
+            UiGroup {
+                row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null) } }
+                val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
+                // Hundreds of models (OpenRouter) made the sheet open slowly: the first ones, the picked one, then all on a tap or a search.
+                val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
+                short.forEach { (h, m) ->
+                    row {
+                        PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h) }
+                    }
+                }
+                if (short.size < found.size) row { UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
+            }
+        }
+    }
+    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
+    // The source of the tap decides when two sources list the same model.
+    val owner = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first ?: sources.first()
+    val levels = newChatEfforts(owner, model, models)
+    if (levels.isNotEmpty()) {
+        Text(
+            uiTitle(if (isPiHarness(owner)) "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort"),
+            Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary,
+        )
+        // "Default" only when nobody can tell which level that is.
+        val real = if (owner == "claude") choice.account else owner
+        val own = startEffort(real, model, null, models)
+        UiSegmented(if (own == null) listOf("Default") + levels else levels, startEffort(real, model, choice.effort, models) ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" && l != own } }
+        Spacer(Modifier.height(UiTokens.margin + UiTokens.gap))
+    }
+    // No Model header (no model list): the reset stays a row here.
+    if (model != null && (!isDefault || picks.isEmpty())) UiGroup {
+        row {
+            UiActionRow(if (isDefault) "Reset default" else "Make this the default of ${harnessLabel(harness)}") {
+                launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(model, choice.modelSource, choice.effort))
+            }
+        }
+    }
+}
+
+/**
+ * What the user picked for the new chat: the agent, the Claude Code account, the model with its source, and the effort.
+ * One holder, so the screen and its model row read and change the same choice. Each field is Compose state.
+ */
+internal class AgentChoice(harness: String, account: String, model: String?, modelSource: String?, effort: String?) {
+    var harness by androidx.compose.runtime.mutableStateOf(harness)
+    var account by androidx.compose.runtime.mutableStateOf(account)
+    var model by androidx.compose.runtime.mutableStateOf(model)
+    /** The source of the picked model: the same id can belong to two harnesses, and the tap says which one. */
+    var modelSource by androidx.compose.runtime.mutableStateOf(modelSource)
+    var effort by androidx.compose.runtime.mutableStateOf(effort)
+
+    /** A tap on an agent chip: the model and the effort of the agent before do not carry over, its [default] comes. */
+    fun pickAgent(h: String, default: AgentDefault?) {
+        harness = h
+        model = default?.model
+        modelSource = default?.source
+        effort = default?.effort
+    }
+
+    /** The harness that mttyd starts. Claude models run on the account that the pick names; Go and OpenRouter have their own login. */
+    fun real(models: Map<String, Models>): String = (modelSource ?: realHarness(harness, model, models)).let { if (it == "claude") account else it }
+
+    fun pickModel(id: String?, source: String?) {
+        model = id
+        modelSource = source
+    }
+}
+
+/** Ours: the project icon at the start of a folder row. */
+private val FOLDER_ICON = 28.dp
+
+/** Ours: the projects the Folder group lists before "Show All". */
+private const val FOLDERS_SHORT = 5

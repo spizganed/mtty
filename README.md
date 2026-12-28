@@ -25,7 +25,7 @@
 ## Key Features
 
 *   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
-*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), Glass Blur, three Motion levels, Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles (hold-and-slide menu, swipe title, or face strip over the composer).
+*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), Glass Blur, three Motion levels, Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles in **Settings → Navigation** (hold-and-slide menu, swipe title, or face strip over the composer).
 *   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (NVIDIA Parakeet), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
@@ -55,13 +55,13 @@ An agent that writes an Android app cannot see it. It builds, says "done", and y
 *   **Peek any time.** The chat says what the agent tests. A tap shows its screen live, inside mtty. You only watch, and closed it costs nothing.
 *   **Text first.** The agent reads the screen as text and taps by label. Each step says what changed, so it needs fewer calls and few pictures.
 *   **It stays in its app.** The phone checks before each tap that the app under test is on top at that very spot. Your chats and your bank app get no tap, and it never answers a permission dialog for you.
-*   **You set the limits.** Settings → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default. An agent that reaches for plain `adb` is sent to `pp`, or to you.
+*   **You set the limits.** Settings → Linux & Terminal → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default. An agent that reaches for plain `adb` is sent to `pp`, or to you.
 
 <p align="center">
   <img src="docs/img/agentadb.png" width="30%" alt="Settings, agentADB: which screen and which apps agents may use">
 </p>
 
-It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
+It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Linux & Terminal → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
 
 ---
 

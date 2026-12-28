@@ -31,7 +31,7 @@ function Pair() {
       <div class="pair" ref={el => enter(el, [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], "settle")}>
         <Icon name="Helper" size={56} class="cat" />
         <h1>Pair this PC</h1>
-        <p>On your phone open <b>Settings, Servers and Remote Access, mtty on Your PC</b> and tap <b>Show a Code</b>.</p>
+        <p>On your phone open <b>Settings, mtty Remote</b> and tap <b>Show Code</b>.</p>
         <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus onInput={check} />
         <p class="bad" role="alert">{error()}</p>
       </div>

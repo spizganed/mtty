@@ -409,7 +409,13 @@ object Notify {
         post(context, s.id.hashCode(),
             builder(context, STOPPED).setContentTitle("${s.label} stopped")
                 .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
-                .setContentIntent(to(s.id.hashCode()) { putExtra(EXTRA_SERVICES, true) })
+                .setContentIntent(to(s.id.hashCode()) {
+                    when {
+                        s.feature -> putExtra(EXTRA_SETTINGS_PAGE, "Tunnel")
+                        s.id == HERMES_ID -> putExtra(EXTRA_SETTINGS_PAGE, "Hermes")
+                        else -> putExtra(EXTRA_SERVICES, true)
+                    }
+                })
                 // Its own action: the hash of "web2" is the hash of "web1" plus one, so the code alone does not tell them apart.
                 .addAction(Notification.Action.Builder(null, "Fix with Agent", to(s.id.hashCode()) { setAction(EXTRA_FIX).putExtra(EXTRA_FIX, s.id) }).build()),
             tag = SERVICE_TAG,

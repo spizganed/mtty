@@ -8,11 +8,8 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-// The rules of the New session screen, with no Compose in them: what a model needs, where it runs, how much effort it takes.
+// The rules of the New session screen, with no Compose in them: where a model runs, which effort levels its agent offers for it.
 // Tests: NewSessionRulesTest.
-
-/** True for a Claude model id or a Claude Code alias: only these take an effort level. */
-internal fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
 
 /** The group caption of a model in the New session list: where the model runs. */
 internal fun sourceLabel(harness: String, m: Model) = when (harness) {
@@ -34,7 +31,6 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
     return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip
 }
 
-/** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
 /**
  * The model list of [harness]. Each Claude Code account ("claude_b") has the list of Claude Code: the app asks with the window
  * name, New chat asks for "claude". A bubble had only the first and its sheet showed no effort (user bug, 2026-11-26).
@@ -42,19 +38,19 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
 internal fun modelsFor(models: Map<String, Models>, harness: String?): Models? =
     harness?.let { models[it] ?: if (it.startsWith("claude_")) models["claude"] else if (it == "claude") models.entries.firstOrNull { e -> e.key.startsWith("claude_") }?.value else null }
 
-internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
-    "claude" -> if (takesEffort(model)) modelsFor(models, harness)?.let { m -> m.list.firstOrNull { it.id == model && it.hasEfforts }?.efforts ?: m.efforts }.orEmpty() else emptyList()
-    "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
-    // pi, OpenCode and the ACP agents (Grok, Antigravity): respect explicit per-model efforts when present (empty list for
-    // fixed-effort models like Antigravity Orchestrator hides the picker), else fall back to the harness list.
-    else -> models[harness]?.let { m ->
-        val picked = m.list.firstOrNull { it.id == model }
-        when {
-            picked != null && picked.hasEfforts -> picked.efforts
-            picked != null && picked.efforts.isNotEmpty() -> picked.efforts
-            else -> m.efforts
-        }
-    }.orEmpty()
+/**
+ * The effort levels that the agent offers for [model], in its order. None when it told none: mtty guesses no level. With no
+ * model: those of the model in the settings of the agent.
+ */
+internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> {
+    val m = modelsFor(models, harness) ?: return emptyList()
+    return if (model == null) m.efforts else modelRow(m.list, model)?.efforts.orEmpty()
+}
+
+/** The row of a model id as a session names it: also with a date or "[1m]" at its end (findModel of mttyd). */
+private fun modelRow(list: List<Model>, id: String): Model? {
+    val bare = id.removeSuffix("[1m]").replace(Regex("-[0-9]{8}$"), "")
+    return list.firstOrNull { it.id == id } ?: list.firstOrNull { it.id == bare || selected(it, id) }
 }
 
 /**
@@ -64,14 +60,11 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
 internal fun newChatEfforts(harness: String, model: String?, models: Map<String, Models>) = effortsFor(harness, model, models).filter { it != "default" }
 
 /**
- * The effort levels of a running session. None when its [caps] say no effort; else the rule of [effortsFor] for the model in use
- * ([modelId] from the status line, a Claude Code alias too). Without caps (an old mttyd) only the rule of [effortsFor].
+ * The effort levels of a running session. None when its [caps] say no effort. [own]: what the session itself says for the model
+ * in use (`efforts` of its usage). Null: it says nothing, and the list of its agent counts for [modelId].
  */
-internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, models: Map<String, Models>): List<String> {
-    if (window == null || caps?.has("effort") == false) return emptyList()
-    val id = modelsFor(models, window)?.list?.firstOrNull { selected(it, modelId) }?.id ?: modelId
-    return effortsFor(window, id, models)
-}
+internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, models: Map<String, Models>, own: List<String>? = null): List<String> =
+    if (window == null || caps?.has("effort") == false) emptyList() else own ?: effortsFor(window, modelId, models)
 
 /** The model lists of an agent: Claude Code also runs OpenRouter models. */
 internal fun modelSources(agent: String): List<String> = when (agent) { "claude" -> listOf("claude", "openrouter"); else -> listOf(agent) }

@@ -11,7 +11,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
   - Packages come from the official repositories. Agents install with their official install scripts.
 - `mttyd` runs inside the userland; the UI talks to it with WebSocket messages over a socket file that only the app can reach.
 - The app provides the Android tools (clipboard, open a link or file, share, notifications). mttyd asks the app over its link (`mtty-api`).
-- `/sdcard` shows in the userland only when Settings, Phone access, "Agents can use phone storage" is on (off by default).
+- `/sdcard` shows in the userland only when Settings, Permissions & access, "Phone storage" is on (off by default).
 
 ## First start
 
@@ -24,15 +24,15 @@ Downloads and images (`DistroInstaller.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup guide also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools).
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions & access, Child process limit with the fix. The setup guide also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools).
 
 ## Network
 
-- Tailscale: `tailscaled` runs in userspace mode inside the userland. SSH comes from Tailscale SSH (Servers, Tunnel). No sshd.
+- Tailscale: `tailscaled` runs in userspace mode inside the userland. SSH comes from Tailscale SSH (Settings, Tunnels). No sshd.
   - Outgoing connections to tailnet peers go through the SOCKS5 proxy of tailscaled (port 1055 in the release app).
   - With the Tailscale app and tailscaled both on, the phone shows twice in the tailnet.
 - No port below 1024 (Android gives no app that right). Dev servers use 8080 and up; `tailscale serve` can map 443. All apps share one network, so a port another app uses is not free.
-- On Android 17 and later, LAN access needs the Local network permission (Settings, Phone access).
+- On Android 17 and later, LAN access needs the Local network permission (Settings, Permissions & access).
 - No `systemd` (mttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
 
 ## Harnesses
@@ -43,8 +43,8 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
 - **Chat:** top bar (menu, title with project icon and folder, usage ring, More with Servers in it, a helpers button under More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic, voice mode and Send.
-- **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search). Usage, model, servers, helpers and folder are sheets over the chat.
+- **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Linux & Terminal, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
+- **Others:** image viewer, Files (viewer with find, editor), Settings (19 rows in 5 groups, a search). Usage, model, servers, helpers and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 
 ## Projects and sessions

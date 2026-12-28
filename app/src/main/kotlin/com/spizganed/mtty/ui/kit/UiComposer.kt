@@ -113,7 +113,7 @@ internal fun UiComposer(
     onVoice: (() -> Unit)? = null,
 ) {
     val window = fresh?.harness ?: session?.window
-    val levels = fresh?.levels ?: sessionEfforts(session?.window, session?.caps, usage?.modelId, models)
+    val levels = fresh?.levels ?: sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts)
     var draft by state::draft
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current

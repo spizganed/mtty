@@ -1,5 +1,5 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
-import type { Row, Session } from "./state"
+import type { Models, Row, Session } from "./state"
 import { diff } from "./diff"
 
 export type Tool = Row
@@ -205,6 +205,13 @@ export function modelName(id: string): string {
   if (/^gemini-/i.test(bare)) return bare.replace(/^gemini-/i, "").split("-").map(upper).join(" ")
   if (!/^claude-|^(opus|sonnet|haiku|fable)\b/i.test(bare)) return bare
   return upper(bare.replace(/^claude-/i, "").replace(/-(\d+)-(\d+)(?:-\d{8})?(?:-(low|medium|high|xhigh))?$/, (_, a, b, e) => ` ${a}.${b}${e ? ` ${upper(e)}` : ""}`))
+}
+
+/** The effort levels that the agent offers for a model, in its order (effortsFor in NewSessionRules.kt). With no model: those of its settings. */
+export function effortsFor(models: Models | undefined, id: string | null | undefined): string[] {
+  if (!id) return models?.efforts ?? []
+  const bare = id.replace(/\[1m]$/i, "").replace(/-\d{8}$/, ""), list = models?.list ?? []
+  return (list.find(m => m.id === id) ?? list.find(m => m.id === bare || m.id.endsWith(`/${id}`) || id.startsWith(`claude-${m.id}-`)))?.efforts ?? []
 }
 
 export type Status = "needs" | "working" | "failed" | "done" | "limit" | "idle"

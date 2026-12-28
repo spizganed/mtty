@@ -136,7 +136,7 @@ private fun Hello(free: Long) {
     )
 }
 
-/** The access items: Settings, Phone access shows all; the page Keep it running of the guide those that keep an agent alive ([access] false). */
+/** The access items: Settings, Permissions & access shows all; the page Keep it running of the guide those that keep an agent alive ([access] false). */
 @Composable
 internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, access: Boolean = true) {
     val context = LocalContext.current
@@ -162,7 +162,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, access: Boolea
                 openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             })
         }
-        // Settings, Phone access links to its own child limit page instead.
+        // Settings, Permissions & access links to its own child limit page instead.
         if (childRow && Build.VERSION.SDK_INT >= 34) row {
             if (noLimit) UiRow("No process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, trailing = state(true) {})
             else UiRow("No process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Enable \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
@@ -180,7 +180,7 @@ internal fun localNetworkAllowed(context: Context) =
 
 /**
  * Once after an update that added access: the special access pages (storage, installs) have no pop-up of their own,
- * so a dialog sends the user to Settings, Phone access, which has the buttons.
+ * so a dialog sends the user to Settings, Permissions & access, which has the buttons.
  */
 @Composable
 internal fun AccessReminder(onOpen: () -> Unit) {
@@ -217,11 +217,9 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
         Body("5–20 minutes, continues in the background.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            // The log box alone shows it.
-            steps.forEach { StepRow(it, detail = log.isEmpty()) }
+            steps.forEach { StepRow(it) }
+            if (failed && !running) UiGroup { row { UiFailedRow("Install Log", logOf(steps.firstOrNull { it.state == Step.State.Failed }?.detail?.ifEmpty { null }, log)) } }
         }
-        // The output of the steps, live: a slow or failed step shows what it does.
-        UiReveal(log.isNotEmpty()) { LogBox(log, Modifier.padding(top = Space.lg)) }
     }
 }
 

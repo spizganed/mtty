@@ -61,25 +61,6 @@ fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     }
 }
 
-/** The output of a job in a small real terminal window with rounded corners: the updates, a desktop install. */
-@Composable
-internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val term = remember { LogTerm(context) }
-    androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
-    androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
-    // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
-    val p = uiPaletteOf()
-    val edge = p.edge
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius)
-    androidx.compose.foundation.layout.Box(
-        modifier.fillMaxWidth().height(180.dp).clip(shape).background(LocalAppColors.current.terminal)
-            .border(UiTokens.sheetBorderWidth, edge, shape).padding(Space.sm),
-    ) {
-        androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxWidth().height(180.dp - Space.lg))
-    }
-}
-
 /**
  * The page of one agent: its version, an update, its accounts, the models, its tools, and the removal. [onAccounts] is null
  * when the agent has no accounts page (Codex): it signs in here. [onRemoved] runs after a remove starts.
@@ -152,19 +133,17 @@ private fun AntigravityCard(mttyd: Mttyd) {
 /** Agents in the Glass style: Updates as the first group, then one group of every agent with its state and its action. */
 @Composable
 private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
-    var showLog by remember { mutableStateOf(false) }
     UiGroup {
         row {
             if (system.running) UiRow(
-                "Update Agents and System", detail = if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting", detailLines = 1,
-                trailing = { WorkingSpinner() }, enabled = false,
+                "Update Agents and System", detailLines = 1, trailing = { WorkingSpinner() }, enabled = false,
+                detail = listOfNotNull(if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else null, plainLogLine(system.line).ifBlank { null }).joinToString(" · ").ifEmpty { "Starting…" },
             )
-            else UiActionRow("Update Agents and System", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
+            else if (system.error != null) UiFailedRow("Update Log", logOf(system.error, system.log), again = "Update") { mttyd.agentSetup.updateAll() }
+            else UiActionRow("Update Agents and System", icon = Icons.Rounded.Refresh) { mttyd.agentSetup.updateAll() }
         }
         if (system.running) row { UiBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(UiTokens.margin)) }
     }
-    system.error?.let { UiNote(it, error = true) }
-    UiReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = UiTokens.margin)) }
     val (full, extra) = agents.partition { it.id in FULL_AGENTS }
     AgentGroup(mttyd, "Fully tested", full, onOpen, onRemove)
     if (extra.isNotEmpty()) AgentGroup(mttyd, "Not fully tested", extra, onOpen, onRemove)
@@ -179,26 +158,29 @@ private fun AgentGroup(mttyd: Mttyd, header: String, agents: List<Agent>, onOpen
     UiGroup(header = header) {
         agents.forEach { a ->
             row {
-                Column {
-                    UiRow(
-                        a.name, detail = when { !a.installed -> a.about.substringBefore(". ").trimEnd('.'); a.signedIn == false -> "Not signed in"; else -> null }, detailLines = 1, copy = false,
-                        leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, uiPaletteOf().label, 24.dp) } },
-                        chevron = a.installed && a.busy == null,
-                        onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
-                        onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
-                        trailing = when {
-                            a.busy != null -> ({ WorkingSpinner() })
-                            !a.installed -> ({ UiButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
-                            else -> ({ InstalledMark() })
-                        },
-                    )
-                    UiReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap)) }
-                    a.error?.let { UiNote(it, error = true) }
-                }
+                // The page of an agent that failed to install has its button to try again.
+                val opens = a.busy == null && (a.installed || a.error != null)
+                UiRow(
+                    a.name, detailLines = 1, copy = false,
+                    detail = when { a.busy != null -> jobLine(a); !a.installed -> a.about.substringBefore(". ").trimEnd('.'); a.signedIn == false -> "Not signed in"; else -> null },
+                    leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, uiPaletteOf().label, UiTokens.barIcon) } },
+                    chevron = a.installed && a.busy == null,
+                    onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
+                    onClick = if (opens) ({ onOpen(a) }) else null,
+                    trailing = when {
+                        a.busy != null -> ({ WorkingSpinner() })
+                        a.error != null -> ({ UiFailedButton("${a.name} Log", logOf(a.error, a.log)) })
+                        !a.installed -> ({ UiButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
+                        else -> ({ InstalledMark() })
+                    },
+                )
             }
         }
     }
 }
+
+/** What the install or the removal of [a] does now, in one line. */
+private fun jobLine(a: Agent) = plainLogLine(a.line).ifBlank { if (a.busy == "install") "Installing…" else "Removing…" }
 
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
@@ -206,12 +188,11 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
     UiGroup(footer = a.about.takeIf { !a.installed }) {
         row { UiRow("Version", value = if (a.installed) version else "Not installed") }
         row {
-            if (a.busy != null) UiRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
+            if (a.busy != null) UiRow(if (a.busy == "install") "Installing" else "Removing", detail = plainLogLine(a.line), detailLines = 1, trailing = { WorkingSpinner() })
+            else if (a.error != null) UiFailedRow("${a.name} Log", logOf(a.error, a.log), again = if (a.installed) "Update" else "Install") { mttyd.agentSetup.install(a.id) }
             else UiActionRow(if (a.installed) "Update" else "Install", icon = if (a.installed) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }
         }
     }
-    UiReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = UiTokens.margin)) }
-    a.error?.let { UiNote(it, error = true) }
     if (!a.installed) return
     if (a.login || a.key != null || onAccounts != null) {
         // The sign-in sheet (SignInSheet.kt), the same for every agent. An agent with no sign-in asks for its API key.

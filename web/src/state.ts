@@ -29,7 +29,7 @@ export interface DelegateRun {
 }
 export interface Past { id: string; harness: string; cwd: string; title: string; modified: number; project: string | null; external?: boolean; failed?: string | null }
 export interface Project { name: string; path: string }
-export interface Model { id: string; name: string; group?: string; note?: string; usable: boolean }
+export interface Model { id: string; name: string; group?: string; note?: string; usable: boolean; efforts?: string[] }
 export interface Models { list: Model[]; efforts: string[]; ready: boolean }
 export interface Limit { used_percentage: number; resets_at: number }
 export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
@@ -38,7 +38,7 @@ type ByKey = Record<string, Totals>
 export interface History { days: { day: string; agents: ByKey }[]; models: ByKey; projects: ByKey; hours: ByKey }
 export interface Service { id: string; label: string; state: string; port: number | null; error: string | null }
 interface SvcAnswer { ok: boolean; error?: string; services?: Service[]; lines?: string[]; state?: string }
-export interface Usage { model: string | null; modelId: string | null; effort: string | null; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
+export interface Usage { model: string | null; modelId: string | null; effort: string | null; efforts?: string[]; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
 export interface Look { id: string; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
 interface Part { count: number; names: string[] }
 export type Link = "checking" | "unpaired" | "connecting" | "open"
@@ -495,5 +495,5 @@ export const needModels = (h: string) => { if (!data.models[h]?.ready) send("mod
 
 createRoot(() => createEffect(() => {
   const n = data.sessions.filter(s => s.prompt).length, title = session()?.title
-  document.title = `${n ? `(${n}) ` : ""}${title ? `${title} · ` : ""}mtty`
+  document.title = `${n ? `(${n}) ` : ""}${title ? `${title} · ` : ""}mtty Remote`
 }))

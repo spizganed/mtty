@@ -11,12 +11,10 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Psychology
 
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -28,7 +26,6 @@ import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.CallToAction
 
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -54,9 +51,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.Swipe
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,7 +75,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Settings, Look. A real chat with made-up messages ([LookPreview]) stays in place, and the settings scroll beside it: under it, or next to it
- * in landscape. What changes most of the chat comes first, then the colours, the text, the parts of a chat, the motion and the ways around the app.
+ * in landscape. What changes most of the chat comes first, then the colours, the text, the parts of a chat and the motion.
  */
 @Composable
 internal fun LookPage(mttyd: Mttyd, scroll: androidx.compose.foundation.ScrollState) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -151,22 +145,6 @@ private fun LookRows() {
             UiChoiceRow("Motion", Icons.Rounded.Animation, MotionLevel.entries.map { it.label }, AppTheme.motion.label) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
         }
     }
-    UiGroup(header = "Navigation") {
-        @Composable
-        fun way(key: String, title: String, detail: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-            var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
-            UiToggleRow(title, detail, on, icon = icon) { on = it; prefs.edit().putBoolean(key, it).apply() }
-        }
-        row {
-            UiToggleRow("Bottom bar", null, AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
-                AppTheme.bottomBar.value = it
-                prefs.edit().putBoolean("bottom_bar", it).apply()
-            }
-        }
-        row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.TouchApp) }
-        row { way(SwitchWays.TITLE, "Swipe title", icon = Icons.Rounded.Swipe) }
-        row { way(SwitchWays.STRIP, "Chat strip", "Above the message box.", UiIcons.Chats) }
-    }
 }
 
 /** Temporary (see the row that calls it): how fast the chat text comes in, in steps of 0.1. */
@@ -189,32 +167,33 @@ private fun ChatSpeedRow() {
     }
 }
 
-/** What agents may add to a chat: on the Chats and alerts page. */
+/** What agents may add to a chat: on the page Agents. */
 @Composable
 internal fun AgentExtraRows() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     UiGroup(header = "Extras") {
         row {
-            val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
             UiToggleRow("Quick reactions", "Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
         row {
-            val sound = (context.applicationContext as App).sound
-            val on by sound.enabled.collectAsState()
-            val now by sound.state.collectAsState()
-            UiToggleRow(
-                "Linux sound",
-                when { on && now.state == "installing" -> "Installing…"; on && now.state == "failed" -> now.error ?: "Failed to start."; else -> "Other apps ask first." },
-                on, icon = UiIcons.Volume,
-            ) { sound.enable(it) }
-        }
-        row {
-            val userland = (context.applicationContext as App).userland
             var offer by remember { mutableStateOf(userland.projectIconOffer) }
             UiToggleRow("Offer project icons", null, offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
         }
     }
+}
+
+/** The sound of the programs in the Linux system: on the page Linux & Terminal. */
+@Composable
+internal fun LinuxSoundRow() {
+    val sound = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).sound
+    val on by sound.enabled.collectAsState()
+    val now by sound.state.collectAsState()
+    UiToggleRow(
+        "Linux sound",
+        when { on && now.state == "installing" -> "Installing…"; on && now.state == "failed" -> now.error ?: "Failed to start."; else -> "Other apps ask first." },
+        on, icon = UiIcons.Volume,
+    ) { sound.enable(it) }
 }
 
 /** The accent colour: a dot for each of [ACCENTS], then one for a colour of your own, which opens a hue slider. */

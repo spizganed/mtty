@@ -187,13 +187,13 @@ func TestACPModelLevels(t *testing.T) {
 	r := map[string]any{"models": map[string]any{"availableModels": []any{map[string]any{"modelId": "neon-low"}, map[string]any{"modelId": "neon-high"}, map[string]any{"modelId": "orch"}}}}
 	file := filepath.Join(t.TempDir(), "models.json")
 	b := &acpBridge{modelsFile: file, models: &acpSelect{config: "model", ids: []string{"neon", "orch"}, names: []string{"Neon", "Orchestrator"}}, effortOpt: &acpSelect{ids: []string{"low", "medium"}}}
-	b.efforts = modelEfforts(r, b.models)
+	b.efforts = modelEfforts(r, b.models, nil)
 	b.saveModelsLocked()
 	rows := readModelFile(file)
 	same(t, "levels", []any{rows[0]["efforts"], rows[1]["efforts"]}, []any{[]any{"low", "high"}, []any{}})
-	b.efforts = modelEfforts(map[string]any{}, b.models)
-	b.saveModelsLocked()
-	same(t, "the levels of all", readModelFile(file)[1]["efforts"], []any{"low", "medium"})
+	same(t, "no flat list", modelEfforts(map[string]any{}, b.models, nil) == nil, true)
+	flat := []any{map[string]any{"modelId": "neon-turbo"}, map[string]any{"modelId": "neon-high"}, map[string]any{"modelId": "neon-low"}}
+	same(t, "a new name, and the order of the session", modelEfforts(map[string]any{"models": map[string]any{"availableModels": flat}}, b.models, []string{"low", "high"})["neon"], []string{"low", "high", "turbo"})
 }
 
 func TestACPPhoneOverHTTP(t *testing.T) {

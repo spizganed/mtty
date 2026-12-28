@@ -108,9 +108,15 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             )
         }
         if (job.busy) { if (job.canCancel) row { UiActionRow("Cancel", icon = UiIcons.Close, destructive = true) { BackupJob.cancel() } } }
-        else if (app.userland.halted) row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
+        else if (app.userland.halted) {
+            if (job.failed) row { UiFailedRow("Backup Log", job.log, job.text) }
+            row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
+        }
         else {
-            row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
+            row {
+                if (job.failed) UiFailedRow("Backup Log", job.log, job.text, "Back Up".takeIf { distro != null }) { start() }
+                else UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() }
+            }
             if (last > 0) row { UiActionRow("Send", icon = Icons.AutoMirrored.Rounded.Send) { PhoneBackup.shareIntent(context)?.let { context.startActivity(it) } } }
         }
         if (!job.busy && !app.userland.halted && unfinished) row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
@@ -119,7 +125,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         }
     }
     val result = rememberKept(job.text)
-    UiReveal(!job.busy && job.text != null) { UiNote(result, error = job.failed) }
+    UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(result) }
 
     UiGroup(footer = if (signIns && !password) "Set a password to protect your accounts." else null) {
         row { UiToggleRow("Every night", "While charging", nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }

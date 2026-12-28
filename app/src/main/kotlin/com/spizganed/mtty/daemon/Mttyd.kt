@@ -306,6 +306,8 @@ data class Usage(
     val tokens: Long? = null,
     val windows: List<Window> = emptyList(),
     val cache: Cache? = null,
+    /** The effort levels of the model in use, as the agent reports them. Null: it did not say. */
+    val efforts: List<String>? = null,
 ) {
     companion object {
         /** A session that has sent no usage yet: the rings show 0. */
@@ -1258,6 +1260,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                         Cache(c.optString("ttl"), c.optLong("expiresAt"), c.takeIf { it.has("hitRatio") && !it.isNull("hitRatio") }?.getDouble("hitRatio"),
                             c.takeIf { it.has("coldTokens") && !it.isNull("coldTokens") }?.getLong("coldTokens"))
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
+                    u.optJSONArray("efforts")?.let { e -> List(e.length()) { i -> e.getString(i) } },
                 )
             }).also { u -> u?.context?.let { c -> wanted.value?.let { VoiceNotes.context(voiceKey(it), c.percent) } } }
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }

@@ -31,7 +31,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   const pick = (h: Past) => { wake(h, tokens => setBig({ chat: h, tokens })); p.onDone() }
   return (
     <nav class="drawer" aria-label="Chats">
-      <header><Button kind="bar" label="Close menu" onClick={p.close}><Icon name="Menu" /></Button><b class="grow">mtty</b><Button kind="bar" label="New terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" /></Button></header>
+      <header><Button kind="bar" label="Close menu" onClick={p.close}><Icon name="Menu" /></Button><b class="grow">mtty Remote</b><Button kind="bar" label="New terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" /></Button></header>
       <div class="places"><For each={PAGES}>{([id, text, icon]) => <button type="button" aria-current={page() === id ? "page" : undefined} onClick={() => { show(id); p.onDone() }}><Icon name={icon} size={20} />{text}</button>}</For></div>
       <div class="list">
         <Show when={open().length}><h2>Open <span>{open().length}</span></h2><For each={open()}>{s => <OpenCard s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></Show>

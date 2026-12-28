@@ -453,6 +453,10 @@ private fun Main(
     var uiChat by nav::chat
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
+    // The bottom bar: the chat, the terminal and the tools are pages beside each other. [nav] and [screen] own the page in view
+    // ([place]); [slide] only moves the pages to it.
+    val bar = AppTheme.bottomBar.value
+    val place = when { screen == Screen.Main -> PAGE_TERMINAL; !nav.place.page -> PAGE_CHAT; else -> GLASS_TABS[uiTab].id }
     // The new chat page of Glass, and whether a start waits for its session ([Mttyd.newSession] names it; it opens when it shows up).
     val uiNewChat = nav.newChatState
     val uiOpening = remember { mutableStateOf(false) }
@@ -475,7 +479,7 @@ private fun Main(
         AlertDialog(
             onDismissRequest = { userland.startProblem.value = null },
             title = { Text("Linux did not start") },
-            text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Advanced, Errors and logs, so it can be fixed.") },
+            text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Check & logs, so it can be fixed.") },
             confirmButton = { UiAlertButton("Close", main = true) { userland.startProblem.value = null } },
         )
     }
@@ -488,22 +492,54 @@ private fun Main(
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
     LaunchedEffect(connected) { if (connected) { mttyd.send("history") } }
-    // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
-    val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
-    val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
+    val layout = rememberNavLayout(remember { appContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) })
+    val sets = androidx.compose.foundation.pager.rememberPagerState { layout.sets.size }
+    val slideScope = rememberCoroutineScope()
+    // The top pages that show a page inside them (a setting, a server): it does not slide to the neighbour.
+    val innerPage = remember { mutableStateMapOf<String, Boolean>() }
+    val slide = if (bar) remember { PageSlide(slideScope, place) } else null
+    // The terminal of the terminal page. It stays attached while the link follows a chat, so a page change never starts it again.
+    var lastTerminal by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val terminalName = if (bar) frontTerminal(sessions, wanted, lastTerminal) else wanted
+    if (bar) androidx.compose.runtime.SideEffect { lastTerminal = terminalName }
+    val terminalSession = if (bar) sessions.firstOrNull { it.name == terminalName } else current
+    // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing. With the bar on the terminal is a page
+    // of Glass.
+    val shown = if (bar && screen == Screen.Main) Screen.Glass else screen
+    val screens = androidx.compose.animation.core.updateTransition(shown, label = "screen")
+    val covered = if (slide != null) !slide.inView(PAGE_TERMINAL) || screens.currentState != Screen.Glass && screens.targetState != Screen.Glass
+        else screens.currentState != Screen.Main && screens.targetState != Screen.Main
     // A screen over Main takes the keyboard away from the terminal; so does a session change (a shell that exits).
     LaunchedEffect(screen) { if (screen != Screen.Main) term.hideKeyboard() }
-    LaunchedEffect(wanted) { term.hideKeyboard() }
-    // The services notification opens this screen.
-    LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
+    LaunchedEffect(terminalName) { term.hideKeyboard() }
     // The rule of the terminal is shared with the bubble (terminalShown).
-    val terminal = terminalShown(current, chatAvailable)
+    val terminal = if (bar) terminalName != null else terminalShown(current, chatAvailable)
     val snackbar = remember { SnackbarHostState() }
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
-    // Settings shows only with no chat and no New Chat over it.
-    val showSettings = remember { { page: String -> settingsStart = page; uiTab = GLASS_SETTINGS_TAB; uiChat = null; uiNewChat.value = false; screen = Screen.Glass } }
+    // A chat or the new chat (null) comes to the front. With the bar it is the first page, not a place over the page before it.
+    val showChat = remember { { name: String? ->
+        if (AppTheme.bottomBar.value) { uiTab = UiNav.ROOT.tab; if (screen == Screen.Main) screen = Screen.Glass }
+        uiChat = name
+    } }
+    // A top page shows only with no chat and no New Chat over it.
+    val openPage = remember { { id: String ->
+        if (id == PAGE_CHAT) {
+            // The page has the chat that it had before.
+            val chat = nav.chatPage
+            showChat(chat); uiNewChat.value = chat == null
+        } else { uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id) }
+        screen = Screen.Glass
+    } }
+    val showSettings = remember { { name: String ->
+        // With the bar on, a tool that is a page of Settings is a page of its own.
+        val tool = if (AppTheme.bottomBar.value) SETTINGS_PAGES.entries.firstOrNull { it.value == name }?.key else null
+        if (tool == null) settingsStart = name
+        openPage(tool ?: "settings")
+    } }
+    // The services notification opens this page.
+    LaunchedEffect(wantServices) { if (wantServices) { if (bar) openPage("servers") else screen = Screen.Services; servicesOpened() } }
     // What the shared session screen asks of the app: a file, Settings, and what to show when a session ends.
     val host = remember {
         object : SessionHost {
@@ -514,7 +550,8 @@ private fun Main(
             // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
             // attach() drops the chat and usage of the ended session, as on every other switch.
             override fun onGone() {
-                val next = mttyd.sessions.value.firstOrNull()?.name
+                val open = mttyd.sessions.value
+                val next = (open.firstOrNull { AppTheme.bottomBar.value && it.name == lastTerminal } ?: open.firstOrNull())?.name
                 if (next != null) mttyd.attach(next) else mttyd.wanted.value = null
             }
             override fun openPath(opened: Event.Opened) {
@@ -526,7 +563,8 @@ private fun Main(
     SessionGoneEffect(mttyd, wanted, host::onGone)
     SessionEvents(mttyd, window, snackbar, host)
     // Requests on connect (slash hints, models, agents) and the attach of the terminal: the same effect as in a bubble.
-    SessionLinkEffects(mttyd, term, wanted, follow = false, termView = true)
+    // With the bar on, the link follows the chat and the terminal keeps its own session.
+    SessionLinkEffects(mttyd, term, wanted, follow = bar, termView = !bar)
     // A Settings page from a bubble: Settings opens it.
     LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
     LaunchedEffect(wantPath) { wantPath?.let { host.openPath(it); pathOpened() } }
@@ -536,7 +574,7 @@ private fun Main(
     val openChat = { name: String ->
         mttyd.attach(name)
         uiNewChat.value = false
-        if (mttyd.sessions.value.firstOrNull { it.name == name }?.headless != false) { uiChat = name; screen = Screen.Glass } else { terminalWanted = true; screen = Screen.Main }
+        if (mttyd.sessions.value.firstOrNull { it.name == name }?.headless != false) { showChat(name); screen = Screen.Glass } else { terminalWanted = true; screen = Screen.Main }
     }
     // The Go plan models of OpenCode need the key before the first window. The model list loads once.
     LaunchedEffect(connected) { if (connected) mttyd.send("models", "harness" to "opencode") }
@@ -560,46 +598,54 @@ private fun Main(
     }
 
     traceBegin("Main:terminal")
-    val terminalOnScreen = terminal && wanted != null
+    val terminalOnScreen = terminal && terminalName != null
     // The terminal screen of a chat or a shell. Back returns to Glass. Settings, Files and Glass cover it: TalkBack must not read it then.
     // The ground is the base theme ground, as the Glass shell over it.
     // The sessions drawer of the chat and the terminal bars: a new chat or shell and the home pages open over any screen.
     var usageAll by remember { mutableStateOf(false) }
+    // The shell waits for the new session, and opens it. With the bar on it is there under the terminal page too, so that page stays.
+    val waitForNew = remember { { if (!(AppTheme.bottomBar.value && screen == Screen.Main)) screen = Screen.Glass } }
     val sessionNav = remember(mttyd, launch) {
         SessionNav(
             newChat = { folder ->
                 // A new chat stays with the work on screen: the folder of the chat or the shell in front.
                 val front = if (screen == Screen.Main) mttyd.wanted.value else uiChat
                 newChatFolder.value = folder ?: mttyd.sessions.value.firstOrNull { it.name == front }?.path
-                uiChat = null; uiNewChat.value = true; screen = Screen.Glass
+                showChat(null); uiNewChat.value = true; screen = Screen.Glass
             },
             newShell = {
                 onStarted()
                 mttyd.send("new", "harness" to "shell", *launch.fields())
-                screen = Screen.Glass
+                waitForNew()
             },
             terminal = {
-                val open = mttyd.sessions.value
-                val front = open.firstOrNull { it.name == uiChat }
-                val shell = front?.let { findShellOf(open, it) } ?: open.lastOrNull { it.window == "shell" }
-                if (shell != null) { mttyd.attach(shell.name); terminalWanted = true; screen = Screen.Main }
-                else { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()); screen = Screen.Glass }
+                if (AppTheme.bottomBar.value) {
+                    // The page shows its terminal at once. With none open it waits there for a new one.
+                    if (lastTerminal == null && !uiOpening.value) { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()) }
+                    terminalWanted = true; screen = Screen.Main
+                } else {
+                    val open = mttyd.sessions.value
+                    val front = open.firstOrNull { it.name == uiChat }
+                    val shell = front?.let { findShellOf(open, it) } ?: open.lastOrNull { it.window == "shell" }
+                    if (shell != null) { mttyd.attach(shell.name); terminalWanted = true; screen = Screen.Main }
+                    else { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()); screen = Screen.Glass }
+                }
             },
-            openNew = { start -> onStarted(); start(); screen = Screen.Glass },
-            page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
+            openNew = { start -> onStarted(); start(); waitForNew() },
+            page = openPage,
             // Settings, Advanced, KDE Plasma. It starts there with "Start when opened".
             desktop = {
                 DesktopLaunch.request.value = true
                 showSettings("Desktop")
             },
             // Servers is a top tab of the Glass shell.
-            services = { uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex("servers"); screen = Screen.Glass },
+            services = { openPage("servers") },
             close = { s -> mttyd.kill(s.name) },
             // The Glass home resumes it: a big chat asks first, a failed run opens read only. The place stays until the chat opens.
-            resume = { e -> uiResume.value = e; screen = Screen.Glass },
+            resume = { e -> uiResume.value = e; waitForNew() },
             // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
             settings = showSettings,
-            usage = { usageAll = true },
+            usage = { if (AppTheme.bottomBar.value) openPage("usage") else usageAll = true },
         )
     }
     // The terminal screen joins the composition the first time it shows, and then stays (a switch back to it is instant). At the
@@ -607,36 +653,60 @@ private fun Main(
     // The tab of a terminal shows that session here; a chat-only session goes to its Glass chat.
     // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
     val onTerminalTab = { s: Session ->
-        if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
-        if (s.headless) uiChat = s.name
+        if (!s.headless && terminalOnScreen && s.name != terminalSession?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == terminalSession?.name })
+        if (s.headless) showChat(s.name)
         mttyd.attach(s.name)
         if (s.headless) screen = Screen.Glass
     }
     // The side menu holds every screen: the page on screen moves aside with it (SideMenuHost).
     val onMain = screen == Screen.Main
+    val overlay = LocalOverlay.current
+    val focus = LocalFocusManager.current
+    val menu = rememberSideMenu()
+    if (slide != null) {
+        slide.spec = if (Motion.reduced()) androidx.compose.animation.core.snap() else UiMotion.tab()
+        slide.pages = barPages(layout.sets.getOrElse(sets.currentPage) { layout.sets.first() })
+        slide.can = {
+            (screen == Screen.Glass || screen == Screen.Main) && (overlay?.covers ?: 0) == 0 && innerPage[place] != true && FormGuard.ask == null &&
+                !(place == PAGE_TERMINAL && term.view.hasSelection)
+        }
+        slide.onHold = { focus.clearFocus(); term.hideKeyboard() }
+        slide.open = { id -> if (id == PAGE_TERMINAL) { if (place != id) sessionNav.terminal() } else if (place != id) openPage(id) }
+        LaunchedEffect(slide, place) {
+            window.switch.tapped = null
+            // The page comes back from the menu with the new page in place: one motion, not two.
+            if (menu.shown) slide.jump(place) else slide.go(place)
+            // A page of another set brings its set, so the mark has a place.
+            val set = layout.sets.indexOfFirst { place in it }
+            if (place !in slide.pages && set >= 0) sets.animateScrollToPage(set)
+        }
+        // mttyd sends one chat: that of the page in view. The chat is there as soon as its page comes in, and stays until it is out.
+        val follows = if (slide.inView(PAGE_CHAT)) nav.chatPage else if (onMain) terminalName else null
+        LaunchedEffect(follows) { if (follows != null) mttyd.attach(follows) }
+    }
     SideMenuHost(
-        rememberSideMenu(), swipe = screen == Screen.Glass || screen == Screen.Main, sessionNav, sessions, current = if (onMain) wanted else uiChat,
-        page = if (onMain || uiChat != null || uiNewChat.value) null else GLASS_TABS[uiTab].id,
-        bar = AppTheme.bottomBar.value,
+        menu, swipe = screen == Screen.Glass || screen == Screen.Main, sessionNav, sessions, current = if (onMain) terminalName else uiChat,
+        page = place.takeIf { it != PAGE_CHAT && (bar || !onMain) }, slide = slide,
         onTab = { s -> if (onMain) onTerminalTab(s) else openChat(s.name) },
     ) {
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (screen == Screen.Main || screens.targetState == Screen.Main) terminalEver = true
+    if (onMain || screens.targetState == Screen.Main || slide?.inView(PAGE_TERMINAL) == true) terminalEver = true
+    if (bar) LaunchedEffect(terminalName, connected, terminalEver) { if (connected && terminalEver && terminalName != null) term.show(terminalName) }
     // Before that, only its snackbar host is here: the errors with no chat open show on it.
     if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { UiTheme(keepAccent = true) { UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
     else androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
     UiTheme(keepAccent = true) {
-    // The bottom bar, as in a chat. The keyboard takes its place, and the terminal gets one new size for both.
-    val bar = AppTheme.bottomBar.value && !keyboardOpen()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen).padding(bottom = if (bar) UI_BOTTOM_BAR_HEIGHT else 0.dp)) {
+    // One size for the bar and the keyboard over it. Out of view the size stays, so the program in the terminal does not redraw.
+    Column(
+        Modifier.fillMaxSize().then(if (slide != null) Modifier.graphicsLayer { translationX = slide.place(PAGE_TERMINAL) * size.width } else Modifier)
+            .then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background)
+            .sessionInsets(terminalOnScreen, bar = if (bar) UI_BOTTOM_BAR_HEIGHT else 0.dp, keyboard = !(bar && covered)),
+    ) {
         SessionColumnContent(
-            mttyd, term, launch, window, wanted, terminal, snackbar, host,
+            mttyd, term, launch, window, terminalName, terminal, snackbar, host,
             onTab = onTerminalTab,
-            covered = covered,
+            covered = covered, current = terminalSession,
         )
-    }
-    if (bar && !covered) UiBottomBar(mttyd, null, sessionNav, onLeave = {}, Modifier.align(Alignment.BottomCenter))
     }
     }
     }
@@ -646,14 +716,16 @@ private fun Main(
 
     val screenBack = rememberBackPreview(screen != home, screen) { screen = home }
     // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass. A terminal window has no Glass chat,
-    // so Back leaves the chat too.
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { nav.leaveChat(); screen = Screen.Glass }
+    // so Back leaves the chat too. With the bar on, Back goes to the page before the terminal.
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { if (!bar) nav.leaveChat(); screen = Screen.Glass }
     // The terminal screen shows a terminal only. With no session, or when the user goes back to the chat (Continue in chat only,
     // Show chat), Glass shows again.
     // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
     val wantedHeadless = sessions.firstOrNull { it.name == wanted }?.headless == true
-    LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless) {
-        if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
+    LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless, terminalName, uiOpening.value) {
+        // With the bar on, the page stays while it has a terminal or waits for one.
+        if (bar) { if (screen == Screen.Main && terminalName == null && !uiOpening.value) openPage(PAGE_CHAT) }
+        else if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
         else if (screen == Screen.Main && wantedHeadless) { uiChat = wanted; screen = Screen.Glass }
     }
     // Another app shared something: the home screen opens and takes it.
@@ -677,27 +749,36 @@ private fun Main(
     val order = mttyd.harness.collectAsState().value
     val hidden by hiddenModels.map.collectAsState()
     val shells by mttyd.shells.collectAsState()
-    // Settings is the last tab of Glass.
-    val settingsScreen: @Composable (() -> Unit, androidx.compose.ui.unit.Dp, (Boolean) -> Unit) -> Unit = { menu, bottomPad, onSubpage ->
+    val goBack = { nav.back(sessions.map { it.name }.toSet()); Unit }
+    val settingsScreen: @Composable (String?, androidx.compose.foundation.ScrollState, () -> Unit, (Boolean) -> Unit) -> Unit = { start, scroll, openMenu, onSubpage ->
         SettingsScreen(
             mttyd = mttyd,
-            startPage = settingsStart,
+            startPage = start,
             launch,
             shells,
             order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
             hidden,
             hiddenModels::toggle,
-            onAbout = { screen = Screen.About },
-            onServices = { screen = Screen.Services },
             onKeys = { screen = Screen.Keys },
             onBack = { screen = home },
-            listScroll = settingsScroll,
-            onMenu = menu,
-            bottomBarHeight = bottomPad,
+            listScroll = scroll,
+            onMenu = openMenu,
             onSubpageChange = onSubpage,
             onStartUsed = { settingsStart = null },
-            onExternalBack = { nav.back(sessions.map { it.name }.toSet()) },
+            onExternalBack = goBack,
         )
+    }
+    // The top pages of Glass, by the ids of GLASS_TABS. Those from Usage on show only with the bar.
+    val topPage: @Composable (String, () -> Unit) -> Unit = { id, openMenu ->
+        val start = SETTINGS_PAGES[id]
+        if (id == "servers") ServicesScreen(appContext.services, onMenu = openMenu, onSubpageChange = { innerPage[id] = it })
+        else if (id == "settings") settingsScreen(settingsStart, settingsScroll, openMenu) { innerPage[id] = it }
+        else if (id == "usage") androidx.compose.runtime.CompositionLocalProvider(LocalPageMenu provides openMenu) { UiTheme(keepAccent = true) { UsageAllPage(mttyd, goBack) } }
+        else if (start != null) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalPageMenu provides openMenu) { settingsScreen(start, rememberScrollState(), openMenu) {} }
+            // After the Back of Settings, so it wins: that one shows the list of Settings while the page leaves.
+            androidx.activity.compose.BackHandler { FormGuard.ask?.invoke() ?: goBack() }
+        }
     }
     val reducedMotion = Motion.reduced()
     // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
@@ -705,7 +786,7 @@ private fun Main(
     LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
     // The chat box is open to every screen: Files and the file viewer use it.
     val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
-        { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); uiChat = w; filesTarget = null; screen = Screen.Glass }
+        { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); showChat(w); filesTarget = null; screen = Screen.Glass }
     }
     // The saved state of the Glass screen (the open Settings page, its scroll) stays while Files or Servers covers
     // it: Back from a file that a Settings page opened returns to that page.
@@ -729,12 +810,13 @@ private fun Main(
             val hole = transition.animateFloat({ UiMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
             Modifier.switchReveal(switchOrigin, window.switch) { hole.value }
         } else Modifier
-        // Only the active screen takes touches: an exiting screen must never block taps to the incoming screen underneath.
-        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).then(if (s == screen) Modifier.blockTouches() else Modifier)) {
+        // Only the active screen takes touches: an exiting screen must never block taps to the incoming screen underneath. The pages of
+        // the bottom bar take their own: beside them is the terminal.
+        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).then(if (s == shown && !(bar && s == Screen.Glass)) Modifier.blockTouches() else Modifier)) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> uiState.SaveableStateProvider("glass") { UiShell(
-                mttyd, launch, uiTab, chat = uiChat, onChat = { uiChat = it }, nav = nav,
+                mttyd, launch, uiTab, chat = uiChat, onChat = showChat, nav = nav,
                 onTerminal = { name ->
                     // Reuse an existing shell tab for this chat if one is open; otherwise open a fresh shell tab.
                     val s = sessions.firstOrNull { it.name == name }
@@ -746,10 +828,9 @@ private fun Main(
                 },
                 onSettings = showSettings,
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume, newChatFolder = newChatFolder,
-                servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
-            ) { menu, bottomPad, onSubpage -> settingsScreen(menu, bottomPad, onSubpage) } }
+                slide = slide, front = place, bar = { if (slide != null) UiBottomBar(mttyd, layout, sets, slide, place, sessionNav) }, page = topPage,
+            ) }
             Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })
-            Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
             Screen.Viewer -> filesTarget?.let { t ->
                 // filesTarget stays: the screen still draws while it slides out. The next open sets it again.

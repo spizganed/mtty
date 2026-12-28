@@ -38,7 +38,8 @@ type streamState struct {
 	turn                int // counts the starts of turns and the messages sent: it names the turn that runs now
 	asks                []openAsk
 	model, mode, effort string
-	modeAsked, modeWas  string // a mode change with no answer yet: its request id, and the mode before it
+	efforts             []string // the levels of the model in use, as a bridge says. nil: it does not
+	modeAsked, modeWas  string   // a mode change with no answer yet: its request id, and the mode before it
 	live, think         []byte
 	toolID, toolText    string // the output of a command that runs now
 	reply               string // the last reply of the agent
@@ -359,7 +360,7 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 	case "init":
 		s.auth = ""
 		s.model, s.mode = jstr(e["model"]), jstr(e["permissionMode"])
-		s.effort = cmp.Or(jstr(e["effort"]), s.effort)
+		s.effort, s.efforts = cmp.Or(jstr(e["effort"]), s.effort), toldLevels(e["efforts"])
 		s.commands = listOf(e["slash_commands"])
 	case "commands": // a bridge names the commands of its agent later
 		more := listOf(e["slash_commands"])
@@ -367,6 +368,11 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 			return slices.ContainsFunc(more, func(x any) bool { return commandName(x) == commandName(c) })
 		}), more...)
 	case "status": // what holds after a request
+		if v, ok := e["efforts"]; ok {
+			s.efforts = toldLevels(v)
+		} else if m := jstr(e["model"]); m != "" && m != s.model {
+			s.efforts = nil // those of the model before
+		}
 		s.mode, s.model = cmp.Or(jstr(e["permissionMode"]), s.mode), cmp.Or(jstr(e["model"]), s.model)
 		if v, ok := e["effort"]; ok {
 			s.effort = jstr(v)
@@ -486,6 +492,9 @@ func (s *streamState) usage() any {
 	}
 	if s.effort != "" {
 		u["effort"] = s.effort
+	}
+	if s.efforts != nil {
+		u["efforts"] = s.efforts
 	}
 	return u
 }

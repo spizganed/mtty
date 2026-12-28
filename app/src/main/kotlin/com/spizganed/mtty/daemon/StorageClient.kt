@@ -13,8 +13,8 @@ import org.json.JSONObject
 
 data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
 data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
-/** A clean that is safe: [id] goes to mttyd, which finds the paths itself. */
-data class SafeClean(val id: String, val label: String, val detail: String, val count: Int, val bytes: Long)
+/** A clean that is safe: [id] goes to mttyd, which finds the paths itself. [paths]: what a clean of single files would delete, to show first. */
+data class SafeClean(val id: String, val label: String, val detail: String, val count: Int, val bytes: Long, val paths: List<String> = emptyList())
 data class SafeCleans(val items: List<SafeClean>, val done: Boolean)
 /** One run of the auto clean of /tmp: what it removed, when (ms) and why (hourly, closed, manual). */
 data class TmpCleanRun(val count: Int, val bytes: Long, val at: Long, val why: String)
@@ -61,7 +61,7 @@ class StorageClient(private val mttyd: Mttyd) {
             "storage-safe" -> {
                 val l = m.getJSONArray("items")
                 safe.value = SafeCleans(
-                    (0 until l.length()).map { i -> l.getJSONObject(i).let { SafeClean(it.getString("id"), it.getString("label"), it.optString("detail"), it.optInt("count"), it.optLong("bytes")) } },
+                    (0 until l.length()).map { i -> l.getJSONObject(i).let { SafeClean(it.getString("id"), it.getString("label"), it.optString("detail"), it.optInt("count"), it.optLong("bytes"), it.optJSONArray("paths")?.let { p -> List(p.length()) { k -> p.getString(k) } }.orEmpty()) } },
                     m.optBoolean("done"),
                 )
             }

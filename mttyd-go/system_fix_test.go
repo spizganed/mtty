@@ -220,6 +220,7 @@ func TestSystemPlanSteps(t *testing.T) {
 // ---- models
 
 func TestSystemModelLoadHoldsNoLock(t *testing.T) {
+	h := chatHub(t)
 	clearModelCache()
 	t.Cleanup(clearModelCache)
 	var loads atomic.Int32
@@ -227,7 +228,7 @@ func TestSystemModelLoadHoldsNoLock(t *testing.T) {
 	slow := func() []Msg { loads.Add(1); started <- struct{}{}; <-finish; return []Msg{{"id": "old"}} }
 	got := make(chan []Msg, 2)
 	for range 2 {
-		go func() { got <- cachedModels("a", time.Hour, slow) }()
+		go func() { got <- h.cachedModels("a", nil, nil, slow) }()
 	}
 	<-started
 	within := func(what string, fn func()) {
@@ -240,16 +241,16 @@ func TestSystemModelLoadHoldsNoLock(t *testing.T) {
 			t.Fatal(what + " waits for the load")
 		}
 	}
-	within("another agent", func() { cachedModels("b", time.Hour, func() []Msg { return []Msg{{"id": "b"}} }) })
+	within("another agent", func() { h.cachedModels("b", nil, nil, func() []Msg { return []Msg{{"id": "b"}} }) })
 	time.Sleep(20 * time.Millisecond) // the second ask joins the load
 	same(t, "one load", loads.Load(), int32(1))
 	within("a saved key", clearModelCache)
 	fresh := func() []Msg { return []Msg{{"id": "new"}} }
-	within("a load after the key", func() { cachedModels("a", time.Hour, fresh) })
+	within("a load after the key", func() { h.cachedModels("a", nil, nil, fresh) })
 	close(finish)
 	<-got
 	<-got
-	same(t, "the old load leaves no old list", cachedModels("a", time.Hour, slow)[0]["id"], "new")
+	same(t, "the old load leaves no old list", h.cachedModels("a", nil, nil, slow)[0]["id"], "new")
 }
 
 // ---- delegates

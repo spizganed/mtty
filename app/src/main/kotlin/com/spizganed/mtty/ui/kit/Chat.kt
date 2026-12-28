@@ -644,16 +644,14 @@ private fun tableMarkdown(t: Block.Table): String = buildList {
 }.joinToString("\n")
 
 /**
- * A table as a grid, as wide as the chat. Up to [TABLE_FIT_COLS] columns always fit the chat width with wrapped cells and
- * no sideways scroll, keeping words whole while they fit. More columns may scroll sideways at full width with a pinned
- * first column and a faded cut edge.
+ * A table as a grid, as wide as the chat. Each column takes the width of its widest cell, at most [Sizes.tableColumn]; a longer cell
+ * wraps. No column is squeezed: a table wider than the chat scrolls sideways. Its first column stays in place, and the cut edge
+ * fades, so it shows that there is more.
  */
 @Composable
 private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
     val rows = listOfNotNull(t.header) + t.rows
     val cols = rows.maxOf { it.size }.coerceAtLeast(1)
-    val fit = cols <= TABLE_FIT_COLS
-    val cellPadH = if (fit && cols >= 3) Space.sm else Space.md
     val line = MaterialTheme.colorScheme.outlineVariant
     val ground = MaterialTheme.colorScheme.surface
     val head = if (t.header != null) uiPaletteOf().label.copy(alpha = 0.07f) else Color.Transparent
@@ -676,14 +674,12 @@ private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val room = constraints.maxWidth
-            val gridMod = if (fit) Modifier.drawBehind { grid() }
-            else Modifier.fadeEdges(scroll, horizontal = true, start = false).horizontalScroll(scroll).drawBehind { grid() }
             Layout(
                 content = {
                     rows.forEachIndexed { r, row ->
                         for (c in 0 until cols) LinkText(
                             inline(row.getOrElse(c) { "" }, codeColor),
-                            Modifier.padding(horizontal = cellPadH, vertical = Space.sm),
+                            Modifier.padding(horizontal = Space.md, vertical = Space.sm),
                             color = color, fontSize = TextSize.small,
                             fontWeight = if (r == 0 && t.header != null) FontWeight.SemiBold else null,
                             textAlign = t.align.getOrElse(c) { TextAlign.Start },
@@ -696,20 +692,13 @@ private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
                         if (scroll.value > 0) drawRect(line, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
                     })
                 },
-                modifier = gridMod,
+                modifier = Modifier.fadeEdges(scroll, horizontal = true, start = false).horizontalScroll(scroll).drawBehind { grid() },
             ) { all, _ ->
                 val cells = all.dropLast(1)
                 val cap = Sizes.tableColumn.roundToPx()
                 val natural = IntArray(cols) { c -> rows.indices.maxOf { r -> cells[r * cols + c].maxIntrinsicWidth(Constraints.Infinity) } }
                 // A very long text gets a wider column, so its row stays about three lines high.
                 val widths = IntArray(cols) { c -> minOf(natural[c], (natural[c] / 3).coerceIn(cap, cap * 2)) }
-                if (fit) {
-                    val words = IntArray(cols) { c -> rows.indices.maxOf { r -> cells[r * cols + c].minIntrinsicWidth(Constraints.Infinity) } }
-                    fitColumnsToWords(widths, words, room)
-                } else {
-                    // Narrower columns only when that saves the scroll: else a long note in a thin column makes a row as tall as the screen.
-                    widths.copyOf().let { fitColumns(it, room, Sizes.tableColumnMin.roundToPx()); if (it.sum() <= room) it.copyInto(widths) }
-                }
                 fillColumns(widths, room)
                 val placeables = cells.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
                 val heights = IntArray(rows.size) { r -> (0 until cols).maxOf { placeables[r * cols + it].height } }
@@ -738,9 +727,6 @@ private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
 
 /** Ours: the widest first column that stays in place while a table scrolls, as a share of the chat width. */
 private const val PINNED_MAX = 0.45f
-
-/** Tables with up to this many columns always wrap inside the chat width without sideways scroll. */
-internal const val TABLE_FIT_COLS = 4
 
 /** Makes narrow columns wider, each by its share, until they fill [room]. */
 internal fun fillColumns(widths: IntArray, room: Int) {
@@ -771,63 +757,6 @@ internal fun plainText(md: String): String {
         last = b
     }
     return out.toString()
-}
-
-/**
- * Makes the widest columns narrower, one pixel step at a time from the top, until the sum fits [room]. No column goes
- * under [min] or under its own width. The sum can stay over [room]: then the table scrolls.
- */
-internal fun fitColumns(widths: IntArray, room: Int, min: Int) {
-    var over = widths.sum() - room
-    while (over > 0) {
-        val top = widths.max()
-        if (top <= min) return
-        // The columns at the top width shrink together, down to the next width (or the floor).
-        val next = maxOf(widths.filter { it < top }.maxOrNull() ?: 0, min)
-        val n = widths.count { it == top }
-        val cut = minOf(top - next, (over + n - 1) / n)
-        for (i in widths.indices) if (widths[i] == top) widths[i] -= cut
-        over -= cut * n
-    }
-}
-
-/**
- * Fits [widths] into [room] for a non-scrolling table: shrinks the widest columns down to each column's [words] floor
- * first, then below it only when the longest words themselves exceed [room].
- */
-internal fun fitColumnsToWords(widths: IntArray, words: IntArray, room: Int) {
-    if (widths.isEmpty() || room <= 0) return
-    var over = widths.sum() - room
-    while (over > 0) {
-        var top = 0
-        for (i in widths.indices) if (widths[i] > words[i] && widths[i] > top) top = widths[i]
-        if (top == 0) break
-        var stop = 0
-        var n = 0
-        for (i in widths.indices) {
-            if (widths[i] <= words[i]) continue
-            if (widths[i] == top) {
-                n++
-                if (words[i] > stop) stop = words[i]
-            } else if (widths[i] > stop) {
-                stop = widths[i]
-            }
-        }
-        val step = minOf(top - stop, over / n)
-        if (step > 0) {
-            for (i in widths.indices) if (widths[i] == top && widths[i] > words[i]) widths[i] -= step
-            over -= step * n
-        } else {
-            for (i in widths.indices) {
-                if (over == 0) break
-                if (widths[i] == top && widths[i] > words[i]) {
-                    widths[i]--
-                    over--
-                }
-            }
-        }
-    }
-    if (over > 0) fitColumns(widths, room, 0)
 }
 
 /**

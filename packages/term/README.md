@@ -14,7 +14,7 @@ makes the box drawing table (`tools/gen-box.py` in mtty) also live in mtty.
 
 ## Test
 
-In the mtty repo: `sh gradlew :term:testDebugUnitTest` (95 tests). The core tests need the host build of the shim
+In the mtty repo: `sh gradlew :term:testDebugUnitTest` (97 tests). The core tests need the host build of the shim
 once: `sh tools/libghostty/build.sh host`. Without it they skip.
 
 How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

@@ -95,6 +95,7 @@ func fixACP(mode string) {
 }
 
 func fixPi() {
+	model := "m"
 	fakeLines(func(m map[string]any, id any) {
 		reply := func(data any) {
 			fakeSend(Msg{"type": "response", "id": id, "command": m["type"], "success": true, "data": data})
@@ -105,7 +106,12 @@ func fixPi() {
 			reply(Msg{"sessionFile": "/x/chat.jsonl", "model": Msg{"provider": "p", "id": "m"}})
 		case "get_commands":
 			reply(Msg{})
+		case "get_available_thinking_levels":
+			reply(Msg{"levels": map[string][]string{"m": {"off", "turbo"}, "small": {"off"}}[model]})
 		case "set_model", "set_thinking_level":
+			if m["type"] == "set_model" {
+				model = jstr(m["modelId"])
+			}
 			time.AfterFunc(200*time.Millisecond, func() { fixLog("ANSWERED %s", m["type"]); reply(Msg{"provider": "p", "id": jstr(m["modelId"])}) })
 		case "abort":
 			fixLog("CANCEL")
@@ -195,6 +201,15 @@ func TestBridgeFixSettersComeBeforeThePrompt(t *testing.T) {
 	r.user("one")
 	r.result()
 	inOrder(t, r, "ANSWERED set_thinking_level", "ANSWERED set_model", "PROMPT one")
+}
+
+func TestPiTellsTheLevelsOfTheModelInUse(t *testing.T) {
+	r, _ := fixBridge(t, "pi", nil)
+	levels := func(m map[string]any) bool { return m["efforts"] != nil }
+	same(t, "the first model", r.one("levels", levels)["efforts"], []any{"off", "turbo"})
+	r.control("1", "set_model", Msg{"model": "p/small"})
+	m := r.one("levels", levels)
+	same(t, "a model that does not think", []any{m["model"], m["efforts"]}, []any{"p/small", []any{}})
 }
 
 func TestBridgeFixARefusedModeShows(t *testing.T) {

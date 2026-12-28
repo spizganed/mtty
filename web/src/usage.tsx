@@ -1,12 +1,14 @@
 // The usage of every account, then the tokens of all chats (UsageAll.kt and UsageStats in UiUsage.kt are the model).
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { Choice } from "./look"
 import { Page } from "./page"
 import { type Account, type Limit, type Totals, data, send } from "./state"
-import { Button, Mark } from "./ui"
+import { Button, Icon, Mark } from "./ui"
 import { ago, agentName, limitWords, modelName, tokens } from "./words"
 
 const POLL_MS = 60_000, DAYS = 56, CHART_DAYS = 14, TOP = 5
+/** Longer than mttyd waits for the answers of the accounts (8 s). */
+const LOADING_MS = 15_000
 const FIVE_HOURS = 5 * 3600, SEVEN_DAYS = 7 * 86400
 const fresh = (t: Totals) => t.input + t.output + t.cacheWrite
 const sum = (l: Totals[]): Totals => l.reduce((a, t) => ({ input: a.input + t.input, output: a.output + t.output, cacheRead: a.cacheRead + t.cacheRead, cacheWrite: a.cacheWrite + t.cacheWrite, cost: a.cost + (t.cost || 0), api: (a.api || 0) + (t.api || t.cost || 0), turns: a.turns + t.turns }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 })
@@ -23,10 +25,13 @@ export default function UsagePage(p: { menu: () => void }) {
     const poll = setInterval(ask, POLL_MS), tick = setInterval(() => setNow(Date.now() / 1000), 15_000)
     onCleanup(() => { clearInterval(poll); clearInterval(tick) })
   })
+  // A limit whose window ended: ask for the new numbers at that moment, once for each such end.
+  const ended = createMemo(() => (data.accounts ?? []).flatMap(a => [a.fiveHour, a.sevenDay, ...a.windows].filter(l => l?.resets_at && l.resets_at <= now()).map(l => `${a.harness} ${l!.resets_at}`)).join())
+  createEffect(on(ended, e => { if (e) ask() }, { defer: true }))
   return (
     <Page title="Usage" detail="All agents and accounts" menu={p.menu}>
-      <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Asking each account…</p>}>
-        <div class="accounts"><For each={data.accounts!} fallback={<p class="note">No account reports limits. Claude Code, Antigravity and Codex do, after you sign in on the phone.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
+      <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Loading</p>}>
+        <div class="accounts"><For each={data.accounts!} fallback={<p class="note">No limits reported yet.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
       </Show>
       <Show when={data.usageHistory}><Stats /></Show>
       <Show when={(data.accounts ?? []).filter(a => a.agent === "claude").length > 1}><p class="note">Your Claude Code accounts share their chats, so the tokens of all of them count for the first one.</p></Show>
@@ -36,26 +41,40 @@ export default function UsagePage(p: { menu: () => void }) {
 
 function AccountCard(p: { a: Account; now: number }) {
   const all = () => [...(p.a.fiveHour ? [{ ...p.a.fiveHour, label: "5 hours", length: FIVE_HOURS }] : []), ...(p.a.sevenDay ? [{ ...p.a.sevenDay, label: "7 days", length: SEVEN_DAYS }] : []), ...p.a.windows.map(w => ({ ...w, length: undefined }))]
-  // A kept limit whose window ended since says nothing now.
-  const live = () => all().filter(l => !l.resets_at || l.resets_at > p.now)
+  const ended = (l: Limit) => !!l.resets_at && l.resets_at <= p.now
+  // A signed-out account gets no new numbers, so its ended limits go.
+  const shown = () => all().filter(l => p.a.signedIn || !ended(l))
   const name = () => { const agent = agentName(p.a.agent); return !p.a.name || p.a.name.toLowerCase() === agent.toLowerCase() ? agent : p.a.name }
-  const foot = () => !p.a.signedIn ? "Not signed in. Sign in on the phone."
-    : !p.a.at ? "No numbers yet: a first chat on this account gives them."
-    : p.a.agent === "codex" ? `From the newest Codex chat, ${ago(p.a.at)}.`
-    : p.a.stale ? `Kept numbers from ${ago(p.a.at)}: the usage service did not answer now.` : `Updated ${ago(p.a.at)}.`
+  const foot = () => !p.a.signedIn ? "Not signed in."
+    : !p.a.at ? "No data until first chat."
+    : p.a.agent === "codex" ? `From latest chat, ${ago(p.a.at)}.`
+    : p.a.stale ? `Cached from ${ago(p.a.at)}.` : `Updated ${ago(p.a.at)}.`
   return (
     <div class="card account">
       <p class="account-head"><Mark agent={p.a.agent} size={22} /><b class="grow">{name()}</b><Show when={name() !== agentName(p.a.agent)}><small>{agentName(p.a.agent)}</small></Show></p>
-      <For each={live()} fallback={<p class="account-none">{all().length ? "Reset since the last numbers" : "No limits reported"}</p>}>{l => <LimitRow l={l} now={p.now} />}</For>
+      <Index each={shown()} fallback={<p class="account-none">No limits reported</p>}>{l => <Show when={!ended(l())} fallback={<LoadingRow l={l()} />}><LimitRow l={l()} now={p.now} /></Show>}</Index>
       <small>{foot()}</small>
     </div>
+  )
+}
+
+const limitIcon = (length?: number) => (length === FIVE_HOURS ? "Clock" : length === SEVEN_DAYS ? "Calendar" : "Chip")
+
+/** A limit whose window ended, until its new numbers come. */
+function LoadingRow(p: { l: { label: string; length?: number } }) {
+  const [late, setLate] = createSignal(false)
+  const timer = setTimeout(() => setLate(true), LOADING_MS)
+  onCleanup(() => clearTimeout(timer))
+  return (
+    <div class="limit"><p><Icon name={limitIcon(p.l.length)} size={18} /><b>{p.l.label}</b><Show when={!late()}><span class="spin" /></Show></p>
+      <small>{late() ? "No new numbers yet" : "Loading"}</small></div>
   )
 }
 
 function LimitRow(p: { l: Limit & { label: string; length?: number }; now: number }) {
   const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
   return (
-    <div class="limit"><p><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
+    <div class="limit"><p><Icon name={limitIcon(p.l.length)} size={18} /><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
       <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="An even rate would be here" /></Show></div>
       <small>{limitWords(p.l, p.now, p.l.length)}</small></div>
   )

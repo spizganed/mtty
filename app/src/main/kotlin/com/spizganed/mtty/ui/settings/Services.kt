@@ -319,9 +319,6 @@ class Services(private val context: Context, private val userland: Userland) {
     /** Crashes in a row of each service that lived less than QUICK_MS: the restart waits longer each time. */
     private val quickFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** The last lines of each log, for the Logs page. */
-    val logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
-
     private val procs = java.util.concurrent.ConcurrentHashMap<String, Process>()
     private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>() // stopped by the user: no restart
     private var mtime = -1L
@@ -499,15 +496,12 @@ class Services(private val context: Context, private val userland: Userland) {
             val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
             fun flushLogs() {
                 val batch: List<String>
-                val snap: List<String>
                 synchronized(flushLock) {
                     if (pendingFile.isEmpty()) return
                     batch = ArrayList(pendingFile)
                     pendingFile.clear()
-                    snap = tail.toList()
                 }
                 appendBatch(id, batch)
-                logs.update { it + (id to snap) }
             }
             runCatching {
                 p.inputStream.bufferedReader().forEachLine { line ->
@@ -534,16 +528,13 @@ class Services(private val context: Context, private val userland: Userland) {
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
             val remaining: List<String>
             val lastLine: String?
-            val last: List<String>
             synchronized(flushLock) {
-                remaining = ArrayList(pendingFile)
+                remaining = pendingFile + "— stopped (exit $code) —"
                 pendingFile.clear()
                 lastLine = tail.lastOrNull { it.isNotBlank() }?.substringAfter(": line 1: ")?.trim()
-                tail.addLast("— stopped (exit $code) —")
-                last = tail.toList()
             }
-            if (remaining.isNotEmpty()) appendBatch(id, remaining)
-            logs.update { it + (id to last) }
+            // A removed service has no log any more.
+            if (list.value.any { it.id == id }) appendBatch(id, remaining)
             // A newer process of this service runs already: this end changes nothing.
             if (procs[id] !== p && procs[id] != null) return@Thread
             procs.remove(id)
@@ -607,7 +598,7 @@ class Services(private val context: Context, private val userland: Userland) {
      */
     private fun features(): List<SvcEntry> = buildList {
         if (userland.tailscaleInstalled()) add(SvcEntry(
-            id = "tailscale", label = "Tunnel", command = userland.tailscaledCommand, cwd = "/root", port = null,
+            id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null,
             autostart = prefs.getBoolean("ts", false), restart = true, env = emptyMap(), feature = true,
         ))
     }
@@ -754,9 +745,9 @@ class Services(private val context: Context, private val userland: Userland) {
         return ok
     }
 
-    /** The memory of the running services and their child programs, in bytes. Shared pages count once for each program. */
-    fun memoryBytes(): Long {
-        val roots = procs.values.filter { it.isAlive }.mapNotNull { p ->
+    /** The memory of the running services [ids] and their child programs, in bytes. Shared pages count once for each program. */
+    fun memoryBytes(ids: Set<String>): Long {
+        val roots = procs.filterKeys { it in ids }.values.filter { it.isAlive }.mapNotNull { p ->
             runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
         }
         if (roots.isEmpty()) return 0

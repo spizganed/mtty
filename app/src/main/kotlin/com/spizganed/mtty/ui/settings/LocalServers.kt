@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -251,24 +250,10 @@ internal fun ServiceStepActions(id: String) {
     val s = services.list.collectAsState().value.firstOrNull { it.id == id } ?: return
     val states by services.states.collectAsState()
     val on = states[id] == SvcState.Running || states[id] == SvcState.Starting
-    var log by remember { mutableStateOf<List<String>?>(null) }
-    var logOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(logOpen) { log = if (logOpen) services.readLog(id, 60) else null }
     FlowRow(Modifier.padding(start = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         if (on && s.port != null) UiButton("Open", icon = Icons.Rounded.OpenInBrowser, small = true) { openLink(context, "http://127.0.0.1:${s.port}/") }
-        UiButton("Log", icon = Icons.AutoMirrored.Rounded.Article, small = true) { logOpen = true }
+        if (states[id] == SvcState.Failed) UiFailedButton("${s.label} Log", rememberServiceLog(services, id))
         if (on) UiButton("Stop", icon = Icons.Rounded.Stop, small = true) { services.stop(id) }
         else UiButton("Start", icon = Icons.Rounded.PlayArrow, small = true, enabled = s.error == null) { services.start(id) }
     }
-    if (logOpen) UiAlert(
-        onDismiss = { logOpen = false }, title = { Text("${s.label} Log") },
-        text = {
-            Text(
-                log?.joinToString("\n")?.ifBlank { "No logs yet." }.orEmpty(), Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = uiPaletteOf().label,
-            )
-        },
-        confirm = { UiAlertButton("Close") { logOpen = false } },
-        dismiss = null,
-    )
 }

@@ -117,9 +117,7 @@ func (h *Hub) resumeSettings(harness, cwd, id string, headless bool) (model, eff
 	switch {
 	case h.isClaude(harness):
 		model, effort = lastSettings(kindClaude, h.transcriptPath(harness, cwd, id))
-		if !slices.Contains(claudeEfforts, effort) {
-			effort = ""
-		}
+		effort = h.keptEffort(harness, model, effort)
 	case harness == "codex":
 		model, effort = lastSettings(kindCodex, h.codexRollout(id))
 		// The terminal of Codex runs its own models only.

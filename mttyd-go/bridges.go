@@ -144,11 +144,6 @@ var piSlashCmds = [][2]string{
 	{"help", "Show the commands"},
 }
 
-var piLevels = map[string]bool{
-	"off": true, "minimal": true, "low": true, "medium": true,
-	"high": true, "xhigh": true, "max": true,
-}
-
 var (
 	// These say it for sure. reLoginMaybe does too, but not in a line about the network, a certificate or a proxy.
 	reLoginSure  = regexp.MustCompile(`(?i)not (logged|signed) in|no api key|\b401\W{0,3}unauthori[sz]ed|\b(http|status|code|error)\W{0,4}(code\W{0,3})?401\b`)
@@ -1279,23 +1274,34 @@ func splitModelEffort(id string, models *acpSelect) (string, string) {
 }
 
 // modelEfforts gives the levels of each model of models, from a flat list (r.models) that names a model once for each of its
-// levels. A model with no such name has no level (Orchestrator). nil: the list does not tell.
-func modelEfforts(r map[string]any, models *acpSelect) map[string][]string {
-	flat := map[string]bool{}
-	for _, x := range listOf(mapOf(r["models"])["availableModels"]) {
-		flat[jstr(mapOf(x)["modelId"])] = true
-	}
+// levels. A model with no such name has no level (Orchestrator). order: the levels of the model in use, which come first and
+// in that order. nil: the list does not tell.
+func modelEfforts(r map[string]any, models *acpSelect, order []string) map[string][]string {
 	out, found := map[string][]string{}, false
 	for _, id := range models.ids {
 		out[id] = []string{}
-		for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
-			if models.config != "" && flat[id+"-"+level] {
-				out[id], found = append(out[id], level), true
-			}
+	}
+	for _, x := range listOf(mapOf(r["models"])["availableModels"]) {
+		id := jstr(mapOf(x)["modelId"])
+		if _, ok := out[id]; ok || models.config == "" {
+			continue
+		}
+		if i := strings.LastIndex(id, "-"); i > 0 && models.index(id[:i]) >= 0 {
+			out[id[:i]], found = append(out[id[:i]], id[i+1:]), true
 		}
 	}
 	if !found {
 		return nil
+	}
+	rank := func(l string) int {
+		if i := slices.Index(order, l); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	for id, l := range out {
+		slices.SortStableFunc(l, func(a, b string) int { return rank(a) - rank(b) })
+		out[id] = levelNames(l)
 	}
 	return out
 }
@@ -1534,7 +1540,9 @@ type acpBridge struct {
 	planID      string
 	idleTimer   *time.Timer
 	lastAt      float64             // the time of the newest call (ms)
-	efforts     map[string][]string // the levels of each model; nil: those of effortOpt
+	efforts     map[string][]string // the levels of each model that the agent told, also in earlier chats
+	flatEfforts bool                // the flat list of the agent told them for all
+	hasOptions  bool                // the session has config options: no option for the level means no levels
 
 	termEnv    map[string]string // for the commands of the agent
 	terms      []*acpTerm
@@ -2487,13 +2495,22 @@ func (b *acpBridge) finishLoad(late *acpLateLoad) {
 func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 	b.mu.Lock()
 	b.modes, b.effortOpt = acpModes(r), configSelect(r["configOptions"], "thought_level")
+	b.hasOptions = listOf(r["configOptions"]) != nil
 	b.planOpt = configSelect(r["configOptions"], b.preset.PlanOption)
 	if m := acpModels(r); len(m.ids) > 0 || b.models == nil {
 		b.models = m
 	}
 	if len(b.models.ids) > 0 {
-		b.efforts = modelEfforts(r, b.models)
+		var order []string
+		if b.effortOpt != nil {
+			order = b.effortOpt.ids
+		}
+		flat := modelEfforts(r, b.models, order)
+		if b.flatEfforts = flat != nil; b.flatEfforts {
+			b.efforts = flat
+		}
 	}
+	b.learnEffortsLocked()
 	b.noteWindowsLocked(mapOf(r["models"])["availableModels"])
 	b.ctxUsed, b.ctxSize = 0, 0
 	b.saveModelsLocked()
@@ -2553,6 +2570,7 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 	if b.effortOpt != nil {
 		init["effort"] = b.effortOpt.current
 	}
+	init["efforts"] = b.levelsLocked()
 	b.emit(init)
 	b.metaLocked()
 	if !resumed {
@@ -2569,6 +2587,38 @@ func (b *acpBridge) noteWindowsLocked(models any) {
 	}
 }
 
+// levelsLocked are the levels of the model in use. nil: the agent did not tell.
+func (b *acpBridge) levelsLocked() any {
+	if b.flatEfforts && b.models != nil {
+		if l, ok := b.efforts[b.models.current]; ok {
+			return l
+		}
+	}
+	if b.effortOpt != nil {
+		return levelNames(b.effortOpt.ids)
+	}
+	if b.hasOptions {
+		return []string{}
+	}
+	return nil
+}
+
+// learnEffortsLocked keeps the levels that the session has now for its model.
+func (b *acpBridge) learnEffortsLocked() {
+	l, ok := b.levelsLocked().([]string)
+	if !ok || b.flatEfforts || b.models == nil || b.models.current == "" {
+		return
+	}
+	if old, ok := b.efforts[b.models.current]; ok && slices.Equal(old, l) {
+		return
+	}
+	if b.efforts == nil {
+		b.efforts = map[string][]string{}
+	}
+	b.efforts[b.models.current] = l
+	b.saveModelsLocked()
+}
+
 // saveModelsLocked writes the model list for the app: there is no other way to ask the agent for it.
 func (b *acpBridge) saveModelsLocked() {
 	if b.modelsFile == "" || b.models == nil || len(b.models.ids) == 0 {
@@ -2577,11 +2627,8 @@ func (b *acpBridge) saveModelsLocked() {
 	list := make([]any, len(b.models.ids))
 	for i, id := range b.models.ids {
 		m := map[string]any{"id": id, "name": b.models.names[i]}
-		if b.effortOpt != nil {
-			m["efforts"] = b.effortOpt.ids
-		}
 		if e, ok := b.efforts[id]; ok {
-			m["efforts"] = e
+			m["efforts"], m["told"] = e, true
 		}
 		if w := b.windows[id]; w > 0 {
 			m["contextWindow"] = w
@@ -2596,13 +2643,17 @@ func (b *acpBridge) takeOptionsLocked(options any) {
 	if listOf(options) == nil {
 		return
 	}
-	if m := configSelect(options, "model"); m != nil {
+	m := configSelect(options, "model")
+	if m != nil {
 		b.models, b.model = m, cmp.Or(m.current, b.model)
 	}
 	if m := configSelect(options, "mode"); m != nil && b.modes != nil && b.modes.config != "" {
 		b.modes = m
 	}
-	b.effortOpt = configSelect(options, "thought_level")
+	b.effortOpt, b.hasOptions = configSelect(options, "thought_level"), true
+	if m != nil { // else the answer to a change of the model can still be on its way: the end of the turn tells (emitTurnLocked)
+		b.learnEffortsLocked()
+	}
 	if p := configSelect(options, b.preset.PlanOption); p != nil {
 		b.planOpt = p
 	}
@@ -2633,7 +2684,7 @@ func (b *acpBridge) metaLocked() {
 
 func (b *acpBridge) statusLocked() {
 	b.metaLocked()
-	o := map[string]any{"type": "system", "subtype": "status", "permissionMode": b.shownModeLocked(), "effort": nil}
+	o := map[string]any{"type": "system", "subtype": "status", "permissionMode": b.shownModeLocked(), "effort": nil, "efforts": b.levelsLocked()}
 	if b.model != "" {
 		o["model"] = b.model
 	}
@@ -2964,6 +3015,7 @@ func (b *acpBridge) endPromptLocked(gen int, r bridgeRPCResult) {
 }
 
 func (b *acpBridge) emitTurnLocked(res map[string]any, reason string) {
+	b.learnEffortsLocked()
 	u := mapOf(res["usage"])
 	if u == nil {
 		u = mapOf(mapOf(res["_meta"])["usage"])
@@ -3315,8 +3367,10 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 			b.mcpServers = append(b.mcpServers, s)
 		}
 	}
-	// The sizes of the last run fill what the agent does not say at the start.
-	for _, m := range readModelFile(b.modelsFile) {
+	// The sizes and the levels of earlier chats fill what the agent does not say at the start.
+	kept := readModelFile(b.modelsFile)
+	b.efforts = learnedEfforts(kept)
+	for _, m := range kept {
 		if w, _ := m["contextWindow"].(float64); w > 0 {
 			b.windows[m.Str("id")] = w
 		}
@@ -3458,6 +3512,7 @@ type piBridge struct {
 	model         string
 	session       string
 	level         string
+	levelAsk      int // counts the questions of tellLevels: only the newest answer counts
 	lastErr       string
 	lastResultID  string
 	settled       uint64
@@ -3480,7 +3535,7 @@ func (p *piBridge) emitDone() {
 func (p *piBridge) call(typ string, fields map[string]any) bridgeRPCResult {
 	var limit <-chan time.Time
 	switch typ {
-	case "get_state", "get_commands", "get_available_models", "set_model": // the others can wait for the user or for a model
+	case "get_state", "get_commands", "get_available_models", "get_available_thinking_levels", "set_model": // the others can wait for the user or for a model
 		limit = time.After(acpRPCTimeout)
 	}
 	select {
@@ -3703,6 +3758,28 @@ func (p *piBridge) initRecord(hints []map[string]string) map[string]any {
 	return o
 }
 
+// tellLevels asks pi for the levels of the model in use and tells the app. It holds nothing up: an older pi does not answer,
+// and then the model list of the agent counts.
+func (p *piBridge) tellLevels() {
+	p.mu.Lock()
+	p.levelAsk++
+	ask, model := p.levelAsk, p.model
+	p.mu.Unlock()
+	go func() {
+		levels := listOf(mapOf(p.call("get_available_thinking_levels", nil).result)["levels"])
+		p.mu.Lock()
+		old := ask != p.levelAsk
+		p.mu.Unlock()
+		if levels == nil || old {
+			return
+		}
+		if len(levels) == 1 && levels[0] == "off" { // a model that does not think
+			levels = []any{}
+		}
+		p.emit(map[string]any{"type": "system", "subtype": "status", "model": model, "efforts": levels})
+	}()
+}
+
 func (p *piBridge) say(echo, text string) {
 	p.mu.Lock()
 	sid := p.session
@@ -3735,6 +3812,7 @@ func (p *piBridge) slash(name, rest string) {
 			p.learn(st.result)
 		}
 		p.emit(p.initRecord(nil))
+		p.tellLevels()
 		p.say(echo, "A new conversation started.")
 	case "model":
 		if rest != "" {
@@ -3752,6 +3830,7 @@ func (p *piBridge) slash(name, rest string) {
 			p.mu.Lock()
 			cur := p.model
 			p.mu.Unlock()
+			p.tellLevels()
 			p.say(echo, "Model: "+cur)
 			return
 		}
@@ -3889,11 +3968,12 @@ func (p *piBridge) handleControl(m map[string]any) {
 					cur := p.model
 					p.mu.Unlock()
 					p.emit(map[string]any{"type": "system", "subtype": "status", "model": cur})
+					p.tellLevels()
 				})
 			})
 		}
 	case "set_effort":
-		if eff := jstr(req["effort"]); piLevels[eff] {
+		if eff := jstr(req["effort"]); effortRe.MatchString(eff) {
 			p.ops.push(func() {
 				p.set("set_thinking_level", map[string]any{"level": eff}, func(any) {
 					p.mu.Lock()
@@ -4187,7 +4267,7 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 	if m := env["MTTY_PI_MODEL"]; m != "" {
 		args = append(args, "--model", m)
 	}
-	if t := env["MTTY_PI_THINKING"]; piLevels[t] {
+	if t := env["MTTY_PI_THINKING"]; effortRe.MatchString(t) {
 		args = append(args, "--thinking", t)
 	}
 	if env["MTTY_PI_CONTINUE"] == "1" {
@@ -4302,6 +4382,7 @@ func (p *piBridge) boot() string {
 		}
 	}
 	p.emit(p.initRecord(hints))
+	p.tellLevels()
 	for {
 		p.mu.Lock()
 		held := p.backlog

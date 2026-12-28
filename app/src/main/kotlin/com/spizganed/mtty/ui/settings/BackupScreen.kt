@@ -67,8 +67,9 @@ import java.time.format.DateTimeFormatter
  * screen shows the same job. Only one job runs at a time.
  */
 internal object BackupJob {
-    data class State(val busy: Boolean = false, val text: String? = null, val failed: Boolean = false, val canCancel: Boolean = false)
+    data class State(val busy: Boolean = false, val text: String? = null, val failed: Boolean = false, val canCancel: Boolean = false, /** What the job did, for the log of a failure. */ val log: List<String> = emptyList())
 
+    private const val LOG_LINES = 200
     val state = MutableStateFlow(State())
     @Volatile private var cancel = false
     val cancelled get() = cancel
@@ -87,7 +88,7 @@ internal object BackupJob {
                 State(text = withContext(Dispatchers.IO) { work() })
             } catch (e: Exception) {
                 if (cancel) State(text = "Canceled.")
-                else { Logs.e("Backup", label, e); State(text = e.message ?: e.toString(), failed = true) }
+                else { Logs.e("Backup", label, e); State(text = e.message ?: e.toString(), failed = true, log = state.value.log + Logs.redact(e.stackTraceToString()).trimEnd().lines()) }
             }
         }
         return true
@@ -95,7 +96,7 @@ internal object BackupJob {
 
     fun progress(text: String) {
         if (cancel) throw IOException("Canceled.")
-        state.update { it.copy(text = text) }
+        state.update { it.copy(text = text, log = (it.log + text).takeLast(LOG_LINES)) }
     }
 
     /** The program that the job runs now (rclone): a cancel ends it. A flag alone waits for its next line, and leaves it running. */
@@ -244,7 +245,10 @@ internal fun BackupSettings() {
         if (job.busy) {
             if (job.canCancel) row { UiActionRow("Cancel", icon = UiIcons.Close, destructive = true) { BackupJob.cancel() } }
         } else {
-            row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
+            row {
+                if (job.failed) UiFailedRow("Backup Log", job.log, job.text, "Back Up".takeIf { distro != null && !userland.halted }) { start() }
+                else UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() }
+            }
         }
         if (!job.busy && !userland.halted && unfinished)
             row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
@@ -255,7 +259,7 @@ internal fun BackupSettings() {
     }
     // The result of the last job, under the group.
     val resultText = rememberKept(job.text)
-    UiReveal(!job.busy && job.text != null) { UiNote(resultText, error = job.failed) }
+    UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(resultText) }
 
     UiGroup(header = "Options", footer = if (encrypt) null else "Unencrypted files expose your sign-ins and keys.") {
         row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }

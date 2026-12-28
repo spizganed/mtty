@@ -4,7 +4,7 @@ import { createStore } from "solid-js/store"
 import { GREETINGS } from "./gen"
 import { data, start } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup } from "./ui"
-import { agentName } from "./words"
+import { agentName, effortsFor } from "./words"
 
 export interface Pick { cwd: string; agent: string; mode: string; models: Record<string, string>; efforts: Record<string, string> }
 /** The last choices stay in the browser: a new chat starts as the last one did. */
@@ -16,11 +16,13 @@ export const newAgents = () => data.harness.filter(h => (h.startsWith("claude_")
 /** An agent that is gone from the phone gives way to the first one that is there. */
 export const newAgent = () => { const list = newAgents(); return list.length && !list.includes(pick.agent) ? list[0] : pick.agent }
 export const newModel = () => pick.models[newAgent()]
+/** The level of the last chat, when the model that is picked now has it. Before the list is here it stays: mttyd checks no level at the start. */
+export const newEffort = () => { const e = pick.efforts[newAgent()], m = data.models[newAgent()]; return e && m && !effortsFor(m, newModel()).includes(e) ? undefined : e }
 export const newMode = () => (newAgent() === "antigravity" && pick.mode === "auto" ? "manual" : pick.mode)
 
 export function startNew(text: string, files: string[]) {
   const agent = newAgent(), mode = newMode()
-  start({ cwd: pick.cwd, harness: agent, text, files, model: newModel(), effort: pick.efforts[agent], mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
+  start({ cwd: pick.cwd, harness: agent, text, files, model: newModel(), effort: newEffort(), mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
 }
 
 function greeting() {

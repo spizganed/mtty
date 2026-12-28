@@ -64,7 +64,7 @@ internal fun agentLine(name: String, m: JSONObject, free: Boolean = false): Chec
 internal fun checkReport(app: String, android: String, lines: List<CheckLine>) =
     (listOf("mtty $app, Android $android") + lines.map { "${when (it.ok) { true -> "ok"; false -> "PROBLEM"; null -> "no answer" }}  ${it.title}: ${it.text}" }).joinToString("\n")
 
-/** Settings, Advanced, Check mtty: one look at everything a chat needs, each line with the one thing to do. [onOpen] opens a page by its name. */
+/** Settings, Check & logs: one look at everything a chat needs, each line with the one thing to do. [onOpen] opens a page by its name. */
 @Composable
 internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     val context = LocalContext.current

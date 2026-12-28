@@ -110,7 +110,10 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     } }
     // The install or the mode fix.
     UiReveal(steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-        Column(Modifier.padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
+        Column(Modifier.padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            steps.forEach { StepRow(it) }
+            steps.firstOrNull { it.state == Step.State.Failed }?.takeIf { !running }?.let { s -> UiGroup { row { UiFailedRow("Install Log", logOf(s.detail.ifEmpty { null }, log)) } } }
+        }
     }
     val doneText = rememberKept(done)
     UiReveal(done != null) { UiNote(doneText) }

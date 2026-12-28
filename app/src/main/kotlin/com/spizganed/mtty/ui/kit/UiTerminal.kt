@@ -156,7 +156,7 @@ internal fun UiSessionTop(
 /**
  * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, a close for each
  * session, and the wake of an earlier chat ([resume]). The app gives it ([MainActivity]); a bubble has no drawer. [page] takes
- * the id of a top page ([GLASS_TABS]).
+ * the id of a top page ([GLASS_TABS]), or [PAGE_CHAT] with the bottom bar on.
  */
 internal class SessionNav(
     /** Opens the home to start a chat in [folder]. Null: the folder of the chat on screen, else the last one. */
@@ -249,12 +249,12 @@ internal fun UiTerminalBar(
     onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
     onCloseTab: (String) -> Unit, onZoom: (Int) -> Unit,
     onNewTab: (() -> Unit)? = null,
-    onOpenApp: (() -> Unit)? = null,
+    onOpenApp: (() -> Unit)? = null, inView: Boolean = true,
 ) {
     val p = uiPaletteOf()
     var menu by remember { mutableStateOf(false) }
     // The terminal of a session shows its replies too: it is read.
-    SeenEffect(session?.name)
+    SeenEffect(session?.name.takeIf { inView })
     val harness = session?.window?.takeIf { it != "shell" }
     val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
     val sub = when {

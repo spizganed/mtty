@@ -2,7 +2,7 @@
 
 How a Linux desktop (KDE Plasma) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
 
-One tap in Settings, Advanced, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
+One tap in Settings, Linux & Terminal, KDE Plasma installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
 
 - **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/mtty.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
 - An older Fedora or Arch system has no built-in desktop. A folder in `~/.config/mtty/desktops` adds one.
@@ -65,7 +65,7 @@ Sound outside the desktop is Linux sound (`docs/SERVICES.md`): a second PulseAud
 
 - Drag moves the pointer by the finger distance. Tap clicks; two taps double click. Hold, then drag keeps the button down (move a window).
 - Two fingers drag: scroll. Two fingers tap: right click.
-- Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Advanced, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
+- Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Linux & Terminal, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
 - A side button shows a gamepad with a camera drag (message `R` of `fb.py`).
 - The desktop opens in landscape only. It flips between the two landscape sides (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`), takes the screen size at open (RFB ExtendedDesktopSize) and hands the orientation back to the phone (auto-rotate) on close.
 - Not done: open the keyboard when a text field gets focus (needs a focus signal from the guest, for example AT-SPI), and hardware keys.

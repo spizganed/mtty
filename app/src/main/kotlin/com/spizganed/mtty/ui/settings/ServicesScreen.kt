@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.ui.semantics.contentDescription
@@ -43,9 +41,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +52,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,12 +61,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+
+/** The id of the Hermes gateway in services.toml. */
+internal const val HERMES_ID = "hermes-gateway"
+
+/** The entry of the Hermes gateway: the one of its page, else one that the user made for the same program. */
+internal fun hermesOf(list: List<SvcEntry>): SvcEntry? = list.firstOrNull { it.id == HERMES_ID } ?: list.firstOrNull { "hermes gateway" in it.command }
+
+/** The log of a service that failed, read when it fails. */
+@Composable
+internal fun rememberServiceLog(services: Services, id: String): List<String> {
+    val state = services.states.collectAsState().value[id]
+    return androidx.compose.runtime.produceState(emptyList<String>(), id, state) { if (state == SvcState.Failed) value = services.readLog(id) }.value
+}
 
 /**
- * Background services: the list from services.toml, each with its state and its switch. A tap opens the page of a service:
- * its state, uptime, address, the newest log lines and its settings. The file is the truth: the app starts and stops what
- * it names, and a change there shows here at once. Tailscale is a feature of the app with a setup page of its own.
+ * Servers: the programs that the user runs, from services.toml, each with its state and its switch. A tap opens the page of one:
+ * its state, uptime, address and settings. The file is the truth: the app starts and stops what it names, and a change there
+ * shows here at once. Tailscale ([TunnelsPage]) and the Hermes gateway ([HermesPage]) have pages of their own.
  */
 @Composable
 internal fun ServicesScreen(
@@ -81,37 +88,25 @@ internal fun ServicesScreen(
     bottomBarHeight: Dp = 0.dp,
     onSubpageChange: (Boolean) -> Unit = {},
 ) {
-    val list = services.list.collectAsState().value
+    val all = services.list.collectAsState().value
+    val list = remember(all) { val hermes = hermesOf(all); all.filter { !it.feature && it !== hermes } }
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
     val since by services.since.collectAsState()
-    val context = LocalContext.current
-    // The Tailscale address, while Tailscale runs: a service with a port also answers there.
-    val userland = (context.applicationContext as App).userland
-    val tsRunning = states["tailscale"] == SvcState.Running
-    var tsIp by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(tsRunning) { tsIp = if (tsRunning) userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.ip else null }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SvcEntry?>(null) }
     var editingNew by remember { mutableStateOf(false) }
     var detailOf by remember { mutableStateOf<String?>(null) }
-    var logOf by remember { mutableStateOf<SvcEntry?>(null) }
-    // Tailscale has a setup page of its own: install, sign in, address.
-    var setupOf by remember { mutableStateOf<String?>(null) }
     // How long each service runs, in words: the page draws again when a text changes, not each second.
     val clock = rememberNow(true) // seconds
     val ups by remember { androidx.compose.runtime.derivedStateOf { since.mapValues { uptime(clock.value * 1000 - it.value) } } }
-    // The system Back closes the inner page first: setup, edit and log go back to the page of the service, that page to the list.
-    BackHandler(setupOf != null) { setupOf = null; services.refreshFeatures() }
-    BackHandler(editing != null && setupOf == null) { editing = null }
-    BackHandler(logOf != null && editing == null && setupOf == null) { logOf = null }
-    BackHandler(detailOf != null && logOf == null && editing == null && setupOf == null) { detailOf = null }
+    // The system Back closes the inner page first: the form goes back to the page of the service, that page to the list.
+    BackHandler(editing != null) { editing = null }
+    BackHandler(detailOf != null && editing == null) { detailOf = null }
 
     // One page at a time. The key holds what the page shows, so a page that leaves keeps its content while it slides out.
     val page = when {
-        setupOf != null -> SvcPage(2, setupOf!!, null)
         editing != null -> SvcPage(2, "edit", editing)
-        logOf != null -> SvcPage(2, "log", logOf)
         detailOf != null && list.any { it.id == detailOf } -> SvcPage(1, detailOf!!, null)
         else -> SvcPage(0, "list", null)
     }
@@ -126,46 +121,31 @@ internal fun ServicesScreen(
         label = "services-page",
     ) { pg ->
     when {
-        pg.depth == 2 && pg.entry == null && pg.id != "log" -> {
-            val id = pg.id
-            ScreenFrame("Tunnel", { setupOf = null; services.refreshFeatures() }) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = uiFoot())) {
-                    TailscaleSettings()
-                }
-            }
-        }
-        pg.id == "edit" && pg.entry != null -> {
+        pg.entry != null -> {
             val s = pg.entry
-            val usedPorts = list.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
-            ServiceEditScreen(s, editingNew, list.map { it.id }.toSet(), usedPorts, running = services.state(s.id).let { it == SvcState.Running || it == SvcState.Starting }, onSave = { if (services.save(it)) { detailOf = it.id; editing = null } }, onBack = { editing = null })
+            val usedPorts = all.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
+            ServiceEditScreen(s, editingNew, all.map { it.id }.toSet() + HERMES_ID, usedPorts, running = services.state(s.id).let { it == SvcState.Running || it == SvcState.Starting }, onSave = { if (services.save(it)) { detailOf = it.id; editing = null } }, onBack = { editing = null })
         }
-        pg.id == "log" && pg.entry != null -> ServiceLogs(services, pg.entry, onBack = { logOf = null })
         pg.depth == 1 -> list.firstOrNull { it.id == pg.id }?.let { s ->
             ServiceDetail(
                 services, s, states[s.id] ?: SvcState.Stopped, reasons[s.id], ups[s.id],
-                onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s },
-                onRemoved = { detailOf = null }, onBack = { detailOf = null },
+                onEdit = { editingNew = false; editing = s }, onRemoved = { detailOf = null }, onBack = { detailOf = null },
             )
         }
-        else -> ServiceList(services, list, states, reasons, ups, tsIp, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
+        else -> ServiceList(services, list, states, reasons, ups, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
     }
     }
 
-    if (adding) {
-        PresetPicker(
-            onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false },
-            onFeature = { adding = false; setupOf = it },
-        )
-    }
+    if (adding) PresetPicker(onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false })
 }
 
-/** What a page of the services screen shows: its depth (list 0, a service 1, its setup, edit and log 2), its id and its entry. */
+/** What a page of the services screen shows: its depth (list 0, a service 1, its form 2), its id and its entry. */
 private data class SvcPage(val depth: Int, val id: String, val entry: SvcEntry?)
 
 /** The list of services in groups by state, or a note and an Add button while it is empty. */
 @Composable
 private fun ServiceList(
-    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, ups: Map<String, String>, tsIp: String?,
+    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, ups: Map<String, String>,
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
@@ -179,7 +159,7 @@ private fun ServiceList(
         // The RAM counts every process that runs, also one with an entry error.
         val live = list.count { isOn(it) }
         var memory by remember { mutableStateOf(0L) }
-        PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes() } }
+        PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes(list.map { it.id }.toSet()) } }
         // One row of any group. The key keeps the state of a switch with its service when rows move.
         fun UiGroupScope.service(sv: SvcEntry, detail: String?, red: Boolean = false, lines: Int = 1, open: Boolean = false) = row {
             key(sv.id) {
@@ -211,7 +191,7 @@ private fun ServiceList(
                         // A reason here says why it starts again.
                         val reason = reasons[sv.id]
                         val facts = if (stateOf(sv) == SvcState.Starting) "Starting" else listOfNotNull(
-                            sv.port?.let { "Port $it" }, ups[sv.id]?.let { "up $it" }, if (sv.id == "tailscale") tsIp else null,
+                            sv.port?.let { "Port $it" }, ups[sv.id]?.let { "up $it" },
                         ).joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Running" }
                         service(sv, reason ?: facts, lines = if (reason != null) 2 else 1, open = true)
                     }
@@ -219,7 +199,7 @@ private fun ServiceList(
                 if (off.isNotEmpty()) UiGroup(header = "Off") {
                     off.forEach { sv ->
                         val reason = reasons[sv.id]
-                        service(sv, reason ?: if (sv.id == "tailscale") TUNNEL_WHAT else null, lines = 2)
+                        service(sv, reason, lines = 2)
                     }
                 }
             }
@@ -228,16 +208,11 @@ private fun ServiceList(
     }
 }
 
-/** The mark of a service on its row: its kind (Tailscale, a server with a port, a script) and a dot with its state. */
+/** The mark of a service on its row: its kind (a server with a port, a script) and a dot with its state. */
 @Composable
 private fun ServiceMark(s: SvcEntry, state: SvcState) {
     val p = uiPaletteOf()
-    val icon = when {
-        s.id == "tailscale" -> UiIcons.Tunnel
-        s.id.startsWith("hermes") -> UiIcons.Chats
-        s.port != null -> UiIcons.Servers
-        else -> UiIcons.Terminal
-    }
+    val icon = if (s.port != null) UiIcons.Servers else UiIcons.Terminal
     Box(Modifier.size(28.dp)) {
         androidx.compose.material3.Icon(icon, null, Modifier.size(24.dp).align(Alignment.Center), tint = p.secondary)
         // Green runs, the accent starts, red failed, no dot is stopped (color is not the only sign: the detail line says it).
@@ -245,8 +220,6 @@ private fun ServiceMark(s: SvcEntry, state: SvcState) {
         dot?.let { Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(CircleShape).background(p.content).padding(1.5.dp).clip(CircleShape).background(it)) }
     }
 }
-
-private const val TUNNEL_WHAT = "Access from other devices"
 
 /** The request to an agent to repair a service that failed. */
 internal fun fixRequest(s: SvcEntry, reason: String?) =
@@ -274,18 +247,14 @@ internal fun uptime(ms: Long): String {
     }
 }
 
-/** The page of one service: what it does now, its newest log lines, and its settings. */
+/** The page of one service: what it does now, and its settings. Its log shows only after a failure. */
 @Composable
 private fun ServiceDetail(
     services: Services, s: SvcEntry, state: SvcState, reason: String?, up: String?,
-    onEdit: () -> Unit, onLogs: () -> Unit, onRemoved: () -> Unit, onBack: () -> Unit,
+    onEdit: () -> Unit, onRemoved: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val p = uiPaletteOf()
-    val live by services.logs.collectAsState()
-    var lines by remember(s.id) { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(s.id) { lines = services.readLog(s.id, 8) }
-    LaunchedEffect(live[s.id]) { live[s.id]?.let { lines = it.takeLast(8) } }
     var removing by remember { mutableStateOf(false) }
     val startedBy by services.startedBy.collectAsState()
     val on = state == SvcState.Running || state == SvcState.Starting
@@ -306,6 +275,7 @@ private fun ServiceDetail(
                         }
                         // Two buttons a row at most: three cut their labels on a phone.
                         Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            if (state == SvcState.Failed) UiFailedButton("${s.label} Log", rememberServiceLog(services, s.id), Modifier.weight(1f))
                             if (on) UiButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, small = true) { services.stop(s.id) }
                             else UiButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, go = true, small = true, enabled = s.error == null) { services.start(s.id) }
                             if (on) UiButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt, small = true) { services.restart(s.id) }
@@ -315,27 +285,15 @@ private fun ServiceDetail(
                 if (state == SvcState.Failed || s.error != null) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, s) } }
                 if (s.port != null && on) row { UiActionRow("Open in Browser", icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
             }
-            // The newest lines of the log, live.
-            UiGroup(header = "Log") {
-                row {
-                    Column(Modifier.fillMaxWidth().padding(UiTokens.margin)) {
-                        if (lines.isEmpty()) Text("No lines yet.", style = UiTokens.footnote, color = p.secondary)
-                        else Text(lines.joinToString("\n"), Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = UiTokens.footnote, color = p.label, softWrap = false)
-                    }
-                }
-                row { UiRow("Full Log", icon = Icons.AutoMirrored.Rounded.Article, chevron = true, onClick = onLogs) }
-            }
-            // Tailscale: its own setup (sign-in, address and SSH) on this page.
-            if (s.id == "tailscale") TailscaleSettings(embedded = true)
             UiGroup(header = "Settings") {
                 startedBy[s.id]?.let { chat -> row { UiRow("Started by", icon = UiIcons.Chats, value = chat, copy = false) } }
                 if (s.port != null) row { UiRow("Address", icon = UiIcons.Servers, value = "127.0.0.1:${s.port}", copy = false) }
-                if (!s.feature) row { UiRow("Command", icon = UiIcons.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
-                if (!s.feature) row { UiRow("Folder", icon = UiIcons.Folder, value = s.cwd, copy = false) }
+                row { UiRow("Command", icon = UiIcons.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
+                row { UiRow("Folder", icon = UiIcons.Folder, value = s.cwd, copy = false) }
                 row { UiToggleRow("Start with app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
-                if (!s.feature) row { UiToggleRow("Auto-restart", checked = s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
+                row { UiToggleRow("Auto-restart", checked = s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
             }
-            if (!s.feature) UiGroup {
+            UiGroup {
                 row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
             }
             Spacer(Modifier.height(Space.xxl))
@@ -352,20 +310,16 @@ private fun ServiceDetail(
 
 /** The presets. A preset fills the form; nothing starts until the user saves it. */
 @Composable
-private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeature: (String) -> Unit) {
+private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val web = SvcEntry("web", "Web server", "python3 -m http.server 8080", "/root", 8080, false, true, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
-    // The Hermes gateway connects Hermes to chat apps (Telegram, Discord and more). Set it up once with `hermes gateway setup`.
-    val hermes = SvcEntry("hermes-gateway", "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Add Server") },
         text = {
             Column {
-                UiRow("Tunnel", icon = UiIcons.Tunnel, detail = "Access via Tailscale", chevron = true) { onFeature("tailscale") }
                 UiRow("Web Server", icon = UiIcons.Servers, chevron = true) { onPick(web) }
-                UiRow("Hermes Gateway", icon = UiIcons.Chats, detail = "Requires Hermes", chevron = true) { onPick(hermes) }
                 UiRow("Script", icon = UiIcons.Terminal, chevron = true) { onPick(script) }
                 UiRow("Custom", icon = Icons.Rounded.Tune, chevron = true) { onPick(custom) }
             }
@@ -452,39 +406,50 @@ private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNul
     if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
 }.toMap()
 
-/** The last 200 lines of the log of a service, live, newest at the end. Copy and Share give all of them. */
+/**
+ * Settings, Tunnels: the ways to reach the phone from other places. Each tunnel is a part of its own that draws its groups; another
+ * one is one more call here.
+ */
 @Composable
-private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
+internal fun TunnelsPage() {
+    TailscaleSettings()
+    AskAgentRows("Tailscale", "SSH in both ways")
+}
+
+/** Settings, Hermes gateway: one switch for the program that connects Hermes to chat apps, its state, and what it needs. */
+@Composable
+internal fun HermesPage(mttyd: Mttyd, onAgent: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var lines by remember(s.id) { mutableStateOf<List<String>>(emptyList()) }
-    val live by services.logs.collectAsState()
-    // A live line that came while the file was read is newer: keep it.
-    fun load() { scope.launch { val read = services.readLog(s.id); if (live[s.id] == null) lines = read } }
-    LaunchedEffect(s.id) { load() }
-    LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
-    val scroll = rememberScrollState()
-    // The newest line shows: the view follows the end while new lines come.
-    LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
-    val text = lines.joinToString("\n")
-    ScreenFrame("${s.label} Log", onBack, action = {
-        Row {
-            UiIconButton(Icons.Rounded.ContentCopy, "Copy", {
-                context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("log", text))
-            })
-            Spacer(Modifier.width(Space.sm))
-            UiIconButton(Icons.Rounded.Share, "Share", {
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, Logs.redact(text))
-                context.startActivity(android.content.Intent.createChooser(send, "${s.label} Log").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
+    val services = (context.applicationContext as App).services
+    val entry = hermesOf(services.list.collectAsState().value)
+    val id = entry?.id ?: HERMES_ID
+    val state = services.states.collectAsState().value[id] ?: SvcState.Stopped
+    val reason = services.reasons.collectAsState().value[id]
+    val agents by mttyd.agentSetup.agents.collectAsState()
+    val installed = agents.firstOrNull { it.id == "hermes" }?.installed == true
+    val on = state == SvcState.Running || state == SvcState.Starting
+    UiGroup {
+        row {
+            UiToggleRow("Run gateway", entry?.error ?: reason ?: stateText(state), on, icon = UiIcons.Chats, enabled = on || installed && entry?.error == null) { wanted ->
+                // The switch also decides if it starts with the app.
+                val s = (entry ?: SvcEntry(HERMES_ID, "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())).copy(autostart = wanted)
+                if (!wanted) services.stop(id)
+                if (services.save(s) && wanted) services.start(id)
+            }
         }
-    }) {
-        if (lines.isEmpty()) UiNote("No logs yet.")
-        else Box(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).clip(Corners.large).background(LocalAppColors.current.terminal)) {
-            Text(
-                text, Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(Space.md),
-                fontFamily = FontFamily.Monospace, style = UiTokens.footnote, color = LocalAppColors.current.terminalText, softWrap = false,
-            )
+        if (state == SvcState.Failed) row { UiFailedRow("Hermes Gateway Log", rememberServiceLog(services, id)) }
+        if (entry != null && (state == SvcState.Failed || entry.error != null)) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, entry) } }
+    }
+    UiGroup(header = "Needs", footer = "Connects Hermes to Telegram, Discord and other chat apps. Run the command once in a terminal to pick them.") {
+        row { UiRow("Hermes", icon = UiIcons.Helper, value = if (installed) "Installed" else "Not installed", chevron = true, onClick = onAgent) }
+        row {
+            UiRow(HERMES_SETUP, copy = false, mono = true, trailing = {
+                UiButton("Copy", icon = Icons.Rounded.ContentCopy, small = true) {
+                    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("command", HERMES_SETUP))
+                }
+            })
         }
     }
 }
+
+private const val HERMES_SETUP = "hermes gateway setup"

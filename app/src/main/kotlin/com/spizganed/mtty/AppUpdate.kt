@@ -10,8 +10,12 @@ import com.spizganed.mtty.platform.*
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -105,7 +110,7 @@ object AppUpdate {
         return if (sdk < 31) dms.firstOrNull { it.endsWith("-api28.dm", ignoreCase = true) } else dms.firstOrNull { !it.endsWith("-api28.dm", ignoreCase = true) }
     }
 
-    /** The channel that the user picked in About (Stable by default). "nightly", the old pre-release channel, counts as Beta. */
+    /** The channel that the user picked in Settings, Updates (Stable by default). "nightly", the old pre-release channel, counts as Beta. */
     fun betaChannel(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getString(KEY_CHANNEL, "stable") != "stable"
 
     /** The code of this build. */
@@ -307,49 +312,67 @@ private fun UpdateDialog(ui: UpdateUi) {
     )
 }
 
-/** The rows of About: the update channel, the switch for the start check, and a check now. */
-fun UiGroupScope.appUpdateRows() {
-    row {
-        val context = LocalContext.current
-        val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
-        var beta by remember { mutableStateOf(AppUpdate.betaChannel(context)) }
-        UiChoiceRow(
-            "Update Channel", Icons.Rounded.Update, listOf("Stable", "Beta"), if (beta) "Beta" else "Stable",
-            detail = if (beta) "The newest work, before it is tested. It can break. It offers a stable release when that is newer."
-            else "Tested releases only.",
-        ) {
-            beta = it == "Beta"
-            prefs.edit().putString(AppUpdate.KEY_CHANNEL, if (beta) "beta" else "stable").apply()
+/** Settings, Updates: the version, a check now, the switch and the channel, and the notes of the newest release. */
+@Composable
+internal fun UpdatesPage() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    val ui = remember { UpdateUi() }
+    var beta by remember { mutableStateOf(AppUpdate.betaChannel(context)) }
+    var auto by remember { mutableStateOf(prefs.getBoolean(AppUpdate.KEY_AUTO, true)) }
+    var newest by remember { mutableStateOf<AppUpdate.Release?>(null) }
+    var line by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<List<String>?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    /** [quiet]: nobody asked, so a failure says nothing. */
+    fun check(quiet: Boolean = false) {
+        job?.cancel()
+        line = null; failed = null
+        job = scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { AppUpdate.fetch(beta) } }
+            r.onSuccess { newest = it; line = checkLine(it, beta) }
+                .onFailure { if (!quiet) failed = it.stackTraceToString().trimEnd().lines() }
+            job = null
         }
     }
-    row {
-        val context = LocalContext.current
-        val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
-        var auto by remember { mutableStateOf(prefs.getBoolean(AppUpdate.KEY_AUTO, true)) }
-        UiToggleRow("Check for Updates", detail = "Asks GitHub every 30 minutes at most when the app opens. Nothing else is sent.", checked = auto, icon = Icons.Rounded.Update) {
-            auto = it
-            prefs.edit().putBoolean(AppUpdate.KEY_AUTO, it).apply()
+    LaunchedEffect(Unit) { if (auto && !devApp) check(quiet = true) }
+    val newer = newest?.takeIf { it.code > AppUpdate.installedCode }
+    UiGroup {
+        row { UiRow("Version", value = BuildConfig.VERSION_NAME) }
+        newer?.let { r -> row { UiActionRow("Download ${r.version}", icon = Icons.Rounded.Download) { ui.release = r } } }
+        row {
+            val log = failed
+            if (log != null) UiFailedRow("Update Check", log, "Check the network.", "Check Again") { check() }
+            else UiRow("Check Now", icon = Icons.Rounded.Refresh, detail = if (job != null) "Checking GitHub…" else line, trailing = { if (job != null) UiSpinner() }) { if (job == null) check() }
         }
     }
-    row {
-        val context = LocalContext.current
-        val ui = remember { UpdateUi() }
-        val co = rememberCoroutineScope()
-        var state by remember { mutableStateOf<String?>(null) }
-        UiRow("Check Now", icon = Icons.Rounded.Refresh, detail = state, trailing = { if (state == CHECKING) UiSpinner() }) {
-            if (state == CHECKING) return@UiRow
-            state = CHECKING
-            co.launch {
-                val beta = AppUpdate.betaChannel(context)
-                val r = withContext(Dispatchers.IO) { runCatching { AppUpdate.fetch(beta) } }
-                state = r.fold(
-                    { rel -> checkLine(rel, beta) ?: run { ui.release = rel; null } },
-                    { "The check failed: ${it.message ?: "no answer"}. Check the network." },
-                )
+    UiGroup {
+        row {
+            UiToggleRow("Check for Updates", "Asks GitHub when the app opens. Nothing else is sent.", auto, icon = Icons.Rounded.Update) {
+                auto = it
+                prefs.edit().putBoolean(AppUpdate.KEY_AUTO, it).apply()
             }
         }
-        UpdateDialog(ui)
+        row {
+            UiChoiceRow(
+                "Update Channel", UiIcons.Branch, listOf("Stable", "Beta"), if (beta) "Beta" else "Stable",
+                detail = if (beta) "The newest work, before it is tested. It can break." else null,
+            ) {
+                val now = it == "Beta"
+                if (now == beta) return@UiChoiceRow
+                beta = now
+                prefs.edit().putString(AppUpdate.KEY_CHANNEL, if (beta) "beta" else "stable").apply()
+                newest = null
+                check()
+            }
+        }
     }
+    newest?.takeIf { it.notes.isNotBlank() }?.let { r ->
+        UiGroup(header = "New in ${r.version}") { row { Box(Modifier.padding(UiTokens.margin)) { MarkdownDocument(r.notes) } } }
+    }
+    UiGroup { row { UiRow("All Releases", icon = Icons.Rounded.NewReleases, chevron = true) { openLink(context, "https://github.com/spizganed/mtty/releases") } } }
+    UpdateDialog(ui)
 }
 
 /** The line after Check Now, or null when [rel] is an update to offer. */
@@ -359,8 +382,6 @@ internal fun checkLine(rel: AppUpdate.Release?, beta: Boolean, installed: Long =
     rel != null && !beta && version.contains("-beta.") -> "This phone runs the beta $version. Stable ${rel.version} is older, and Android cannot go back. The next stable release comes as an update."
     else -> "mtty $version is the newest version${if (beta) " on the Beta channel" else ""}."
 }
-
-private const val CHECKING = "Checking GitHub…"
 
 /**
  * The answer of an install session ([AppUpdate.installSession]). Android first asks the user to confirm: this opens its screen.

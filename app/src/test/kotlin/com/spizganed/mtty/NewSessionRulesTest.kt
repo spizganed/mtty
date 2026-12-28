@@ -9,20 +9,11 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NewSessionRulesTest {
-    private fun models(vararg ids: String, efforts: List<String> = emptyList(), ready: Boolean = true) =
-        Models(ids.map { Model(it, it) }, efforts, ready)
-
-    @Test fun onlyClaudeModelsTakeEffort() {
-        assertTrue(takesEffort(null))
-        assertTrue(takesEffort("claude-opus-4-1"))
-        assertTrue(takesEffort("sonnet"))
-        assertFalse(takesEffort("glm-4.6"))
-    }
+    private fun models(vararg ids: String, efforts: List<String>? = null, ready: Boolean = true) =
+        Models(ids.map { Model(it, it, efforts = efforts.orEmpty(), hasEfforts = efforts != null) }, emptyList(), ready)
 
     @Test fun sourceLabelNamesWhereTheModelRuns() {
         val m = Model("x", "X", group = "Go plan")
@@ -41,40 +32,36 @@ class NewSessionRulesTest {
         assertEquals("opencode", realHarness("opencode", null, all))
     }
 
-    @Test fun effortsFollowTheHarnessAndTheModel() {
+    @Test fun effortsAreThoseOfTheModel() {
         val all = mapOf(
-            "claude" to models("claude-opus-4-1", efforts = listOf("low", "high")),
-            "pi" to models("a", efforts = listOf("minimal")),
-        )
-        assertEquals(listOf("low", "high"), effortsFor("claude", "claude-opus-4-1", all))
-        assertEquals(listOf("low", "high"), effortsFor("claude_2", null, all))
-        assertEquals(emptyList<String>(), effortsFor("claude", "glm-5", all))
-        assertEquals(listOf("minimal"), effortsFor("pi", "a", all))
-        assertEquals(listOf("high", "low"), effortsFor("grok", "grok-4.7", all + ("grok" to models("grok-4.7", efforts = listOf("high", "low")))))
-        val agy = Models(
-            listOf(
-                Model("gemini-4-neon", "Gemini 4 Neon", efforts = listOf("low", "medium", "high", "xhigh"), hasEfforts = true),
-                Model("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", efforts = emptyList(), hasEfforts = true),
+            "claude" to Models(
+                listOf(Model("claude-opus-5-5", "Opus 5.5", efforts = listOf("low", "turbo"), hasEfforts = true), Model("claude-haiku-5-5", "Haiku 5.5", hasEfforts = true)),
+                listOf("low"), true,
             ),
-            listOf("low", "medium", "high", "xhigh"),
-            true,
+            "openrouter" to models("glm-5"),
+            "opencode" to models("mine/x", efforts = listOf("high", "low")),
         )
-        assertEquals(listOf("low", "medium", "high", "xhigh"), effortsFor("antigravity", "gemini-4-neon", mapOf("antigravity" to agy)))
-        assertEquals(emptyList<String>(), effortsFor("antigravity", "gemini-pro-orchestrator-neon", mapOf("antigravity" to agy)))
+        assertEquals(listOf("low", "turbo"), effortsFor("claude", "claude-opus-5-5", all))
+        assertEquals(listOf("low", "turbo"), effortsFor("claude_2", "claude-opus-5-5[1m]", all))
+        assertEquals(listOf("high", "low"), effortsFor("opencode", "mine/x", all))
+        // The model in the settings of the agent.
+        assertEquals(listOf("low"), effortsFor("claude", null, all))
+        // No levels, not told, not in the list, no list.
+        assertEquals(emptyList<String>(), effortsFor("claude", "claude-haiku-5-5-20260901", all))
+        assertEquals(emptyList<String>(), effortsFor("openrouter", "glm-5", all))
+        assertEquals(emptyList<String>(), effortsFor("claude", "claude-new", all))
+        assertEquals(emptyList<String>(), effortsFor("codex", "gpt-5", all))
     }
 
-    @Test fun sessionEffortsFollowTheCaps() {
-        val all = mapOf(
-            "claude" to models("claude-opus-4-1", efforts = listOf("low", "high")),
-            "codex" to Models(listOf(Model("gpt-5", "gpt-5", efforts = listOf("minimal"))), listOf("low"), true),
-            "hermes" to models("x", efforts = listOf("low")),
-        )
+    @Test fun sessionEffortsFollowTheCapsAndTheSession() {
+        val all = mapOf("claude" to models("claude-opus-4-1", efforts = listOf("low", "high")), "pi" to models("p/x", efforts = listOf("minimal")))
         val on = Caps(setOf("effort"))
         val off = Caps(emptySet())
         assertEquals(listOf("low", "high"), sessionEfforts("claude_2", on, "claude-opus-4-1", all))
         assertEquals(emptyList<String>(), sessionEfforts("claude", off, "claude-opus-4-1", all))
-        assertEquals(listOf("minimal"), sessionEfforts("codex", on, "gpt-5", all))
-        assertEquals(emptyList<String>(), sessionEfforts("hermes", off, "x", all))
+        assertEquals(listOf("minimal"), sessionEfforts("pi", on, "p/x", all))
+        assertEquals(listOf("turbo"), sessionEfforts("pi", on, "p/x", all, listOf("turbo")))
+        assertEquals(emptyList<String>(), sessionEfforts("pi", on, "p/x", all, emptyList()))
         assertEquals(emptyList<String>(), sessionEfforts(null, on, null, all))
     }
 

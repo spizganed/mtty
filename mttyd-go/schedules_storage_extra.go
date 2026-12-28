@@ -37,6 +37,8 @@ type ssSchedule struct {
 	Cwd     string  `json:"cwd"`
 	Harness string  `json:"harness"`
 	Model   *string `json:"model"`
+	Effort  *string `json:"effort,omitempty"`
+	Source  *string `json:"source,omitempty"` // the agent whose list has the model: Claude Code also runs those of "openrouter"
 	Prompt  string  `json:"prompt"`
 	Repeat  string  `json:"repeat"`
 	At      string  `json:"at"`
@@ -69,6 +71,7 @@ type ssRunWaiter struct {
 type ssScanCounters struct {
 	caches atomic.Uint64
 	safe   atomic.Uint64
+	listed map[string][]string // the paths that this link saw in the groups of listedClean
 }
 
 type ssSafeDef struct {
@@ -124,6 +127,35 @@ var (
 		{".konan", "Kotlin/Native"},
 		{".cache/node-gyp", "node-gyp headers"},
 		{".cache/ms-playwright", "Playwright browsers"},
+		{".cache/puppeteer", "Puppeteer browsers"},
+		{".cache/Cypress", "Cypress app"},
+		{".cache/electron", "Electron downloads"},
+		{".cache/electron-builder", "Electron build tools"},
+		{".cache/node/corepack", "Corepack (yarn and pnpm versions)"},
+		{".cache/pnpm", "pnpm package lists"},
+		{".yarn/berry/cache", "Yarn packages"},
+		// Not all of ~/.cache/deno: it also holds the local storage of programs.
+		{".cache/deno/npm", "Deno npm packages"},
+		{".cache/deno/remote", "Deno modules"},
+		{".cache/deno/gen", "Deno compiled code"},
+		// Not all of ~/.cache/pypoetry: it also holds the environments of projects.
+		{".cache/pypoetry/cache", "Poetry packages (Python)"},
+		{".cache/pypoetry/artifacts", "Poetry downloads (Python)"},
+		{".cache/pipenv", "Pipenv cache (Python)"},
+		{".cache/pre-commit", "pre-commit hooks"},
+		{".cache/composer", "Composer packages (PHP)"},
+		{".composer/cache", "Composer packages (PHP)"},
+		{".bundle/cache", "Bundler cache (Ruby)"},
+		{".nuget/packages", "NuGet packages (.NET)"},
+		{".ivy2/cache", "Ivy packages (Java, Scala)"},
+		{".cache/coursier", "Coursier packages (Scala)"},
+		{".cache/golangci-lint", "golangci-lint cache (Go)"},
+		{".cache/zig", "Zig build cache"},
+		{".cache/sccache", "sccache compiler cache"},
+		{".rustup/downloads", "Rust downloads"},
+		{".android/build-cache", "Android build cache"},
+		{".cache/mesa_shader_cache", "Graphics shader cache"},
+		{".cache/thumbnails", "Thumbnails of pictures"},
 	}
 
 	ssProjectCacheNames = []string{
@@ -139,6 +171,8 @@ var (
 		{"gradle-caches", "Gradle caches", "Downloaded dependencies of Gradle (~/.gradle/caches). The next build downloads them again."},
 		{"status-streams", "Old session streams", "Chat stream files in ~/.cache/mtty/status that no file touched for 1 day."},
 		{"claude-tmp", "Old Claude Code temp folders", "Session folders in /tmp/claude-0 that no file touched for 1 day."},
+		{"empty", "Empty folders and files", "Folders with nothing in them and files of 0 bytes, older than 7 days. Not in projects, settings or tools."},
+		{"temp", "Old temp files", "Files in /tmp, /var/tmp and the temp folder of Gradle that nothing touched for 3 days (/var/tmp: 30) and no program has open."},
 	}
 )
 
@@ -149,8 +183,8 @@ func (h *Hub) handleSchedulesStorageExtraMsg(c *Client, t string, m Msg) bool {
 		return true
 	case "schedule-save":
 		s, ok := ssCleanSchedule(m["schedule"])
-		if !ok {
-			h.sendErrorID(c, m["id"], "This schedule cannot run: check the prompt, the folder and the time.")
+		if !ok || !h.ssChoiceOK(s) {
+			h.sendErrorID(c, m["id"], "This schedule cannot run: check the prompt, the folder, the model and the time.")
 			return true
 		}
 		h.ssChangeSchedules(c, m, func(list *[]ssSchedule) { ssSaveSchedule(list, *s, time.Now().UnixMilli()) })
@@ -461,10 +495,11 @@ func ssCleanSchedule(raw any) (*ssSchedule, bool) {
 		name = prompt
 	}
 	name = ssHead(name, 80)
-	var model *string
-	if mv := ssJStr(o["model"]); mv != "" {
-		m := ssHead(mv, 120)
-		model = &m
+	choice := func(k string) *string {
+		if v := ssJStr(o[k]); v != "" {
+			return &v
+		}
+		return nil
 	}
 	var every *int64
 	if repeat == "hours" {
@@ -480,7 +515,9 @@ func ssCleanSchedule(raw any) (*ssSchedule, bool) {
 		Name:    name,
 		Cwd:     cwd,
 		Harness: harness,
-		Model:   model,
+		Model:   choice("model"),
+		Effort:  choice("effort"),
+		Source:  choice("source"),
 		Prompt:  ssHead(prompt, 20_000),
 		Repeat:  repeat,
 		At:      at,
@@ -489,6 +526,13 @@ func ssCleanSchedule(raw any) (*ssSchedule, bool) {
 		Last:    msField("last"),
 		Since:   msField("since"),
 	}, true
+}
+
+// ssChoiceOK checks the model, the effort and the source of a client as the start of a chat does. An entry of the file is not
+// checked here: a bad one stays in the list, and its run says what is wrong.
+func (h *Hub) ssChoiceOK(s *ssSchedule) bool {
+	return (s.Model == nil || modelRe.MatchString(*s.Model)) && (s.Effort == nil || effortRe.MatchString(*s.Effort)) &&
+		(s.Source == nil || nameOK(*s.Source) && slices.Contains(h.harnessNames(), *s.Source))
 }
 
 func ssNextRun(s ssSchedule, now int64) (int64, bool) {
@@ -695,10 +739,6 @@ func (h *Hub) ssScheduleView() []Msg {
 		if n, ok := ssNextRun(s, now); ok {
 			next = n
 		}
-		var model any
-		if s.Model != nil {
-			model = *s.Model
-		}
 		var every any
 		if s.Every != nil {
 			every = *s.Every
@@ -708,7 +748,9 @@ func (h *Hub) ssScheduleView() []Msg {
 			"name":    s.Name,
 			"cwd":     s.Cwd,
 			"harness": s.Harness,
-			"model":   model,
+			"model":   s.Model,
+			"effort":  s.Effort,
+			"source":  s.Source,
 			"prompt":  s.Prompt,
 			"repeat":  s.Repeat,
 			"at":      s.At,
@@ -757,19 +799,59 @@ func (h *Hub) ssClaimDue(now int64) []ssSchedule {
 func (h *Hub) ssStartSchedule(s ssSchedule) error {
 	// Before the chat: its start can fail, and the app needs the next time for its alarm.
 	h.ssBroadcastSchedules()
-	kind := s.Harness
+	args := h.ssStartArgs(s)
+	_, err := h.newSession(args)
+	h.BroadcastSessions()
+	return err
+}
+
+// ssStartArgs is the `new` of a schedule. A model that its agent no longer lists gives way to the default, and the phone says so.
+func (h *Hub) ssStartArgs(s ssSchedule) Msg {
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	harness, model, effort := s.Harness, str(s.Model), str(s.Effort)
+	if src := str(s.Source); src != "" && src != "claude" { // the harness names the account of Claude Code
+		harness = src
+	}
+	if model != "" && h.ssModelGone(harness, model) {
+		text := fmt.Sprintf("Scheduled chat\n%s: the model %s is gone. The chat runs with the default model.", strings.ReplaceAll(s.Name, "\n", " "), model)
+		h.spawn("schedule note", func() { h.phoneAPI(context.Background(), "notify", text, "mtty", "") })
+		harness, model, effort = s.Harness, "", ""
+	}
+	effort = h.keptEffort(harness, model, effort)
+	kind := harness
 	if h.isClaude(kind) {
 		kind = "claude"
 	} else if kind == "pimono" {
 		kind = "pi"
 	}
-	args := Msg{"cwd": s.Cwd, "harness": s.Harness, "headless": apCapsFor(kind)["chat"] == true, "text": s.Prompt}
-	if s.Model != nil {
-		args["model"] = *s.Model
+	args := Msg{"cwd": s.Cwd, "harness": harness, "headless": apCapsFor(kind)["chat"] == true, "text": s.Prompt}
+	if model != "" {
+		args["model"] = model
 	}
-	_, err := h.newSession(args)
-	h.BroadcastSessions()
-	return err
+	if effort != "" {
+		args["effort"] = effort
+	}
+	return args
+}
+
+// ssModelGone looks a model up in the list of its agent. With no real list the model stays.
+func (h *Hub) ssModelGone(harness, model string) bool {
+	resp := h.modelsForHarness(harness)
+	list, _ := resp["list"].([]Msg)
+	if len(list) == 0 || resp["ready"] != true || findModel(list, model) != nil {
+		return false
+	}
+	if h.isClaude(harness) && harness != "openrouter" {
+		// "opus" is a name of Claude Code itself. With no saved catalog the list is a guess.
+		saved, _ := filepath.Glob(filepath.Join(h.claudeDir(harness), "cache/model-catalog/*-cc.json"))
+		return strings.HasPrefix(model, "claude-") && len(saved) > 0
+	}
+	return true
 }
 
 func (h *Hub) ssSpawnDue(now int64) {
@@ -1370,6 +1452,10 @@ func (h *Hub) ssSafePaths(id string, openSessions []string) []string {
 			}
 		}
 		return out
+	case "empty":
+		return h.emptyPaths(time.Now())
+	case "temp":
+		return h.tempPaths(time.Now())
 	default:
 		return nil
 	}
@@ -1399,15 +1485,23 @@ func (h *Hub) ssStorageSafe(c *Client, live func() bool) {
 		if !live() {
 			return
 		}
+		if listedClean(def.ID) {
+			paths = paths[:min(len(paths), listedMax)] // the next look shows the rest
+			setListed(c, def.ID, paths)
+		}
 		if len(paths) > 0 {
 			bytes := h.ssPathsBytes(paths)
-			items = append(items, Msg{
+			item := Msg{
 				"id":     def.ID,
 				"label":  def.Label,
 				"detail": def.Detail,
 				"count":  len(paths),
 				"bytes":  bytes,
-			})
+			}
+			if listedClean(def.ID) {
+				item["paths"] = paths
+			}
+			items = append(items, item)
 		}
 		_ = c.SendJSON(Msg{"t": "storage-safe", "items": items, "done": false})
 	}
@@ -1427,6 +1521,10 @@ func (h *Hub) ssHandleStorageClean(c *Client, m Msg) {
 	}
 	if !valid {
 		c.SendError("No such clean: " + id)
+		return
+	}
+	if listedClean(id) {
+		go h.cleanListed(c, m, id)
 		return
 	}
 	go func() {

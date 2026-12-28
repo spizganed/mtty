@@ -94,7 +94,7 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
 @Composable
 fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Waiting") {
     val p = uiPaletteOf()
-    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400)
+    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, HOURGLASS_FRAME_MS)
     val sand = remember { androidx.compose.ui.graphics.Path() }
     Canvas(modifier.size(size).semantics { contentDescription = label }) {
         val t = clock?.value ?: (HOURGLASS_RUN / 2)
@@ -225,9 +225,9 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps, and it stands still while the app is not resumed. Marks sit under the blur, so each step can cost a blur. */
+/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps or one step each [frameMs], and it stands still while the app is not resumed. Marks sit under the blur, so each step can cost a blur. */
 @Composable
-internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS): androidx.compose.runtime.MutableFloatState {
+internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, frameMs: Long = MARK_FRAME_MS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(run, owner) {
@@ -238,7 +238,7 @@ internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS): androi
                 androidx.compose.runtime.withFrameNanos { now ->
                     if (last < 0) last = now
                     val dt = (now - last) / 1_000_000L
-                    if (dt >= MARK_FRAME_MS) {
+                    if (dt >= frameMs) {
                         last = now
                         clock.floatValue = (clock.floatValue + dt.toFloat() / loopMs) % 1f
                     }
@@ -306,6 +306,8 @@ internal fun Modifier.drawLifted(from: LiftedRow) = onPlaced { from.ground = it 
 
 private const val MARK_LOOP_MS = 9600
 private const val MARK_FRAME_MS = 33L
+/** 60 fps: a glass that turns shows each missing step. */
+private const val HOURGLASS_FRAME_MS = 15L
 private const val MARK_STILL = 0.04f
 private const val MARK_RIM = 0.45f
 private const val SHIMMER_MS = 1800

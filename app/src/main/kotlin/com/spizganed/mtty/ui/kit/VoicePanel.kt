@@ -1,7 +1,10 @@
 package com.spizganed.mtty.ui.kit
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,14 +14,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,18 +43,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -52,14 +71,20 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.spizganed.mtty.App
 import com.spizganed.mtty.Motion
+import com.spizganed.mtty.platform.Mic
+import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.SpeechModel
 import com.spizganed.mtty.platform.VoiceHear
 import com.spizganed.mtty.platform.VoiceLevels
@@ -83,40 +108,97 @@ import kotlin.math.tanh
 internal fun VoicePanel(voice: VoiceMode) {
     val p = uiPaletteOf()
     val app = LocalContext.current.applicationContext as App
+    val nav = LocalSessionNav.current
     val state by voice.state.collectAsState()
     val words by voice.words.collectAsState()
     val error by voice.error.collectAsState()
     val micOff by voice.micOff.collectAsState()
     val quiet by voice.quiet.collectAsState()
     val volume by VoicePrefs.volume(app).collectAsState()
+    val micKey by VoicePrefs.micFlow(app).collectAsState()
+    var mics by remember { mutableStateOf(Microphones.list(app)) }
     val hear = remember(voice) { VoiceHear(voice::hear) }
 
+    DisposableEffect(app) {
+        val unwatch = Microphones.watch(app) { mics = Microphones.list(app) }
+        onDispose { unwatch() }
+    }
     LaunchedEffect(Unit) { SpeechModel.checkVoiceUpdate(app) }
     // A short tap in the hand: it hears you from now on.
     val view = LocalView.current
     var waited by remember { mutableStateOf(false) }
     LaunchedEffect(state) { if (state == VoiceState.LOADING) waited = true else if (waited && state == VoiceState.LISTENING) { waited = false; Haptic.confirm(view) } }
 
+    val cardShape = RoundedCornerShape(UiTokens.composerRadius)
+    val canSpeak = !micOff && state != VoiceState.LOADING && state != VoiceState.MODEL && state != VoiceState.OFF
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-        // What the user says now, where the sent message will be.
-        UiReveal(words.isNotBlank()) {
-            val rising = rememberRisingText()
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                Text(
-                    words, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.bubble).padding(horizontal = UiTokens.margin, vertical = 10.dp).risingText(rising),
-                    style = UiTokens.subhead, color = p.label.copy(alpha = if (state == VoiceState.HEARING) UiTokens.LIVE_WORDS else 1f), onTextLayout = { rising?.laidOut(it) },
-                )
-            }
-        }
+        if (state != VoiceState.MODEL) VoiceLiveWords(words = words, canSpeak = canSpeak)
         if (state == VoiceState.MODEL) Column(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(UiTokens.margin),
+            Modifier.fillMaxWidth().clip(cardShape).background(p.sheet, cardShape).border(UiTokens.windowBorder, p.edge, cardShape).padding(UiTokens.margin),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) { ModelAsk(voice) }
         else VoiceCard(
             state, error, micOff, if (quiet) 0 else volume ?: VoicePrefs.VOLUME_NORMAL, hear,
+            micKey = micKey, mics = mics,
+            onPickMic = { key -> VoicePrefs.setMic(app, key); voice.switchMic() },
+            // A bubble has no pages of its own: the app opens there.
+            onSettings = {
+                nav?.settings?.invoke("Voice") ?: app.startActivity(android.content.Intent(app, com.spizganed.mtty.MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, "Voice").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
             onMic = { voice.setMic(!micOff) }, onEnd = { voice.stop() },
             onVolume = { VoicePrefs.setVolume(app, it); if (quiet != (it == 0)) voice.setQuiet(it == 0) },
             onMute = { if (volume == 0) VoicePrefs.setVolume(app, VoicePrefs.VOLUME_NORMAL); voice.setQuiet(!quiet && volume != 0) },
+        )
+    }
+}
+
+/**
+ * Plain-text live words above the voice card: 1 to 3 rows, then scrolls with a soft fade at the top edge.
+ * Uses the same [FluidText] / [GlideCursor] motion as the message box; lifts off when sent.
+ */
+@Composable
+private fun VoiceLiveWords(words: String, canSpeak: Boolean) {
+    val p = uiPaletteOf()
+    val fluid = rememberFluidText()
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val lineHeight = with(density) { UiTokens.body.lineHeight.toDp() }
+    val fadeHeight = lineHeight * 0.75f
+    val fadePx = with(density) { fadeHeight.toPx() }.coerceAtLeast(1f)
+    val selection = TextRange(words.length)
+    val still = Motion.reduced()
+
+    LaunchedEffect(fluid, canSpeak, fluid?.focused) {
+        if (fluid != null && fluid.focused != canSpeak) fluid.focused = canSpeak
+    }
+    LaunchedEffect(words, scroll.maxValue) {
+        if (scroll.maxValue > 0) {
+            if (still) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
+
+    Box(Modifier.fillMaxWidth().padding(horizontal = Space.xs)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .animateContentSize(UiMotion.drawerClose(), Alignment.BottomStart)
+                .heightIn(min = lineHeight, max = lineHeight * LIVE_WORDS_MAX_LINES)
+                .verticalScroll(scroll),
+        ) {
+            Text(
+                words,
+                Modifier.fillMaxWidth()
+                    // No live region: TalkBack would say the words of the user into the open microphone.
+                    .fluidText(fluid, selection, p.accent),
+                style = UiTokens.body,
+                color = p.label,
+                onTextLayout = { fluid?.laidOut(it) },
+            )
+        }
+        val topFade = (scroll.value / fadePx).coerceIn(0f, 1f)
+        if (topFade > 0f) Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(fadeHeight)
+                .alpha(topFade)
+                .background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))),
         )
     }
 }
@@ -125,12 +207,52 @@ internal fun VoicePanel(voice: VoiceMode) {
 @Composable
 internal fun VoiceCard(
     state: VoiceState, error: String?, micOff: Boolean, volume: Int, hear: VoiceHear,
+    micKey: String? = null, mics: List<Mic> = emptyList(),
+    onPickMic: (String?) -> Unit = {}, onSettings: (() -> Unit)? = null,
     onMic: () -> Unit, onEnd: () -> Unit, onVolume: (Int) -> Unit, onMute: () -> Unit,
 ) {
     val p = uiPaletteOf()
     val red = MaterialTheme.colorScheme.error
     var slider by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)), horizontalAlignment = Alignment.CenterHorizontally) {
+    var micMenu by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(UiTokens.composerRadius)
+    Column(
+        Modifier.fillMaxWidth().clip(cardShape).background(p.sheet, cardShape).border(UiTokens.windowBorder, p.edge, cardShape),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                val currentMic = mics.firstOrNull { it.key == micKey }
+                val micLabel = Microphones.shortName(currentMic, micKey)
+                Row(
+                    Modifier.heightIn(min = UiTokens.voiceButton).pressScale().clip(Corners.pill)
+                        .clickable(role = Role.Button, onClickLabel = "Choose microphone") { micMenu = true }
+                        .padding(horizontal = Space.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    Icon(UiIcons.Mic, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
+                    Text(micLabel, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
+                }
+                UiDropdownMenu(expanded = micMenu, onDismissRequest = { micMenu = false }) {
+                    val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
+                    UiMenuItem("Automatic", UiIcons.Mic, trailing = if (micKey == null) check else null) { micMenu = false; onPickMic(null) }
+                    mics.forEach { m ->
+                        UiMenuItem(m.name, UiIcons.Mic, trailing = if (micKey == m.key) check else null) { micMenu = false; onPickMic(m.key) }
+                    }
+                }
+            }
+            if (onSettings != null) {
+                VoiceActionButton(
+                    icon = UiIcons.Settings,
+                    label = "Voice settings",
+                    tint = p.secondary,
+                    pill = Color.Transparent,
+                    onClick = onSettings,
+                )
+            }
+        }
         VoiceWave(state, micOff, volume == 0, hear)
         VoiceUpdate()
         UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = Space.md).padding(top = Space.sm), onMute) }
@@ -207,8 +329,8 @@ private fun volumeIcon(volume: Int) = when {
 }
 
 /**
- * The volume of the voice, 0 to 100: a wide bar that fills under the finger, with a tick at the normal loudness. Voice mode and
- * Settings, Voice use it. [onMute]: what a tap on the speaker does.
+ * The volume of the voice, 0 to 100: a thin line with a round thumb, a mark at 50 (normal loudness), a light haptic snap near
+ * each 5 without hard steps, and a tappable number field. Voice mode and Settings, Voice use it.
  */
 @Composable
 internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier, onMute: (() -> Unit)? = null) {
@@ -217,36 +339,98 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
     val on = LocalUiEnabled.current
     val now by rememberUpdatedState(volume)
     val set by rememberUpdatedState(onChange)
-    fun pick(x: Float, width: Int) {
-        val at = (x / width * 100).roundToInt().coerceIn(0, 100)
-        // It holds on to the normal loudness for a moment.
-        val to = if (abs(at - VoicePrefs.VOLUME_NORMAL) <= 2) VoicePrefs.VOLUME_NORMAL else at
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var hadFocus by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val thumbRadius = 8.dp
+    val trackHeight = 3.dp
+
+    LaunchedEffect(on) { if (!on) editing = false }
+    LaunchedEffect(editing) { if (editing) { hadFocus = false; focusRequester.requestFocus() } }
+
+    fun commit() {
+        draft.toIntOrNull()?.coerceIn(0, 100)?.let { if (it != now) set(it) }
+        editing = false
+    }
+
+    fun pick(x: Float, width: Int, padPx: Float) {
+        val span = (width - 2f * padPx).coerceAtLeast(1f)
+        val raw = ((x - padPx) / span * 100f).coerceIn(0f, 100f)
+        val nearest5 = ((raw / 5f).roundToInt() * 5).coerceIn(0, 100)
+        // Light magnetic detent near each multiple of 5 without skipping any whole number 0..100.
+        val to = if (abs(raw - nearest5) <= VOLUME_SNAP) nearest5 else raw.roundToInt().coerceIn(0, 100)
         if (to == now) return
-        if (to == VoicePrefs.VOLUME_NORMAL || to == 0 || to == 100) Haptic.threshold(view)
+        when {
+            to == VoicePrefs.VOLUME_NORMAL || to == 0 || to == 100 -> Haptic.threshold(view)
+            to % 5 == 0 -> view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
         set(to)
     }
-    Box(
-        modifier.fillMaxWidth().height(UiTokens.hit).clip(Corners.pill).background(p.control)
-            .pointerInput(on) { if (on) detectTapGestures { pick(it.x, size.width) } }
-            .pointerInput(on) { if (on) detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width) } }
-            .drawBehind {
-                drawRect(p.accent.copy(alpha = 0.38f), size = Size(size.width * now / 100f, size.height))
-                val x = size.width * VoicePrefs.VOLUME_NORMAL / 100f
-                val h = 5.dp.toPx()
-                drawLine(p.label.copy(alpha = 0.4f), Offset(x, size.height - h * 1.8f), Offset(x, size.height - h * 0.8f), 2.dp.toPx(), StrokeCap.Round)
-            }
-            .semantics {
-                contentDescription = "Volume"
-                progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
-                if (on) setProgress { set(it.roundToInt().coerceIn(0, 100)); true } else disabled()
-            },
+
+    Row(
+        modifier.fillMaxWidth().heightIn(min = UiTokens.hit),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         Box(
-            Modifier.align(Alignment.CenterStart).size(UiTokens.hit).clip(Corners.pill)
-                .then(if (onMute != null) Modifier.clickable(role = Role.Button, onClickLabel = if (volume == 0) "Voice on" else "Voice off", onClick = onMute) else Modifier),
+            Modifier.size(UiTokens.hit).clip(Corners.pill)
+                .then(if (onMute != null) Modifier.clickable(enabled = on, role = Role.Button, onClickLabel = if (volume == 0) "Voice on" else "Voice off", onClick = onMute) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = p.label) }
-        Text("$volume", Modifier.align(Alignment.CenterEnd).padding(end = UiTokens.margin), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+        ) {
+            Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = if (volume == 0) p.accentText else p.label)
+        }
+        val padPx = with(LocalDensity.current) { thumbRadius.toPx() }
+        Canvas(
+            Modifier.weight(1f).height(UiTokens.hit)
+                .pointerInput(on, padPx) { if (on) detectTapGestures { pick(it.x, size.width, padPx) } }
+                .pointerInput(on, padPx) { if (on) detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width, padPx) } }
+                .semantics {
+                    contentDescription = "Volume, $volume percent"
+                    progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
+                    if (on) setProgress { set(it.roundToInt().coerceIn(0, 100)); true } else disabled()
+                },
+        ) {
+            val r = thumbRadius.toPx()
+            val stroke = trackHeight.toPx()
+            val y = size.height / 2f
+            val startX = r
+            val endX = (size.width - r).coerceAtLeast(startX)
+            val span = endX - startX
+            val thumbX = startX + span * (now / 100f)
+            val normalX = startX + span * (VoicePrefs.VOLUME_NORMAL / 100f)
+            drawLine(p.edge, Offset(startX, y), Offset(endX, y), stroke, StrokeCap.Round)
+            if (thumbX > startX) drawLine(p.accent, Offset(startX, y), Offset(thumbX, y), stroke, StrokeCap.Round)
+            val tickHalf = 5.dp.toPx()
+            drawLine(p.secondary.copy(alpha = 0.7f), Offset(normalX, y - tickHalf), Offset(normalX, y + tickHalf), 1.5.dp.toPx(), StrokeCap.Round)
+            drawCircle(p.accent, r, Offset(thumbX, y))
+        }
+        if (editing) {
+            val fieldShape = Corners.small
+            BasicTextField(
+                value = draft,
+                onValueChange = { s -> draft = s.filter { it.isDigit() }.take(3) },
+                modifier = Modifier.widthIn(min = UiTokens.voiceButton, max = 56.dp)
+                    .clip(fieldShape).background(p.control).border(UiTokens.windowBorder, p.accent, fieldShape)
+                    .padding(horizontal = Space.sm, vertical = Space.xs)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { if (it.isFocused) hadFocus = true else if (hadFocus) commit() }
+                    .semantics { contentDescription = "Volume value" },
+                singleLine = true,
+                textStyle = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold, color = p.label, textAlign = TextAlign.Center),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commit() }),
+            )
+        } else {
+            Box(
+                Modifier.widthIn(min = UiTokens.hit).height(UiTokens.hit).clip(Corners.small)
+                    .clickable(enabled = on, role = Role.Button, onClickLabel = "Edit volume") { draft = "$volume"; editing = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("$volume", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            }
+        }
     }
 }
 
@@ -275,7 +459,7 @@ private fun ModelAsk(voice: VoiceMode) {
  * and flows into a travelling crest while thinking or loading. Draw-phase only, zero per-frame allocations, stops when hidden.
  */
 @Composable
-private fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
+internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
     val p = uiPaletteOf()
     val still = Motion.off()
     val compact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
@@ -513,3 +697,5 @@ private const val HORIZON_USER = 0.30f
 private const val COMPACT_HEIGHT_DP = 520
 private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f
+private const val LIVE_WORDS_MAX_LINES = 3
+private const val VOLUME_SNAP = 0.6f

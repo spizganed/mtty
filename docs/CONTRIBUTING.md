@@ -6,10 +6,10 @@ Thanks for helping. Bug reports with logs help the most. Code is welcome too.
 
 Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Give:
 
-1. The mtty version (Settings, About mtty), the phone and the Android version.
+1. The mtty version (Settings, Updates), the phone and the Android version.
 2. The agent and the mode: chat only (no terminal), or a terminal window (opened from the Terminal shortcut of the menu drawer).
 3. What happens, and what you expected.
-4. The log: Settings, Advanced, Errors and logs, Share Logs. The app removes keys and tokens from the file. Read it before you attach it: it can still hold file names and project names.
+4. The log: Settings, Check & logs, Logs (**Share logs**). The app removes keys and tokens from the file. Read it before you attach it: it can still hold file names and project names.
 
 ## Build and test
 

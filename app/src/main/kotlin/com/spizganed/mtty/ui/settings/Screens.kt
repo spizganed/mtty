@@ -13,7 +13,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -21,9 +20,9 @@ import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -32,9 +31,7 @@ import android.content.Intent
 import java.io.File
 import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Mic
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +44,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
@@ -72,17 +68,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -92,19 +85,14 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.AccountTree
 import android.os.Build
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Adb
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
@@ -133,7 +121,7 @@ import kotlinx.coroutines.delay
  * back from the left. The terminal of a session (Main) opens from Chats or the drawer, so it is deeper than the Glass home.
  * Was: Main was 0 (the terminal was the home), and a terminal opened from Chats slid in from the left, as a Back.
  */
-enum class Screen(val depth: Int) { Glass(1), Main(2), Viewer(3), About(4), Keys(4), Services(4) }
+enum class Screen(val depth: Int) { Glass(1), Main(2), Viewer(3), Keys(4), Services(4) }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
@@ -154,7 +142,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
     val bubblesOn by launch.bubbles.collectAsState()
-    // Phone access writes the same pref on its own.
+    // Permissions & access writes the same pref on its own.
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { launch.bubbles.value = ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT) }
     var allowed by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()) }
@@ -171,7 +159,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     var notify by remember { mutableStateOf(nm.areNotificationsEnabled()) }
     ResumeCheck { notify = nm.areNotificationsEnabled() }
     val I = androidx.compose.material.icons.Icons.Rounded
-    UiGroup(header = "Alerts") {
+    UiGroup {
         row {
             UiRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
                 detail = if (notify) null else "Allow so you don't miss finished jobs.", chevron = true, detailLines = 1) { openSystem(false) }
@@ -188,14 +176,14 @@ private val SUBAGENT_TIMEOUTS = listOf(0 to "Off", 2 to "2 min", 5 to "5 min", 1
 
 /** The rules that mttyd keeps for every chat: the protected folders, the file checkpoints and the step limit. */
 @Composable
-private fun ChatSafetyRows(mttyd: Mttyd) {
+private fun SafetyPage(mttyd: Mttyd) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var timeoutMins by remember { mutableStateOf(prefs.getInt("subagent_perm_timeout_mins", 0)) }
     val selectedTimeout = SUBAGENT_TIMEOUTS.firstOrNull { it.first == timeoutMins }?.second ?: "Off"
     val rewindPrefs by mttyd.rewind.prefs.collectAsState()
     LaunchedEffect(Unit) { mttyd.rewind.askPrefs() }
-    UiGroup(header = "Safety") {
+    UiGroup {
         rewindPrefs?.let { now ->
             row { UiToggleRow("Protect other folders", "Blocks edits, not reading. New chats only.", now.guard, icon = UiIcons.Lock) { mttyd.rewind.setGuard(it) } }
             row { UiToggleRow("File checkpoints", "Git folders only, kept 14 days.", now.checkpoints, icon = UiIcons.Rewind) { mttyd.rewind.setCheckpoints(it) } }
@@ -215,24 +203,26 @@ private fun ChatSafetyRows(mttyd: Mttyd) {
     }
 }
 
-/** The pages of Settings. The first screen lists them; a row opens one. */
+/** The pages of Settings. The first page lists the main ones; the others open from a page. A name is also a start page ([SettingsScreen]). */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", UiIcons.Look), Voice("Voice", UiIcons.Voice), Agents("Agents & accounts", UiIcons.Helper),
-    Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
-    Notifications("Alerts & bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
-    Backup("Backup", Icons.Rounded.Save), OldBackup("Old backup", Icons.Rounded.Save),
-    Tunnel("Tailscale", UiIcons.Tunnel), Browser("mtty on your PC", UiIcons.Laptop), Desktop("KDE Plasma", UiIcons.Desktop), Tools("Developer", UiIcons.Tools),
-    Linux("Linux System", UiIcons.Layers), Permissions("Phone access", UiIcons.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
-    ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
-    Adb("Always-on ADB", Icons.Rounded.Adb), Pp("agentADB", Icons.Rounded.TouchApp), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
-    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors & logs", UiIcons.Warning), SelfCheck("Check mtty", Icons.Rounded.CheckCircle),
+    Appearance("Look", UiIcons.Look), Navigation("Navigation", Icons.Rounded.Swipe), Agents("Agents", UiIcons.Helper), Voice("Voice", UiIcons.Voice),
+    Alerts("Alerts", Icons.Rounded.Notifications), Schedules("Scheduled chats", UiIcons.Clock),
+    Browser("mtty Remote", UiIcons.Laptop), Servers("Servers", UiIcons.Servers), Tunnel("Tunnels", UiIcons.Tunnel), Hermes("Hermes gateway", UiIcons.Chats),
+    Files("Files", UiIcons.Folder), Space("Cleanup", Icons.Rounded.DeleteSweep), Backup("Backup", Icons.Rounded.Save),
+    Permissions("Permissions & access", UiIcons.Lock), Safety("Safety", UiIcons.Ask), LinuxTools("Linux & Terminal", UiIcons.Terminal),
+    Updates("Updates", Icons.Rounded.Update), SelfCheck("Check & logs", Icons.Rounded.CheckCircle), About("About", UiIcons.Info),
+
+    Windows("Terminal", UiIcons.Terminal), Desktop("KDE Plasma", UiIcons.Desktop), Linux("Linux system", UiIcons.Layers),
+    Adb("Always-on ADB", Icons.Rounded.Adb), Pp("agentADB", Icons.Rounded.TouchApp), Tools("Android builds", UiIcons.Tools),
+    Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), AllAccounts("Accounts", Icons.Rounded.Key),
+    Agent("Agent", UiIcons.Helper), Models("Models", Icons.Rounded.AutoAwesome), Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
-    ChatsHub("Chats", UiIcons.Chats), LinuxHub("Linux & Terminal", UiIcons.Terminal), FilesHub("Files & storage", UiIcons.Folder),
-    RemoteHub("Remote access", UiIcons.Tunnel), Diagnostics("Troubleshooting", UiIcons.Warning), Space("Free up space", Icons.Rounded.DeleteSweep),
+    OldBackup("Old backup", Icons.Rounded.Save), Guide("Setup guide", Icons.Rounded.Checklist), ChildLimit("Child process limit", Icons.Rounded.AccountTree),
+    ErrorLogs("Logs", Icons.Rounded.Description),
 }
 
-/** One setting that a group page lists and the search finds. [words]: what else a person may type for it. */
-private class SettingsEntry(val group: SettingsPage, val title: String, val detail: String?, val icon: ImageVector, val words: String, val value: String? = null, val open: () -> Unit)
+/** One row of a list of settings, which the search finds too. [words]: what else a person may type for it, also its old names. */
+private class SettingsEntry(val title: String, val detail: String?, val icon: ImageVector, val words: String, val value: String? = null, val open: () -> Unit)
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
 @Composable
@@ -240,16 +230,24 @@ private fun RestartMttydRow() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var state by remember { mutableStateOf<String?>(null) }
-    UiRow("Restart engine", detail = "Your chats keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) {
-        if (state == "Restarting…") return@UiRow
-        state = "Restarting…"
+    var log by remember { mutableStateOf<List<String>?>(null) }
+    fun restart() {
+        if (state == RESTARTING) return
+        state = RESTARTING; log = null
         scope.launch {
             val token = app.userland.restartMttyd()
             if (token != null) app.mttyd.open(token)
-            state = if (token != null) "Done" else "Failed: see Errors & logs"
+            else log = withContext(Dispatchers.IO) { Logs.redact(tailOf(Logs.file(app, "mttyd.log"))).lines().takeLast(ENGINE_LOG_LINES) }
+            state = if (token != null) "Done" else null
         }
     }
+    val failed = log
+    if (failed != null) UiFailedRow("Engine Log", failed, again = "Restart") { restart() }
+    else UiRow("Restart engine", detail = "Your chats keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) { restart() }
 }
+
+private const val RESTARTING = "Restarting…"
+private const val ENGINE_LOG_LINES = 200
 
 /** The confirm of "Quit mtty" (Settings): Cancel first, then the destructive Quit. */
 @Composable
@@ -264,10 +262,22 @@ internal fun QuitDialog(onDismiss: () -> Unit) {
     )
 }
 
-/**
- * Settings: a list of pages (accounts, terminal and windows, models, cloud providers, guides, about).
- * A tap opens the page; Back goes to the list.
- */
+/** The small button at the top of Settings that opens the Ko-fi page. */
+@Composable
+private fun DonateButton() {
+    val context = LocalContext.current
+    val ink = buttonColors(ButtonKind.Plain).second
+    Row(
+        Modifier.minimumInteractiveComponentSize().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.smallButton).uiButtonSurface(ButtonKind.Plain)
+            .clickable(role = Role.Button) { openLink(context, "https://ko-fi.com/spizganed") }.padding(horizontal = UiTokens.gap),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        BrandIcon("kofi", ink, UiTokens.toolIcon)
+        Text("Donate", style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = ink)
+    }
+}
+
+/** Settings: one flat list of pages in groups, with a search. A tap opens the page; Back goes to the list. */
 @Composable
 fun SettingsScreen(
     mttyd: Mttyd,
@@ -277,8 +287,6 @@ fun SettingsScreen(
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
-    onAbout: () -> Unit,
-    onServices: () -> Unit,
     onKeys: () -> Unit,
     onBack: () -> Unit,
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
@@ -318,56 +326,80 @@ fun SettingsScreen(
         page = from.lastOrNull(); from = from.dropLast(1)
     }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = from + parent; page = p }
+    fun go(to: SettingsPage) { val here = page; if (here == null) { forward = true; page = to } else openFrom(here, to) }
     val pageBack = rememberBackPreview(page != null, page) { back() }
     val reduced = Motion.reduced()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude() }
     var query by rememberSaveable { mutableStateOf("") }
-    // Each setting once: its group page, the line under the group and the search all read this list.
     val app = LocalContext.current.applicationContext as App
     val system = app.userland.installed.collectAsState().value
     val lastBackup = remember(page) { app.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("phoneBackup.last", 0L) }
-    fun entry(group: SettingsPage, to: SettingsPage, title: String, words: String, detail: String? = null, value: String? = null) =
-        SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
-    val entries = buildList {
-        add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "appearance theme dark oled black light accent blur motion animation calm simple detailed bottom bar effort bubbles colours changed files diff chat speed"))
-        add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents & accounts", "agents and accounts claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
-        add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts & bubbles", "alerts and bubbles notification sound bubble"))
-        add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "cron daily timer repeat"))
-        add(entry(SettingsPage.Voice, SettingsPage.Voice, "Voice", "doosha parakeet speech microphone dictate speak volume pause noise model"))
-        add(entry(SettingsPage.LinuxHub, SettingsPage.Windows, "Terminal", "shell keys fish bash keyboard"))
-        add(entry(SettingsPage.LinuxHub, SettingsPage.Desktop, "KDE Plasma", "linux desktop environment window menu shortcut scale resolution"))
-        add(entry(SettingsPage.LinuxHub, SettingsPage.Linux, "Linux System", "ubuntu distro", value = system?.label?.substringBefore(' ')))
-        add(SettingsEntry(SettingsPage.RemoteHub, "Servers", null, UiIcons.Servers, "service web port log autostart", open = onServices))
-        add(entry(SettingsPage.RemoteHub, SettingsPage.Browser, "mtty on your PC", "web page computer laptop windows mac linux pair code remote"))
-        add(entry(SettingsPage.RemoteHub, SettingsPage.Tunnel, "Tailscale", "remote access tunnel tailscale wireguard vpn ssh cloudflare"))
-        add(entry(SettingsPage.Backup, SettingsPage.Backup, "Backup", "backup and restore export import cloud nightly", value = if (lastBackup > 0) backupTime(lastBackup) else "Never"))
-        add(entry(SettingsPage.FilesHub, SettingsPage.Space, "Free up space", "storage cache clean delete disk memory"))
-        add(entry(SettingsPage.Permissions, SettingsPage.Permissions, "Phone access", "permission battery background storage guide first start child process limit"))
-        add(entry(SettingsPage.Tools, SettingsPage.Adb, "Always-on ADB", "debug wireless agentadb pp advanced"))
-        add(entry(SettingsPage.Tools, SettingsPage.Pp, "agentADB", "pp adb tap virtual display app test limits allow advanced"))
-        add(entry(SettingsPage.Diagnostics, SettingsPage.SelfCheck, "Check mtty", "doctor health test repair broken slow problem advanced"))
-        add(entry(SettingsPage.Diagnostics, SettingsPage.ErrorLogs, "Errors & logs", "errors and logs crash bug report problem advanced"))
-    }
-    // Settings that sit directly on hub pages: the search finds them too.
-    val inlineEntries = buildList {
+    fun entry(to: SettingsPage, words: String, detail: String? = null, value: String? = null) = SettingsEntry(to.title, detail, to.icon, words, value) { go(to) }
+    // The first page, group by group. The search reads the same lists.
+    val groups = listOf(
         listOf(
-            "Protect other folders" to "guard safety delete protect sandbox project",
-            "File checkpoints" to "undo rewind restore files git",
-            "Step limit" to "pause after many steps limit stop turn tool calls",
-            "Auto-deny subagent requests" to "auto-deny waiting subagents timeout permission",
-            "Quick reactions" to "emoji react short",
-            "Linux sound" to "audio play music",
-            "Offer project icons" to "agents offer project icons logo picture",
-        ).forEach { (title, words) -> add(SettingsEntry(SettingsPage.ChatsHub, title, "In Chats", SettingsPage.ChatsHub.icon, words) { forward = true; page = SettingsPage.ChatsHub }) }
-        add(SettingsEntry(SettingsPage.FilesHub, "Open in Files", "In Files & storage", SettingsPage.FilesHub.icon, "projects notes linux system app logs files") { forward = true; page = SettingsPage.FilesHub })
-        add(SettingsEntry(SettingsPage.Tools, "Android app builds", "In Developer", SettingsPage.Tools.icon, "developer tools sdk module gradle jdk build advanced") { forward = true; page = SettingsPage.Tools })
-        add(SettingsEntry(SettingsPage.Diagnostics, "Restart engine", "In Troubleshooting", Icons.Rounded.Refresh, "restart the engine mttyd hung advanced") { forward = true; page = SettingsPage.Diagnostics })
-        add(SettingsEntry(SettingsPage.Diagnostics, "Quit mtty", "In Troubleshooting", UiIcons.Quit, "exit stop close app advanced") { forward = true; page = SettingsPage.Diagnostics })
-    }
-    val entryRows: @Composable (SettingsPage) -> Unit = { g ->
-        UiGroup { entries.filter { it.group == g && (g != SettingsPage.RemoteHub || it.title != "Servers") }.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
+            entry(SettingsPage.Appearance, "appearance theme dark oled black light accent blur motion animation calm simple detailed effort bubbles colours changed files diff chat speed text size scale replies steps thinking", value = AppTheme.mode.label),
+            entry(SettingsPage.Navigation, "bottom bar hold menu button swipe title chat strip change chats tabs"),
+            entry(SettingsPage.Agents, "agents & accounts and claude codex opencode pi hermes antigravity cursor grok deepseek account key login sign in model skills mcp helper update install", value = agents.count { it.installed }.takeIf { it > 0 }?.toString()),
+            entry(SettingsPage.Voice, "doosha parakeet speech microphone dictate speak volume pause noise model"),
+            entry(SettingsPage.Alerts, "alerts & bubbles and chats notifications sound bubble"),
+            entry(SettingsPage.Schedules, "cron daily timer repeat chats"),
+        ),
+        listOf(
+            entry(SettingsPage.Browser, "mtty on your pc remote access web page browser computer laptop windows mac linux pair code device", "Use mtty in a browser"),
+            entry(SettingsPage.Servers, "service web port autostart remote access"),
+            entry(SettingsPage.Tunnel, "remote access tailscale wireguard vpn ssh cloudflare", "Tailscale"),
+            entry(SettingsPage.Hermes, "telegram discord chat apps remote access server", "Hermes in chat apps"),
+        ),
+        listOf(
+            entry(SettingsPage.Files, "files & storage open in files projects notes linux system folder"),
+            entry(SettingsPage.Space, "free up space files & storage cache clean delete disk memory"),
+            entry(SettingsPage.Backup, "backup and restore export import cloud nightly google drive password", value = if (lastBackup > 0) backupTime(lastBackup) else "Never"),
+        ),
+        listOf(
+            entry(SettingsPage.Permissions, "phone access permission battery background storage local network install apps notifications"),
+            entry(SettingsPage.Safety, "limits guard protect chats", "Limits for agents"),
+            entry(SettingsPage.LinuxTools, "developer advanced"),
+        ),
+        listOf(
+            entry(SettingsPage.Updates, "version channel beta stable release notes changelog new", value = BuildConfig.VERSION_NAME),
+            entry(SettingsPage.SelfCheck, "troubleshooting check mtty doctor health test repair broken slow problem advanced"),
+            entry(SettingsPage.About, "version license source github agpl"),
+        ),
+    )
+    val linuxEntries = listOf(
+        entry(SettingsPage.Windows, "shell keys row fish bash keyboard"),
+        entry(SettingsPage.Desktop, "linux desktop environment window menu shortcut scale resolution"),
+        entry(SettingsPage.Linux, "ubuntu distro", value = system?.label?.substringBefore(' ')),
+        entry(SettingsPage.Adb, "debug wireless agentadb pp advanced developer"),
+        entry(SettingsPage.Pp, "pp adb tap virtual display app test limits allow advanced developer"),
+        entry(SettingsPage.Tools, "android app builds developer tools sdk module gradle jdk build advanced"),
+    )
+    // Single settings on a page: only the search lists them.
+    fun inside(page: SettingsPage, title: String, words: String) = SettingsEntry(title, "In ${page.title}", page.icon, words) { go(page) }
+    val inlineEntries = listOf(
+        inside(SettingsPage.Safety, "Protect other folders", "guard safety delete protect sandbox project"),
+        inside(SettingsPage.Safety, "File checkpoints", "undo rewind restore files git"),
+        inside(SettingsPage.Safety, "Step limit", "pause after many steps limit stop turn tool calls"),
+        inside(SettingsPage.Safety, "Auto-deny subagent requests", "auto-deny waiting subagents timeout permission"),
+        inside(SettingsPage.Agents, "Quick reactions", "emoji react short"),
+        inside(SettingsPage.Agents, "Offer project icons", "agents offer project icons logo picture"),
+        inside(SettingsPage.LinuxTools, "Linux sound", "audio play music"),
+        inside(SettingsPage.Alerts, "Chat bubbles", "bubble floating"),
+        inside(SettingsPage.Permissions, "Phone storage", "sdcard all files access"),
+        entry(SettingsPage.ChildLimit, "phantom process android stops agents background", "In ${SettingsPage.Permissions.title}"),
+        entry(SettingsPage.Guide, "first start help", "In ${SettingsPage.Permissions.title}"),
+        inside(SettingsPage.Space, "Auto clean", "temp files tmp"),
+        inside(SettingsPage.Updates, "Update channel", "beta stable"),
+        entry(SettingsPage.ErrorLogs, "errors & logs errors and logs crash bug report problem advanced", "In ${SettingsPage.SelfCheck.title}"),
+        inside(SettingsPage.SelfCheck, "App log files", "files folder logs"),
+        inside(SettingsPage.SelfCheck, "Restart engine", "restart the engine mttyd hung advanced"),
+        inside(SettingsPage.SelfCheck, "Quit mtty", "exit stop close app advanced"),
+    )
+    val entryGroup: @Composable (List<SettingsEntry>) -> Unit = { list ->
+        UiGroup { list.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
     }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
@@ -383,6 +415,8 @@ fun SettingsScreen(
     val skillName = mttyd.skills.collectAsState().value?.list?.firstOrNull { it.path == skillPath }?.name
     if (shown == SettingsPage.ErrorLogs) LogsScreen(onBack = { back() })
     else if (shown == SettingsPage.Guide) FirstStartGuide(mttyd) { back() }
+    else if (shown == SettingsPage.Servers) ServicesScreen(app.services, onBack = { back() })
+    else if (shown == SettingsPage.About) AboutScreen { back() }
     else ScreenFrame(when (shown) {
         SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
@@ -391,68 +425,30 @@ fun SettingsScreen(
         SettingsPage.McpServer -> mcpName.ifEmpty { "Add Server" }
         SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
-    }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: UiIcons.Settings, menu = onMenu.takeIf { shown == null },
+    }, { if (shown != null) back() else onBack() }, action = if (shown == null) ({ DonateButton() }) else null, icon = shown?.icon ?: UiIcons.Settings, menu = onMenu.takeIf { shown == null },
         copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer, fade = shown != SettingsPage.Appearance) { // a skill or server name stays as it is written
         if (shown == SettingsPage.Appearance) LookPage(mttyd, pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) })
         else Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl + if (shown == null) bottomBarHeight else 0.dp)) {
             when (shown) {
                 null -> {
                     UiSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = UiTokens.gap), placeholder = "Search settings")
-                    val found = query.trim().takeIf { it.isNotEmpty() }?.let { q -> (entries + inlineEntries).filter { e -> listOfNotNull(e.title, e.detail, e.words, e.group.title).any { it.contains(q, ignoreCase = true) } } }
+                    val found = query.trim().takeIf { it.isNotEmpty() }?.let { q -> (groups.flatten() + linuxEntries + inlineEntries).filter { e -> listOfNotNull(e.title, e.detail, e.words).any { it.contains(q, ignoreCase = true) } } }
                     if (found != null) {
                         if (found.isEmpty()) UiNote("No matches.")
-                        else UiGroup { found.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
-                    } else {
-                        UiGroup {
-                            row { UiRow("Look", icon = UiIcons.Look, value = AppTheme.mode.label, chevron = true) { page = SettingsPage.Appearance } }
-                            row { UiRow("Agents & accounts", icon = UiIcons.Helper, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true) { page = SettingsPage.Agents } }
-                            row { UiRow("Chats", "Alerts, schedules, safety", icon = UiIcons.Chats, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
-                            row { UiRow("Voice", icon = UiIcons.Voice, chevron = true) { page = SettingsPage.Voice } }
-                        }
-                        UiGroup {
-                            row { UiRow("Linux & Terminal", "Terminal, desktop, system", icon = UiIcons.Terminal, chevron = true, detailLines = 1) { page = SettingsPage.LinuxHub } }
-                            row { UiRow("Servers", icon = UiIcons.Servers, chevron = true, onClick = onServices) }
-                            row { UiRow("Remote access", "PC browser, Tailscale", icon = UiIcons.Tunnel, chevron = true, detailLines = 1) { page = SettingsPage.RemoteHub } }
-                        }
-                        UiGroup {
-                            row { UiRow("Backup", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true) { page = SettingsPage.Backup } }
-                            row { UiRow("Files & storage", "Free space, open files", icon = UiIcons.Folder, chevron = true, detailLines = 1) { page = SettingsPage.FilesHub } }
-                            row { UiRow("Phone access", "Permissions, battery, guide", icon = UiIcons.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
-                        }
-                        UiGroup {
-                            row { UiRow("Developer", "ADB, agentADB, builds", icon = UiIcons.Tools, chevron = true, detailLines = 1) { page = SettingsPage.Tools } }
-                            row { UiRow("Troubleshooting", "Check, logs, restart", icon = UiIcons.Warning, chevron = true, detailLines = 1) { page = SettingsPage.Diagnostics } }
-                            row { UiRow("About", icon = UiIcons.Info, chevron = true, onClick = onAbout) }
-                        }
-                    }
+                        else entryGroup(found)
+                    } else groups.forEach { entryGroup(it) }
                 }
-                SettingsPage.ChatsHub -> {
-                    entryRows(SettingsPage.ChatsHub)
-                    ChatSafetyRows(mttyd)
-                    AgentExtraRows()
+                SettingsPage.Navigation -> NavigationSettings()
+                SettingsPage.Safety -> SafetyPage(mttyd)
+                SettingsPage.LinuxTools -> {
+                    entryGroup(linuxEntries)
+                    UiGroup { row { LinuxSoundRow() } }
                 }
-                SettingsPage.LinuxHub -> entryRows(SettingsPage.LinuxHub)
-                SettingsPage.RemoteHub -> {
-                    entryRows(SettingsPage.RemoteHub)
-                    AskAgentRows("Tailscale", "SSH in both ways")
-                }
-                SettingsPage.FilesHub -> {
-                    entryRows(SettingsPage.FilesHub)
+                SettingsPage.Files -> {
                     var missing by remember { mutableStateOf(false) }
-                    val ctx = LocalContext.current
-                    UiGroup(header = "Open in Files", footer = if (missing) "No Files app found." else null) {
-                        row { UiRow("Projects & notes", icon = Icons.Rounded.Home, chevron = true) { missing = !openSystemFiles(ctx, "home") } }
-                        row { UiRow("Linux system", icon = UiIcons.Terminal, chevron = true) { missing = !openSystemFiles(ctx, "linux") } }
-                        row { UiRow("App logs", icon = Icons.Rounded.Description, chevron = true) { missing = !openSystemFiles(ctx, "logs") } }
-                    }
-                }
-                SettingsPage.Diagnostics -> {
-                    entryRows(SettingsPage.Diagnostics)
-                    var askQuit by remember { mutableStateOf(false) }
-                    if (askQuit) QuitDialog { askQuit = false }
-                    UiGroup {
-                        row { RestartMttydRow() }
-                        row { UiRow("Quit mtty", icon = UiIcons.Quit, destructive = true) { askQuit = true } }
+                    UiGroup(header = "Open in the Files App", footer = if (missing) "No Files app found." else null) {
+                        row { UiRow("Projects & notes", icon = Icons.Rounded.Home, chevron = true) { missing = !openSystemFiles(app, "home") } }
+                        row { UiRow("Linux system", icon = UiIcons.Layers, chevron = true) { missing = !openSystemFiles(app, "linux") } }
                     }
                 }
                 SettingsPage.Space -> StorageSpace(mttyd)
@@ -476,7 +472,10 @@ fun SettingsScreen(
                         }
                     }
                 }
-                SettingsPage.Agents -> AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
+                SettingsPage.Agents -> {
+                    AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
+                    AgentExtraRows()
+                }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
                     AgentPage(
                         mttyd, a, launch,
@@ -514,7 +513,7 @@ fun SettingsScreen(
                         row { Box(Modifier.padding(UiTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
                     }
                 }
-                SettingsPage.Notifications -> NotificationSettings(launch)
+                SettingsPage.Alerts -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
@@ -544,15 +543,27 @@ fun SettingsScreen(
                 SettingsPage.OldBackup -> BackupSettings()
                 SettingsPage.Pp -> PpSettings { openFrom(SettingsPage.Pp, SettingsPage.Adb) }
                 SettingsPage.Adb -> AdbSettings()
-                SettingsPage.Tunnel -> TunnelSettings()
+                SettingsPage.Tunnel -> TunnelsPage()
+                SettingsPage.Hermes -> HermesPage(mttyd) { agentId = "hermes"; openFrom(SettingsPage.Hermes, SettingsPage.Agent) }
                 SettingsPage.Browser -> BrowserSettings(mttyd)
                 SettingsPage.Desktop -> DesktopSettings()
-                SettingsPage.Tools -> {
-                    entryRows(SettingsPage.Tools)
-                    ToolsSettings()
+                SettingsPage.Tools -> ToolsSettings()
+                SettingsPage.Updates -> UpdatesPage()
+                SettingsPage.SelfCheck -> {
+                    SelfCheckPage(mttyd) { to -> pageOf(to)?.let { openFrom(SettingsPage.SelfCheck, it) } }
+                    var missing by remember { mutableStateOf(false) }
+                    UiGroup(header = "Logs", footer = if (missing) "No Files app found." else null) {
+                        row { UiRow("Logs", icon = SettingsPage.ErrorLogs.icon, chevron = true) { openFrom(SettingsPage.SelfCheck, SettingsPage.ErrorLogs) } }
+                        row { UiRow("App log files", icon = UiIcons.Folder, chevron = true) { missing = !openSystemFiles(app, "logs") } }
+                    }
+                    var askQuit by remember { mutableStateOf(false) }
+                    if (askQuit) QuitDialog { askQuit = false }
+                    UiGroup {
+                        row { RestartMttydRow() }
+                        row { UiRow("Quit mtty", icon = UiIcons.Quit, destructive = true) { askQuit = true } }
+                    }
                 }
-                SettingsPage.SelfCheck -> SelfCheckPage(mttyd) { to -> pageOf(to)?.let { openFrom(SettingsPage.SelfCheck, it) } }
-                SettingsPage.ErrorLogs -> Unit // LogsScreen draws its own frame
+                SettingsPage.ErrorLogs, SettingsPage.Servers, SettingsPage.About -> Unit // they draw their own frame
             }
         }
     }
@@ -574,7 +585,7 @@ private class BuildInfo(context: Context) {
     }.getOrDefault("")
 }
 
-/** The mark, the name, the version, one line about the app, the links as tiles, the licence and the credits. */
+/** What mtty is, its version, the source and the licenses. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -608,9 +619,6 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(Space.xl))
             UiGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
                 row { UiRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
-                row { UiRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
-                appUpdateRows()
-                row { UiRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/mtty/releases") } }
                 row { UiRow("Licenses", icon = androidx.compose.material.icons.Icons.Rounded.Description, chevron = true) { licenses = true } }
                 row { UiRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
             }
@@ -673,13 +681,14 @@ internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolea
 
 /** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
 @Composable
-internal fun TailscaleSettings(embedded: Boolean = false) {
+internal fun TailscaleSettings() {
     val context = LocalContext.current
     val userland = remember { (context.applicationContext as App).userland }
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val distro = userland.installed.collectAsState().value
     val scope = rememberCoroutineScope()
     var installedNow by remember { mutableStateOf(userland.tailscaleInstalled()) }
+    var installLog by remember { mutableStateOf(emptyList<String>()) }
     val app = context.applicationContext as App
     val svcStates by app.services.states.collectAsState()
     val svcReasons by app.services.reasons.collectAsState()
@@ -708,41 +717,41 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
     val I = androidx.compose.material.icons.Icons.Rounded
     if (distro == null) { UiNote("Install a Linux system first."); return }
     if (!installedNow) {
-        UiGroup(footer = "Joins your tailnet, about 30 MB.") {
-            row {
-                UiActionRow("Install Tailscale", icon = I.Download, enabled = !busy) {
-                    busy = true; failed = false; line = "Installing…"
-                    scope.launch {
-                        val error = userland.installTailscale { line = it }
-                        busy = false; failed = error != null
-                        line = error ?: "Installed."
-                        installedNow = userland.tailscaleInstalled()
-                        app.services.refreshFeatures()
-                    }
-                }
+        fun install() {
+            busy = true; failed = false; line = "Installing…"; installLog = emptyList()
+            scope.launch {
+                val error = userland.installTailscale { line = it; installLog = installLog + it }
+                busy = false; failed = error != null
+                line = null; installLog = logOf(error, installLog)
+                installedNow = userland.tailscaleInstalled()
+                app.services.refreshFeatures()
             }
         }
-        line?.let { UiNote(it, error = failed) }
+        UiGroup(footer = "Joins your tailnet, about 30 MB.") {
+            row {
+                if (busy) UiRow("Install Tailscale", line, icon = I.Download, detailLines = 1, trailing = { UiSpinner() })
+                else if (failed) UiFailedRow("Tailscale Install Log", installLog, again = "Install") { install() }
+                else UiActionRow("Install Tailscale", icon = I.Download) { install() }
+            }
+        }
         return
     }
     val runState = when {
-        svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed. See log."
+        svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed"
         !wanted -> "Stopped"
         status == null -> "Starting…"
         status?.state == "Running" -> "Connected"
         status?.state == "NeedsLogin" -> "Needs sign-in"
         else -> status?.state ?: ""
     }
-    val proxyNote = "Linux uses proxy socks5://127.0.0.1:$TS_SOCKS."
-    // On the page of the service, its state card and its Start with the app row do this: only the note stays.
-    if (embedded) UiNote(proxyNote)
-    else UiGroup(footer = proxyNote) {
+    UiGroup(footer = "Linux uses proxy socks5://127.0.0.1:$TS_SOCKS.") {
         row {
             UiToggleRow("Run Tailscale", runState, wanted, icon = UiIcons.Tunnel) { on ->
                 wanted = on
                 if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
             }
         }
+        if (svc == SvcState.Failed) row { UiFailedRow("Tailscale Log", rememberServiceLog(app.services, tsId)) }
         row {
             UiToggleRow("Start with app", null, autoStart, icon = I.RocketLaunch) { on ->
                 autoStart = on

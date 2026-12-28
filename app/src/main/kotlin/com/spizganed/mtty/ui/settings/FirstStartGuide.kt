@@ -20,12 +20,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +46,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -118,11 +135,13 @@ internal fun FirstStartGuide(mttyd: Mttyd, first: GuideStep = GuideStep.Agent, o
     fun finish() { prefs.edit().putBoolean(FIRST_START_GUIDE_DONE, true).putBoolean("access.asked", true).remove(GUIDE_STEP).remove(GUIDE_AGENT).apply(); onDone() }
     fun go(to: GuideStep) { step = to; if (!prefs.getBoolean(FIRST_START_GUIDE_DONE, false)) saveGuideStep(prefs, to) }
     val back = { if (step > from) go(GuideStep.entries[step.ordinal - 1]) else finish() }
+    val nav = LocalSessionNav.current
+    val openSettings = nav?.settings?.let { open -> { page: String -> onDone(); open(page) } }
     BackHandler { back() }
     GuideFrame(step, onBack = back, onSkip = ::finish, action = if (step == GuideStep.SignIn) "Start Chatting" else "Next", onNext = { if (step == GuideStep.SignIn) finish() else go(GuideStep.entries[step.ordinal + 1]) }) { s ->
         when (s) {
             GuideStep.SignIn -> GuideSignIn(mttyd)
-            else -> GuideQuestion(s)
+            else -> GuideQuestion(s, openSettings)
         }
     }
 }
@@ -155,7 +174,7 @@ internal fun GuideFrame(step: GuideStep, onBack: (() -> Unit)?, onSkip: (() -> U
 
 /** The pages that need no Linux system. */
 @Composable
-internal fun ColumnScope.GuideQuestion(step: GuideStep) {
+internal fun ColumnScope.GuideQuestion(step: GuideStep, onOpenSettings: ((String) -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     when (step) {
@@ -167,8 +186,93 @@ internal fun ColumnScope.GuideQuestion(step: GuideStep) {
                 GUIDE_AGENTS.forEach { id -> row { GuidePick(agentLabel(id), GUIDE_NEEDS[id].orEmpty(), picked == id, brandOfHarness(id)) { picked = id } } }
             }
         }
-        GuideStep.Keep -> KeepAliveItems(access = false)
+        GuideStep.Keep -> {
+            if (onOpenSettings != null) {
+                UiGroup {
+                    row { UiRow("Voice mode", "Talk to agents out loud.", icon = UiIcons.Voice, chevron = true, copy = false) { onOpenSettings("Voice") } }
+                    row { UiRow("mtty Remote", "Use mtty from a PC browser.", icon = UiIcons.Laptop, chevron = true, copy = false) { onOpenSettings("Browser") } }
+                    row { UiRow("Look", "Theme, accent color, and blur.", icon = UiIcons.Look, chevron = true, copy = false) { onOpenSettings("Appearance") } }
+                }
+            }
+            GuidePermissions()
+        }
         else -> Unit
+    }
+}
+
+@Composable
+private fun ColumnScope.GuidePermissions() {
+    val context = LocalContext.current
+    val p = uiPaletteOf()
+    val power = context.getSystemService(PowerManager::class.java)
+    fun has(perm: String) = context.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+    fun hasAllFiles() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    fun hasLocation() = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
+    var notify by remember { mutableStateOf(notifyAllowed(context)) }
+    var battery by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    var local by remember { mutableStateOf(localNetworkAllowed(context)) }
+    var mic by remember { mutableStateOf(has(Manifest.permission.RECORD_AUDIO)) }
+    var location by remember { mutableStateOf(hasLocation()) }
+    var files by remember { mutableStateOf(hasAllFiles()) }
+    var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
+    var alarms by remember { mutableStateOf(ScheduleAlarm.exact(context)) }
+    ResumeCheck {
+        notify = notifyAllowed(context)
+        battery = power.isIgnoringBatteryOptimizations(context.packageName)
+        local = localNetworkAllowed(context)
+        mic = has(Manifest.permission.RECORD_AUDIO)
+        location = hasLocation()
+        files = hasAllFiles()
+        installs = context.packageManager.canRequestPackageInstalls()
+        alarms = ScheduleAlarm.exact(context)
+    }
+    val askNotify = rememberPermissionAsk(Manifest.permission.POST_NOTIFICATIONS) { notify = it }
+    val askLocal = rememberPermissionAsk(LOCAL_NETWORK) { local = it }
+    val askMic = rememberPermissionAsk(Manifest.permission.RECORD_AUDIO) { mic = it }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        location = hasLocation()
+    }
+    fun state(on: Boolean, open: () -> Unit): @Composable RowScope.() -> Unit = {
+        if (on) Icon(Icons.Rounded.Check, "Allowed", Modifier.size(UiTokens.rowChevron), tint = p.accent)
+        else UiButton("Allow", small = true, onClick = open)
+    }
+    UiGroup(header = "Needed") {
+        if (Build.VERSION.SDK_INT >= 33) row {
+            UiRow("Notifications", "Alerts when agents need you.", icon = Icons.Rounded.Notifications, copy = false, trailing = state(notify) { askNotify() })
+        }
+        row {
+            UiRow("No battery limit", "Keeps agents running in background.", icon = Icons.Rounded.BatteryFull, copy = false, trailing = state(battery) {
+                openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            })
+        }
+        if (Build.VERSION.SDK_INT >= 37) row {
+            UiRow("Local network", "Reach router, PC, and Wi-Fi ADB.", icon = Icons.Rounded.Router, copy = false, trailing = state(local) { askLocal() })
+        }
+    }
+    UiGroup(header = "Optional") {
+        row {
+            UiRow("Microphone", "Voice input and voice mode.", icon = UiIcons.Mic, copy = false, trailing = state(mic) { askMic() })
+        }
+        row {
+            UiRow("Location", "Lets agents read phone location.", icon = Icons.Rounded.LocationOn, copy = false, trailing = state(location) {
+                askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            })
+        }
+        if (Build.VERSION.SDK_INT >= 30) row {
+            UiRow("All files", "Lets agents read phone storage.", icon = Icons.Rounded.SdStorage, copy = false, trailing = state(files) {
+                openSystemPage(context, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
+            })
+        }
+        row {
+            UiRow("Install apps", "Lets agents install built APKs.", icon = Icons.Rounded.InstallMobile, copy = false, trailing = state(installs) {
+                openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+            })
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) row {
+            UiRow("Exact alarms", "Runs scheduled chats on time.", icon = UiIcons.Clock, copy = false, trailing = state(alarms) {
+                openSystemPage(context, ScheduleAlarm.settingsIntent(context))
+            })
+        }
     }
 }
 
@@ -211,6 +315,6 @@ private fun GuideSignIn(mttyd: Mttyd) {
         }
         if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
     }
-    if (a != null && a.log.isNotEmpty() && (a.busy != null || a.error != null)) LogBox(a.log, Modifier.padding(vertical = UiTokens.gap))
+    if (a?.error != null && a.busy == null) UiGroup { row { UiFailedRow("${a.name} Log", logOf(a.error, a.log), again = "Install") { mttyd.agentSetup.install(a.id) } } }
     if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
 }

@@ -24,6 +24,8 @@ object VoicePrefs {
     /** The volume of the voice at which it plays as it is. Over it the voice is made louder, up to twice. */
     const val VOLUME_NORMAL = 50
     private val volumeNow = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    private val micNow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private var micLoaded = false
 
     private fun prefs(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     fun patience(context: Context) = prefs(context).getString(PATIENCE, null).let { n -> Patience.entries.firstOrNull { it.name == n } } ?: Patience.NORMAL
@@ -37,6 +39,15 @@ object VoicePrefs {
     fun setVolume(context: Context, to: Int) { volumeNow.value = to; prefs(context).edit().putInt(VOLUME, to).apply() }
     /** The key of the picked microphone ([Microphones]). Null: Android decides. */
     fun mic(context: Context) = prefs(context).getString(MIC, null)
+    /** Live key of the picked microphone so voice mode and Settings stay in sync. */
+    fun micFlow(context: Context): kotlinx.coroutines.flow.StateFlow<String?> {
+        if (!micLoaded) { micNow.value = prefs(context).getString(MIC, null); micLoaded = true }
+        return micNow
+    }
+    fun setMic(context: Context, key: String?) {
+        micLoaded = true; micNow.value = key
+        prefs(context).edit().putString(MIC, key).apply()
+    }
     /**
      * Android takes noise out of the microphone. It cuts soft starts and ends of words too (9 % wrong words with it, 5 % without, in a loud
      * street). Until the user picks: off with headphones, on with the loudspeaker, where the voice of the phone comes back into the microphone.
