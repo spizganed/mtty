@@ -37,7 +37,7 @@ private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "code
 
 /**
  * The one list of chats, in the side menu ([SideMenu]), flat and with no headers: the pinned chats, the open chats, the chats outside mtty,
- * the terminals, then under a line the closed chats, newest first. A chat that is open shows only once. [query] filters all of them by
+ * the terminals, then under "History" the closed chats, newest first. A chat that is open shows only once. [query] filters all of them by
  * title, folder and agent; "codex: text" keeps one agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
  * A tap opens a chat, also a closed one ([close] closes the drawer first). A hold opens its menu.
  * No row swipes: a drag across moves the menu.
@@ -109,20 +109,20 @@ internal fun ChatList(
     // A lazy list holds on to its first row: a chat that comes over it (a new one, one that needs you, the end of a search) would stay out of sight.
     val top = chats.firstOrNull()?.name ?: terminals.firstOrNull()?.name
     remember(top, chats.size, cq) { if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0) }
-    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, uiItem()) }
         items(pinnedEarlier, key = { "pin-${key(it)}" }) { past(it, null, uiItem()) }
         items(live, key = { "live-${it.name}" }) { row(it, uiItem()) }
         items(outside, key = key) { past(it, null, uiItem()) }
         items(terminals.chunked(perRow), key = { "term-${it.first().name}" }) { line ->
-            Row(uiItem().padding(horizontal = Space.xs), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { line.forEach { row(it, Modifier.weight(1f)) } }
+            Row(uiItem(), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { line.forEach { row(it, Modifier.weight(1f)) } }
         }
         val above = chats.size + pinnedEarlier.size + outside.size + terminals.size > 0
         if (history == null) item(key = "h-loading") { UiSkeletonRows() }
         else if (!above && earlier.isEmpty() && search.inText.isEmpty()) item(key = "h-none") {
             UiNote(if (query.isBlank()) "No chats yet. Tap the pen below." else if (cq.text.length >= 2) "No chat matches \"${cq.text}\"." else "No chat matches.")
         }
-        if (above && earlier.size + search.inText.size > 0) item(key = "s-history") { ChatsDivider(uiItem()) }
+        if (above && earlier.size + search.inText.size > 0) item(key = "s-history") { HistoryHead(uiItem()) }
         val searching = cq.text.isNotEmpty()
         val shown = earlier.take(if (searching) limit else if (all) earlier.size else EARLIER)
         items(shown, key = key) { past(it, null, uiItem()) }

@@ -105,14 +105,14 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
         }
         row {
             var filler by remember { mutableStateOf(VoicePrefs.filler(context)) }
-            UiToggleRow("Say when working", null, filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
+            UiToggleRow("Say when working", null, filler, icon = Icons.Rounded.RecordVoiceOver, info = "If the agent starts on a task without a word, voice mode says a short phrase. So you know that it heard you.") { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
     UiGroup(header = "Listening") {
         row { MicrophoneRow() }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
-            UiToggleRow("Noise filter", null, filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
+            UiToggleRow("Noise filter", null, filter, icon = Icons.Rounded.BlurOn, info = "Takes background noise out of the microphone before your words are read. Turn it off if your words get lost. Until you choose, it is off with headphones.") { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
         }
         row {
             var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
@@ -127,7 +127,7 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
     UiGroup(header = "Voice log") {
         row {
             var log by remember { mutableStateOf(VoicePrefs.log(context)) }
-            UiToggleRow("Save voice log", null, log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
+            UiToggleRow("Save voice log", null, log, icon = Icons.Rounded.History, info = "Keeps your spoken words, their times and the microphone loudness on this phone, to find voice problems. No sound is saved, and nothing is sent.") { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
         }
         if (logSize > 0) row {
             UiActionRow("Delete Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }

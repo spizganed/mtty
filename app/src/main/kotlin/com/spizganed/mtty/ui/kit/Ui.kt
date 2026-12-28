@@ -284,6 +284,8 @@ object UiTokens {
     val switchWidth: Dp = 51.dp
     val switchHeight: Dp = 31.dp
     val alertWidth: Dp = 300.dp
+    /** The widest a dialog to read gets: a column that reads well on a wide screen. */
+    val readWidth: Dp = 640.dp
 
     /**
      * The colors. The content layer is solid. OLED: a black ground, soft text (87 % white: pure white glows on black), neutral

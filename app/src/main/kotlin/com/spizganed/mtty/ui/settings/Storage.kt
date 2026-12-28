@@ -154,6 +154,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
             UiToggleRow(
                 "Auto Clean Temp Files", checked = tmp?.off != true, busy = tmp == null || tmp?.running == true,
                 detail = tmp?.last?.let { "Last: ${bytesText(it.bytes)} ${ago(it.at)}" },
+                info = "Every hour, mtty deletes temporary files that did not change for some hours, and leftovers of old chats and installs. Files in use stay.",
             ) { mttyd.storage.tmpCleanOff(!it) }
         }
     }

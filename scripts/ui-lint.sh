@@ -25,7 +25,7 @@ for f in $(git ls-files "$src/*.kt"); do
   grep -n 'fontSize = ' "$f" | while IFS= read -r l; do echo "ui-lint: $n:$l (use a UiTokens style)"; done
 done > /tmp/ui-lint.$$.out
 
-# String literals over 60 characters in UiNote(...), footer =, or row detail/subtitle fail.
+# String literals over 60 characters in UiNote(...), footer =, or row detail/subtitle fail; the text of an info button (info =) over 260.
 python3 -I - "$src" <<'PY' >> /tmp/ui-lint.$$.out || echo "ui-lint: the check of long texts did not run" >> /tmp/ui-lint.$$.out
 import os, re, subprocess, sys
 
@@ -60,7 +60,7 @@ def allowed(fname, text):
 def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
-def check_arg(fname, content, start_pos, kind):
+def check_arg(fname, content, start_pos, kind, limit=LIMIT):
     # Scan from start_pos up to the end of the argument (balanced parens/braces at depth 0, stopping at ',' or ')').
     depth = 0
     in_str = False
@@ -92,10 +92,10 @@ def check_arg(fname, content, start_pos, kind):
     for m in STR_RE.finditer(chunk):
         val = full_string(m)
         vlen = visible_len(val)
-        if vlen > LIMIT and not allowed(fname, val):
+        if vlen > limit and not allowed(fname, val):
             ln = line_of(content, start_pos + m.start())
             snippet = val.replace("\n", " ")[:70]
-            print(f'ui-lint: {fname}:{ln}: {kind} over {LIMIT} chars ({vlen}): "{snippet}..."')
+            print(f'ui-lint: {fname}:{ln}: {kind} over {limit} chars ({vlen}): "{snippet}..."')
 
 def second_arg_start(content, open_paren):
     depth = 0
@@ -148,6 +148,8 @@ for path in files:
         check_arg(fname, clean, m.end(), "UiNote")
     for m in NAMED_RE.finditer(clean):
         check_arg(fname, clean, m.end(), m.group(1))
+    for m in re.finditer(r'\binfo\s*=\s*', clean):
+        check_arg(fname, clean, m.end(), "info", 260)
     for m in ROW_RE.finditer(clean):
         pos = second_arg_start(clean, m.end() - 1)
         if pos is not None:

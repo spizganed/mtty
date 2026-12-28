@@ -136,8 +136,8 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         else -> null
     }
     UiGroup(footer = risk) {
-        row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay) { nightly = it; PhoneBackup.setNightly(context, it) } }
-        row { UiToggleRow("Include sign-ins", null, signIns, icon = Icons.Rounded.Key, enabled = !job.busy) { signIns = it; PhoneBackup.setSignIns(context, it) } }
+        row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay, info = "Once a day, while the phone charges, mtty writes a new backup over the last one. It then copies it to the places that are on under Copy To.") { nightly = it; PhoneBackup.setNightly(context, it) } }
+        row { UiToggleRow("Include sign-ins", null, signIns, icon = Icons.Rounded.Key, enabled = !job.busy, info = "Adds your agent sign-ins and secret files of your projects, so a restore needs no new sign-in. Without a password, anyone with the backup file can use them.") { signIns = it; PhoneBackup.setSignIns(context, it) } }
         row {
             UiExpandRow("Password", if (password) "Set" else "None", open == "password", { open = if (open == "password") null else "password" }, icon = UiIcons.Lock) {
                 PasswordPart(password, enabled = !job.busy) { p -> PhoneBackup.setPassword(context, p); password = p != null; open = null }

@@ -41,7 +41,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <For each={past().filter(h => h.external)}>{h => <ChatRow agent={h.harness} title={h.title} words={OUTSIDE} status="idle" outside folder={h.project ?? h.cwd} onPick={() => pick(h)} />}</For>
         <Show when={terminals().length}><div class="terms"><For each={terminals()}>{s => <TermPill s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></div></Show>
         <Show when={closed().length}>
-          <Show when={open().length || terminals().length || past().length > closed().length}><hr /></Show>
+          <Show when={open().length || terminals().length || past().length > closed().length}><h2 class="past-head"><Icon name="History" size={14} />History</h2></Show>
           <For each={all() || needle() ? closed() : closed().slice(0, SHORT)}>{h => (
             <button type="button" class="past" onClick={() => pick(h)}><span class="slot"><Mark agent={h.harness} size={15} /></span><span class="grow">{h.title}</span><small>{when(h.modified)}</small></button>
           )}</For>

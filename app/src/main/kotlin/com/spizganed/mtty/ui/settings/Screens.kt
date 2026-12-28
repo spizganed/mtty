@@ -186,8 +186,8 @@ private fun SafetyPage(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.rewind.askPrefs() }
     UiGroup {
         rewindPrefs?.let { now ->
-            row { UiToggleRow("Protect other folders", null, now.guard, icon = UiIcons.Lock) { mttyd.rewind.setGuard(it) } }
-            row { UiToggleRow("File checkpoints", "Git folders only, kept 14 days.", now.checkpoints, icon = UiIcons.Rewind) { mttyd.rewind.setCheckpoints(it) } }
+            row { UiToggleRow("Protect other folders", null, now.guard, icon = UiIcons.Lock, info = "In new chats the agent can change its own project, but not your other folders or phone storage. It stops accidents, not a program that tries to get out.") { mttyd.rewind.setGuard(it) } }
+            row { UiToggleRow("File checkpoints", null, now.checkpoints, icon = UiIcons.Rewind, info = "mtty keeps copies of your files during a chat, so a rewind can bring them back. It works only in git folders, and copies stay for 14 days.") { mttyd.rewind.setCheckpoints(it) } }
             row {
                 UiChoiceRow("Step limit", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
                     detail = "Not in terminal chats.".takeIf { now.stepLimit > 0 }) { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
@@ -750,7 +750,7 @@ internal fun TailscaleSettings() {
     }
     UiGroup {
         row {
-            UiToggleRow("Run Tailscale", runState, wanted, icon = UiIcons.Tunnel) { on ->
+            UiToggleRow("Run Tailscale", runState, wanted, icon = UiIcons.Tunnel, info = "Puts this phone in your private Tailscale network, so your other devices can reach it from anywhere. It needs a Tailscale account.") { on ->
                 wanted = on
                 if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
             }
@@ -785,9 +785,9 @@ internal fun TailscaleSettings() {
             st.ip?.let { ip -> row { UiRow("Address", icon = I.Lan, value = ip, copy = false) { copy("Address", ip) } } }
         }
         val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
-        UiGroup(header = "SSH", footer = "Tailnet devices sign in without a password.") {
+        UiGroup(header = "SSH") {
             row {
-                UiToggleRow("Tailscale SSH", null, st.ssh, busy = sshBusy, icon = UiIcons.Terminal) { on ->
+                UiToggleRow("Tailscale SSH", null, st.ssh, busy = sshBusy, icon = UiIcons.Terminal, info = "Your other Tailscale devices can open a terminal on this phone with no password. Anyone who gets into your Tailscale account can too.") { on ->
                     sshBusy = true
                     scope.launch {
                         userland.tailscaleSsh(on)?.let { failed = true; line = it }

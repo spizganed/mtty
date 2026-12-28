@@ -38,15 +38,15 @@ import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.MarkdownDocument
 
-/** The title, the icon and, where the title does not tell, the detail of a group of tools. A group that this app does not know shows its id. */
+/** The title, the icon and, where the title does not tell, the info of a group of tools. A group that this app does not know shows its id. */
 private fun groupLook(id: String) = when (id) {
     "alerts" -> Triple("Alerts & questions", Icons.Rounded.Notifications, null)
     "clipboard" -> Triple("Clipboard", Icons.Rounded.ContentPaste, null)
     "device" -> Triple("Battery & network", Icons.Rounded.BatteryFull, null)
     "location" -> Triple("Location", Icons.Rounded.LocationOn, null)
     "share" -> Triple("Open, share, speak", Icons.Rounded.Share, null)
-    "agents" -> Triple("Other agents", UiIcons.Helper, null)
-    "apps" -> Triple("Control apps", Icons.Rounded.TouchApp, "agentADB")
+    "agents" -> Triple("Other agents", UiIcons.Helper, "An agent can hand part of its work to another agent. That work counts against the plan of the other agent.")
+    "apps" -> Triple("Control apps", Icons.Rounded.TouchApp, "Agents can open, tap and read apps on this phone, to test what they build. It needs Always-on ADB.")
     "servers" -> Triple("Servers", UiIcons.Servers, null)
     "keys" -> Triple("Keys", Icons.Rounded.Key, null)
     "browser" -> Triple("Browser", Icons.Rounded.Public, null)
@@ -62,8 +62,8 @@ internal fun AgentToolsPage(mttyd: Mttyd, onAdb: () -> Unit) {
     if (s == null) UiSkeletonRows(3)
     else UiGroup {
         s.groups.forEach { g ->
-            val (title, icon, detail) = groupLook(g.id)
-            row { UiToggleRow(title, detail, g.on, icon = icon) { mttyd.agentTools.turn(g.id, it) } }
+            val (title, icon, info) = groupLook(g.id)
+            row { UiToggleRow(title, null, g.on, icon = icon, info = info) { mttyd.agentTools.turn(g.id, it) } }
         }
     }
     AgentExtraRows()
@@ -101,11 +101,11 @@ private fun AgentExtraRows() {
     UiGroup(header = "Extras") {
         row {
             var react by remember { mutableStateOf(userland.quickReactions) }
-            UiToggleRow("Quick reactions", "Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+            UiToggleRow("Quick reactions", null, react, icon = Icons.Rounded.EmojiEmotions, info = "When a message needs no real answer, such as thanks, the agent can reply with an emoji on it. This adds about 80 tokens to each new chat.") { react = it; userland.quickReactions = it }
         }
         row {
             var offer by remember { mutableStateOf(userland.projectIconOffer) }
-            UiToggleRow("Offer project icons", null, offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
+            UiToggleRow("Offer project icons", null, offer, icon = Icons.Rounded.Image, info = "If a project has no icon, the agent offers once to make one.") { offer = it; userland.projectIconOffer = it }
         }
     }
 }

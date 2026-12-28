@@ -605,7 +605,9 @@ class KeyProxyTest {
             desk.take(JSONObject().put("req", 3).put("what", "run").put("names", "AWS").put("command", "aws s3 ls"))
             waitUntil { desk.asks.value.size == 1 }
             assertEquals(false, desk.asks.value.single().staysInMtty)
+            latch = CountDownLatch(1)
             desk.refuse(desk.asks.value.single())
+            assertTrue(latch.await(3, TimeUnit.SECONDS)) // its answer must not count for the next step
 
             // 4. Value with a line end: not a placeholder and card does not say "stays"
             val multiline = "line1\nline2"

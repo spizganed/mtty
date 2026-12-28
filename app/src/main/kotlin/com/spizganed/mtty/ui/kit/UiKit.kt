@@ -1,4 +1,6 @@
 package com.spizganed.mtty.ui.kit
+import com.spizganed.mtty.ui.settings.fadeEdges
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
@@ -276,7 +278,7 @@ fun UiRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, info: String? = null, onClick: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
@@ -293,7 +295,11 @@ fun UiRow(
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
-            Text(if (copy) uiTitle(title) else title, style = if (mono) UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else UiTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+            val name = if (copy) uiTitle(title) else title
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f, fill = false), style = if (mono) UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else UiTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                info?.let { UiInfoMark(name, it) }
+            }
             detail?.takeIf { it.isNotBlank() || detailMark != null }?.let { d ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     if (detailIconPath != null) ProjectIconAt(detailIconPath, UiTokens.detailIcon)
@@ -375,12 +381,30 @@ fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, select
     }
 }
 
+/** What a setting does, in at most three sentences: the shared dialog with the title of the row. */
+@Composable
+fun UiInfoDialog(title: String, info: String, onClose: () -> Unit) =
+    UiAlert(onClose, { Text(uiTitle(title)) }, { Text(info) }, { UiAlertButton("Got It", main = true, onClick = onClose) }, null, wide = true)
+
+/** The quiet "i" after the title of a row. It takes a little room and touches in 48 dp, so the row keeps its height. */
+@Composable
+private fun UiInfoMark(title: String, info: String) {
+    var open by remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box(Modifier.size(32.dp, 20.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.requiredSize(48.dp).clip(CircleShape).combinedClickable(role = Role.Button) { open = true }.semantics { contentDescription = "About $title" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(UiIcons.Info, null, Modifier.size(18.dp), tint = uiPaletteOf().secondary) }
+    }
+    if (open) UiInfoDialog(title, info) { open = false }
+}
+
 /**
  * A row with a switch (Apple: a switch only in a list row). The whole row toggles, and a screen reader hears one switch with the
  * title. [busy] shows the activity indicator and blocks the switch; [enabled] false only blocks it. [icon] goes at the start.
  */
 @Composable
-fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: Boolean = false, icon: ImageVector? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: Boolean = false, icon: ImageVector? = null, enabled: Boolean = true, info: String? = null, onChange: (Boolean) -> Unit) {
     val p = uiPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
@@ -393,7 +417,10 @@ fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: B
     ) {
         icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
         Column(Modifier.weight(1f)) {
-            Text(uiTitle(title), style = UiTokens.body, color = if (enabled) p.label else p.secondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = if (enabled) p.label else p.secondary)
+                info?.let { UiInfoMark(uiTitle(title), it) }
+            }
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
         }
         if (busy) { UiSpinner(); Spacer(Modifier.width(8.dp)) }
@@ -541,16 +568,21 @@ fun UiNote(text: String, error: Boolean = false) {
  * (Cancel at the leading side).
  * [text] scrolls in a box of at most 360 dp. A scroll inside [text] needs its own height limit first
  * (`Modifier.heightIn(max = ...).verticalScroll(...)`): with no limit it gets an endless height, and Compose stops the app.
+ * [wide]: a dialog to read (the info of a setting, the notes of an update): almost the whole width, up to 85 % of the screen high,
+ * the text at the start, its cut edge faded.
  */
 @Composable
-fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
+fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?, wide: Boolean = false) {
     val p = uiPaletteOf()
     val shape = RoundedCornerShape(UiTokens.groupRadius)
-    FadeDialog(onDismiss) {
+    // Read here: inside the dialog the window is the dialog.
+    val tallest = windowHeightDp() * 0.85f
+    FadeDialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !wide)) {
       // A dialog is its own window: it sets the content colour itself.
       androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
         Column(
-            Modifier.widthIn(max = UiTokens.alertWidth).clip(shape)
+            (if (wide) Modifier.padding(horizontal = UiTokens.margin).widthIn(max = UiTokens.readWidth).fillMaxWidth().heightIn(max = tallest)
+            else Modifier.widthIn(max = UiTokens.alertWidth)).clip(shape)
                 .background(p.sheet).border(1.dp, p.edge, shape),
         ) {
             // The buttons get their room first: in landscape a long text scrolls in what is left.
@@ -559,8 +591,10 @@ fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Com
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides UiTokens.headline.copy(textAlign = TextAlign.Center, color = p.label)) { it() }
                 }
                 text?.let {
-                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides UiTokens.footnote.copy(textAlign = TextAlign.Center, color = p.label)) {
-                        Box(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { it() }
+                    val style = if (wide) UiTokens.subhead.copy(textAlign = TextAlign.Start, color = p.label) else UiTokens.footnote.copy(textAlign = TextAlign.Center, color = p.label)
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides style) {
+                        val scroll = rememberScrollState()
+                        Box((if (wide) Modifier.weight(1f, fill = false).fillMaxWidth().fadeEdges(scroll, false) else Modifier.heightIn(max = 360.dp)).verticalScroll(scroll)) { it() }
                     }
                 }
             }

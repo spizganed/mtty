@@ -75,6 +75,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val ASK_INFO = "mtty asks you before each use of this key and shows the command, if there is one. The agent waits for your answer, and gets no key while mtty is closed."
+
 /** The pages of Keys. [depth]: a deeper one slides in from the right. */
 private enum class KeysAt(val depth: Int) { List(0), Kinds(1), Entry(1), Form(2), Import(2) }
 
@@ -165,8 +167,11 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
         }
     }
     LaunchedEffect(Unit) { mttyd.keys.scan() }
+    var about by remember { mutableStateOf(false) }
+    if (about) UiInfoDialog("Keys", info = "Agents see the names of your keys and use them in commands, and mtty hides the values in the output. SSH keys never leave the app. Other keys can reach Linux, where a harmful program could read them.") { about = false }
     Page("Keys", onBack, scroll, action = {
         Row {
+            UiIconButton(UiIcons.Info, "About Keys", { about = true })
             UiIconButton(Icons.Rounded.Add, "Add", onAdd)
             if (keys.any { it.until == null }) {
                 Box {
@@ -360,7 +365,7 @@ private fun FormPage(form: KeyForm, vault: KeyVault, onBack: () -> Unit, onKind:
         UiGroup { row { UiActionRow("Add Field", icon = Icons.Rounded.Add) { form.fields += FormField(KeyField("Value", variableOf("VALUE", form.fields.map { it.variable })), ByteArray(0)).also { open = it }; touch() } } }
         UiGroup {
             row { Column(Modifier.padding(UiTokens.gap)) { PlainField(form.note, "Note", lines = true) { form.note = it; touch() } } }
-            row { UiToggleRow("Ask each time", null, form.ask, icon = UiIcons.Ask) { form.ask = it; touch() } }
+            row { UiToggleRow("Ask each time", null, form.ask, icon = UiIcons.Ask, info = ASK_INFO) { form.ask = it; touch() } }
         }
         error?.let { UiNote(it, error = true) }
         UiButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = form.name.isNotBlank() && form.fields.any { it.full }) {
@@ -425,7 +430,7 @@ private fun EntryPage(vault: KeyVault, added: Long, onBack: () -> Unit, onEdit: 
         c?.note?.takeIf { it.isNotEmpty() }?.let { UiGroup { row { UiRow("Note", it, detailLines = VALUE_LINES) } } }
         error?.let { UiNote(it, error = true) }
         UiGroup {
-            row { UiToggleRow("Ask each time", null, k.ask, icon = UiIcons.Ask) { on -> scope.launch { error = tryKey { vault.setAsk(k.added, on) } } } }
+            row { UiToggleRow("Ask each time", null, k.ask, icon = UiIcons.Ask, info = ASK_INFO) { on -> scope.launch { error = tryKey { vault.setAsk(k.added, on) } } } }
         }
         UiGroup {
             row { UiActionRow("Remove", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }

@@ -28,7 +28,8 @@ New
 - Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
 
 Changed
-- The side menu is one flat list with no boxes: only a chat that needs you has a color behind it. Terminals are small pills, and Search and New Chat are at the bottom, near your thumb. Hold a chat to close it.
+- A small "i" beside the settings that need it explains them in a few words, and the update dialog shows much more of what is new.
+- The side menu is one calm list: each chat has a thin outline on black, only one that needs you has a color, and older chats stand under History. Terminals are small pills, and Search and New Chat are at the bottom, near your thumb. Hold a chat to close it.
 - Settings is one list with a page for each thing, and far less text. Updates has its own page, and Donate is at the top.
 - Steps use the whole width of the chat and say more without opening: the changed lines of an edit, the end of an output, the error, the hits. A running step has an hourglass that turns over.
 - Buttons are flat and solid, each with a colour for what it does. The thinking wave is new.

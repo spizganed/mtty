@@ -46,6 +46,7 @@ internal object UiIcons {
     /** The Linux desktop. */
     val Desktop: ImageVector by lazy { lines("Desktop", "M6 4.5h12a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z", "M12 16v3.5M8.5 19.5h7") }
     /** A time, a schedule. */
+    val History: ImageVector by lazy { lines("History", "M4.9 8.2A8 8 0 1 1 4 12", "M4.5 4.2V8.4H8.7", "M12 7.8V12l2.8 1.8") }
     val Clock: ImageVector by lazy { lines("Clock", "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 7.5V12l3 2") }
     /** The way to other devices. */
     val Tunnel: ImageVector by lazy { lines("Tunnel", "M4 19v-6a8 8 0 0 1 16 0v6z", "M9 19v-5a3 3 0 0 1 6 0v5") }

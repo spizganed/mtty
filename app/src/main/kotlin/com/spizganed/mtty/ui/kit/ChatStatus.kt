@@ -36,10 +36,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -181,7 +181,7 @@ private fun QuietLine(text: String) = Text(text, style = UiTokens.caption1, colo
 
 /**
  * An open chat: the mark of its agent, the title, its status with the folder, and the [StatusMark]. Only a chat that needs you has the
- * accent; the chat on screen ([current]) has a quiet fill.
+ * accent; the chat on screen ([current]) has a quiet fill. Each has a thin line round it and no fill of its own: the ground stays black.
  */
 @Composable
 internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = false, pinned: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
@@ -191,7 +191,7 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
     val fill by animateColorAsState(
         when { needs -> p.accent.copy(alpha = UiTokens.NEEDS_FILL); current -> p.control; else -> p.control.copy(alpha = 0f) }, UiMotion.fade(), label = "chatFill",
     )
-    val edge by animateColorAsState(p.accent.copy(alpha = if (needs) UiTokens.NEEDS_EDGE else 0f), UiMotion.fade(), label = "chatEdge")
+    val edge by animateColorAsState(if (needs) p.accent.copy(alpha = UiTokens.NEEDS_EDGE) else p.edge, UiMotion.fade(), label = "chatEdge")
     val words = if (s.external) OUTSIDE_LABEL else statusWords(s, status)
     ChatRow(
         { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
@@ -220,7 +220,7 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
     ChatRow(
         { AgentMark(e.harness, if (e.external) p.secondary else p.secondary.copy(alpha = UiTokens.PAST_MARK), if (e.external) UiTokens.menuMark else UiTokens.pastMark, useTint = true) },
         e.title.ifBlank { "Chat" }, if (e.external) UiTokens.chatRow else UiTokens.subhead, if (e.external) p.label else p.label.copy(alpha = UiTokens.PAST_TITLE), pinned,
-        Modifier.clip(Corners.small), onLongClick, onClick,
+        RoundedCornerShape(UiTokens.buttonRadius).let { Modifier.clip(it).border(UiTokens.sheetBorderWidth, p.edge, it) }, onLongClick, onClick,
         line = { (if (e.external) "${e.whenText()} · ${historyFolder(e.cwd)}" else detail)?.let { QuietLine(it) } },
         end = {
             if (e.external) StatusMark(ChatStatus.Idle, external = true)
@@ -235,14 +235,14 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
 @Composable
 internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinned: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
     val p = uiPaletteOf()
-    val fill by animateColorAsState(if (current) p.label.copy(alpha = UiTokens.SELECTED).compositeOver(p.group) else p.group, UiMotion.fade(), label = "pillFill")
+    val fill by animateColorAsState(if (current) p.control else p.control.copy(alpha = 0f), UiMotion.fade(), label = "pillFill")
     Box(
         Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
             .combinedClickable(remember { MutableInteractionSource() }, null, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Options").semantics { selected = current },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(Corners.small).background(fill).heightIn(min = UiTokens.composerButton).padding(horizontal = UiTokens.menuRowPad),
+            Modifier.fillMaxWidth().clip(Corners.small).background(fill).border(UiTokens.sheetBorderWidth, p.edge, Corners.small).heightIn(min = UiTokens.composerButton).padding(horizontal = UiTokens.menuRowPad),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Icon(if (pinned) Icons.Rounded.PushPin else UiIcons.Terminal, if (pinned) "Pinned terminal" else "Terminal", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
@@ -252,7 +252,12 @@ internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinn
     }
 }
 
-/** The one line between the open chats and the closed ones. */
+/** The head of the closed chats, under the open ones. */
 @Composable
-internal fun ChatsDivider(modifier: Modifier = Modifier) =
-    Box(modifier.fillMaxWidth().padding(horizontal = UiTokens.menuRowPad, vertical = Space.sm).height(UiTokens.hairline).background(uiPaletteOf().separator))
+internal fun HistoryHead(modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().padding(start = UiTokens.menuRowPad, end = UiTokens.menuRowPad, top = Space.md, bottom = Space.xs).semantics { heading() },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+) {
+    Icon(UiIcons.History, null, Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().secondary)
+    Text("History", style = UiTokens.footnote, color = uiPaletteOf().secondary)
+}

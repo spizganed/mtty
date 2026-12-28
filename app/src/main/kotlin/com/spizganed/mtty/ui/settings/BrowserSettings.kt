@@ -37,7 +37,13 @@ internal fun BrowserSettings(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.web.ask() }
     val s = state ?: return
     UiGroup(footer = "A paired device gets full access to mtty.") {
-        row { UiToggleRow("Use in a browser", checked = s.on, icon = UiIcons.Laptop) { mttyd.web.turn(it) } }
+        val print = s.print?.let { " Its fingerprint starts with $it." }.orEmpty()
+        row {
+            UiToggleRow(
+                "Use in a browser", checked = s.on, icon = UiIcons.Laptop,
+                info = "A paired device can use your chats and terminals, so treat it as full access. Your browser warns once, because mtty makes its own certificate.$print",
+            ) { mttyd.web.turn(it) }
+        }
     }
     s.error?.let { UiNote("Cannot start: $it", error = true) }
     UiReveal(s.on) {
@@ -57,7 +63,7 @@ private fun Addresses(s: WebState) {
     val home = remember(net) { LocalName.homeNetwork()?.second?.hostAddress }
     val tail by produceState<String?>(null, net) { value = app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.let { it.name?.substringBefore('.') ?: it.ip } }
     val far = s.tailUrl ?: tail?.let { "https://$it:${s.port}" }
-    UiGroup(header = "Address", footer = s.print?.let { "Self-signed cert. SHA-256 starts with $it." }) {
+    UiGroup(header = "Address") {
         far?.let { row { Address(it, "Tailscale") } }
         home?.let { row { Address("https://${LocalName.NAME}.local:${s.port}", "At home, or $it:${s.port}") } }
         if (far == null && home == null) row { UiRow("No network", "Connect Wi-Fi or Tailscale.", icon = UiIcons.Warning, copy = false) }

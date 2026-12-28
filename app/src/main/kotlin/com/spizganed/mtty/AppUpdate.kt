@@ -18,9 +18,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Update
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -286,11 +283,12 @@ private fun UpdateDialog(ui: UpdateUi) {
     val scope = (context as App).scope // not of the activity: the download outlives it
     val close = { AppUpdate.announced(context, release); ui.release = null; ui.progress = null; ui.error = null }
     val downloading = ui.progress != null && ui.error == null
-    AlertDialog(
-        onDismissRequest = { if (!downloading) close() },
+    UiAlert(
+        wide = true,
+        onDismiss = { if (!downloading) close() },
         title = { Text(if (release.beta) "Beta ${release.version} Ready" else "mtty ${release.version} Ready") },
         text = {
-            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 val line = when {
                     ui.error != null -> "The download failed: ${ui.error}. Try again later."
                     ui.progress == -1 -> "Downloading…"
@@ -305,10 +303,10 @@ private fun UpdateDialog(ui: UpdateUi) {
                 } else {
                     Text(line)
                 }
-                if (ui.progress == null && release.notes.isNotBlank()) Text(release.notes.take(1500), Modifier.heightIn(min = 0.dp))
+                if (ui.progress == null && release.notes.isNotBlank()) MarkdownDocument(release.notes)
             }
         },
-        confirmButton = {
+        confirm = {
             if (!downloading) UiAlertButton(if (ui.error != null) "Try Again" else "Download", main = true) {
                 ui.error = null
                 ui.progress = 0
@@ -322,7 +320,7 @@ private fun UpdateDialog(ui: UpdateUi) {
                 }
             }
         },
-        dismissButton = { if (!downloading) UiAlertButton("Not Now", onClick = close) },
+        dismiss = if (downloading) null else ({ UiAlertButton("Not Now", onClick = close) }),
     )
 }
 
@@ -362,7 +360,7 @@ internal fun UpdatesPage() {
     }
     UiGroup {
         row {
-            UiToggleRow("Check for Updates", "Asks GitHub when the app opens. Nothing else is sent.", auto, icon = Icons.Rounded.Update) {
+            UiToggleRow("Check for Updates", null, auto, icon = Icons.Rounded.Update, info = "mtty asks GitHub for a new version when you open the app. Nothing about you or your chats is sent.") {
                 auto = it
                 prefs.edit().putBoolean(AppUpdate.KEY_AUTO, it).apply()
             }

@@ -200,7 +200,8 @@ internal fun AdbSettings() {
     UiGroup {
         row {
             UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" },
-                trailing = if (connected == true) ({ InstalledMark() }) else null)
+                trailing = if (connected == true) ({ InstalledMark() }) else null,
+                info = "Lets agents install and test apps on this phone, with no PC. It gives them much control of the phone. After a restart, turn on Wireless debugging again.")
         }
     }
     UiGroup(header = "Before You Start") {
