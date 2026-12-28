@@ -78,3 +78,16 @@ func TestCLISettings(t *testing.T) {
 	same(t, "Claude models", field("claude", "model", nil)["options"].([]string)[:2], []string{"opus", "sonnet"})
 	same(t, "Antigravity models", field("antigravity", "model", nil)["options"], []string{"Gemini Neon (Low)", "Gemini Neon (XHigh)", "Orchestrator (Neon)"})
 }
+
+func TestUpdateScriptHalves(t *testing.T) {
+	have := []string{"claude"}
+	for what, want := range map[string][]string{
+		"":         {"Updating the package list", "Upgrading the packages", "Updating Claude Code"},
+		"packages": {"Updating the package list", "Upgrading the packages"},
+		"agents":   {"Updating Claude Code"},
+	} {
+		_, steps := updateScript(have, "apt", what)
+		same(t, "steps "+what, steps, want)
+	}
+	same(t, "upgradable", upgradable("Inst base-files [14] (15 Ubuntu:26.04 [arm64])\nConf base-files (15)\nRemv x\nInst git (2)\n"), []string{"base-files", "git"})
+}

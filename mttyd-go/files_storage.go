@@ -768,7 +768,7 @@ var tmpCleanRunning atomic.Bool
 func (h *Hub) tmpCleanFile() string { return filepath.Join(h.configDir, "tmp-clean.json") }
 
 func (h *Hub) tmpCleanReply() Msg {
-	r := Msg{"off": false, "last": nil}
+	r := Msg{"off": true, "last": nil} // the user turns it on in Cleanup
 	if b, err := os.ReadFile(h.tmpCleanFile()); err == nil {
 		var saved Msg
 		_ = json.Unmarshal(b, &saved)

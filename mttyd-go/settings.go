@@ -45,7 +45,9 @@ func (h *Hub) handleSettingsMsg(c *Client, t string, m Msg) bool {
 	case "system":
 		_ = c.SendJSON(h.systemState())
 	case "sysupdate", "system-update":
-		h.spawn("system update", h.systemUpdate)
+		h.spawn("system update", func() { h.systemUpdate(m.Str("what")) })
+	case "system-check":
+		h.spawn("system check", func() { _ = c.SendJSON(systemPackages(isTruthy(m["refresh"]))) })
 	case "shells":
 		_ = c.SendJSON(Msg{"t": "shells", "list": installedShells()})
 	case "selfcheck", "self-check":
@@ -217,18 +219,61 @@ func (h *Hub) systemState() Msg {
 
 const npmShell = `PATH="$HOME/.local/share/mtty/lfm3/node/bin:$PATH" npm`
 
+// systemPackages says which packages of Ubuntu have an update. refresh loads the package lists first.
+func systemPackages(refresh bool) Msg {
+	r := Msg{"t": "system-packages", "list": []string{}, "error": nil}
+	sysUpdate.mu.Lock()
+	busy := sysUpdate.running
+	sysUpdate.mu.Unlock()
+	if busy {
+		r["error"] = "An update runs now"
+		return r
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if refresh {
+		if out, err := exec.CommandContext(ctx, "apt-get", "-qq", "update").CombinedOutput(); err != nil {
+			r["error"] = cmp.Or(ssHead(strings.TrimSpace(string(out)), 300), err.Error())
+			return r
+		}
+	}
+	out, err := exec.CommandContext(ctx, "apt-get", "-s", "-qq", "full-upgrade").Output()
+	if err != nil {
+		r["error"] = err.Error()
+		return r
+	}
+	r["list"] = upgradable(string(out))
+	return r
+}
+
+// upgradable reads the names of the packages from `apt-get -s full-upgrade` ("Inst name [old] (new ...)").
+func upgradable(out string) []string {
+	list := []string{}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) > 1 && f[0] == "Inst" {
+			list = append(list, f[1])
+		}
+	}
+	return list
+}
+
 // updateScript updates the packages of the system, then each installed agent. A failed step does not stop the next one.
+// what: "packages" or "agents" does only that half.
 // steps are the lines that mark a step of the package manager in use.
-func updateScript(have []string, manager string) (script string, steps []string) {
+func updateScript(have []string, manager, what string) (script string, steps []string) {
 	parts := []string{`export DEBIAN_FRONTEND=noninteractive NO_COLOR=1 PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"`}
 	step := func(label, cmd string) {
 		steps = append(steps, label)
 		parts = append(parts, fmt.Sprintf("echo %q\n{ %s; } || FAILED=\"$FAILED %s\"", label, cmd, label))
 	}
-	switch manager {
-	case "pacman":
+	if what == "packages" {
+		have = nil
+	}
+	switch {
+	case what == "agents":
+	case manager == "pacman":
 		step("Updating the packages", "pacman -Syu --noconfirm")
-	case "dnf":
+	case manager == "dnf":
 		step("Updating the packages", "dnf -y upgrade && dnf clean all")
 	default:
 		step("Updating the package list", "dpkg --configure -a && apt-get update")
@@ -251,7 +296,7 @@ func updateScript(have []string, manager string) (script string, steps []string)
 	return strings.Join(parts, "\n"), steps
 }
 
-func (h *Hub) systemUpdate() {
+func (h *Hub) systemUpdate(what string) {
 	s := &sysUpdate
 	s.mu.Lock()
 	if s.running {
@@ -269,7 +314,7 @@ func (h *Hub) systemUpdate() {
 			break
 		}
 	}
-	script, steps := updateScript(ssInstalledAgents(h.home), manager)
+	script, steps := updateScript(ssInstalledAgents(h.home), manager, what)
 	s.mu.Lock()
 	s.steps = len(steps)
 	s.mu.Unlock()
