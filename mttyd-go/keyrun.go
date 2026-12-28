@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -23,18 +27,27 @@ import (
 // keyDrain is how long an output may be quiet after the end of the command: a program that it left behind can hold it open.
 const keyDrain = 500 * time.Millisecond
 
+var systemCABundle = "/etc/ssl/certs/ca-certificates.crt"
+
+type keyProxy struct {
+	URL string `json:"url"`
+	CA  string `json:"ca"`
+}
+
 // keyValues is the private file of the app for a run.
 type keyValues struct {
 	Keys []struct {
 		Name   string `json:"name"`
 		Fields []struct {
-			Var    string `json:"var"`
-			Value  string `json:"value"`
-			File   string `json:"file"`
-			Data   string `json:"data"`
-			Secret bool   `json:"secret"`
+			Var         string `json:"var"`
+			Value       string `json:"value"`
+			File        string `json:"file"`
+			Data        string `json:"data"`
+			Secret      bool   `json:"secret"`
+			Placeholder bool   `json:"placeholder"`
 		} `json:"fields"`
 	} `json:"keys"`
+	Proxy *keyProxy `json:"proxy"`
 }
 
 // setup gives the variables and the mask. The files of the keys go into dir.
@@ -61,7 +74,7 @@ func (v *keyValues) setup(dir string) (env []string, mask keyMask, err error) {
 				}
 			} else if strings.ContainsRune(value, 0) {
 				return nil, nil, errors.New("a value of the key has a zero byte")
-			} else if f.Secret {
+			} else if f.Secret && !f.Placeholder {
 				mask.secret(value, k.Name)
 				if t := strings.TrimSpace(value); t != value {
 					mask.secret(t, k.Name)
@@ -102,7 +115,90 @@ func sweepKeyRuns() {
 	}
 }
 
-func keyRun(names, command []string) int {
+func (p *keyProxy) setup(dir string) ([]string, net.Conn, error) {
+	if strings.ContainsRune(p.URL, 0) || strings.ContainsRune(p.CA, 0) || strings.TrimSpace(p.CA) == "" {
+		return nil, nil, errors.New("the key proxy config is not valid")
+	}
+	u, err := url.Parse(p.URL)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User == nil {
+		return nil, nil, errors.New("the key proxy config is not valid")
+	}
+	pass, ok := u.User.Password()
+	if !ok || pass == "" || strings.ContainsAny(pass, "\r\n\x00") {
+		return nil, nil, errors.New("the key proxy config is not valid")
+	}
+	roots, err := os.ReadFile(systemCABundle)
+	if err != nil {
+		return nil, nil, errors.New("the system certificates could not be read")
+	}
+	var bundle bytes.Buffer
+	bundle.Write(roots)
+	if len(roots) > 0 && roots[len(roots)-1] != '\n' {
+		bundle.WriteByte('\n')
+	}
+	bundle.WriteString(p.CA)
+	if !strings.HasSuffix(p.CA, "\n") {
+		bundle.WriteByte('\n')
+	}
+	caFile := filepath.Join(dir, "ca-bundle.pem")
+	if err := os.WriteFile(caFile, bundle.Bytes(), 0o600); err != nil {
+		return nil, nil, errors.New("the certificate bundle could not be written")
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", u.Port()), 5*time.Second)
+	if err != nil {
+		return nil, nil, errors.New("the key proxy could not be reached")
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(conn, "MTTY-RUN "+pass+"\n"); err != nil {
+		_ = conn.Close()
+		return nil, nil, errors.New("the key proxy did not answer")
+	}
+	line, err := bufio.NewReader(io.LimitReader(conn, 64)).ReadString('\n')
+	if err != nil || line != "ok\n" {
+		_ = conn.Close()
+		return nil, nil, errors.New("the key proxy did not answer")
+	}
+	_ = conn.SetDeadline(time.Time{})
+
+	noProxy := joinNoProxy(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"))
+	env := []string{
+		"HTTPS_PROXY=" + p.URL,
+		"https_proxy=" + p.URL,
+		"NO_PROXY=" + noProxy,
+		"no_proxy=" + noProxy,
+		"NODE_USE_ENV_PROXY=1",
+		"SSL_CERT_FILE=" + caFile,
+		"CURL_CA_BUNDLE=" + caFile,
+		"REQUESTS_CA_BUNDLE=" + caFile,
+		"GIT_SSL_CAINFO=" + caFile,
+		"NODE_EXTRA_CA_CERTS=" + caFile,
+		"AWS_CA_BUNDLE=" + caFile,
+		"PIP_CERT=" + caFile,
+		"CARGO_HTTP_CAINFO=" + caFile,
+		"DENO_CERT=" + caFile,
+	}
+	return env, conn, nil
+}
+
+func joinNoProxy(vals ...string) string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		for _, part := range strings.Split(s, ",") {
+			if part = strings.TrimSpace(part); part != "" && !seen[part] {
+				seen[part] = true
+				out = append(out, part)
+			}
+		}
+	}
+	add("localhost,127.0.0.1,::1")
+	for _, v := range vals {
+		add(v)
+	}
+	return strings.Join(out, ",")
+}
+
+func keyRun(names, command []string, direct bool) int {
 	die := func(code int, text string) int {
 		fmt.Fprintln(os.Stderr, "mtty-key: "+text)
 		return code
@@ -114,7 +210,15 @@ func keyRun(names, command []string) int {
 		}
 		return die(127, command[0]+": not found")
 	}
-	r, why, code := askDaemon("mtty-key", Msg{"what": "run", "names": names, "command": commandWords(command)})
+	if !direct && (os.Getenv("HTTPS_PROXY") != "" || os.Getenv("https_proxy") != "") {
+		direct = true
+		fmt.Fprintln(os.Stderr, "mtty-key: HTTPS_PROXY is set; running direct")
+	}
+	ask := Msg{"what": "run", "names": names, "command": commandWords(command)}
+	if direct {
+		ask["direct"] = true
+	}
+	r, why, code := askDaemon("mtty-key", ask)
 	if code != 0 {
 		if why != "" {
 			return die(code, why)
@@ -133,6 +237,14 @@ func keyRun(names, command []string) int {
 	env, mask, err := v.setup(dir)
 	if err != nil {
 		return die(1, err.Error())
+	}
+	if v.Proxy != nil && v.Proxy.URL != "" {
+		penv, hold, err := v.Proxy.setup(dir)
+		if err != nil {
+			return die(1, err.Error())
+		}
+		defer hold.Close()
+		env = append(env, penv...)
 	}
 	cmd := exec.Command(path)
 	cmd.Args = command

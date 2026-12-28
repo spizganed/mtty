@@ -141,6 +141,9 @@ func (h *Hub) keyCall(ctx context.Context, ask Msg) Msg {
 			return toolFail("Give the name of a key")
 		}
 		out["names"], out["command"] = names, keyCommand(ask.Str("command"))
+		if isTruthy(ask["direct"]) {
+			out["direct"] = true
+		}
 	case "git":
 		if !keyHostRe.MatchString(ask.Str("host")) {
 			return toolFail("Not the name of a host")
@@ -269,7 +272,7 @@ func askDaemon(tool string, m Msg) (r Msg, why string, code int) {
 	return a.Msg, "", 0
 }
 
-const keyUsage = "usage: mtty-key list | run <name>... -- <command> [args] | ask <name> [why] [--field <label>]..."
+const keyUsage = "usage: mtty-key list | run [--direct] <name>... -- <command> [args] | ask <name> [why] [--field <label>]..."
 
 // runKey is mtty-key. It prints no value and no path of one.
 func runKey(args []string) int {
@@ -281,12 +284,16 @@ func runKey(args []string) int {
 	switch what {
 	case "list":
 	case "run":
+		direct := false
+		if len(args) > 0 && args[0] == "--direct" {
+			direct, args = true, args[1:]
+		}
 		at := slices.Index(args, "--")
 		if at < 1 || at == len(args)-1 {
 			fmt.Fprintln(os.Stderr, keyUsage)
 			return 2
 		}
-		return keyRun(args[:at], args[at+1:])
+		return keyRun(args[:at], args[at+1:], direct)
 	case "ask":
 		var words, fields []string
 		for i := 0; i < len(args); i++ {
