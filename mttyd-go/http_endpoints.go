@@ -81,12 +81,15 @@ func mcpAgent(session string) string {
 	return mcpAgents[session]
 }
 
-func (h *Hub) sameToken(given string) bool {
-	if h.token == "" || len(given) != len(h.token) {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(given), []byte(h.token)) == 1
+func (h *Hub) sameToken(given string) bool { return sameSecret(h.token, given) }
+
+func sameSecret(want, given string) bool {
+	return want != "" && subtle.ConstantTimeCompare([]byte(given), []byte(want)) == 1
 }
+
+// mcpTokenFile has the token that the agents send to the loopback port. Another app of the phone can sit on that port while
+// mttyd is down, and gets it then: it opens no link.
+const mcpTokenFile = "token-mcp"
 
 func extractUploadToken(r *http.Request) string {
 	if t := r.Header.Get("x-mtty-token"); t != "" {
@@ -207,7 +210,7 @@ func (h *Hub) receiveUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Origin") != "" || !h.sameToken(r.Header.Get("x-mtty-token")) {
+	if r.Header.Get("Origin") != "" || !h.sameToken(r.Header.Get("x-mtty-token")) && !sameSecret(h.mcpToken, r.Header.Get("x-mtty-token")) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

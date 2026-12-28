@@ -196,7 +196,7 @@ func TestPiMCPFile(t *testing.T) {
 	}
 	m := v.McpServers["mtty"]
 	same(t, "merged", []any{v.Big.String(), v.McpServers["own"].Str("command"), m["enabled"], mapOf(m["headers"])["X-Mtty-Session"], mapOf(m["headers"])["X-Mtty-Token"]},
-		[]any{"12345678901234567890", "x", false, "${MTTY_SESSION}", h.token})
+		[]any{"12345678901234567890", "x", false, "${MTTY_SESSION}", h.mcpToken})
 	st, _ := os.Stat(pi)
 	same(t, "mode", st.Mode().Perm(), os.FileMode(0o600))
 	same(t, "a file that does not parse stays", readText(t, omp), `{"mcpServers": // mine`)

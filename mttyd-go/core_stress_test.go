@@ -978,7 +978,7 @@ func TestCoreCommands(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(h.configDir, "tools-mcp-claude.json"))
 	st, _ := os.Stat(filepath.Join(h.configDir, "tools-mcp-claude.json"))
-	if !bytes.Contains(b, []byte(h.token)) || st.Mode().Perm() != 0o600 {
+	if !bytes.Contains(b, []byte(h.mcpToken)) || st.Mode().Perm() != 0o600 {
 		t.Error("the MCP file")
 	}
 	for _, kv := range h.sessionEnv("s", "/f") {

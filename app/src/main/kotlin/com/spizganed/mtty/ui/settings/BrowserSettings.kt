@@ -56,10 +56,10 @@ private fun Addresses(s: WebState) {
     val net by app.network.online.collectAsState()
     val home = remember(net) { LocalName.homeNetwork()?.second?.hostAddress }
     val tail by produceState<String?>(null, net) { value = app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.let { it.name?.substringBefore('.') ?: it.ip } }
-    val far = s.tailUrl ?: tail?.let { "http://$it:${s.port}" }
-    UiGroup(header = "Address", footer = if (home != null) "The home address is not encrypted." else null) {
+    val far = s.tailUrl ?: tail?.let { "https://$it:${s.port}" }
+    UiGroup(header = "Address", footer = s.print?.let { "The browser warns once, because mtty makes its own certificate. Its SHA-256 starts with $it." }) {
         far?.let { row { Address(it, "Tailscale") } }
-        home?.let { row { Address("http://${LocalName.NAME}.local:${s.port}", "At home, or $it:${s.port}") } }
+        home?.let { row { Address("https://${LocalName.NAME}.local:${s.port}", "At home, or $it:${s.port}") } }
         if (far == null && home == null) row { UiRow("No network", "Connect Wi-Fi or Tailscale.", icon = UiIcons.Warning, copy = false) }
     }
 }

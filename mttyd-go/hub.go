@@ -360,7 +360,9 @@ func (c *Client) runModule(q string, latest bool, fn func()) {
 			next := l[0]
 			c.mods[q] = l[1:]
 			c.modMu.Unlock()
-			next()
+			if !c.isClosed() { // a PC that was removed gets nothing more
+				next()
+			}
 		}
 	}()
 }
@@ -387,7 +389,8 @@ type Hub struct {
 	cacheDir  string
 	mttydDir  string
 	port      int
-	token     string
+	token     string // of the links: full rights, only on the socket
+	mcpToken  string // of the agents, on the loopback port: only their tools
 
 	cids      sentCids
 	queue     msgQueue
@@ -477,6 +480,10 @@ func NewHub() (*Hub, error) {
 	if err != nil {
 		return nil, fmt.Errorf("token: %w", err)
 	}
+	mcpToken, err := loadToken(filepath.Join(cfgDir, mcpTokenFile))
+	if err != nil {
+		return nil, fmt.Errorf("token: %w", err)
+	}
 
 	h := &Hub{
 		home:      home,
@@ -485,6 +492,7 @@ func NewHub() (*Hub, error) {
 		mttydDir:  mttydDir,
 		port:      port,
 		token:     token,
+		mcpToken:  mcpToken,
 		clients:   make(map[*Client]bool),
 		sessions:  make(map[string]*SessionInfo),
 		sessGen:   make(map[string]int),
@@ -779,7 +787,9 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(wsReadLimit)
 	c := newClient(conn, false, "")
-	c.isApp = strings.HasPrefix(r.UserAgent(), "okhttp/") // the commands and pt send another one
+	// The app comes over the socket, which no other app can open. The commands send another name.
+	at, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	c.isApp = at != nil && at.Network() == "unix" && strings.HasPrefix(r.UserAgent(), "okhttp/")
 	h.registerClient(c)
 	defer h.unregisterClient(c)
 	h.replayAlerts(c)

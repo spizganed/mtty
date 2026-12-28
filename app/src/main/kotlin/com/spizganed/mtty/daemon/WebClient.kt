@@ -6,8 +6,8 @@ import org.json.JSONObject
 /** A paired PC. [open]: its page is open now. [seen]: when its page was opened last, in ms. */
 data class WebPc(val id: String, val name: String, val seen: Long, val open: Boolean)
 
-/** mtty in the browser of a PC (`web.rs`). [code] pairs one PC until [codeEnds] (ms). [error]: why the page cannot be reached. [tailUrl]: its address with no port, through Tailscale. */
-data class WebState(val on: Boolean, val port: Int, val error: String?, val code: String?, val codeEnds: Long, val pcs: List<WebPc>, val tailUrl: String? = null)
+/** mtty in the browser of a PC (`web.rs`). [code] pairs one PC until [codeEnds] (ms). [error]: why the page cannot be reached. [tailUrl]: its address with no port, through Tailscale. [print]: the start of the fingerprint of its certificate. */
+data class WebState(val on: Boolean, val port: Int, val error: String?, val code: String?, val codeEnds: Long, val pcs: List<WebPc>, val tailUrl: String? = null, val print: String? = null)
 
 class WebClient(private val mttyd: Mttyd) {
     /** Null until mttyd answers. */
@@ -24,7 +24,7 @@ class WebClient(private val mttyd: Mttyd) {
         state.value = WebState(
             m.getBoolean("on"), m.getInt("port"), m.text("error"), m.text("code"), System.currentTimeMillis() + m.optLong("seconds") * 1000,
             List(pcs.length()) { i -> pcs.getJSONObject(i).let { WebPc(it.getString("id"), it.getString("name"), it.optLong("seen"), it.optBoolean("open")) } },
-            m.text("tailUrl"),
+            m.text("tailUrl"), m.text("print"),
         )
         return true
     }

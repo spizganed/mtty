@@ -202,7 +202,7 @@ func TestACPPhoneOverHTTP(t *testing.T) {
 	env := map[string]string{"MTTY_SESSION": "chat", "MTTY_PORT": "18767"}
 	same(t, "no token", httpPhone(servers, env, home), servers)
 	_ = os.MkdirAll(filepath.Join(home, ".config/mtty"), 0o700)
-	_ = os.WriteFile(filepath.Join(home, ".config/mtty/token"), []byte("secret\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(home, ".config/mtty/token-mcp"), []byte("secret\n"), 0o600)
 	got := httpPhone(servers, env, home)
 	same(t, "phone", []any{mapOf(got[0])["type"], mapOf(got[0])["url"]}, []any{"http", "http://127.0.0.1:18767/mcp"})
 	same(t, "the rest", got[1], servers[1])

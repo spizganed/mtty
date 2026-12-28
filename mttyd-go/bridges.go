@@ -1308,7 +1308,7 @@ func modelEfforts(r map[string]any, models *acpSelect, order []string) map[strin
 
 // httpPhone gives the tools of mtty over HTTP to an agent that takes it: that needs no process, and Android allows few.
 func httpPhone(servers []any, env map[string]string, home string) []any {
-	token, _ := os.ReadFile(filepath.Join(home, ".config", "mtty", "token"))
+	token, _ := os.ReadFile(filepath.Join(home, ".config", "mtty", mcpTokenFile))
 	session := env["MTTY_SESSION"]
 	if len(bytes.TrimSpace(token)) == 0 || session == "" {
 		return servers

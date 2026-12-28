@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"math/big"
 	"net"
@@ -57,6 +58,7 @@ type webPC struct {
 	Hash  string `json:"hash"`
 	Added int64  `json:"added"`
 	Seen  int64  `json:"seen"`
+	TLS   bool   `json:"tls,omitempty"` // its key never went over plain http
 }
 
 type webConf struct {
@@ -72,6 +74,11 @@ type webCode struct {
 	tries int
 }
 
+type webSpent struct {
+	hash  string
+	until time.Time
+}
+
 type WebServer struct {
 	h *Hub
 
@@ -79,7 +86,9 @@ type WebServer struct {
 	conf     webConf
 	code     *webCode
 	lastErr  string
-	bound    int // the port that ln has
+	bound    int                 // the port that ln has
+	print    string              // of the certificate
+	spent    map[string]webSpent // id -> the key before a change, for the requests that still have it
 	srv      *http.Server
 	ln       net.Listener
 	tailURL  string        // the address through Tailscale, "": none
@@ -149,6 +158,42 @@ func (w *WebServer) ports() []int {
 // cookieName keeps the number of the port after h.port, whatever port the page has: a paired PC stays paired.
 func (w *WebServer) cookieName() string {
 	return fmt.Sprintf("mtty_pc_%d", (w.h.port+1)&0xffff)
+}
+
+// tlsCookieName is the one over https. With this start a browser takes it only from https and for no other host.
+func (w *WebServer) tlsCookieName() string { return "__Host-" + w.cookieName() }
+
+func (w *WebServer) setCookie(rw http.ResponseWriter, r *http.Request, id, key string) {
+	name, more := w.cookieName(), ""
+	if r.TLS != nil {
+		name, more = w.tlsCookieName(), "; Secure"
+	}
+	rw.Header().Set("Set-Cookie", fmt.Sprintf("%s=%s.%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s", name, id, key, webCookieAge, more))
+}
+
+// freshKey gives a PC that paired over plain http a new key on its first visit over https: the old one was on the air.
+func (w *WebServer) freshKey(rw http.ResponseWriter, r *http.Request, id string) {
+	if r.TLS == nil {
+		return
+	}
+	key, change := webRandHex(32), false
+	err := w.save(func(cfg *webConf) {
+		for i := range cfg.PCs {
+			if pc := &cfg.PCs[i]; pc.ID == id && !pc.TLS {
+				if w.spent == nil {
+					w.spent = map[string]webSpent{}
+				}
+				w.spent[id] = webSpent{pc.Hash, time.Now().Add(time.Minute)}
+				pc.Hash, pc.TLS, change = webHash(key), true, true
+			}
+		}
+	})
+	if err != nil {
+		w.h.logError("web.json", err.Error())
+	}
+	if change {
+		w.setCookie(rw, r, id, key)
+	}
 }
 
 func webHash(key string) string {
@@ -261,16 +306,20 @@ func (w *WebServer) takeCode(given string) string {
 }
 
 func (w *WebServer) pcOf(r *http.Request) string {
-	name := w.cookieName()
+	names := []string{w.cookieName()}
+	if r.TLS != nil {
+		names = []string{w.tlsCookieName(), w.cookieName()}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.conf.On {
 		return ""
 	}
-	for _, ck := range r.Cookies() {
-		if ck.Name != name {
-			continue
-		}
+	cookies := []*http.Cookie{}
+	for _, name := range names {
+		cookies = append(cookies, r.CookiesNamed(name)...)
+	}
+	for _, ck := range cookies {
 		id, key, ok := strings.Cut(ck.Value, ".")
 		if !ok {
 			continue
@@ -278,10 +327,9 @@ func (w *WebServer) pcOf(r *http.Request) string {
 		kh := webHash(key)
 		for _, pc := range w.conf.PCs {
 			if pc.ID == id {
-				if webSame(pc.Hash, kh) {
+				if old := w.spent[id]; webSame(pc.Hash, kh) || webSame(old.hash, kh) && time.Now().Before(old.until) {
 					return pc.ID
 				}
-				return ""
 			}
 		}
 	}
@@ -343,6 +391,7 @@ func (w *WebServer) view() Msg {
 		"error":   errVal,
 		"pcs":     pcs,
 		"tailUrl": tail,
+		"print":   w.print,
 
 		"code": nil, "seconds": nil,
 	}
@@ -389,7 +438,16 @@ func (w *WebServer) startListener() bool {
 		w.lastErr = err.Error()
 		return w.lastErr != old
 	}
+	cert, err := webCert(w.certPath())
+	if err != nil {
+		_ = ln.Close()
+		w.lastErr = err.Error()
+		return w.lastErr != old
+	}
+	w.print = webPrint(cert)
+	ln = newWebSplit(ln, cert)
 	srv := newHTTPServer(http.HandlerFunc(w.serve))
+	srv.ErrorLog = log.New(io.Discard, "", 0) // a browser that does not know the certificate yet ends its first link
 	w.ln, w.srv, w.lastErr = ln, srv, ""
 	go func() { _ = srv.Serve(ln) }()
 	return old != "" || w.bound != w.ports()[0]
@@ -658,8 +716,14 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
 	on := w.conf.On
 	w.mu.Unlock()
-	if !on || !webNear(r.RemoteAddr) || !webProxyNear(r) {
+	if !on || !webNear(r.RemoteAddr) || !webProxyNear(r) || !webHostOK(r.Host) {
 		rw.WriteHeader(http.StatusForbidden)
+		return
+	}
+	// Plain http stays on this phone: `tailscale serve` hands on what came through its own encryption.
+	if r.TLS == nil && !webLoopback(r.RemoteAddr) {
+		rw.Header().Set("Cache-Control", "no-store")
+		http.Redirect(rw, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusPermanentRedirect)
 		return
 	}
 	hdr := rw.Header()
@@ -706,10 +770,12 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		w.h.readLoop(c)
 
 	case path == "/me" && isRead:
-		if w.pcOf(r) == "" {
+		id := w.pcOf(r)
+		if id == "" {
 			rw.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		w.freshKey(rw, r, id)
 		rw.WriteHeader(http.StatusNoContent)
 
 	case path == "/pair" && r.Method == http.MethodPost:
@@ -725,7 +791,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		}
 		var m Msg
 		_ = json.Unmarshal(body, &m)
-		w.handlePair(rw, m)
+		w.handlePair(rw, r, m)
 
 	case path == "/upload" && r.Method == http.MethodPost:
 		if !webOwnOrigin(r) || w.pcOf(r) == "" {
@@ -742,7 +808,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (w *WebServer) handlePair(rw http.ResponseWriter, m Msg) {
+func (w *WebServer) handlePair(rw http.ResponseWriter, r *http.Request, m Msg) {
 	if msg := w.takeCode(strings.TrimSpace(m.Str("code"))); msg != "" {
 		w.tellPhone()
 		rw.WriteHeader(http.StatusForbidden)
@@ -753,7 +819,7 @@ func (w *WebServer) handlePair(rw http.ResponseWriter, m Msg) {
 	id := webRandHex(8)
 	key := webRandHex(32)
 	now := time.Now().UnixMilli()
-	pc := webPC{ID: id, Name: name, Hash: webHash(key), Added: now, Seen: now}
+	pc := webPC{ID: id, Name: name, Hash: webHash(key), Added: now, Seen: now, TLS: r.TLS != nil}
 	if err := w.save(func(cfg *webConf) {
 		cfg.PCs = append(cfg.PCs, pc)
 	}); err != nil {
@@ -762,8 +828,7 @@ func (w *WebServer) handlePair(rw http.ResponseWriter, m Msg) {
 		return
 	}
 	w.tellPhone()
-	cookie := fmt.Sprintf("%s=%s.%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d", w.cookieName(), id, key, webCookieAge)
-	rw.Header().Set("Set-Cookie", cookie)
+	w.setCookie(rw, r, id, key)
 	rw.WriteHeader(http.StatusNoContent)
 }
 

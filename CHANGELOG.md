@@ -20,7 +20,7 @@ New
 - Agents say if you are signed in. When a chat fails because you are not, every agent has a Sign In button.
 - Scheduled chats pick the project, the agent, the model and the effort from lists. New Chat has a folder browser.
 - Cleanup finds empty folders and files and old temp files, and shows them before it deletes them.
-- mtty Remote (was: mtty on your PC) has a short address, http://mtty.local:7777, and one with no port when Tailscale runs. It shows your usage.
+- mtty Remote (was: mtty on your PC) has a short address, https://mtty.local:7777, and one with no port when Tailscale runs. It is encrypted now, also on your Wi-Fi: the browser warns once, because mtty makes its own certificate. It shows your usage.
 - Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
 
 Changed
