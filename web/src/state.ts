@@ -16,6 +16,7 @@ export interface Session {
 export interface Row {
   key: string; id: string; kind: "user" | "reply" | "thinking" | "tool" | "notice" | "error"; text?: string; ts?: number
   /** A message of the user: its id at sending, how far it got, and its pictures. */
+  after?: string // of a message of this page: the row that was the last one
   cid?: string; sent?: "sending" | "sent" | "queued" | "failed"; why?: string; files?: string[]; images?: string[]
   /** Its id in the queue of mttyd, and true when another screen sent it. */
   qid?: string; other?: boolean
@@ -178,7 +179,10 @@ function handle(m: any) {
     case "agents": set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
     case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready }); break
     case "commands": if (current()) set("commands", current()!, m.list); break
-    case "working": set("working", s, m.working ? (m.working.detail ?? "") : null); break
+    case "working":
+      set("working", s, m.working ? (m.working.detail ?? "") : null)
+      if (!m.working) settle(s)
+      break
     case "usage": set("usage", s, reconcile(m.usage)); break
     case "delegates": set("delegates", s, reconcile(m.list ?? [], { key: "id" })); break
     case "checkpoints": set("marks", s, reconcile(m.items)); break
@@ -344,6 +348,20 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
   }
 }
 
+/** No turn runs. A message that the agent got and never wrote down goes to its place, not under each new reply. Its line can still come (put). */
+function settle(s: string) {
+  const lost = (rows: Row[], r: Row) => isMine(r) && r.sent === "sent" && rows.slice(rows.findIndex(x => x.id === r.after) + 1).some(x => x.kind === "reply" && x.id !== "live")
+  if (!data.rows[s]?.some(r => lost(data.rows[s], r))) return
+  set("rows", s, produce(rows => {
+    for (const r of rows.filter(r => lost(rows, r))) {
+      rows.splice(rows.indexOf(r), 1)
+      let at = rows.findIndex(x => x.id === r.after) + 1
+      while (rows[at]?.after && rows[at].after === r.after) at++ // sent before it
+      rows.splice(at, 0, { ...r, id: `settled-${r.cid}` })
+    }
+  }))
+}
+
 function mark(s: string, cid: string, sent: Row["sent"], why?: string) {
   const i = (data.rows[s] ?? []).findIndex(r => r.cid === cid && isMine(r))
   if (i >= 0) set("rows", s, i, { sent, why })
@@ -403,7 +421,7 @@ const id = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.t
 export function say(text: string, files: string[] = [], cid = id()) {
   const s = current()
   if (!s) return
-  const row: Row = { key: `mine-${cid}`, id: `mine-${cid}`, kind: "user", text, cid, files, sent: "sending", ts: Date.now() }
+  const row: Row = { key: `mine-${cid}`, id: `mine-${cid}`, kind: "user", text, cid, files, sent: "sending", ts: Date.now(), after: (data.rows[s] ?? []).findLast(r => !isMine(r))?.id }
   const at = (data.rows[s] ?? []).findIndex(r => r.cid === cid)
   if (at >= 0) set("rows", s, at, { sent: "sending", why: undefined })
   else set("rows", s, r => [...(r ?? []), row])
