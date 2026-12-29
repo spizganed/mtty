@@ -1,7 +1,9 @@
 // The shared parts: icons, marks, buttons, popups, folds, text that changes. Look and motion: docs/DESIGN.md and gen.css.
 import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
 import { Portal } from "solid-js/web"
-import { ICONS, MARKS, SPRING } from "./gen"
+import { ICONS, MARKS, RISE, SPRING } from "./gen"
+import { look } from "./prefs"
+import { ROUND } from "./round"
 
 /** A phone or a tablet: a field that the page focuses by itself would open the keyboard, so only a tap on it does. */
 export const TOUCH = matchMedia("(pointer: coarse)").matches
@@ -20,7 +22,7 @@ export function Icon(p: { name: IconName; size?: number; class?: string }) {
   const paths = () => (ICONS as Record<string, string[]>)[p.name] ?? EXTRA[p.name] ?? []
   return (
     <svg class={`icon ${p.class ?? ""}`} width={p.size ?? 24} height={p.size ?? 24} viewBox="0 0 24 24" aria-hidden="true">
-      <For each={paths()}>{d => <path d={d} />}</For>
+      <Show when={ROUND[p.name]} fallback={<For each={paths()}>{d => <path d={d} />}</For>}><path d={ROUND[p.name]} fill="currentColor" stroke="none" /></Show>
     </svg>
   )
 }
@@ -46,17 +48,25 @@ export function Button(props: ButtonProps) {
   return <button type="button" class={`b b-${p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest} />
 }
 
-export const reduced = () => "calm" in document.documentElement.dataset || matchMedia("(prefers-reduced-motion: reduce)").matches
+/** Motion Off (Settings, Look) or Reduce Motion of the PC: nothing moves. */
+export const still = () => look.motion === "Off" || matchMedia("(prefers-reduced-motion: reduce)").matches
+/** Less: fades stay, nothing slides, grows or bounces. */
+export const reduced = () => look.motion !== "Full" || still()
+/** The chat has the speed of the user, all else 1 (LocalMotionSpeed). */
+const speed = (el: Element) => (reduced() || !el.closest(".rows, .dock") ? 1 : look["chat.speed"])
 type Spring = keyof typeof SPRING
 /** Moves an element with a spring of the app. */
-export const move = (el: Element, frames: Keyframe[], spring: Spring | number, fill: FillMode = "none") =>
-  el.animate(frames, { ...(typeof spring === "number" ? { duration: spring, easing: "ease" } : SPRING[spring]), ...(reduced() ? { duration: 0 } : {}), fill })
+export function move(el: Element, frames: Keyframe[], spring: Spring | KeyframeAnimationOptions | number, fill: FillMode = "none") {
+  const time = typeof spring === "number" ? { duration: spring, easing: "ease" } : typeof spring === "string" ? SPRING[spring] : spring
+  const calm = reduced() ? frames.map(({ transform: _, scale: __, ...rest }) => rest) : frames
+  return el.animate(calm, { ...time, duration: still() || !Object.keys(calm[0]).length ? 0 : Number(time.duration) / speed(el), fill })
+}
 
 /** The same for a `ref`: it runs before the element is on the page, where an animation never starts. */
-export const enter = (el: Element, frames: Keyframe[], spring: Spring | number) => queueMicrotask(() => { if (el.isConnected) move(el, frames, spring) })
+export const enter = (el: Element, frames: Keyframe[], spring: Spring | KeyframeAnimationOptions | number) => queueMicrotask(() => { if (el.isConnected) move(el, frames, spring) })
 
-/** A row or a card that arrives: it rises a little and fades in. */
-export const rise = (el: Element) => enter(el, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], "settle")
+/** A row or a card that arrives: it rises and fades in (`rise` in UiMotion: full speed at first, a soft stop). */
+export const rise = (el: Element) => enter(el, [{ opacity: 0, transform: `translateY(${RISE.y}px) scale(${RISE.scale})` }, { opacity: 1, transform: "none" }], { duration: RISE.ms, easing: "cubic-bezier(.215, .61, .355, 1)" })
 
 /** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. */
 export function Fold(p: { open: boolean; children: JSX.Element }) {
@@ -102,7 +112,7 @@ const wave = (i: number, turn: number) => {
 const WAVES = [0, 1, 2, 3].map(i => Array.from({ length: WAVE_STEPS + 1 }, (_, k) => wave(i, k / WAVE_STEPS)))
 export function Wave(p: { size?: number }) {
   let box!: HTMLSpanElement
-  onMount(() => [...box.children].forEach((b, i) => { if (reduced()) Object.assign((b as HTMLElement).style, wave(i, 0.16)); else b.animate(WAVES[i], { duration: WAVE_MS, iterations: Infinity }) }))
+  onMount(() => [...box.children].forEach((b, i) => { if (still()) Object.assign((b as HTMLElement).style, wave(i, 0.16)); else b.animate(WAVES[i], { duration: WAVE_MS, iterations: Infinity }) }))
   return <span ref={box} class="wave" style={{ width: `${p.size ?? 20}px`, height: `${p.size ?? 20}px` }} aria-hidden="true"><i /><i /><i /><i /></span>
 }
 
@@ -126,10 +136,11 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
     onCleanup(() => { removeEventListener("resize", again); visualViewport?.removeEventListener("resize", again) })
   })
   function position() {
-    const a = p.at()?.getBoundingClientRect()
-    if (!box || !a) return
-    const h = visualViewport?.height ?? innerHeight
-    const w = Math.min(p.width ?? 280, innerWidth - 16), up = a.top > h - a.bottom, right = a.left + w > innerWidth - 8
+    const r = p.at()?.getBoundingClientRect(), z = look.ui_scale
+    if (!box || !r) return
+    // The UI scale is a zoom: a rect is in pixels of the window, a style in ours.
+    const a = { left: r.left / z, right: r.right / z, top: r.top / z, bottom: r.bottom / z }, h = (visualViewport?.height ?? innerHeight) / z, wide = innerWidth / z
+    const w = Math.min(p.width ?? 280, wide - 16), up = a.top > h - a.bottom, right = a.left + w > wide - 8
     Object.assign(box.style, {
       width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : h - a.bottom) - 20}px`,
       top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${h - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
@@ -149,6 +160,10 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
       </Portal>
     </Show>
   )
+}
+
+export function Switch(p: { label: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return <button type="button" class="switch" role="switch" aria-checked={p.on} aria-label={p.label} disabled={p.disabled} onClick={() => p.onChange(!p.on)}><i /></button>
 }
 
 /** The arrow keys move between the rows of a popup. */

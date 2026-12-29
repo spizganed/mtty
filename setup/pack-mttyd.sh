@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 BIN=${MTTYD_BIN:-}
 TAR=app/src/main/assets/mttyd.tar
 if [ -z "$BIN" ] && [ -z "${MTTYD_FORCE:-}" ] && [ -s "$TAR" ]; then
-  if [ -z "$(find mttyd-go packages/agentADB/pp VERSION mttyd web/src web/gen.mjs web/package-lock.json app/src/main/kotlin/com/spizganed/mtty/ui/kit app/src/main/kotlin/com/spizganed/mtty/daemon/Mttyd.kt packages/kit/src app/src/main/assets/brands.json packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
+  if [ -z "$(find mttyd-go packages/agentADB/pp VERSION mttyd web/src web/gen.mjs web/package-lock.json app/src/main/kotlin/com/spizganed/mtty/ui/kit app/src/main/kotlin/com/spizganed/mtty/ui/settings/Appearance.kt app/src/main/kotlin/com/spizganed/mtty/daemon/Mttyd.kt packages/kit/src app/src/main/assets/brands.json packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
     echo "pack-mttyd: up to date ($TAR)"
     exit 0
   fi

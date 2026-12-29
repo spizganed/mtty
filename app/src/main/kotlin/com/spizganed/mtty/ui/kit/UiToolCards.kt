@@ -507,9 +507,6 @@ private fun ComparedDiff(session: String, checkpoint: String, path: String) {
     }
 }
 
-/** The setting Review Changes: Keep and Undo at each change of a turn. Off by default. */
-internal const val REVIEW_CHANGES = "chat.reviewChanges"
-
 /** The changes of one file one by one, each with Keep and Undo. mttyd says how each stands in the file now, so it is asked at each opening. */
 @Composable
 private fun ReviewDiff(session: String, checkpoint: String, path: String) {

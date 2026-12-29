@@ -1,20 +1,21 @@
 // The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
+import { Portal } from "solid-js/web"
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { type FileChange, turnChanges } from "./changes"
 import { Composer } from "./composer"
 import { REVEAL } from "./gen"
 import { Hello } from "./home"
-import { look } from "./look"
+import { look } from "./prefs"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, quiet, review, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
+import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
 import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, lineFacts, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
   return (
-    <section class="chat" classList={{ home: !current() }} aria-label="Chat" inert={!!review()}>
+    <section class="chat" classList={{ home: !current() }} aria-label="Chat" inert={!!review() && !roomy()}>
       <Bar menu={p.menu} />
       <Show when={current()} keyed fallback={<Hello />}>{name => <Rows name={name} rows={rows()} />}</Show>
       <div class="dock">
@@ -38,11 +39,30 @@ function Bar(p: { menu: () => void }) {
             <p><Mark agent={s()!.window} size={14} /><span>{agentName(s()!.window)} · {s()!.project ?? s()!.path}</span><Show when={status() !== "idle"}><span class={`st st-${status()}`}> · <Swap text={statusWords(s()!, status())} /></span></Show></p>
           </Show>
         </div>
+        <Show when={roomy() && s()}><SideButtons /></Show>
         <UsageRing />
         <SessionMenu />
       </Show>
     </header>
   )
+}
+
+/** What can stand beside the chat: only what this chat has. */
+function SideButtons() {
+  const rows = () => data.rows[current()!] ?? []
+  const changed = createMemo(() => rows().some(r => r.kind === "tool" && (isEdit(r) || !!changedBy(r).length)) || Object.values(data.changes[current()!] ?? {}).some(l => l.length))
+  const agents = createMemo(() => rows().some(isHelper))
+  const pick = (name: "agents" | "terminal") => () => {
+    const on = side() !== name || !!review()
+    closeReview()
+    openSide(on ? name : null)
+  }
+  const at = (name: string) => !review() && side() === name
+  return (<>
+    <Show when={changed()}><Button kind="bar" label="Changed Files" aria-pressed={!!review()} onClick={() => (review() ? closeReview() : openReview(current()!, ""))}><Icon name="Difference" size={22} /></Button></Show>
+    <Show when={agents()}><Button kind="bar" label="Subagents" aria-pressed={at("agents")} onClick={pick("agents")}><Icon name="Helper" size={22} /></Button></Show>
+    <Button kind="bar" label="Terminal" aria-pressed={at("terminal")} onClick={pick("terminal")}><Icon name="Terminal" size={22} /></Button>
+  </>)
 }
 
 function UsageRing() {
@@ -94,21 +114,23 @@ function SessionMenu() {
 type Block = { key: string; rows: Row[]; run: boolean }
 const alone = (r: Row) => isHelper(r) || isService(r) || r.name === "TodoWrite"
 
+export function blocksOf(rows: Row[]) {
+  const out = new Map<string, Block>()
+  let run: Block | undefined
+  for (const r of rows) {
+    const step = r.kind === "tool" && !alone(r)
+    if (step && run && look["chat.toolSteps"] === "Compact") run.rows.push(r)
+    else { const b = { key: r.key, rows: [r], run: step }; out.set(r.key, b); run = step ? b : undefined }
+  }
+  return out
+}
+
 /** How many rows a chat opens with, and how many more each time. */
 const ROWS = 40
 function Rows(p: { name: string; rows: Row[] }) {
   let box!: HTMLDivElement, inner!: HTMLDivElement
   const [away, setAway] = createSignal(false)
-  const blocks = createMemo(() => {
-    const out = new Map<string, Block>()
-    let run: Block | undefined
-    for (const r of p.rows) {
-      const step = r.kind === "tool" && !alone(r)
-      if (step && run && look.steps === "Compact") run.rows.push(r)
-      else { const b = { key: r.key, rows: [r], run: step }; out.set(r.key, b); run = step ? b : undefined }
-    }
-    return out
-  })
+  const blocks = createMemo(() => blocksOf(p.rows))
   // Strings keep the element of a row when the list is made again.
   // A long chat opens with its end: all rows at once would hold the page for a second. The older ones come while the user scrolls up.
   let first: string | undefined
@@ -129,7 +151,7 @@ function Rows(p: { name: string; rows: Row[] }) {
     box.scrollTop = before = box.scrollHeight - below
   }
   const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
-  const changes = createMemo(() => turnChanges(p.rows, busy(), data.changes[p.name], data.marks[p.name], data.steps[p.name]))
+  const changes = createMemo(() => !look["chat.diffSummary"] ? new Map<string, FileChange[]>() : turnChanges(p.rows, busy(), data.changes[p.name], data.marks[p.name], data.steps[p.name]))
   const last = () => p.rows[p.rows.length - 1]
   const silent = () => busy() && !(last()?.id === "live") && !(last()?.kind === "tool" && running(last()!) && !last()!.subagent)
 
@@ -168,7 +190,7 @@ function Rows(p: { name: string; rows: Row[] }) {
   )
 }
 
-function RowView(p: { key: string; block: () => Block | undefined; files?: FileChange[] }) {
+export function RowView(p: { key: string; block: () => Block | undefined; files?: FileChange[] }) {
   let el!: HTMLDivElement
   onMount(() => { if (!quiet.has(p.key)) rise(el) })
   // The block goes a moment before its row does: keep the last one.
@@ -198,7 +220,7 @@ function TurnFiles(p: { files: FileChange[]; onOpen: () => void }) {
       <button type="button" class="strip-head" onClick={p.onOpen}>
         <b class="subject">{p.files.length === 1 ? `${p.files[0].name} changed` : `${p.files.length} files changed`}</b>
         <Facts list={lineFacts([], p.files)} />
-        <span class="held">Review</span>
+        <span class="held">{look["chat.reviewChanges"] ? "Review" : "View"}</span>
       </button>
     </div>
   )
@@ -267,7 +289,7 @@ function smooth(text: () => string, live: () => boolean) {
     if (from >= goal || reduced()) return
     let id = 0, last = performance.now(), at = from
     const step = (now: number) => {
-      at += ((now - last) / 1000) * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
+      at += ((now - last) / 1000) * look["chat.speed"] * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
       last = now
       if (at >= goal) return void setN(live() ? goal : Infinity)
       setN(at)
@@ -294,7 +316,7 @@ function Reply(p: { r: Row }) {
 }
 
 function Thinking(p: { r: Row }) {
-  const [open, setOpen] = createSignal(look.thinking === "Full")
+  const [open, setOpen] = createSignal(!look.collapse_thinking)
   const live = () => p.r.id === "live-think"
   const lines = createMemo(() => (p.r.text ?? "").trim().split("\n").filter(l => l.trim()))
   return (
@@ -326,7 +348,7 @@ const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
 
 /** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
 function StepLine(p: { t: Row }) {
-  const head = createMemo(() => stepHead(p.t, look.words !== "Tool names"))
+  const head = createMemo(() => stepHead(p.t, look["chat.stepWords"] !== "Tools"))
   return (
     <span class="step-line">
       <span class="tag" classList={{ warm: running(p.t), bad: !running(p.t) && !!p.t.error }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span>
@@ -356,7 +378,7 @@ function Step(p: { t: Row; flat?: boolean }) {
 function Run(p: { tools: Row[] }) {
   const [open, setOpen] = createSignal(false)
   const now = () => p.tools.findLast(running)
-  const facts = (): Fact[] => [...(now() ? [{ text: `${p.tools.length} steps` }] : []), ...(look.words === "Tool names" ? [{ text: runNames(p.tools) }] : runFacts(p.tools, data.steps[current()!]))]
+  const facts = (): Fact[] => [...(now() ? [{ text: `${p.tools.length} steps` }] : []), ...(look["chat.stepWords"] === "Tools" ? [{ text: runNames(p.tools) }] : runFacts(p.tools, data.steps[current()!]))]
   // The pictures that the steps read are under the strip, as the pictures of a message.
   const pics = () => p.tools.flatMap(t => t.images ?? [])
   return (<>
@@ -420,7 +442,7 @@ function Todos(p: { t: Row }) {
 }
 
 /** Work that the agent handed over: the mark, the task, the answer, Stop, and inline reply while it runs. */
-function Helper(p: { t: Row }) {
+export function Helper(p: { t: Row }) {
   const [open, setOpen] = createSignal(false)
   const [reply, setReply] = createSignal("")
   const [sent, setSent] = createSignal(false)
@@ -507,7 +529,8 @@ function Picture(p: { src: string; alt?: string }) {
     <Show when={url()} fallback={<span class="pic empty" />}>
       <button type="button" class="pic" aria-label="Open image" onClick={() => setBig(true)}><img src={url()} alt={p.alt ?? ""} /></button>
       <Show when={big()}>
-        <button type="button" class="viewer" aria-label="Close" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], 140); queueMicrotask(() => el.focus()) }} onClick={() => setBig(false)} onKeyDown={e => e.key === "Escape" && setBig(false)}><img src={url()} alt={p.alt ?? ""} /></button>
+        {/* Not inside the rows: they hold a fixed box in their own, so it opened at the top of the chat, and the focus scrolled there. */}
+        <Portal><button type="button" class="viewer" aria-label="Close" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], 140); queueMicrotask(() => el.focus({ preventScroll: true })) }} onClick={() => setBig(false)} onKeyDown={e => e.key === "Escape" && (e.preventDefault(), setBig(false))}><img src={url()} alt={p.alt ?? ""} /></button></Portal>
       </Show>
     </Show>
   )
@@ -523,6 +546,8 @@ function Ask(p: { prompt: Prompt }) {
   // The card can land under a click that was meant for something else: its buttons wait half a second.
   const [armed, setArmed] = createSignal(false)
   const [typing, setTyping] = createSignal<number | null>(null)
+  // Simple: one line of the command, a click shows it all.
+  const [whole, setWhole] = createSignal(look.detail !== "Simple")
   const t = setTimeout(() => setArmed(true), 500)
   onCleanup(() => clearTimeout(t))
   const answer = (index: number, more: object = {}) => { if (armed()) { setArmed(false); send("answer", { session: current(), index, id: p.prompt.id ?? undefined, ...more }) } }
@@ -534,7 +559,7 @@ function Ask(p: { prompt: Prompt }) {
       <p class="ask-tag"><Icon name={form ? "Chat" : "Ask"} size={14} />{p.prompt.agent ? `${p.prompt.agent} subagent` : form ? "Question" : "Approval needed"}</p>
       <Show when={title}><h2>{title}</h2></Show>
       <Show when={p.prompt.reason}><p class="reason">{p.prompt.reason}</p></Show>
-      <Show when={p.prompt.detail}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show>
+      <Show when={p.prompt.detail}><Show when={whole()} fallback={<button type="button" class="ask-detail mono cut" onClick={() => setWhole(true)}>{p.prompt.detail.trim().replace(/\s*\n\s*/g, " ")}</button>}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show></Show>
       <Show when={!form} fallback={<Form questions={p.prompt.form ?? []} armed={armed()} answer={a => answer(-1, a ? { answers: a } : {})} />}>
         <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}>{askLabel(o)}</Button>}</For></div>
         <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus={!TOUCH} /><Button kind="main" type="submit">Send</Button></form></Show>

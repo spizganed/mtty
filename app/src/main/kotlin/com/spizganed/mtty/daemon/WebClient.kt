@@ -19,6 +19,9 @@ class WebClient(private val mttyd: Mttyd) {
     /** The answer to [scan] and [let]. */
     val scanned = MutableStateFlow<WebScan?>(null)
 
+    /** What the page picked in Settings, Look. */
+    var onLook: ((JSONObject) -> Unit)? = null
+
     fun ask() { mttyd.send("web") }
     fun turn(on: Boolean) { mttyd.send("web", "on" to on) }
     fun newCode() { mttyd.send("web-code") }
@@ -30,6 +33,7 @@ class WebClient(private val mttyd: Mttyd) {
 
     fun handle(type: String, m: JSONObject): Boolean {
         if (type == "web-scan") { scanned.value = WebScan(m.getString("ask"), m.optString("name"), m.optString("from"), m.optBoolean("yes")); return true }
+        if (type == "look") { onLook?.invoke(m.getJSONObject("look")); return true }
         if (type != "web") return false
         val pcs = m.getJSONArray("pcs")
         state.value = WebState(

@@ -3,7 +3,7 @@ import { type JSX } from "solid-js"
 import { leave } from "./state"
 import { Button, Icon } from "./ui"
 
-export function Page(p: { title: string; menu: () => void; children: JSX.Element }) {
+export function Page(p: { title: string; wide?: boolean; menu: () => void; children: JSX.Element }) {
   return (
     <section class="chat" aria-label={p.title}>
       <header class="bar">
@@ -11,7 +11,7 @@ export function Page(p: { title: string; menu: () => void; children: JSX.Element
         <div class="bar-title"><h1>{p.title}</h1></div>
         <Button kind="bar" label="Close" onClick={leave}><Icon name="Close" /></Button>
       </header>
-      <div class="sheet-page"><div class="sheet-in">{p.children}</div></div>
+      <div class="sheet-page"><div class="sheet-in" classList={{ wide: p.wide }}>{p.children}</div></div>
     </section>
   )
 }

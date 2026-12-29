@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
-import { look } from "./look"
+import { look } from "./prefs"
 import { back, current, data, needModels, say, send, session, setBack, upload, type Mode } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE } from "./words"
@@ -144,15 +144,18 @@ export function ModePill(p: { mode: string; modes: Mode[]; onPick: (id: string) 
 
 /** The effort on the model button, as Settings, Look says: the words, or a ring with a part for each level of the model. */
 function Effort(p: { level: string; levels: string[] }) {
-  const ring = () => (look.effort === "Bars" ? effortParts(p.level, p.levels) : null)
+  const ring = () => (look.effort_style === "bars" ? effortParts(p.level, p.levels) : null)
   return (
-    <Show when={effortTag(p.level) && look.effort !== "Hidden"}>
+    <Show when={effortTag(p.level) && look.effort_style !== "hidden"}>
       <Show when={ring()} fallback={<small class="effort-text">{effortText(p.level)}</small>}>{r => <Ring full={r()[0]} parts={r()[1]} label={effortText(p.level)} />}</Show>
     </Show>
   )
 }
+/** effortColors in AgentParts.kt: the highest level is a rainbow. */
+const effortStroke = (i: number, full: number, parts: number) => look.effort_colors === "Parts" || (full === parts && parts > 1) ? effortColor(i, parts)
+  : look.effort_colors === "Level" ? effortColor(full - 1, parts) : `color-mix(in srgb, var(--accent) ${Math.round(45 + (55 * full) / parts)}%, transparent)`
 /** EffortRing in UiKit.kt: the line of the icons, round ends, full from the top on. */
-function Ring(p: { full: number; parts: number; label: string }) {
+export function Ring(p: { full: number; parts: number; label: string }) {
   const W = 2.3, R = (24 - W) / 2, cap = (W / R) * (180 / Math.PI)
   const arc = (i: number) => {
     const gap = p.parts === 1 ? 0 : cap + 360 * 0.035, sweep = Math.min(359.9, Math.max(1, 360 / p.parts - gap))
@@ -162,7 +165,7 @@ function Ring(p: { full: number; parts: number; label: string }) {
   }
   return (
     <svg class="effort" viewBox="0 0 24 24" role="img" aria-label={`Effort ${p.label}`} stroke-width={W}>
-      <For each={Array.from({ length: p.parts }, (_, i) => i)}>{i => <path d={arc(i)} style={i < p.full ? { stroke: effortColor(i, p.parts) } : undefined} />}</For>
+      <For each={Array.from({ length: p.parts }, (_, i) => i)}>{i => <path d={arc(i)} style={i < p.full ? { stroke: effortStroke(i, p.full, p.parts) } : undefined} />}</For>
     </svg>
   )
 }

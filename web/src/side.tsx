@@ -1,0 +1,35 @@
+// The panel beside a chat on a wide window: its subagents, or a terminal in its folder. Review docks in the same place.
+import { For, Show, Suspense, createMemo, lazy } from "solid-js"
+import { Helper } from "./chat"
+import { beside, current, data, newTerminal, openSide, session, side } from "./state"
+import { Button, Icon } from "./ui"
+import { isHelper } from "./words"
+
+const Terminal = lazy(() => import("./term"))
+
+export function Side() {
+  return <section class="side chat" aria-label={side() === "agents" ? "Subagents" : "Terminal"}><Show when={side() === "agents"} fallback={<Shell />}><Agents /></Show></section>
+}
+
+const Head = (p: { title: string }) => (
+  <header class="bar"><div class="bar-title"><h1>{p.title}</h1></div><Button kind="bar" label="Close panel" onClick={() => openSide(null)}><Icon name="Close" /></Button></header>
+)
+
+function Agents() {
+  /** The newest is on top. */
+  const list = createMemo(() => (data.rows[current()!] ?? []).filter(isHelper).reverse())
+  return (<>
+    <Head title="Subagents" />
+    <div class="side-list"><For each={list()} fallback={<p class="note">No subagents in this chat.</p>}>{t => <Helper t={t} />}</For></div>
+  </>)
+}
+
+/** The terminal that the user opened here, else a shell that is in the folder of the chat already. */
+function Shell() {
+  const name = createMemo(() => (data.terminals.find(t => t.name === beside[current()!]) ?? data.terminals.find(t => t.window === "shell" && t.path === session()?.path))?.name)
+  return (
+    <Show when={name()} keyed fallback={<><Head title="Terminal" /><div class="side-empty"><Button onClick={() => newTerminal(session()?.path ?? "/root", current())}><Icon name="Plus" size={18} />New Terminal</Button></div></>}>
+      {n => <Suspense><Terminal name={n} /></Suspense>}
+    </Show>
+  )
+}

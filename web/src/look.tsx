@@ -1,14 +1,13 @@
-// How the page looks and how much a chat shows: the choices of Settings, Look in the app (Appearance.kt). They stay in this browser.
-import { For, type JSX, createEffect, createRoot, createSignal } from "solid-js"
+// Settings, Look: the page of the app (Appearance.kt) with the same choices, and what they do to this page.
+import { For, type JSX, Show, createEffect, createMemo, createRoot, createSignal, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
-import { ACCENTS, CHAT_TEXT, GROUNDS } from "./gen"
+import { RowView, blocksOf } from "./chat"
+import { ModelPill, Ring } from "./composer"
+import { ACCENTS, CHAT_TEXT, GROUNDS, LOOKS, PREVIEW } from "./gen"
 import { Page } from "./page"
-
-const START = { theme: "OLED", outlines: "On", accent: "", text: "Normal", replies: "Plain", steps: "Compact", words: "Plain words", thinking: "One row", effort: "Bars", width: "Normal", motion: "Normal" }
-type Look = typeof START
-const saved = () => { try { return JSON.parse(localStorage.getItem("mtty.look") ?? "{}") as Partial<Look> } catch { return {} } }
-export const [look, set] = createStore<Look>({ ...START, ...saved() })
-const pick = (f: Partial<Look>) => { set(f); localStorage.setItem("mtty.look", JSON.stringify(look)) }
+import { type Look, look, own, pick, separate } from "./prefs"
+import type { Row } from "./state"
+import { Fold, Icon, Swap, Switch, Wave, reduced, still } from "./ui"
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const light = (c: number[]) => c.map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0)
@@ -24,63 +23,152 @@ function readable(accent: string, ground: string, ratio: number) {
   return `rgb(${c.map(Math.round).join(" ")})`
 }
 
+
+/** The accent is a color of Android: a signed number. 0 is the one of the theme. */
+const hex = (argb: number) => `#${(argb & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`
+const argb = (hex: string) => (hex ? (0xff000000 | parseInt(hex.slice(1), 16)) | 0 : 0)
+/** The custom accent: a hue with the saturation and the lightness of the others (AccentRow). */
+const HUE_S = 0.8, HUE_L = 0.7
+const ofHue = (h: number) => `#${[0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round(255 * (HUE_L - HUE_S * Math.min(HUE_L, 1 - HUE_L) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0") }).join("")}`
+function hueOf(hex: string) {
+  const [r, g, b] = rgb(hex), max = Math.max(r, g, b), d = max - Math.min(r, g, b)
+  return d ? Math.round(60 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4)) % 360 : 0
+}
+
 const DARK = matchMedia("(prefers-color-scheme: dark)")
 createRoot(() => {
   const [dark, setDark] = createSignal(DARK.matches)
   DARK.addEventListener("change", e => setDark(e.matches))
   createEffect(() => {
-    const root = document.documentElement, theme = (look.theme === "System" ? (dark() ? "OLED" : "Light") : look.theme).toLowerCase() as keyof typeof GROUNDS
+    const root = document.documentElement, mode = look["theme.mode"], black = look["theme.softBlack"] ? "soft" : "oled"
+    const theme: keyof typeof GROUNDS = mode === "Light" || (mode === "System" && !dark()) ? "light" : mode === "Dark" ? "dark" : black
     root.dataset.theme = theme
-    root.toggleAttribute("data-outlines", theme === "oled" && look.outlines === "On")
+    root.toggleAttribute("data-outlines", theme === black && look["theme.outlines"])
     for (const [name, ratio] of [["--accent", 3], ["--accent-text", 4.5]] as const) {
-      if (look.accent) root.style.setProperty(name, readable(look.accent, GROUNDS[theme], ratio))
+      if (look["theme.accent"]) root.style.setProperty(name, readable(hex(look["theme.accent"]), GROUNDS[theme], ratio))
       else root.style.removeProperty(name)
     }
-    root.style.setProperty("--chat-scale", String(CHAT_TEXT.find(([n]) => n === look.text)?.[1] ?? 1))
-    root.toggleAttribute("data-bubbles", look.replies === "Bubble")
-    root.toggleAttribute("data-wide", look.width === "Wide")
-    root.toggleAttribute("data-calm", look.motion === "Calm")
+    root.style.setProperty("--chat-scale", String(CHAT_TEXT.find(([n]) => n === look["chat.text"])?.[1] ?? 1))
+    // Also without a zoom of its own, a window of the PC keeps its height: 100dvh would grow with the zoom.
+    root.style.setProperty("--zoom", String(look.ui_scale))
+    root.style.zoom = String(look.ui_scale)
+    root.toggleAttribute("data-bubbles", look["chat.replyStyle"] === "Bubble")
+    root.toggleAttribute("data-less", reduced())
+    root.toggleAttribute("data-still", still())
   })
 })
 
-export function Choice(p: { title: string; list: readonly string[]; now: string; onPick: (v: string) => void }) {
+export function Choice(p: { icon?: string; title: string; list: readonly string[]; now: string; onPick: (v: string) => void }) {
   return (
-    <div class="set-row"><span class="grow"><b>{p.title}</b></span>
+    <div class="set-row"><Show when={p.icon}><Icon name={p.icon!} size={22} class="dim" /></Show><span class="grow"><b>{p.title}</b></span>
       <div class="segments" role="radiogroup" aria-label={p.title}><For each={p.list}>{o => <button type="button" role="radio" aria-checked={o === p.now} onClick={() => p.onPick(o)}>{o}</button>}</For></div>
     </div>
   )
 }
 
+type Of<T> = { [K in keyof Look]: Look[K] extends T ? K : never }[keyof Look]
 export default function LookPage(p: { menu: () => void }) {
-  const row = (key: keyof Look, title: string, list: readonly string[]): JSX.Element => <Choice title={title} list={list} now={look[key]} onPick={v => pick({ [key]: v })} />
-  /** A choice that the app names otherwise than it is stored: [stored, shown]. */
-  const named = (key: keyof Look, title: string, list: [string, string][]): JSX.Element => <Choice title={title} list={list.map(x => x[1])} now={list.find(x => x[0] === look[key])?.[1] ?? list[0][1]} onPick={v => pick({ [key]: list.find(x => x[1] === v)![0] })} />
+  /** [stored, shown] of gen.ts, as an enum of the app. */
+  const choice = (key: Of<string>, icon: string, title: string, list: [string, string][], more: (v: string) => Partial<Look> = () => ({})): JSX.Element =>
+    <Choice icon={icon} title={title} list={list.map(x => x[1])} now={list.find(x => x[0] === look[key])?.[1] ?? ""} onPick={v => { const id = list.find(x => x[1] === v)![0]; pick({ [key]: id, ...more(id) }) }} />
+  const toggle = (key: Of<boolean>, icon: string, title: string): JSX.Element =>
+    <div class="set-row"><Icon name={icon} size={22} class="dim" /><span class="grow"><b>{title}</b></span><Switch label={title} on={look[key]} onChange={on => pick({ [key]: on })} /></div>
+  const black = () => look["theme.mode"] === "Oled" || look["theme.mode"] === "System"
+  const scale = () => LOOKS.scale.find(([k]) => Math.abs(Number(k) - look.ui_scale) < 0.005)?.[1] ?? ""
   return (
-    <Page title="Look" menu={p.menu}>
-      <h2>Colors</h2>
-      <div class="group">
-        {row("theme", "Theme", ["OLED", "Dark", "Light", "System"])}
-        {(look.theme === "OLED" || look.theme === "System") && row("outlines", "Outlines", ["On", "Off"])}
-        <div class="set-row"><span class="grow"><b>Accent</b></span>
-          <div class="accents" role="radiogroup" aria-label="Accent"><For each={ACCENTS}>{([name, hex]) => <button type="button" role="radio" aria-label={name} title={name} aria-checked={look.accent === hex} style={hex ? { "--swatch": hex } : undefined} onClick={() => pick({ accent: hex })} />}</For></div>
+    <Page title="Look" menu={p.menu} wide>
+      <div class="look">
+        <Preview />
+        <div class="look-rows">
+          <div class="group"><div class="set-row"><Icon name="Globe" size={22} class="dim" /><span class="grow"><b>Separate look for this browser</b></span><Switch label="Separate look for this browser" on={own()} onChange={separate} /></div></div>
+          <div class="group apart">
+            {choice("detail", "Detail", "Detail level", LOOKS.detail, d => ({ collapse_thinking: d === "Simple", "chat.toolSteps": d === "Simple" ? "Compact" : "Full", "chat.stepWords": d === "Simple" ? "Plain" : "Tools" }))}
+          </div>
+          <h2>Colors</h2>
+          <div class="group">
+            {choice("theme.mode", "Contrast", "Theme", LOOKS.theme)}
+            <Fold open={black()}>{toggle("theme.softBlack", "SoftBlack", "Soft black")}{toggle("theme.outlines", "Outlines", "Outlines")}</Fold>
+            <Accent />
+          </div>
+          <h2>Text</h2>
+          <div class="group">
+            {choice("chat.text", "TextSize", "Chat text", LOOKS.text)}
+            <Choice icon="Zoom" title="UI scale" list={LOOKS.scale.map(x => x[1])} now={scale()} onPick={v => pick({ ui_scale: Number(LOOKS.scale.find(x => x[1] === v)![0]) })} />
+          </div>
+          <h2>Chat</h2>
+          <div class="group">
+            {choice("chat.replyStyle", "Chat", "Replies", LOOKS.replies)}
+            {choice("chat.toolSteps", "Steps", "Steps", LOOKS.steps)}
+            {choice("chat.stepWords", "TextFields", "Step names", LOOKS.words)}
+            {toggle("collapse_thinking", "Mind", "Collapse thinking")}
+            {choice("effort_style", "Effort", "Effort style", [...LOOKS.effort].sort((a, b) => Number(b[0] === "bars") - Number(a[0] === "bars")))}
+            <Fold open={look.effort_style === "bars"}>
+              {choice("effort_colors", "Palette", "Effort colors", LOOKS.effortColors)}
+              <div class="rings"><For each={[1, 2, 3, 4, 5, 6]}>{n => <Ring full={n} parts={6} label={String(n)} />}</For></div>
+            </Fold>
+            {toggle("chat.diffSummary", "Difference", "Changed files")}
+            <Fold open={look["chat.diffSummary"]}>{toggle("chat.reviewChanges", "Checklist", "Review changes")}</Fold>
+            <Speed />
+          </div>
+          <div class="group apart">{choice("motion", "Motion", "Motion", LOOKS.motion)}</div>
         </div>
       </div>
-      <h2>Text</h2>
-      <div class="group">
-        {row("text", "Chat text", CHAT_TEXT.map(([n]) => n))}
-        {row("width", "Chat width", ["Normal", "Wide"])}
-      </div>
-      <h2>Chat</h2>
-      <div class="group">
-        {row("replies", "Replies", ["Plain", "Bubble"])}
-        {row("steps", "Steps", ["Compact", "Full"])}
-        {row("words", "Step names", ["Plain words", "Tool names"])}
-        {named("thinking", "Collapse thinking", [["One row", "On"], ["Full", "Off"]])}
-        {named("effort", "Effort style", [["Bars", "Ring"], ["Tag", "Tag"], ["Hidden", "Hidden"]])}
-      </div>
-      <div class="group apart">
-        {named("motion", "Motion", [["Normal", "Full"], ["Calm", "Off"]])}
-      </div>
     </Page>
+  )
+}
+
+/** A slider shows its value while it moves, and gives it to the phone when it is let go. */
+function Speed() {
+  const [now, setNow] = createSignal<number | null>(null)
+  const at = () => now() ?? look["chat.speed"]
+  return (
+    <div class="set-row slide"><Icon name="Speed" size={22} class="dim" /><span class="grow"><b>Chat speed</b></span><small>{at().toFixed(1)}x</small>
+      <input type="range" min="0.8" max="2.5" step="0.1" aria-label="Chat speed" value={at()} onInput={e => setNow(e.currentTarget.valueAsNumber)} onChange={e => { pick({ "chat.speed": e.currentTarget.valueAsNumber }); setNow(null) }} />
+    </div>
+  )
+}
+
+function Accent() {
+  const custom = () => !ACCENTS.some(([, h]) => argb(h) === look["theme.accent"])
+  const [now, setNow] = createSignal<number | null>(null)
+  const hue = () => now() ?? hueOf(custom() ? hex(look["theme.accent"]) : ACCENTS[1][1])
+  return (
+    <div>
+      <div class="set-row accent-row"><Icon name="Look" size={22} class="dim" /><span class="grow"><b>Accent</b></span><small><Swap text={custom() ? "Custom" : ACCENTS.find(([, h]) => argb(h) === look["theme.accent"])![0]} /></small>
+        <div class="accents" role="radiogroup" aria-label="Accent">
+          <For each={ACCENTS}>{([name, hex]) => <button type="button" role="radio" aria-label={name} title={name} aria-checked={look["theme.accent"] === argb(hex)} style={hex ? { "--swatch": hex } : undefined} onClick={() => pick({ "theme.accent": argb(hex) })} />}</For>
+          <button type="button" role="radio" class="rainbow" aria-label="Custom color" title="Custom color" aria-checked={custom()} onClick={() => pick({ "theme.accent": argb(ofHue(hue())) })} />
+        </div>
+      </div>
+      <Fold open={custom()}><div class="set-row slide"><input type="range" class="hue" min="0" max="359" aria-label="Hue" value={hue()} style={{ "--swatch": ofHue(hue()) }} onInput={e => setNow(e.currentTarget.valueAsNumber)} onChange={e => { pick({ "theme.accent": argb(ofHue(e.currentTarget.valueAsNumber)) }); setNow(null) }} /></div></Fold>
+    </div>
+  )
+}
+
+/** The chat of the page itself with the made-up turn of the app (LookPreview): it plays once, then the agent stays at work. */
+function Preview() {
+  const last = 2 + 2 * PREVIEW.calls.length + 2
+  const [rows, set] = createStore<Row[]>([])
+  const row = (id: string, f: Partial<Row>) => ({ key: `look-${id}`, id: `look-${id}`, ...f }) as Row
+  let at = 0
+  const step = () => {
+    at++
+    const call = Math.floor((at - 3) / 2), i = 2 + call
+    if (at === 1) set(0, row("u1", { kind: "user", text: PREVIEW.user }))
+    else if (at === 2) set(1, row("t1", { kind: "thinking", text: PREVIEW.thinking }))
+    else if (call < PREVIEW.calls.length) { if (at % 2) set(i, row(`c${call}`, { kind: "tool", name: PREVIEW.calls[call].name, input: PREVIEW.calls[call].input })); else set(i, { result: PREVIEW.calls[call].result, end: 1 }) }
+    else if (at === last) set(2 + PREVIEW.calls.length, row("r1", { kind: "reply", text: PREVIEW.reply }))
+  }
+  step()
+  if (still()) while (at < last) step()
+  const timer = setInterval(() => (at < last ? step() : clearInterval(timer)), PREVIEW.pace)
+  onCleanup(() => clearInterval(timer))
+  // A choice that a row reads when it is made (open thinking) shows at once: the rows are made again.
+  const blocks = createMemo(() => blocksOf([...rows]))
+  return (
+    <div class="group look-chat" inert aria-hidden="true">
+      <div class="rows"><Show when={{ fold: look.collapse_thinking }} keyed>{_ => <div class="rows-in"><For each={[...blocks().keys()]}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For><div class="working"><Wave size={22} /><span>Thinking</span></div></div>}</Show></div>
+      <div class="composer-row"><ModelPill agent="claude" model="Opus" name="Opus" effort="high" levels={["low", "medium", "high", "xhigh", "max"]} onModel={() => {}} onEffort={() => {}} /></div>
+    </div>
   )
 }

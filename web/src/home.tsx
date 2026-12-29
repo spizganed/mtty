@@ -2,6 +2,7 @@
 import { For, Show, createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
 import { FOLDERS, GREETINGS } from "./gen"
+import { look } from "./prefs"
 import { data, start } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, TOUCH } from "./ui"
 import { agentName, effortsFor } from "./words"
@@ -32,7 +33,7 @@ export function startNew(text: string, files: string[]) {
 
 function greeting() {
   const h = new Date().getHours(), time = h >= 5 && h < 12 ? GREETINGS.morning : h >= 12 && h < 18 ? GREETINGS.afternoon : h >= 18 && h < 23 ? GREETINGS.evening : GREETINGS.night
-  const list = Math.random() < 0.05 ? GREETINGS.rare : [...time, ...GREETINGS.anytime]
+  const list = look.detail === "Simple" ? GREETINGS.plain : Math.random() < 0.05 ? GREETINGS.rare : [...time, ...GREETINGS.anytime]
   return list[Math.floor(Math.random() * list.length)]
 }
 

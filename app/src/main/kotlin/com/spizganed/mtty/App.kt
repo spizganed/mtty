@@ -184,6 +184,20 @@ class App : Application() {
     @android.annotation.SuppressLint("ApplySharedPref")
     fun sleepUntilOpened() { getSharedPreferences("mtty", MODE_PRIVATE).edit().putBoolean(QUIT, true).commit() }
 
+    /** The look that mttyd has. A pick of a PC comes from there and does not go back. */
+    private var lookTold: Map<String, Any>? = null
+
+    /** Tells mttyd the look: the page of mtty Remote has the same. */
+    private fun tellLook(hello: Boolean = false) {
+        com.spizganed.mtty.ui.kit.AppTheme.load(this)
+        val now = com.spizganed.mtty.ui.kit.AppTheme.look()
+        if (!hello && now == lookTold) return
+        lookTold = now
+        mttyd.send("look", "set" to org.json.JSONObject(now), "hello" to hello)
+    }
+    // A pref goes in before the field of AppTheme: the look is read after both. Held here: Android keeps only a weak reference.
+    private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> scope.launch { tellLook() } }
+
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -235,7 +249,9 @@ class App : Application() {
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }
         // The page for the PC has a name in the home network while it is on.
-        scope.launch { mttyd.connected.collect { if (it) mttyd.web.ask() } }
+        scope.launch { mttyd.connected.collect { if (it) { mttyd.web.ask(); tellLook(hello = true) } } }
+        mttyd.web.onLook = { lookTold = null; com.spizganed.mtty.ui.kit.AppTheme.takeLook(it); lookTold = com.spizganed.mtty.ui.kit.AppTheme.look() }
+        getSharedPreferences("mtty", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(lookChanged)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.keys.onAsk = { keys.take(it) }

@@ -1904,7 +1904,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
  * The messages that only follow the view (size, scroll, a picture to show, attach and visible: the link sends them again when it
  * opens). With no link they go with no error. Only a user action (send, model, mode, effort, account) reports "No link".
  */
-private val QUIET = setOf("resize", "scroll-end", "image", "keys", "attach", "visible")
+private val QUIET = setOf("resize", "scroll-end", "image", "keys", "attach", "visible", "look")
 
 /** The actions on the open chat. */
 private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort", "commands", "subagent-stop", "subagent-say")

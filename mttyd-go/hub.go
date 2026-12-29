@@ -879,7 +879,9 @@ func (h *Hub) readLoop(c *Client) {
 			continue
 		}
 		h.Dispatch(c, m)
-		if s := m.Str("session"); t == "follow" || t == "attach" {
+		// `beside`: a terminal next to the chat that the link shows. The chat stays the session of the link.
+		beside, _ := m.Bool("beside")
+		if s := m.Str("session"); t == "follow" || t == "attach" && !beside {
 			h.setSession(c, s)
 			if s != "" {
 				h.queue.tell(s, c)

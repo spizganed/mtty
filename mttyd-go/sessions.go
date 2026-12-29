@@ -177,6 +177,10 @@ func (h *Hub) handleSessionMsg(c *Client, t string, m Msg) bool {
 		name := m.Str("session")
 		cols := m.Int("cols")
 		rows := m.Int("rows")
+		if name == "" {
+			h.pty.Detach(c)
+			return true
+		}
 		if !h.pty.Attach(c, name, cols, rows) {
 			c.SendError("can't find session: " + name)
 		}

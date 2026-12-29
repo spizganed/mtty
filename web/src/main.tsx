@@ -1,10 +1,11 @@
-import { For, Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
 import { qr } from "./qr"
-import { askPair, askedPair, connect, current, data, go, link, listed, look, page, pair, review, rewindChat, send, setLook, setToast, starting, terminal, toast } from "./state"
+import { Side } from "./side"
+import { askPair, askedPair, connect, current, data, go, link, listed, look, page, pair, review, rewindChat, roomy, side, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
@@ -74,18 +75,25 @@ function App() {
     else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) { e.preventDefault(); show(false) }
   })
   let page_!: HTMLDivElement
+  /** Review, subagents or a terminal stand beside the chat. The chat takes its new width once and slides, as with the drawer. */
+  const split = createMemo(() => roomy() && !page() && !!current() && !terminal() && (!!review() || !!side()))
+  createEffect(on(split, on => {
+    const by = (page_.querySelector(".side, .review")?.clientWidth ?? page_.clientWidth * 0.44) / 2, chat = page_.querySelector(".chat:not(.side, .review)")
+    if (chat) move(chat, [{ transform: `translateX(${on ? by : -by}px)` }, { transform: "none" }], on ? "push" : "drawerClose")
+  }, { defer: true }))
   // One page turns into the next in place, on the push spring.
   createEffect(on([current, page], () => move(page_, [{ opacity: 0.3 }, { opacity: 1 }], "push"), { defer: true }))
   return (
     <div class="app" classList={{ open: shown() }}>
       <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
       <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
-      <main ref={page_} class="page">
+      <main ref={page_} class="page" classList={{ split: split() }}>
         <Show when={!page()} fallback={<Suspense><Dynamic component={PAGES[page()!]} menu={() => show(!shown())} /></Suspense>}>
           <Show when={listed() && terminal()?.name} keyed fallback={<Show when={!current() || listed()}><Chat menu={() => show(!shown())} /></Show>}>
             {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
           </Show>
         </Show>
+        <Show when={split() && side()}><Side /></Show>
         <Show when={review()}><Suspense><Review /></Suspense></Show>
         <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
       </main>

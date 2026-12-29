@@ -11,6 +11,9 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - The new modes were tried in chats of OpenCode. For the other agents they come from the agents' own lists, not from a signed-in chat.
 - mtty Remote: the page on your PC shows the QR code now, and you scan it with the phone (Settings, mtty Remote, Scan QR Code). mtty asks who wants in before it pairs. Before, the phone showed the code, the wrong way round. Android asks for the camera at the first scan, and also at the first photo from the message box.
 - mtty Remote: a queued message has Edit, the tab has the icon of mtty, and the Tailscale address is the whole name, so a browser opens it and does not search for it.
+- mtty Remote: Settings, Look is the same as in the app, with all its choices and the preview. The phone and the page share one look and follow each other; a switch gives a browser its own.
+- mtty Remote uses a wide screen: the changed files, the subagents or a terminal stand beside the chat.
+- mtty Remote: an image opens in full screen where you are. The chat jumped to its start before.
 - An agent that works longer than a minute for Claude Code shows in the chat again. Its card stayed empty.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.
 - Dialogs, alerts and the cards for approvals, questions and keys are one box with plain rows, with no boxes inside.

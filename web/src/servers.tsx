@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { Page } from "./page"
 import { type Service, data, listServices, svc } from "./state"
-import { Button, CopyButton, Fold, Icon } from "./ui"
+import { Button, CopyButton, Fold, Icon, Switch } from "./ui"
 
 const POLL_MS = 5000, LINES = 200
 export default function ServersPage(p: { menu: () => void }) {
@@ -62,7 +62,7 @@ function Row(p: { s: () => Service | undefined }) {
             <span class="grow"><b>{s()!.label}</b><small>{words()}{s()!.port ? ` · Port ${s()!.port}` : ""}</small></span>
           </button>
           <Show when={s()!.state === "running" && s()!.port}><a class="b" href={`http://${location.hostname}:${s()!.port}`} target="_blank" rel="noreferrer noopener">Open</a></Show>
-          <button type="button" class="switch" role="switch" aria-checked={on()} aria-label={s()!.label} disabled={busy()} onClick={() => run(on() ? "stop" : "start")}><i /></button>
+          <Switch label={s()!.label} on={on()} disabled={busy()} onChange={on => run(on ? "start" : "stop")} />
         </div>
         <Show when={error() || s()!.error}><p class="server-error bad">{error() || s()!.error}</p></Show>
         <Fold open={open()}><div class="details"><div class="server-tools"><b class="grow">Log</b><CopyButton text={() => (log() ?? []).join("\n")} label="Copy log" /><Show when={on()}><Button disabled={busy()} onClick={() => run("restart")}>Restart</Button></Show></div><pre ref={box} class="result" tabindex="0">{log() ? log()!.join("\n") || "The log is empty." : "Reading…"}</pre></div></Fold>

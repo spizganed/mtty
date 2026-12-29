@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 const app = new URL("../app/src/main/", import.meta.url)
 const kit = name => readFileSync(new URL(`kotlin/com/spizganed/mtty/ui/kit/${name}`, app), "utf8")
 const [newChat, picker, brands, agentParts] = ["UiNewChat.kt", "Picker.kt", "Brands.kt", "AgentParts.kt"].map(kit)
+const appearance = readFileSync(new URL("kotlin/com/spizganed/mtty/ui/settings/Appearance.kt", app), "utf8")
 // packages/kit: the parts with nothing of mtty in them.
 const [ui, theme, icons, motion] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "Motion.kt"].map(name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8"))
 const mttyd = readFileSync(new URL("kotlin/com/spizganed/mtty/daemon/Mttyd.kt", app), "utf8")
@@ -29,19 +30,19 @@ function palette(name, dark) {
   return p
 }
 const dark = palette("dark")
-const themes = { oled: dark, dark: palette("grey"), light: palette("light") }
+const themes = { oled: dark, soft: palette("soft", dark), dark: palette("grey"), light: palette("light") }
 const [, lightError] = find(theme, /error = Color\(0xFF([0-9A-F]{6})\), onError = Color.White/, "the light error color")
 const [, oledError, greyError] = find(theme, /error = if \(oled\) Color\(0xFF([0-9A-F]{6})\) else Color\(0xFF([0-9A-F]{6})\)/, "the dark error colors")
-const errors = { oled: `#${oledError}`, dark: `#${greyError}`, light: `#${lightError}` }
+const errors = { oled: `#${oledError}`, soft: `#${oledError}`, dark: `#${greyError}`, light: `#${lightError}` }
 // Code: the light colors come first in Theme.kt, then the dark ones.
 const code = [...theme.matchAll(/codeString = Color\(0xFF([0-9A-F]{6})\), codeNumber = Color\(0xFF([0-9A-F]{6})\)/g)]
 if (code.length !== 2) throw new Error("gen.mjs: the code colors are not where they were")
-for (const [name, i] of [["light", 0], ["oled", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
+for (const [name, i] of [["light", 0], ["oled", 1], ["soft", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
 // The hues of the effort ring, in the order of EFFORT_HUES.
 const hue = Object.fromEntries([...ui.matchAll(/(\w+)\(Color\(0xFF([0-9A-F]{6})\), Color\(0xFF([0-9A-F]{6})\)\)/g)].map(([, n, d, l]) => [n, [d, l]]))
 const effortHues = find(agentParts, /EFFORT_HUES = listOf\(([^)]*)\)/, "the effort colors")[1].split(", ").map(h => hue[h.replace("Hue.", "")])
 if (effortHues.some(h => !h)) throw new Error("gen.mjs: a color of EFFORT_HUES is not in Hue")
-effortHues.forEach(([d, l], i) => { for (const n of ["oled", "dark", "light"]) themes[n][`effort${i}`] = `#${n === "light" ? l : d}` })
+effortHues.forEach(([d, l], i) => { for (const n of ["oled", "soft", "dark", "light"]) themes[n][`effort${i}`] = `#${n === "light" ? l : d}` })
 const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
 const vars = (p, error) => [...Object.entries(p), ["error", error]].map(([k, v]) => `--${kebab(k)}: ${v};`).join(" ")
 
@@ -77,6 +78,7 @@ const ms = name => Number(find(motion, new RegExp(`const val ${name} = (\\d+)`),
 
 writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from the Kotlin files of the app. Do not edit. */
 :root { ${vars(themes.oled, errors.oled)} color-scheme: dark; }
+:root[data-theme="soft"] { ${vars(themes.soft, errors.soft)} }
 :root[data-outlines] { --group: var(--content); --sheet: var(--content); --menu: var(--content); }
 :root[data-theme="dark"] { ${vars(themes.dark, errors.dark)} }
 :root[data-theme="light"] { ${vars(themes.light, errors.light)} color-scheme: light; }
@@ -110,11 +112,24 @@ const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text 
   ...Object.fromEntries(ansi.map((c, i) => [i < 8 ? names[i] : `bright${names[i - 8][0].toUpperCase()}${names[i - 8].slice(1)}`, c])) }
 const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S]*?)\n\)/, "ACCENTS")[1].matchAll(/"(\w+)" to 0xFF([0-9A-F]{6})/g)].map(([, n, c]) => [n, `#${c}`])]
 const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
+/** The entries of an enum of Theme.kt that Settings, Look offers: [stored, shown]. The effort style and the UI scale store their second value. */
+const choices = (name, second) => {
+  const all = [...find(theme, new RegExp(`enum class ${name}\\(.*?\\) \\{(.*?)\\}`), name)[1].matchAll(/(\w+)\("([^"]+)"(?:, "?([\w.]+?)f?"?)?\)/g)].map(([, entry, label, value]) => [second ? value : entry, label])
+  if (all.length < 2 || all.some(([k]) => !k)) throw new Error(`gen.mjs: the choices of ${name}`)
+  return all
+}
+const LOOKS = { theme: choices("ThemeMode"), detail: choices("DetailLevel"), text: choices("ChatText"), scale: choices("UiScale", true), replies: choices("ReplyStyle"), steps: choices("ToolSteps"), words: choices("StepWords"), effort: choices("EffortStyle", true), effortColors: choices("EffortColors"), motion: choices("MotionLevel") }
+/** The made-up turn of the preview. */
+const words = re => find(appearance, re, "PreviewTurn")[1]
+const PREVIEW = { user: words(/ChatItem\.User\("u1", "(.*?)"\)/), thinking: words(/ChatItem\.Thinking\("t1", "(.*?)"\)/), reply: words(/REPLY = "(.*?)"/), pace: Number(words(/PACE_MS = (\d+)/)),
+  calls: [...appearance.matchAll(/Triple\("(\w+)", mapOf\((.*?)\), "(.*?)"\)/g)].map(([, name, input, result]) => ({ name, input: Object.fromEntries([...input.matchAll(/"(\w+)" to "(.*?)"/g)].map(([, k, v]) => [k, v])), result })) }
+if (PREVIEW.calls.length < 2) throw new Error("gen.mjs: the steps of PreviewTurn are not where they were")
 if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
-const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE") },
+const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE"), plain: list("GREET_PLAIN") }, LOOKS, PREVIEW,
   AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
+  RISE: { ms: Number(find(ui, /const val ROW_MS = (\d+)/, "ROW_MS")[1]), y: dp("rowRise"), scale: size("ROW_SCALE") },
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.
-${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", CHAT_TEXT: " as [string, number][]", AGENTS: " as Record<string, string>", FOLDERS: " as Record<string, string>", EFFORT_TAGS: " as Record<string, string>", EFFORT_TEXT: " as Record<string, string>" }[k] ?? ""}`).join("\n")}
+${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", LOOKS: " as Record<string, [string, string][]>", PREVIEW: " as { user: string; thinking: string; reply: string; pace: number; calls: { name: string; input: Record<string, string>; result: string }[] }", CHAT_TEXT: " as [string, number][]", AGENTS: " as Record<string, string>", FOLDERS: " as Record<string, string>", EFFORT_TAGS: " as Record<string, string>", EFFORT_TEXT: " as Record<string, string>" }[k] ?? ""}`).join("\n")}
 `)

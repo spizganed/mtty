@@ -48,6 +48,8 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		h.ceHandleAnswer(c, m)
 	case "chat-prefs":
 		h.ceHandleChatPrefs(c, m)
+	case "look":
+		h.handleLook(c, m)
 	case "image":
 		h.ceHandleImage(c, m)
 	case "limit-wait":

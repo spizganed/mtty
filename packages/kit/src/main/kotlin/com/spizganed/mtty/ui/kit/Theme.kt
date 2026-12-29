@@ -186,6 +186,10 @@ object AppTheme {
         // The terminal fonts that 3.10 and older downloaded, and the pick.
         java.io.File(context.filesDir, "fonts").deleteRecursively()
         if (p.contains("term.font")) p.edit().remove("term.font").apply()
+        read(p)
+    }
+
+    private fun read(p: SharedPreferences) {
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
@@ -204,6 +208,28 @@ object AppTheme {
         motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
         diffSummary = p.getBoolean(DIFF_SUMMARY, true)
         chatSpeed = p.getFloat(CHAT_SPEED, Defaults.CHAT_SPEED).coerceIn(Defaults.chatSpeeds)
+    }
+
+    /** All of Settings, Look by the names of the prefs: the page of mtty Remote has the same. */
+    fun look(): Map<String, Any> = mapOf(
+        DETAIL to detail.name, MODE to mode.name, SOFT_BLACK to softBlack, OUTLINES to outlines, ACCENT to accent, CHAT_TEXT to chatText.name, UI_SCALE to uiScale.factor,
+        REPLY_STYLE to replyStyle.name, TOOL_STEPS to toolSteps.name, STEP_WORDS to stepWords.name, COLLAPSE_THINKING to (prefs?.getBoolean(COLLAPSE_THINKING, false) ?: false),
+        EFFORT_STYLE to effortStyle.key, EFFORT_COLORS to effortColors.name, DIFF_SUMMARY to diffSummary, REVIEW_CHANGES to (prefs?.getBoolean(REVIEW_CHANGES, false) ?: false),
+        CHAT_SPEED to chatSpeed, MOTION to motion.name,
+    )
+
+    /** Takes over what a PC picked: names as in [look], a value of another kind is left out. */
+    fun takeLook(o: org.json.JSONObject) {
+        val p = prefs ?: return
+        val e = p.edit()
+        look().forEach { (k, now) -> if (o.has(k)) when (now) {
+            is Boolean -> e.putBoolean(k, o.optBoolean(k, now))
+            is Int -> e.putInt(k, o.optInt(k, now))
+            is Float -> e.putFloat(k, o.optDouble(k, now.toDouble()).toFloat())
+            is String -> e.putString(k, o.optString(k, now))
+        } }
+        e.apply()
+        read(p)
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }

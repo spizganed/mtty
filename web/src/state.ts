@@ -1,6 +1,7 @@
 // The link to mttyd (docs/PROTOCOL.md) and all that the page knows from it.
 import { batch, createEffect, createRoot, createSignal } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
+import { onPick, takeLook } from "./prefs"
 import { handoff, agentName } from "./words"
 
 export interface FormQuestion { question: string; header: string; multi: boolean; options: { label: string; description: string }[] }
@@ -55,6 +56,19 @@ const PAGES = ["usage", "servers", "look"] as const
 export type PageName = (typeof PAGES)[number]
 /** A page that is no chat. Its address has a slash, which no name of a session has. */
 const [page, setPage] = createSignal<PageName | null>(null)
+/** What stands beside the chat on a wide window (side.tsx). */
+export type SideName = "agents" | "terminal"
+const [side, setSide] = createSignal<SideName | null>((localStorage.getItem("mtty.side") || null) as SideName | null)
+export function openSide(name: SideName | null) {
+  setSide(name)
+  localStorage.setItem("mtty.side", name ?? "")
+}
+const ROOMY = matchMedia("(min-width: 1280px)")
+/** The window has room for a chat and something beside it. */
+const [roomy, setRoomy] = createSignal(ROOMY.matches)
+ROOMY.addEventListener("change", e => setRoomy(e.matches))
+/** The terminal beside each chat. */
+export const [beside, setBeside] = createStore<Record<string, string>>({})
 const [starting, setStarting] = createSignal<string | null>(null)
 const [toast, setToast] = createSignal<{ text: string; error?: boolean; action?: string; run?: () => void } | null>(null)
 const [look, setLook] = createSignal<Look | null>(null)
@@ -98,7 +112,7 @@ const [data, set] = createStore({
   usageHistory: null as History | null,
   services: null as Service[] | null,
 })
-export { page, current, data, found, link, look, review, setFound, setLook, setToast, starting, toast }
+export { page, roomy, side, current, data, found, link, look, review, setFound, setLook, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -143,6 +157,8 @@ export function send(t: string, fields: Record<string, unknown> = {}): boolean {
   return true
 }
 
+onPick(f => send("look", { set: f }))
+
 /** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired. */
 export async function connect(): Promise<void> {
   const mine = ++tries
@@ -157,9 +173,10 @@ export async function connect(): Promise<void> {
   s.onopen = () => {
     wait = 500
     setLink("open")
-    for (const t of ["list", "history", "projects", "agents"]) send(t)
+    for (const t of ["look", "list", "history", "projects", "agents"]) send(t)
     send("visible", { on: !document.hidden })
-    if (current()) (reopen ?? (() => follow(current()!)))()
+    if (current() && !terminal()) follow(current()!)
+    reopen?.()
   }
   s.binaryType = "arraybuffer"
   s.onmessage = e => { if (typeof e.data === "string") batch(() => handle(JSON.parse(e.data as string))); else bytes?.(new Uint8Array(e.data as ArrayBuffer)) }
@@ -223,6 +240,7 @@ function handle(m: any) {
       break
     }
     case "history": set("history", reconcile(m.list, { key: "id" })); break
+    case "look": takeLook(m.look); break
     case "history-search": setFound({ q: m.q, list: m.list }); break
     case "projects": set("projects", reconcile(m.list, { key: "path" })); break
     case "agents": set("agentModes", Object.fromEntries(m.list.map((a: { id: string; modes?: Mode[] }) => [a.id, a.modes ?? []]))); set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
@@ -263,7 +281,7 @@ function handle(m: any) {
     case "sent": waiting.delete(m.cid); mark(s, m.cid, m.queued ? "queued" : "sent"); break
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
-    case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } open(m.session); break
+    case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } if (forChat) { setBeside(forChat, m.session); forChat = null } else open(m.session); break
     case "detached": case "killed":
       if (review()?.session === s) setReview(null)
       for (const r of data.rows[s] ?? []) quiet.delete(r.key)
@@ -284,7 +302,7 @@ function handle(m: any) {
     case "usage-all": set("accounts", reconcile(m.list, { key: "harness" })); break
     case "usage-history": set("usageHistory", { days: m.days, models: m.models ?? {}, projects: m.projects ?? {}, hours: m.hours ?? {} }); break
     case "svc-res": answered?.(m); break
-    case "error": setStarting(null); shell = false; setToast({ text: m.error, error: true }); break
+    case "error": setStarting(null); shell = false; forChat = null; setToast({ text: m.error, error: true }); break
   }
 }
 
@@ -548,7 +566,9 @@ export function start(fields: Record<string, unknown>, title = "Starting") {
 
 /** True while a new terminal starts: its name is a terminal before the list says so. */
 let shell = false
-export function newTerminal(cwd: string) { shell = true; start({ cwd, harness: "shell", headless: false }, "Terminal") }
+/** The chat that the new terminal stands beside, else it opens as a page. */
+let forChat: string | null = null
+export function newTerminal(cwd: string, chat: string | null = null) { shell = true; forChat = chat; start({ cwd, harness: "shell", headless: false }, "Terminal") }
 
 // ---- the services of the phone
 

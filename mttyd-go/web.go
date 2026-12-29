@@ -48,6 +48,7 @@ var pcMay = func() map[string]bool {
 		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
 		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
 		"usage-all", "usage-history", "svc",
+		"look", // how the app looks: a PC follows it and may pick too, only what the app has
 		"attach", "resize", "scroll-end",
 	} {
 		m[t] = true

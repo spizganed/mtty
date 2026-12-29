@@ -5,12 +5,12 @@ import { Terminal } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { createSignal, onCleanup, onMount } from "solid-js"
 import { TERM } from "./gen"
-import { screen, send, setToast, terminal, type } from "./state"
+import { data, openSide, screen, send, setToast, type } from "./state"
 import { Button, Icon, Swap, copy, focusSelf, move } from "./ui"
 import { agentName } from "./words"
 
 const SIZES = [10, 24] as const
-export default function Term(p: { name: string; menu: () => void }) {
+export default function Term(p: { name: string; menu?: () => void }) {
   let box!: HTMLDivElement
   const [size, setSize] = createSignal(Number(localStorage.getItem("mtty.term")) || 14)
   let grow = (_: number) => {}
@@ -34,7 +34,7 @@ export default function Term(p: { name: string; menu: () => void }) {
       }
       return !(e.ctrlKey && !e.altKey && e.code === "KeyV") && !((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "k" && e.metaKey)
     })
-    const attach = () => { term.reset(); fit.fit(); send("attach", { session: p.name, cols: term.cols, rows: term.rows }) }
+    const attach = () => { term.reset(); fit.fit(); send("attach", { session: p.name, cols: term.cols, rows: term.rows, beside: !p.menu }) }
     screen({ bytes: b => term.write(b), attach })
     term.open(box); attach(); focusSelf(term)
     const o = new ResizeObserver(() => term.element && fit.fit())
@@ -50,17 +50,18 @@ export default function Term(p: { name: string; menu: () => void }) {
     const take = () => send("scroll-end")
     box.addEventListener("pointerdown", take)
     move(box, [{ opacity: 0 }, { opacity: 1 }], "push")
-    onCleanup(() => { o.disconnect(); screen(); send("follow", { session: null }); term.dispose() })
+    onCleanup(() => { o.disconnect(); screen(); if (p.menu) send("follow", { session: null }); else send("attach", { session: "", beside: true }); term.dispose() })
   })
-  const s = () => terminal()
+  const s = () => data.terminals.find(x => x.name === p.name)
   return (
     <section class="chat term" aria-label="Terminal">
       <header class="bar">
-        <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>
+        {p.menu && <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>}
         <div class="bar-title"><h1><Swap text={(s()?.title !== s()?.path && s()?.title) || (s()?.window === "shell" ? "Terminal" : agentName(s()?.window ?? ""))} /></h1><p>{s()?.path.replace("/root", "~")}</p></div>
         <Button kind="bar" class="letter" label="Smaller text" onClick={() => grow(-1)}><small>A</small></Button>
         <Button kind="bar" class="letter" label="Larger text" onClick={() => grow(1)}>A</Button>
-        <Button kind="bar" class="no" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>
+        {p.menu && <Button kind="bar" class="no" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>}
+        {!p.menu && <Button kind="bar" label="Close panel" onClick={() => openSide(null)}><Icon name="Close" /></Button>}
       </header>
       <div class="term-box" ref={box} />
     </section>

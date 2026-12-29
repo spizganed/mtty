@@ -73,6 +73,22 @@ func TestWebPairCodeLifecycle(t *testing.T) {
 	same(t, "nosniff", rec.Header().Get("X-Content-Type-Options"), "nosniff")
 }
 
+// The page follows the look of the app. A PC sets only what the app has, and a pick made while the app is away waits for it.
+func TestLookIsShared(t *testing.T) {
+	h := chatHub(t)
+	get := func() any { return ceReadJSONMap(filepath.Join(h.configDir, "look.json"))["look"] }
+	app, pc := &Client{}, &Client{isPC: true}
+	h.Dispatch(app, Msg{"t": "look", "hello": true, "set": map[string]any{"theme.mode": "Oled", "theme.outlines": true}})
+	h.Dispatch(pc, Msg{"t": "look", "set": map[string]any{"theme.mode": "Light", "theme.outlines": "no", "other": "x"}})
+	want := map[string]any{"theme.mode": "Light", "theme.outlines": true}
+	same(t, "the pick of a PC", get(), want)
+	h.Dispatch(app, Msg{"t": "look", "hello": true, "set": map[string]any{"theme.mode": "Oled", "theme.outlines": true}})
+	same(t, "the app comes back", get(), want)
+	h.Dispatch(app, Msg{"t": "look", "set": map[string]any{"theme.mode": "Dark"}})
+	h.Dispatch(app, Msg{"t": "look", "hello": true, "set": map[string]any{"theme.mode": "Dark"}})
+	same(t, "a pick counts once", get(), map[string]any{"theme.mode": "Dark", "theme.outlines": true})
+}
+
 func TestWebPCMayReviewChanges(t *testing.T) {
 	for _, allowed := range []string{"turn-diff", "turn-hunks", "turn-hunk"} {
 		if !pcMay[allowed] {
