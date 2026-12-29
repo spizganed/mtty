@@ -16,7 +16,6 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.SecretKeyFactory
@@ -406,7 +405,7 @@ object BackupArchive {
         var done = 0L
         plain(out, password).use { file ->
             // Level 3: twice as fast as the default, and a few percent bigger.
-            object : GZIPOutputStream(file, 1 shl 16) { init { def.setLevel(3) } }.use { gz ->
+            ParallelGzip(file, 3).use { gz ->
                 val tar = TarWriter(gz)
                 tar.bytes(Manifest.NAME, manifest.json().toString(1).toByteArray())
                 ours.forEach { (name, data) -> tar.bytes(name, data) }
