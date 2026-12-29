@@ -69,6 +69,11 @@ test("a command that changed files: counts, and the changes of a whole file with
   assert.deepEqual(hunks("", ""), [])
 })
 
+test("uiTitle: as in the app", async () => {
+  const { uiTitle } = await load("words.ts")
+  assert.deepEqual(["Detail level", "Separate look for this browser", "up to 5 hours of OpenCode", "one-time code", "mtty in"].map(uiTitle), ["Detail Level", "Separate Look for This Browser", "Up to 5 Hours of OpenCode", "One-Time Code", "mtty In"])
+})
+
 test("wake: of two idle chats the last pick opens", async () => {
   const sent = []
   let socket

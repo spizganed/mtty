@@ -32,7 +32,7 @@
 .sv-cap { display: grid; justify-items: center; gap: 4px; } .sv-cap small { font: var(--t-footnote) system-ui, sans-serif; }
 .sv-hero { display: grid; justify-items: center; gap: var(--gap); padding: var(--margin); text-align: center; overflow-wrap: anywhere; } .sv-hero h3 { font: 600 var(--t-title2) system-ui, sans-serif; }
 .sv-actions { display: flex; justify-content: space-evenly; width: 100%; max-width: 420px; padding-top: var(--gap); }
-.sv-head { display: flex; align-items: center; gap: var(--gap); padding-bottom: var(--gap); } .sheet-in .sv-head h2 { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-head { display: flex; align-items: center; gap: var(--gap); padding-bottom: var(--gap); } .sheet-in .sv-head h2 { padding: 0; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-page h4 { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 14px 0 4px; padding: 0 var(--margin); color: var(--secondary); font: 600 var(--t-footnote) system-ui, sans-serif; }
 .sv-gap { margin-top: var(--margin); }
 .sv-row { position: relative; gap: var(--gap); } .sv-row > svg, .sv-more > svg:first-child { flex: none; color: var(--secondary); } .sv-row.bad > svg { color: inherit; }

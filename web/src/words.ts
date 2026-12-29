@@ -586,3 +586,12 @@ export function runNames(tools: Tool[]): string {
   for (const t of tools) n.set(t.name ?? "Step", (n.get(t.name ?? "Step") ?? 0) + 1)
   return [...n].slice(0, 3).map(([k, c]) => (c > 1 ? `${k} ×${c}` : k)).join(", ")
 }
+
+const SMALL = new Set("a an the and but or nor for so yet as at by in of on to up via per vs".split(" "))
+const OWN = new Set("mtty sidepod mttyd gh glab tmux ssh npm fish bash zsh".split(" "))
+/** Title Case for a title, a row or a button (uiTitle in UiKit.kt). A word with a digit, a dot, a slash or a later capital keeps its spelling. */
+export const uiTitle = (text: string) => text.split(" ").map((w, i, all) => {
+  const core = w.replace(/^[("]+|[)":,.]+$/g, ""), lower = core.toLowerCase()
+  if (!core || OWN.has(lower) || /[\d/.~@]/.test(core) || /\p{Lu}/u.test(core.slice(1))) return w
+  return w.replace(core, i && i < all.length - 1 && SMALL.has(lower) ? lower : core.split("-").map(p => p.charAt(0).toUpperCase() + p.slice(1)).join("-"))
+}).join(" ")

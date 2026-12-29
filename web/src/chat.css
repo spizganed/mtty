@@ -36,3 +36,5 @@
 .ch-ask-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ch-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, var(--label) 9%, transparent); color: var(--secondary); font: 11px/15px ui-monospace, monospace; }
 .ch-left { display: flex; align-items: center; gap: 3px; margin-left: auto; color: var(--secondary); font: 11px/15px ui-monospace, monospace; }
+/* Not collapsed, a thought is text like a reply, only grey. */
+.thinking-text.ch-thought { padding: 0; }

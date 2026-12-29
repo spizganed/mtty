@@ -7,6 +7,7 @@ import { ACCENTS, CHAT_TEXT, GROUNDS, LOOKS, PREVIEW } from "./gen"
 import { Page } from "./page"
 import { type Look, look, own, pick, separate } from "./prefs"
 import type { Row } from "./state"
+import { uiTitle } from "./words"
 import { Fold, Icon, Swap, Switch, Wave, reduced, still } from "./ui"
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
@@ -60,8 +61,8 @@ createRoot(() => {
 
 export function Choice(p: { icon?: string; title: string; list: readonly string[]; now: string; onPick: (v: string) => void }) {
   return (
-    <div class="set-row"><Show when={p.icon}><Icon name={p.icon!} size={22} class="dim" /></Show><span class="grow"><b>{p.title}</b></span>
-      <div class="segments" role="radiogroup" aria-label={p.title}><For each={p.list}>{o => <button type="button" role="radio" aria-checked={o === p.now} onClick={() => p.onPick(o)}>{o}</button>}</For></div>
+    <div class="set-row"><Show when={p.icon}><Icon name={p.icon!} size={22} class="dim" /></Show><span class="grow"><b>{uiTitle(p.title)}</b></span>
+      <div class="segments" role="radiogroup" aria-label={p.title}><For each={p.list}>{o => <button type="button" role="radio" aria-checked={o === p.now} onClick={() => p.onPick(o)}>{uiTitle(o)}</button>}</For></div>
     </div>
   )
 }
@@ -72,7 +73,7 @@ export default function LookPage(p: { menu: () => void }) {
   const choice = (key: Of<string>, icon: string, title: string, list: [string, string][], more: (v: string) => Partial<Look> = () => ({})): JSX.Element =>
     <Choice icon={icon} title={title} list={list.map(x => x[1])} now={list.find(x => x[0] === look[key])?.[1] ?? ""} onPick={v => { const id = list.find(x => x[1] === v)![0]; pick({ [key]: id, ...more(id) }) }} />
   const toggle = (key: Of<boolean>, icon: string, title: string): JSX.Element =>
-    <div class="set-row"><Icon name={icon} size={22} class="dim" /><span class="grow"><b>{title}</b></span><Switch label={title} on={look[key]} onChange={on => pick({ [key]: on })} /></div>
+    <div class="set-row"><Icon name={icon} size={22} class="dim" /><span class="grow"><b>{uiTitle(title)}</b></span><Switch label={title} on={look[key]} onChange={on => pick({ [key]: on })} /></div>
   const black = () => look["theme.mode"] === "Oled" || look["theme.mode"] === "System"
   const scale = () => LOOKS.scale.find(([k]) => Math.abs(Number(k) - look.ui_scale) < 0.005)?.[1] ?? ""
   return (
@@ -80,7 +81,7 @@ export default function LookPage(p: { menu: () => void }) {
       <div class="look">
         <Preview />
         <div class="look-rows">
-          <div class="group"><div class="set-row"><Icon name="Globe" size={22} class="dim" /><span class="grow"><b>Separate look for this browser</b></span><Switch label="Separate look for this browser" on={own()} onChange={separate} /></div></div>
+          <div class="group"><div class="set-row"><Icon name="Globe" size={22} class="dim" /><span class="grow"><b>Separate Look for This Browser</b></span><Switch label="Separate look for this browser" on={own()} onChange={separate} /></div></div>
           <div class="group apart">
             {choice("detail", "Detail", "Detail level", LOOKS.detail, d => ({ collapse_thinking: d === "Simple", "chat.toolSteps": d === "Simple" ? "Compact" : "Full", "chat.stepWords": d === "Simple" ? "Plain" : "Tools" }))}
           </div>
@@ -122,7 +123,7 @@ function Speed() {
   const [now, setNow] = createSignal<number | null>(null)
   const at = () => now() ?? look["chat.speed"]
   return (
-    <div class="set-row slide"><Icon name="Speed" size={22} class="dim" /><span class="grow"><b>Chat speed</b></span><small>{at().toFixed(1)}x</small>
+    <div class="set-row slide"><Icon name="Speed" size={22} class="dim" /><span class="grow"><b>Chat Speed</b></span><small>{at().toFixed(1)}x</small>
       <input type="range" min="0.8" max="2.5" step="0.1" aria-label="Chat speed" value={at()} onInput={e => setNow(e.currentTarget.valueAsNumber)} onChange={e => { pick({ "chat.speed": e.currentTarget.valueAsNumber }); setNow(null) }} />
     </div>
   )
@@ -163,11 +164,10 @@ function Preview() {
   if (still()) while (at < last) step()
   const timer = setInterval(() => (at < last ? step() : clearInterval(timer)), PREVIEW.pace)
   onCleanup(() => clearInterval(timer))
-  // A choice that a row reads when it is made (open thinking) shows at once: the rows are made again.
   const blocks = createMemo(() => blocksOf([...rows]))
   return (
     <div class="group look-chat" inert aria-hidden="true">
-      <div class="rows"><Show when={{ fold: look.collapse_thinking }} keyed>{_ => <div class="rows-in"><For each={[...blocks().keys()]}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For><div class="working"><Wave size={22} /><span>Thinking</span></div></div>}</Show></div>
+      <div class="rows"><div class="rows-in"><For each={[...blocks().keys()]}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For><div class="working"><Wave size={22} /><span>Thinking</span></div></div></div>
       <div class="composer-row"><ModelPill agent="claude" model="Opus" name="Opus" effort="high" levels={["low", "medium", "high", "xhigh", "max"]} onModel={() => {}} onEffort={() => {}} /></div>
     </div>
   )

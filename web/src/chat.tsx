@@ -390,7 +390,7 @@ function Mine(p: { r: Row }) {
         <Switch>
           <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link" onClick={() => edit(p.r)}>Edit</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
-          <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
+          <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.sent === "sending" ? "Sending" : p.r.ts ? clock(p.r.ts) : "Delivered"}</time></Match>
         </Switch>
       </div>
     </>
@@ -450,10 +450,11 @@ function Reply(p: { r: Row }) {
 }
 
 function Thinking(p: { r: Row }) {
-  const [open, setOpen] = createSignal(!look.collapse_thinking)
+  const [open, setOpen] = createSignal(false)
   const live = () => p.r.id === "live-think"
   const lines = createMemo(() => (p.r.text ?? "").trim().split("\n").filter(l => l.trim()))
   return (
+    <Show when={look.collapse_thinking} fallback={<p class="thinking-text ch-thought">{p.r.text?.replaceAll("**", "").trim()}</p>}>
     <div class="strip" classList={{ live: live() }}>
       <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
         <span class="tag" classList={{ warm: live() }}>Thinking</span>
@@ -462,6 +463,7 @@ function Thinking(p: { r: Row }) {
       </button>
       <Fold open={open()}><p class="thinking-text">{p.r.text?.trim()}</p></Fold>
     </div>
+    </Show>
   )
 }
 

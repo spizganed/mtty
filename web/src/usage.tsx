@@ -5,7 +5,7 @@ import { MARKS } from "./gen"
 import { Page } from "./page"
 import { type Account, type Limit, type Totals, data, send } from "./state"
 import { Button, Icon, Mark } from "./ui"
-import { agentName, limitWords, modelName, tokens } from "./words"
+import { agentName, limitWords, modelName, tokens, uiTitle } from "./words"
 import "./usage.css"
 
 const POLL_MS = 60_000, TOP = 6, HIGH = 90
@@ -17,8 +17,6 @@ const RANGES = [["7 Days", 7], ["30 Days", 30], ["8 Weeks", 56], ["1 Year", 365]
 
 /** `ago` of the app (Storage.kt). */
 const ago = (ms: number) => { const m = Math.floor((Date.now() - ms) / 60_000); return m < 1 ? "now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago` }
-/** Title Case for the words of a header or a row (uiTitle). */
-const title = (s: string) => s.replace(/(^| )([a-z])(?=[a-z-]*( |$))/g, (_, space, c) => space + c.toUpperCase())
 
 export default function UsagePage(p: { menu: () => void }) {
   const [now, setNow] = createSignal(Date.now() / 1000)
@@ -69,7 +67,7 @@ function AccountCard(p: { a: Account; now: number }) {
     : p.a.stale ? `Cached from ${ago(p.a.at)}.` : `Updated ${ago(p.a.at)}.`
   return (
     <div class="us-account">
-      <p class="us-account-head"><Mark agent={p.a.agent} size={16} /><span>{title(head())}</span></p>
+      <p class="us-account-head"><Mark agent={p.a.agent} size={16} /><span>{uiTitle(head())}</span></p>
       <div class="group">
         <Index each={shown()} fallback={<div class="set-row">No limits reported</div>}>{l => <Show when={!ended(l())} fallback={<LoadingRow l={l()} oldSignIn={p.a.oldSignIn} />}><LimitRow l={l()} now={p.now} /></Show>}</Index>
       </div>
@@ -95,7 +93,7 @@ function LoadingRow(p: { l: Bar; oldSignIn?: boolean }) {
   onCleanup(() => clearTimeout(timer))
   const waits = () => !late() && !p.oldSignIn
   return (
-    <div class="set-row"><LimitIcon l={p.l} /><span class="grow"><b>{title(p.l.label)}</b><small>{waits() ? "Loading" : p.oldSignIn ? "Has reset" : "No new numbers yet"}</small></span><Show when={waits()}><span class="spin" /></Show></div>
+    <div class="set-row"><LimitIcon l={p.l} /><span class="grow"><b>{uiTitle(p.l.label)}</b><small>{waits() ? "Loading" : p.oldSignIn ? "Has reset" : "No new numbers yet"}</small></span><Show when={waits()}><span class="spin" /></Show></div>
   )
 }
 
@@ -105,7 +103,7 @@ function LimitRow(p: { l: Bar; now: number }) {
   const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
   return (
     <div class="us-limit" classList={{ "us-high": high() }}>
-      <div class="set-row"><LimitIcon l={p.l} /><span class="grow"><b>{title(p.l.label)}</b><small>{limitWords(p.l, p.now, p.l.length)}</small></span><span class="us-percent">{Math.floor(p.l.used_percentage)}%</span></div>
+      <div class="set-row"><LimitIcon l={p.l} /><span class="grow"><b>{uiTitle(p.l.label)}</b><small>{limitWords(p.l, p.now, p.l.length)}</small></span><span class="us-percent">{Math.floor(p.l.used_percentage)}%</span></div>
       <Track value={p.l.used_percentage / 100}><Show when={pace() !== null}><em style={{ left: `${Math.max(1, pace()!)}%` }} title="Even rate" /></Show></Track>
     </div>
   )
@@ -136,7 +134,7 @@ function ink(k: string) {
 }
 const EFFORT_END = /^(.+?)(?:-|\s*\()(none|minimal|low|medium|high|xhigh|max)\)?$/i
 /** A model id as a name, with no effort at its end. An id of only words ("big-pickle") gets capitals, as in the app. */
-const model = (id: string) => { const n = modelName(id.trim().match(EFFORT_END)?.[1].trim() ?? id); return /^[a-z]+(-[a-z]+)+$/.test(n) ? title(n.replaceAll("-", " ")) : n }
+const model = (id: string) => { const n = modelName(id.trim().match(EFFORT_END)?.[1].trim() ?? id); return /^[a-z]+(-[a-z]+)+$/.test(n) ? uiTitle(n.replaceAll("-", " ")) : n }
 /** The days in a row up to the last one with a reply. The day that runs now does not break it. */
 function streak(turns: number[]) {
   const l = turns.at(-1) === 0 ? turns.slice(0, -1) : turns

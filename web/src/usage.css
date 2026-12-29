@@ -21,7 +21,7 @@
 .us-track em { position: absolute; top: -4px; width: 3px; height: 14px; margin-left: -3px; border-radius: 99px; background: var(--secondary); }
 
 .us-stats-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap); padding: 24px 0 10px; }
-.sheet-in .us-stats-head h2 { padding: 0 4px; }
+.sheet-in .us-stats-head h2 { padding: 0 4px; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); }
 .us-stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--margin); align-items: start; }
 .us-stats > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-width: 0; }
 @media (min-width: 900px) { @container (min-width: 700px) { .us-stats { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } } }
