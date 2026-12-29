@@ -1,8 +1,8 @@
 // The usage of one chat (UiUsage.kt): the ring in the bar of the chat, and the view that it opens. What the user hid, moved or
 // turned to bars is kept in this browser (UsageLook and UsageOrder of the app). RAM is not here: mttyd sends it to no PC.
 import "./chatusage.css"
-import { For, type JSX, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import { closeReview, current, data, openSide, review, roomy, send, session, show, side } from "./state"
+import { For, type JSX, Show, createMemo, createRoot, createSignal, onCleanup, onMount } from "solid-js"
+import { type Account, type Limit, closeReview, current, data, openSide, review, roomy, send, session, show, side } from "./state"
 import { Button, Icon, Popup, Switch as Toggle, reduced } from "./ui"
 import { type ChatUse, type UsageBar, forecastClock, paceWords, tokens, uiTitle, usageBars, useNow } from "./words"
 
@@ -30,7 +30,23 @@ const sorted = (bars: UsageBar[]) => { const at = (b: UsageBar) => { const i = k
 /** The bar on the usage buttons, of the chat and of the list of chats: the first one that is not hidden. */
 export const firstBar = (bars: UsageBar[]) => sorted(bars).find(b => !kept().hidden.includes(b.key))
 
-const use = () => data.usage[current()!] as ChatUse | null | undefined
+const liveLimit = (l: Limit | null | undefined, now: number) => (l && (!l.resets_at || l.resets_at > now) ? l : null)
+/** The limits of an account as the usage of a chat. */
+export function accountUsage(a: Account | undefined, now: number): ChatUse | null {
+  if (!a) return null
+  const fiveHour = liveLimit(a.fiveHour, now), sevenDay = liveLimit(a.sevenDay, now)
+  const windows = a.windows.filter(w => !w.resets_at || w.resets_at > now)
+  if (!fiveHour && !sevenDay && !windows.length) return null
+  return { model: a.agent, modelId: null, effort: null, context: null, fiveHour, sevenDay, windows }
+}
+
+/** The usage of the chat on screen. The limits belong to its account: they are there before the chat says any, after a restart too. */
+const use = createRoot(() => createMemo((): ChatUse | null | undefined => {
+  const u = data.usage[current()!] as ChatUse | null | undefined
+  if (u?.fiveHour || u?.sevenDay || u?.windows?.length) return u
+  const own = accountUsage(data.accounts?.find(a => a.harness === session()?.window), Date.now() / 1000)
+  return own ? { ...own, ...u, fiveHour: own.fiveHour, sevenDay: own.sevenDay, windows: own.windows, model: u?.model ?? own.model } : u
+}))
 const high = (b: UsageBar) => b.warm === undefined && b.percent >= HIGH
 const value = (b: UsageBar) => b.value ?? `${Math.floor(b.percent)}%`
 
@@ -91,7 +107,7 @@ export function UsageButton() {
 
 /** The view of UiUsage: the first limit as a big ring, the others as tiles, or all with bars. Then the pages, and the cost. */
 export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
-  onMount(() => send("usage-refresh"))
+  onMount(() => { send("usage-refresh"); send("usage-all") })
   const now = useNow()
   const [editing, setEditing] = createSignal(false)
   const agent = () => session()?.window ?? ""

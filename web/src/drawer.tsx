@@ -1,8 +1,8 @@
 // The list of chats: the connected side panel of the menu button (SideMenu in the app). On a wide page it stays beside the chat.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import { firstBar } from "./chatusage"
+import { accountUsage, firstBar } from "./chatusage"
 import { keep, newAgent, newAgents } from "./home"
-import { type Account, type Limit, type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
+import { type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
 import { flow, Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, rise } from "./ui"
 import { type ChatUse, OUTSIDE, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, usageBars, useNow, when } from "./words"
 import "./drawer.css"
@@ -19,14 +19,6 @@ const folderName = (path: string) => (path === "/root" ? "~" : path.replace(/\/+
 const pinKey = (s: Session) => s.chat || s.name
 /** usageWords in UiUsage.kt. */
 const usageWords = (u: UsageBar | null) => (u ? `Usage: ${u.label} ${Math.floor(u.percent)}%` : "Usage")
-const liveLimit = (l: Limit | null | undefined, now: number) => (l && (!l.resets_at || l.resets_at > now) ? l : null)
-function accountUsage(a: Account | undefined, now: number): ChatUse | null {
-  if (!a) return null
-  const fiveHour = liveLimit(a.fiveHour, now), sevenDay = liveLimit(a.sevenDay, now)
-  const windows = a.windows.filter(w => !w.resets_at || w.resets_at > now)
-  if (!fiveHour && !sevenDay && !windows.length) return null
-  return { model: a.agent, modelId: null, effort: null, context: null, fiveHour, sevenDay, windows }
-}
 type Hit = Past & { snippet?: string; count?: number }
 type Menu = { at: HTMLElement; cwd: string; pin: { key: string; on: boolean }; unread?: string; past?: Past; close?: { words: string; session: string } }
 const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["keys", "Keys", "Key"], ["look", "Look", "Look"]] as const
