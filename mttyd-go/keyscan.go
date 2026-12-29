@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -77,26 +78,51 @@ var (
 	// Values that have the shape of a name: the known starts of tokens, and a long run of letters and digits.
 	keyValueRe = regexp.MustCompile(`(?i)^(?:(?:sk|rk|pk|gh[opusr]|github_pat|glpat|hf|npm|pypi|xox[a-z]|dckr_pat|whsec|r8|tvly|gsk|tskey|sntrys|lin_api|ntn)[-_]|akia|asia|aiza|ya29)[A-Za-z0-9_.-]{12,}$|[A-Za-z0-9+/=]{32,}`)
 	keyVarRe   = regexp.MustCompile(`^\s*(?:(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{1,63})\s*=\s*|set\s+(?:-\S+\s+)+([A-Za-z_][A-Za-z0-9_]{1,63})\s+)(\S.*)$`)
-	keyNameRe  = regexp.MustCompile(`(?i)(?:KEY|KEY_ID|TOKEN|SECRET|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|PAT|DSN|DATABASE_URL)$`)
+	keyNameRe  = regexp.MustCompile(`(?i)(?:KEY|KEY_ID|TOKEN|SECRET|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|PAT|DSN|DATABASE_URL|WEBHOOK|WEBHOOK_URL)$`)
 	keyDomain  = regexp.MustCompile(`^(?:localhost|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9-]+)(?::[0-9]{1,5})?$`)
 	keySection = regexp.MustCompile(`(?m)^\s*\[([^\]\r\n]{1,64})\]\s*$`)
 	ghHostRe   = regexp.MustCompile(`(?m)^([A-Za-z0-9.-]+):\s*$`)
 	kubeNameRe = regexp.MustCompile(`(?m)^current-context:\s*"?([^\s"]+)"?\s*$`)
+	wranglerRe = regexp.MustCompile(`(?m)^\s*(?:oauth_token|refresh_token)\s*=\s*["']?[^\s"'#]+`)
+	flyTokenRe = regexp.MustCompile(`(?m)^\s*access_token\s*:\s*["']?[^\s"'#]+`)
+	stripeRe   = regexp.MustCompile(`(?m)^\s*(?:test|live)_mode_api_key\s*=\s*["']?[^\s"'#]+`)
+	keyDirRe   = regexp.MustCompile(`(?i)[-_.](?:keys?|release|signing|secrets?)$`)
+	phoneRe    = regexp.MustCompile(`(?i)(?:phone|android|pixel|termux|mtty|mobile|iphone|ipad)`)
 )
 
 func (k *keyFinds) add(path, service, what string, names ...string) {
-	k.addNamed(path, service, what, slices.DeleteFunc(names, func(n string) bool { return keyValueRe.MatchString(n) }))
+	k.addRow(path, service, what, "", "", "", slices.DeleteFunc(names, func(n string) bool { return keyValueRe.MatchString(n) }))
+}
+
+func (k *keyFinds) addTitled(path, service, what, title, detail, icon string, names ...string) {
+	k.addRow(path, service, what, title, detail, icon, slices.DeleteFunc(names, func(n string) bool { return keyValueRe.MatchString(n) }))
 }
 
 // addNamed is for names that are public for sure, such as a fingerprint.
 func (k *keyFinds) addNamed(path, service, what string, names []string) {
+	k.addRow(path, service, what, "", "", "", names)
+}
+
+func (k *keyFinds) addRow(path, service, what, title, detail, icon string, names []string) {
 	list := []string{}
 	for _, n := range names {
 		if n = strings.TrimSpace(n); n != "" && len(n) <= 100 && !slices.Contains(list, n) && len(list) < keyNamesMax {
 			list = append(list, n)
 		}
 	}
-	k.rows = append(k.rows, Msg{"path": path, "service": service, "what": what, "names": list})
+	if keyValueRe.MatchString(detail) {
+		detail = ""
+	}
+	if title == "" {
+		title = cmp.Or(what, filepath.Base(path))
+	}
+	if icon == "" {
+		icon = serviceIcon(service)
+	}
+	k.rows = append(k.rows, Msg{
+		"path": path, "service": service, "what": what, "names": list,
+		"title": title, "detail": strings.TrimSpace(detail), "icon": icon,
+	})
 }
 
 func (h *Hub) scanKeys() Msg {
@@ -113,7 +139,203 @@ func (h *Hub) scanKeys() Msg {
 		x, y := cmp.Or(a.Str("service"), "~"), cmp.Or(b.Str("service"), "~")
 		return cmp.Or(cmp.Compare(x, y), cmp.Compare(a.Str("path"), b.Str("path")))
 	})
+	k.disambiguate()
 	return Msg{"t": "keys-scan", "found": k.rows[:min(len(k.rows), keyRowsMax)]}
+}
+
+// disambiguate ensures no two rows share the same visible title and detail.
+func (k *keyFinds) disambiguate() {
+	counts := map[string]int{}
+	keyOf := func(r Msg) string { return r.Str("title") + "\x00" + r.Str("detail") }
+	for _, r := range k.rows {
+		counts[keyOf(r)]++
+	}
+	for _, r := range k.rows {
+		if counts[keyOf(r)] < 2 {
+			continue
+		}
+		rel, err := filepath.Rel(k.home, r.Str("path"))
+		if err != nil || rel == "." {
+			continue
+		}
+		rel = strings.TrimPrefix(rel, "projects/")
+		if d := r.Str("detail"); d == "" {
+			r["detail"] = rel
+		} else if !strings.Contains(d, rel) {
+			r["detail"] = rel
+		}
+	}
+}
+
+func joinNames(names []string, limit int) string {
+	clean := []string{}
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" && !keyValueRe.MatchString(n) && !slices.Contains(clean, n) {
+			clean = append(clean, n)
+		}
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	if len(clean) <= limit {
+		return strings.Join(clean, ", ")
+	}
+	return strings.Join(clean[:limit], ", ") + " +" + strconv.Itoa(len(clean)-limit)
+}
+
+func (k *keyFinds) projectOf(path string) string {
+	rel, err := filepath.Rel(k.home, path)
+	if err != nil {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(rel, "projects/"); ok {
+		proj, _, _ := strings.Cut(rest, "/")
+		return proj
+	}
+	if strings.HasPrefix(rel, ".android/") {
+		return "all projects" // the one that the Android tools use when a project has none
+	}
+	if rest, ok := strings.CutPrefix(rel, ".config/"); ok { // a folder of the user for the keys of one project
+		if dir, _, in := strings.Cut(rest, "/"); in {
+			return keyDirRe.ReplaceAllString(dir, "")
+		}
+	}
+	return ""
+}
+
+func (k *keyFinds) projectOrBase(path string) string {
+	if p := k.projectOf(path); p != "" {
+		return p
+	}
+	return filepath.Base(path)
+}
+
+func serviceIcon(service string) string {
+	switch service {
+	case "github", "gitlab", "huggingface", "npm", "pypi", "docker", "cloudflare",
+		"vercel", "netlify", "supabase", "firebase", "stripe", "telegram", "discord",
+		"tailscale", "openai", "gemini", "google", "googlecloud", "googlecolab",
+		"openrouter", "deepseek", "mistral", "xai", "perplexity", "elevenlabs",
+		"replicate", "brave", "sentry", "linear", "notion", "wireguard", "apple",
+		"kubernetes", "android", "rclone", "terraform":
+		return service
+	case "anthropic":
+		return "claude"
+	case "signing":
+		return "android"
+	case "slack":
+		return "chat"
+	case "groq":
+		return "bolt"
+	case "fal":
+		return "image"
+	case "tavily":
+		return "search"
+	case "sendgrid":
+		return "mail"
+	case "aws", "heroku":
+		return "cloud"
+	case "twilio":
+		return "phone"
+	case "gpg":
+		return "gnuprivacyguard"
+	case "fly":
+		return "flydotio"
+	case "ssh":
+		return "computer"
+	default:
+		return "key"
+	}
+}
+
+func serviceLabel(service string) string {
+	labels := map[string]string{
+		"github": "GitHub", "gitlab": "GitLab", "huggingface": "Hugging Face", "npm": "npm",
+		"pypi": "PyPI", "docker": "Docker", "cloudflare": "Cloudflare", "vercel": "Vercel",
+		"netlify": "Netlify", "supabase": "Supabase", "firebase": "Firebase", "stripe": "Stripe",
+		"telegram": "Telegram", "discord": "Discord", "slack": "Slack", "tailscale": "Tailscale",
+		"openai": "OpenAI", "anthropic": "Anthropic", "gemini": "Gemini", "google": "Google",
+		"googlecloud": "Google Cloud", "openrouter": "OpenRouter", "deepseek": "DeepSeek",
+		"groq": "Groq", "mistral": "Mistral", "xai": "xAI", "perplexity": "Perplexity",
+		"elevenlabs": "ElevenLabs", "replicate": "Replicate", "fal": "fal", "tavily": "Tavily",
+		"brave": "Brave", "sentry": "Sentry", "linear": "Linear", "notion": "Notion",
+		"sendgrid": "SendGrid", "aws": "AWS", "twilio": "Twilio", "fly": "Fly.io",
+		"heroku": "Heroku", "terraform": "Terraform",
+	}
+	return labels[service]
+}
+
+// sshConfigHosts maps resolved IdentityFile paths to the non-wildcard Host names in ~/.ssh/config.
+func (k *keyFinds) sshConfigHosts() map[string][]string {
+	out := map[string][]string{}
+	b := k.read(filepath.Join(k.home, ".ssh", "config"))
+	if len(b) == 0 {
+		return out
+	}
+	var hosts []string
+	for l := range strings.Lines(string(b)) {
+		line := strings.TrimSpace(l)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := cutSSHDirective(line)
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(key) {
+		case "host":
+			hosts = nil
+			for _, h := range strings.Fields(val) {
+				if !strings.ContainsAny(h, "*?!") && !keyValueRe.MatchString(h) {
+					hosts = append(hosts, h)
+				}
+			}
+		case "identityfile":
+			if len(hosts) == 0 {
+				continue
+			}
+			p := strings.Trim(val, `"'`)
+			switch {
+			case strings.HasPrefix(p, "~/"):
+				p = filepath.Join(k.home, p[2:])
+			case strings.HasPrefix(p, "%d/"):
+				p = filepath.Join(k.home, p[3:])
+			case !filepath.IsAbs(p):
+				p = filepath.Join(k.home, p)
+			}
+			p = filepath.Clean(p)
+			for _, h := range hosts {
+				if !slices.Contains(out[p], h) {
+					out[p] = append(out[p], h)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func cutSSHDirective(line string) (string, string, bool) {
+	i := strings.IndexAny(line, " \t=")
+	if i <= 0 {
+		return "", "", false
+	}
+	return line[:i], strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line[i:]), "=")), true
+}
+
+func unescapeKeyring(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '_' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func hasPrivateKey(b []byte) bool { return bytes.Contains(b, []byte("PRIVATE KEY-----")) }
@@ -121,6 +343,7 @@ func hasPrivateKey(b []byte) bool { return bytes.Contains(b, []byte("PRIVATE KEY
 func (k *keyFinds) ssh() {
 	dir := filepath.Join(k.home, ".ssh")
 	entries, _ := os.ReadDir(dir)
+	byPath := k.sshConfigHosts()
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
 		block, _ := pem.Decode(k.read(path))
@@ -140,8 +363,19 @@ func (k *keyFinds) ssh() {
 			sum := sha256.Sum256(blob)
 			names = append(names, string(kind), "SHA256:"+base64.RawStdEncoding.EncodeToString(sum[:]))
 		}
+		hosts := byPath[filepath.Clean(path)]
+		base := e.Name()
+		title, detail, icon := "SSH key", cmp.Or(joinNames(hosts, 3), comment), "computer"
+		if strings.Contains(strings.ToLower(base), "colab") || strings.Contains(strings.ToLower(comment), "colab") {
+			title, icon = "Google Colab", "googlecolab"
+			if detail == "" {
+				detail = strings.TrimLeft(strings.TrimPrefix(strings.ToLower(base), "colab"), "_-")
+			}
+		} else if phoneRe.MatchString(base + " " + detail) {
+			icon = "phone"
+		}
 		k.seen[path] = true
-		k.addNamed(path, "ssh", "SSH key", names)
+		k.addRow(path, "ssh", "SSH key", title, detail, icon, names)
 	}
 }
 
@@ -174,7 +408,7 @@ func (k *keyFinds) gpg() {
 	id, name, has := "", "", false
 	end := func() {
 		if id != "" && has {
-			k.add(dir, "gpg", "GPG key", name, id)
+			k.addTitled(dir, "gpg", "GPG key", "GPG key", name, "gnuprivacyguard", name, id)
 		}
 	}
 	for l := range strings.Lines(string(text)) {
@@ -217,7 +451,10 @@ func hostOf(s string) string {
 func hostService(hosts []string) string {
 	service := ""
 	for _, h := range hosts {
-		s := map[string]string{"github.com": "github", "gist.github.com": "github", "gitlab.com": "gitlab", "huggingface.co": "huggingface"}[h]
+		s := map[string]string{
+			"github.com": "github", "gist.github.com": "github", "gitlab.com": "gitlab",
+			"huggingface.co": "huggingface", "api.heroku.com": "heroku", "git.heroku.com": "heroku",
+		}[h]
 		if s == "" || service != "" && s != service {
 			return ""
 		}
@@ -252,7 +489,12 @@ func (k *keyFinds) known() {
 				hosts = append(hosts, h)
 			}
 		}
-		k.add(path, hostService(hosts), "Logins", hosts...)
+		svc := hostService(hosts)
+		title, icon := "Logins", "login"
+		if lbl := serviceLabel(svc); lbl != "" {
+			title, icon = lbl+" login", serviceIcon(svc)
+		}
+		k.addTitled(path, svc, "Logins", title, joinNames(hosts, 3), icon, hosts...)
 	})
 	at(".git-credentials", func(path string, b []byte) {
 		hosts := []string{}
@@ -263,7 +505,12 @@ func (k *keyFinds) known() {
 				}
 			}
 		}
-		k.add(path, hostService(hosts), "Git logins", hosts...)
+		svc := hostService(hosts)
+		title, icon := "Git logins", "login"
+		if lbl := serviceLabel(svc); lbl != "" {
+			title, icon = lbl+" git login", serviceIcon(svc)
+		}
+		k.addTitled(path, svc, "Git logins", title, joinNames(hosts, 3), icon, hosts...)
 	})
 	at(".npmrc", func(path string, b []byte) {
 		hosts, has := []string{}, false
@@ -283,12 +530,13 @@ func (k *keyFinds) known() {
 			}
 		}
 		if has {
-			k.add(path, "npm", "Token", hosts...)
+			k.addTitled(path, "npm", "Token", "npm token", joinNames(hosts, 3), "npm", hosts...)
 		}
 	})
 	at(".pypirc", func(path string, b []byte) {
 		if bytes.Contains(b, []byte("password")) {
-			k.add(path, "pypi", "Token", slices.DeleteFunc(sections(b), func(s string) bool { return s == "distutils" })...)
+			secs := slices.DeleteFunc(sections(b), func(s string) bool { return s == "distutils" })
+			k.addTitled(path, "pypi", "Token", "PyPI token", joinNames(secs, 3), "pypi", secs...)
 		}
 	})
 	at(".docker/config.json", func(path string, b []byte) {
@@ -303,19 +551,21 @@ func (k *keyFinds) known() {
 			}
 		}
 		if len(hosts) > 0 {
-			k.add(path, "docker", "Logins", hosts...)
+			k.addTitled(path, "docker", "Logins", "Docker login", joinNames(hosts, 3), "docker", hosts...)
 		}
 	})
 	at(".aws/credentials", func(path string, b []byte) {
 		if bytes.Contains(b, []byte("aws_secret_access_key")) {
-			k.add(path, "aws", "Access keys", sections(b)...)
+			secs := sections(b)
+			k.addTitled(path, "aws", "Access keys", "AWS access keys", joinNames(secs, 3), "cloud", secs...)
 		}
 	})
 	at(".kube/config", func(path string, b []byte) {
 		if m := kubeNameRe.FindSubmatch(b); m != nil {
-			k.add(path, "kubernetes", "Config", string(m[1]))
+			ctx := string(m[1])
+			k.addTitled(path, "kubernetes", "Config", "Kubernetes config", ctx, "kubernetes", ctx)
 		} else {
-			k.add(path, "kubernetes", "Config")
+			k.addTitled(path, "kubernetes", "Config", "Kubernetes config", "", "kubernetes")
 		}
 	})
 	at(".config/gh/hosts.yml", func(path string, b []byte) {
@@ -325,15 +575,143 @@ func (k *keyFinds) known() {
 					hosts = append(hosts, string(m[1]))
 				}
 			}
-			k.add(path, "github", "Login", hosts...)
+			k.addTitled(path, "github", "Login", "GitHub login", joinNames(hosts, 3), "github", hosts...)
 		}
 	})
-	at(".config/rclone/rclone.conf", func(path string, b []byte) { k.add(path, "rclone", "Config", sections(b)...) })
+	at(".config/rclone/rclone.conf", func(path string, b []byte) {
+		secs := sections(b)
+		k.addTitled(path, "rclone", "Config", "rclone", joinNames(secs, 3), "rclone", secs...)
+	})
+	for _, rel := range []string{
+		".config/.wrangler/config/default.toml", ".wrangler/config/default.toml", ".config/wrangler/config/default.toml",
+		".wrangler/default.toml", ".config/wrangler/default.toml",
+	} {
+		at(rel, func(path string, b []byte) {
+			if wranglerRe.Match(b) {
+				k.addTitled(path, "cloudflare", "Wrangler login", "Cloudflare login", "Wrangler", "cloudflare")
+			}
+		})
+	}
+	at(".local/share/python_keyring/keyring_pass.cfg", func(path string, b []byte) {
+		services := []string{}
+		for _, s := range sections(b) {
+			if u := strings.TrimSpace(unescapeKeyring(s)); u != "" && u != "keyring-setting" {
+				services = append(services, u)
+			}
+		}
+		if len(services) > 0 {
+			k.addTitled(path, "", "Python keyring", "Python keyring", joinNames(services, 3), "key", services...)
+		}
+	})
+	for _, rel := range []string{".local/share/com.vercel.cli/auth.json", ".config/com.vercel.cli/auth.json"} {
+		at(rel, func(path string, b []byte) {
+			var v struct {
+				Token string `json:"token"`
+			}
+			if json.Unmarshal(b, &v) == nil && strings.TrimSpace(v.Token) != "" {
+				k.addTitled(path, "vercel", "Login", "Vercel login", "", "vercel")
+			}
+		})
+	}
+	at(".config/netlify/config.json", func(path string, b []byte) {
+		var v struct {
+			Users map[string]struct {
+				Auth struct {
+					Token string `json:"token"`
+				} `json:"auth"`
+			} `json:"users"`
+		}
+		if json.Unmarshal(b, &v) == nil {
+			for _, u := range v.Users {
+				if strings.TrimSpace(u.Auth.Token) != "" {
+					k.addTitled(path, "netlify", "Login", "Netlify login", "", "netlify")
+					return
+				}
+			}
+		}
+	})
+	for _, rel := range []string{".supabase/access-token", ".config/supabase/access-token"} {
+		at(rel, func(path string, b []byte) {
+			if len(bytes.TrimSpace(b)) > 0 {
+				k.addTitled(path, "supabase", "Access token", "Supabase CLI", "", "supabase")
+			}
+		})
+	}
+	at(".fly/config.yml", func(path string, b []byte) {
+		if flyTokenRe.Match(b) {
+			k.addTitled(path, "fly", "Login", "Fly.io login", "", "flydotio")
+		}
+	})
+	at(".config/configstore/firebase-tools.json", func(path string, b []byte) {
+		var v struct {
+			Tokens struct {
+				Refresh string `json:"refresh_token"`
+				Access  string `json:"access_token"`
+			} `json:"tokens"`
+			User struct {
+				Email string `json:"email"`
+			} `json:"user"`
+		}
+		if json.Unmarshal(b, &v) == nil && (strings.TrimSpace(v.Tokens.Refresh) != "" || strings.TrimSpace(v.Tokens.Access) != "") {
+			k.addTitled(path, "firebase", "Login", "Firebase login", v.User.Email, "firebase", v.User.Email)
+		}
+	})
+	at(".config/stripe/config.toml", func(path string, b []byte) {
+		if stripeRe.Match(b) {
+			secs := sections(b)
+			k.addTitled(path, "stripe", "CLI config", "Stripe CLI", joinNames(secs, 3), "stripe", secs...)
+		}
+	})
+	at(".terraform.d/credentials.tfrc.json", func(path string, b []byte) {
+		var v struct {
+			Credentials map[string]struct {
+				Token string `json:"token"`
+			} `json:"credentials"`
+		}
+		if json.Unmarshal(b, &v) == nil {
+			hosts := []string{}
+			for _, h := range slices.Sorted(maps.Keys(v.Credentials)) {
+				if strings.TrimSpace(v.Credentials[h].Token) != "" {
+					if d := hostOf(h); d != "" {
+						hosts = append(hosts, d)
+					}
+				}
+			}
+			if len(hosts) > 0 {
+				k.addTitled(path, "terraform", "Credentials", "Terraform login", joinNames(hosts, 3), "terraform", hosts...)
+			}
+		}
+	})
+	for _, rel := range []string{".config/tailscale/tailscaled.state", ".local/share/tailscale/tailscaled.state"} {
+		at(rel, func(path string, b []byte) {
+			if bytes.Contains(b, []byte("_current-profile")) || bytes.Contains(b, []byte("MachineKey")) {
+				k.addTitled(path, "tailscale", "State", "Tailscale login", "", "tailscale")
+			}
+		})
+	}
+	at(".config/gcloud/application_default_credentials.json", func(path string, b []byte) {
+		var v struct {
+			Refresh string `json:"refresh_token"`
+			Key     string `json:"private_key"`
+			Quota   string `json:"quota_project_id"`
+			Project string `json:"project_id"`
+		}
+		if json.Unmarshal(b, &v) == nil && (strings.TrimSpace(v.Refresh) != "" || strings.TrimSpace(v.Key) != "") {
+			proj := cmp.Or(v.Quota, v.Project)
+			k.addTitled(path, "googlecloud", "Credentials", "Google Cloud ADC", proj, "googlecloud", proj)
+		}
+	})
+	at(".config/gcloud/credentials.db", func(path string, b []byte) {
+		if bytes.HasPrefix(b, []byte("SQLite format 3")) {
+			k.addTitled(path, "googlecloud", "Credentials", "Google Cloud login", "", "googlecloud")
+		}
+	})
 	entries, _ := os.ReadDir(filepath.Join(k.home, ".cloudflared"))
 	for _, e := range entries {
 		at(filepath.Join(".cloudflared", e.Name()), func(path string, b []byte) {
 			if hasPrivateKey(b) || bytes.Contains(b, []byte("TUNNEL TOKEN-----")) || bytes.Contains(b, []byte(`"TunnelSecret"`)) {
-				k.add(path, "cloudflare", "Tunnel")
+				stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+				k.addTitled(path, "cloudflare", "Tunnel", "Cloudflare tunnel", stem, "cloudflare")
 			}
 		})
 	}
@@ -343,8 +721,8 @@ func (k *keyFinds) known() {
 var varServices = func() map[string]string {
 	m := map[string]string{}
 	for _, w := range strings.Fields(`GITHUB GH:github GITLAB HF:huggingface HUGGINGFACE NPM PYPI TWINE:pypi DOCKER DOCKERHUB:docker CLOUDFLARE CF:cloudflare VERCEL NETLIFY
-		SUPABASE FIREBASE STRIPE TELEGRAM DISCORD SLACK TAILSCALE TS:tailscale OPENAI ANTHROPIC GEMINI OPENROUTER DEEPSEEK GROQ MISTRAL ELEVENLABS REPLICATE
-		FAL TAVILY BRAVE SENTRY LINEAR NOTION AWS TWILIO`) {
+		SUPABASE FIREBASE STRIPE TELEGRAM DISCORD SLACK TAILSCALE TS:tailscale OPENAI ANTHROPIC GEMINI GOOGLE GCLOUD:googlecloud OPENROUTER DEEPSEEK GROQ MISTRAL XAI PERPLEXITY
+		ELEVENLABS REPLICATE FAL TAVILY BRAVE SENTRY LINEAR NOTION SENDGRID AWS TWILIO FLY HEROKU TERRAFORM TF:terraform`) {
 		word, id, _ := strings.Cut(w, ":")
 		m[word] = cmp.Or(id, strings.ToLower(word))
 	}
@@ -375,12 +753,25 @@ func (k *keyFinds) variables(path string, b []byte) {
 		names = append(names, name)
 	}
 	if len(names) > 0 {
-		k.add(path, service, "Variables", names...)
+		base := filepath.Base(path)
+		devVars := base == ".dev.vars" || strings.HasPrefix(base, ".dev.vars.")
+		title := "Env variables"
+		if lbl := serviceLabel(service); lbl != "" {
+			title = lbl + " variables"
+		} else if devVars {
+			title = "Wrangler variables"
+		}
+		icon := serviceIcon(service)
+		if service == "" && devVars {
+			icon = "cloudflare"
+		}
+		k.addTitled(path, service, "Variables", title, k.projectOrBase(path), icon, names...)
 	}
 }
 
 func isEnvFile(name string) bool {
-	if name != ".env" && !strings.HasPrefix(name, ".env.") {
+	ok := name == ".env" || strings.HasPrefix(name, ".env.") || name == ".dev.vars" || strings.HasPrefix(name, ".dev.vars.")
+	if !ok {
 		return false
 	}
 	return !slices.Contains([]string{".example", ".sample", ".template", ".dist"}, filepath.Ext(name))
@@ -406,21 +797,25 @@ func (k *keyFinds) walk(root string, projects bool) {
 		if !d.Type().IsRegular() || k.seen[path] || keySkipped(k.home, path) {
 			return nil
 		}
-		add := func(service, what string, names ...string) {
+		add := func(service, what, title, detail, icon string, names ...string) {
 			k.seen[path] = true
-			k.add(path, service, what, names...)
+			k.addTitled(path, service, what, title, detail, icon, names...)
 		}
 		switch ext := strings.ToLower(filepath.Ext(path)); {
 		case ext == ".jks" || ext == ".keystore":
-			add("android", "Keystore")
+			title := "App signing key"
+			if strings.Contains(strings.ToLower(d.Name()), "debug") {
+				title = "Android debug key"
+			}
+			add("android", "Keystore", title, k.projectOrBase(path), "android")
 		case ext == ".p12" || ext == ".pfx":
-			add("", "Certificate")
+			add("", "Certificate", "TLS certificate", k.projectOrBase(path), "certificate")
 		case ext == ".pem" || ext == ".p8":
 			if hasPrivateKey(k.read(path)) {
 				if ext == ".p8" {
-					add("apple", "Key file")
+					add("apple", "Key file", "Apple signing key", k.projectOrBase(path), "apple")
 				} else {
-					add("", "Private key")
+					add("", "Private key", "Private key", k.projectOrBase(path), "key")
 				}
 			}
 		case ext == ".json" && reads > 0 && !strings.HasPrefix(rel, "."):
@@ -435,7 +830,7 @@ func (k *keyFinds) walk(root string, projects bool) {
 				Key     string `json:"private_key"`
 			}
 			if bytes.Contains(b, []byte(`"private_key"`)) && json.Unmarshal(b, &v) == nil && v.Type == "service_account" && v.Key != "" {
-				add("google", "Service account", v.Project)
+				add("google", "Service account", "Google service account", cmp.Or(v.Project, k.projectOrBase(path)), "googlecloud", v.Project)
 			}
 		case projects && isEnvFile(d.Name()):
 			k.seen[path] = true

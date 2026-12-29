@@ -49,6 +49,7 @@ import com.spizganed.mtty.App
 import com.spizganed.mtty.Notify
 import com.spizganed.mtty.keys.KeyAsk
 import com.spizganed.mtty.keys.KeyError
+import com.spizganed.mtty.keys.KeyKinds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,7 +83,11 @@ private fun KeyCard(a: KeyAsk) {
         Modifier.fillMaxWidth().glass(Corners.row).padding(UiTokens.margin),
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
+        val service = a.form?.service
+            ?: if (a.sign) KeyKinds.SSH
+            else desk.vault.keys.value.firstOrNull { it.name == a.name || it.name == a.name.substringBefore(", ") }?.service ?: KeyKinds.OTHER
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            KeyMark(service)
             Text(keyAskTitle(a), Modifier.weight(1f), style = UiTokens.headline, color = p.label)
             a.staysInMtty?.let { stays ->
                 val tint = if (stays) p.green else p.accent

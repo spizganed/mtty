@@ -9,8 +9,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.spizganed.mtty.keys.KeyDraft
 import com.spizganed.mtty.keys.KeyField
@@ -129,12 +138,36 @@ private fun readKeyFile(context: Context, uri: Uri): Pair<String, ByteArray>? {
     return (name to data).takeIf { data.size in 1..KeyVault.VALUE_MAX }
 }
 
+/** General icon for [name] when it is not a brand mark in `assets/brands.json`. */
+internal fun generalKeyIcon(name: String): ImageVector = when (name) {
+    "chat" -> UiIcons.Chats
+    "cloud" -> Icons.Rounded.Cloud
+    "bolt" -> Icons.Rounded.Bolt
+    "image" -> Icons.Rounded.Image
+    "search" -> Icons.Rounded.Search
+    "mail" -> Icons.Rounded.Email
+    "phone" -> UiIcons.Phone
+    "storage" -> UiIcons.Layers
+    "login" -> Icons.Rounded.Person
+    "database" -> UiIcons.Servers
+    "oauth" -> Icons.Rounded.Badge
+    "folder" -> UiIcons.Folder
+    "wifi" -> Icons.Rounded.Wifi
+    "certificate" -> UiIcons.Guard
+    "file" -> Icons.Rounded.Description
+    "ssh" -> UiIcons.Terminal
+    "computer" -> UiIcons.Laptop
+    else -> Icons.Rounded.Key
+}
+
+/** Draws [icon]: its brand mark when mtty has it, else the matching general icon. */
+@Composable
+internal fun KeyIcon(icon: String) {
+    val p = uiPaletteOf()
+    if (hasBrandIcon(icon)) BrandIcon(icon, p.label, UiTokens.compactMark)
+    else Icon(generalKeyIcon(icon), null, Modifier.size(UiTokens.compactMark), tint = p.secondary)
+}
+
 /** The mark of a [service]: its brand when mtty has it, else what it is. */
 @Composable
-internal fun KeyMark(service: String) {
-    val p = uiPaletteOf()
-    val kind = KeyKinds.of(service)
-    val brand = kind.icon
-    if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, UiTokens.compactMark)
-    else Icon(if (kind.id == KeyKinds.SSH) UiIcons.Terminal else if (kind.fields.any { it.file != null }) Icons.Rounded.Description else Icons.Rounded.Key, null, Modifier.size(UiTokens.compactMark), tint = p.secondary)
-}
+internal fun KeyMark(service: String) = KeyIcon(KeyKinds.of(service).icon)

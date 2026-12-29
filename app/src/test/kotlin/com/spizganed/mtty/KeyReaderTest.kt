@@ -6,6 +6,7 @@ import com.spizganed.mtty.keys.KeyReader
 import com.spizganed.mtty.keys.SshKeys
 import com.spizganed.mtty.keys.variableProblem
 import com.spizganed.mtty.ui.kit.KeyForm
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -34,9 +35,23 @@ class KeyReaderTest {
         assertEquals("github", KeyKinds.named(" GitHub ")!!.id)
     }
 
+    @Test fun eachKindHasAnExistingIconAndUniqueName() {
+        val file = listOf(File("src/main/assets/brands.json"), File("app/src/main/assets/brands.json")).first(File::isFile)
+        val brands = JSONObject(file.readText())
+        assertEquals(KeyKinds.all.size, KeyKinds.all.map { it.title.lowercase() }.toSet().size)
+        for (k in KeyKinds.all) {
+            assertTrue("${k.id}: blank icon", k.icon.isNotBlank())
+            val inBrands = brands.has(k.icon)
+            assertTrue("${k.id}: unknown icon '${k.icon}'", inBrands || k.icon in KeyKinds.GENERAL_ICONS)
+            if (inBrands) assertTrue("${k.id}: empty brand path", brands.getJSONObject(k.icon).getString("path").isNotBlank())
+        }
+        val cf = KeyKinds.of("cloudflare")
+        assertTrue("worker search must find cloudflare", listOf(cf.title, cf.words).any { it.contains("worker", ignoreCase = true) })
+    }
+
     @Test fun aTokenKnowsItsService() {
         val d = KeyReader.paste(" $github\n")!!
-        assertEquals("github", d.service); assertEquals("GitHub", d.name); assertEquals(mapOf("GITHUB_TOKEN" to github), d.map())
+        assertEquals("github", d.service); assertEquals("GitHub token", d.name); assertEquals(mapOf("GITHUB_TOKEN" to github), d.map())
         for (text in listOf("hello world, how are you", "my password", "https://example.com/a?b=c", "see $github here", "QUJDRA==", "")) assertNull(text, KeyReader.paste(text))
     }
 
@@ -93,7 +108,7 @@ class KeyReaderTest {
     @Test fun aPasteFillsAnEmptyForm() {
         val form = KeyForm(KeyReader.form(KeyKinds.other))
         form.type(form.fields[0], github)
-        assertEquals("github" to "GitHub", form.service to form.name)
+        assertEquals("github" to "GitHub token", form.service to form.name)
         assertEquals(github, String(form.draft().fields.single().second))
         // A kind that the user picked stays, and so does a form with a value.
         val stripe = KeyForm(KeyReader.form(KeyKinds.of("stripe")))

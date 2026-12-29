@@ -7,8 +7,16 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A file of Linux that holds keys: names and places only. [service]: a kind of key when mttyd knows it. [what]: what it is, in words. [names]: the variables, hosts or profiles in it. */
-data class LinuxKey(val path: String, val service: String, val what: String, val names: List<String>)
+/** A file of Linux that holds keys: names and places only. [service]: a kind of key when mttyd knows it. [what]: what it is, in words. [names]: the variables, hosts or profiles in it. [title], [detail], [icon]: row text and icon id from mttyd. */
+data class LinuxKey(
+    val path: String,
+    val service: String,
+    val what: String,
+    val names: List<String>,
+    val title: String = "",
+    val detail: String = "",
+    val icon: String = "",
+)
 
 class KeysClient(private val mttyd: Mttyd) {
     /** Null until mttyd answers. */
@@ -35,7 +43,15 @@ class KeysClient(private val mttyd: Mttyd) {
                 inLinux.value = List(found.length()) { i ->
                     val o = found.getJSONObject(i)
                     val names = o.optJSONArray("names") ?: JSONArray()
-                    LinuxKey(o.optString("path"), o.optString("service"), o.optString("what"), List(names.length()) { names.getString(it) })
+                    LinuxKey(
+                        o.optString("path"),
+                        o.optString("service"),
+                        o.optString("what"),
+                        List(names.length()) { names.getString(it) },
+                        o.optString("title"),
+                        o.optString("detail"),
+                        o.optString("icon"),
+                    )
                 }
             }
             else -> return false

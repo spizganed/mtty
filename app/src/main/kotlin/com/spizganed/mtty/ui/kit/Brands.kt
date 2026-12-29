@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 /**
- * Brand marks for the harness, model and provider rows (`assets/brands.json`). The paths come from Simple Icons (CC0) and Lobe Icons (MIT), 24 x 24 viewport.
+ * Brand marks for the harness, model, key and provider rows (`assets/brands.json`). The paths come from Simple Icons 16.42.0 (CC0 1.0) and Lobe Icons (MIT), 24 x 24 viewport.
  * Each mark draws in the colour of its brand. The brands belong to their owners: check each brand's logo rules
  * before the public release. A brand with no mark here shows no icon.
  */

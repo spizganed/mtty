@@ -140,7 +140,11 @@ internal fun KeyImportPage(
     val filtered = remember(indexed, words) {
         if (words.isEmpty()) indexed
         else indexed.filter { (_, d) ->
-            d.name.contains(words, ignoreCase = true) || KeyKinds.of(d.service).title.contains(words, ignoreCase = true)
+            val kind = KeyKinds.of(d.service)
+            d.name.contains(words, ignoreCase = true) ||
+                kind.title.contains(words, ignoreCase = true) ||
+                kind.words.contains(words, ignoreCase = true) ||
+                d.fields.any { it.first.variable.contains(words, ignoreCase = true) }
         }
     }
     val allShownSelected = filtered.isNotEmpty() && filtered.all { it.first in selected }

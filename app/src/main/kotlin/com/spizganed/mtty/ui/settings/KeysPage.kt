@@ -188,7 +188,10 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
     }) {
         Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { KeyCards(null) }
         if (keys.size >= SEARCH_FROM) UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search keys")
-        val found = keys.sortedBy { it.name.lowercase() }.filter { k -> keys.size < SEARCH_FROM || (listOf(k.name, KeyKinds.of(k.service).title) + k.fields.map { it.variable }).any { it.contains(query.trim(), ignoreCase = true) } }
+        val found = keys.sortedBy { it.name.lowercase() }.filter { k ->
+            val kind = KeyKinds.of(k.service)
+            keys.size < SEARCH_FROM || (listOf(k.name, kind.title, kind.words) + k.fields.map { it.variable }).any { it.contains(query.trim(), ignoreCase = true) }
+        }
         if (keys.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = Space.xxl),
@@ -219,12 +222,15 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
                 all.forEach { l -> row {
                     val file = l.path.isNotEmpty() && l.service != "gpg"
                     val here = keys.any { it.ssh && it.fingerprint in l.names }
-                    val fileName = l.path.trimEnd('/').substringAfterLast('/').ifEmpty { l.what }
+                    val title = l.title.ifEmpty { l.path.trimEnd('/').substringAfterLast('/').ifEmpty { l.what } }
+                    val detail = l.detail.ifEmpty { null }
+                    val icon = l.icon.ifEmpty { KeyKinds.of(l.service).icon }
                     UiRow(
-                        fileName,
-                        null,
+                        title,
+                        detail,
                         copy = false,
-                        leading = { KeyMark(l.service) },
+                        detailLines = 1,
+                        leading = { KeyIcon(icon) },
                         value = "In mtty".takeIf { here },
                         trailing = if (file && !here) ({ UiIconButton(Icons.Rounded.ContentCopy, "Copy into mtty", { onCopy(l) }) }) else null,
                         onClick = { shownLinux = l },
@@ -243,11 +249,12 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
     shownLinux?.let { l ->
         val file = l.path.isNotEmpty() && l.service != "gpg"
         val here = keys.any { it.ssh && it.fingerprint in l.names }
-        val fileName = l.path.trimEnd('/').substringAfterLast('/').ifEmpty { l.what }
+        val title = l.title.ifEmpty { l.path.trimEnd('/').substringAfterLast('/').ifEmpty { l.what } }
+        val lines = (listOf(l.what.takeIf { it != title }, l.detail, l.path) + l.names).filterNotNull().filter { it.isNotEmpty() }.distinct()
         UiAlert(
             { shownLinux = null },
-            { Text(fileName) },
-            { Text((listOf(l.what, l.path) + l.names).filter { it.isNotEmpty() }.joinToString("\n"), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace)) },
+            { Text(title) },
+            { Text(lines.joinToString("\n"), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace)) },
             {
                 if (file && !here) UiAlertButton("Copy") { shownLinux = null; onCopy(l) }
                 else UiAlertButton("Close") { shownLinux = null }

@@ -141,3 +141,117 @@ func TestKeysScanGPG(t *testing.T) {
 		t.Errorf("%v", list)
 	}
 }
+
+func TestKeysScanPresentationAndNewSources(t *testing.T) {
+	h := chatHub(t)
+	const secret = "kkkkkkkk5678"
+	put := func(rel, text string) { writeFile(t, filepath.Join(h.home, rel), text, 0o600) }
+	gen := func(path string, more ...string) {
+		_ = os.MkdirAll(filepath.Dir(path), 0o700)
+		if b, err := exec.Command("ssh-keygen", append([]string{"-q", "-f", path}, more...)...).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+	}
+
+	ssh := filepath.Join(h.home, ".ssh")
+	gen(filepath.Join(ssh, "id_ed25519"), "-t", "ed25519", "-N", "", "-C", "me@laptop")
+	gen(filepath.Join(ssh, "id_ed25519_amd"), "-t", "ed25519", "-N", "", "-C", "ignored@comment")
+	gen(filepath.Join(ssh, "id_pixel"), "-t", "ed25519", "-N", "", "-C", "pixel-phone")
+	gen(filepath.Join(ssh, "colab_doosha"), "-t", "ed25519", "-N", "", "-C", "")
+	put(".ssh/config", "Host amd amd-box\n  IdentityFile ~/.ssh/id_ed25519_amd\nHost *\n  IdentityFile ~/.ssh/id_ed25519\n")
+
+	// Three debug keystores + release keystore: must have distinct titles/details
+	put(".android/debug.keystore", secret)
+	put("projects/alpha/app/debug.keystore", secret)
+	put("projects/beta/app/debug.keystore", secret)
+	put("projects/alpha/wear/debug.keystore", secret)
+	put("projects/alpha/release.jks", secret)
+
+	put(".config/gh/hosts.yml", "github.com:\n    oauth_token: "+secret+"\n")
+	put(".config/rclone/rclone.conf", "[gdrive]\ntoken = "+secret+"\n[b2]\nkey = "+secret+"\n")
+	put(".config/.wrangler/config/default.toml", "oauth_token = \""+secret+"\"\n")
+	put(".wrangler/config/default.toml", "refresh_token = \""+secret+"\"\n")
+	put(".config/wrangler/config/default.toml", "oauth_token = \""+secret+"\"\n")
+	put("projects/worker/.dev.vars", "DISCORD_WEBHOOK=https://discord.com/api/webhooks/1/"+secret+"\n")
+	put("projects/hooks/.env", "ALERT_WEBHOOK_URL=https://example.com/"+secret+"\n")
+	put(".local/share/python_keyring/keyring_pass.cfg", "[my_2Dservice]\nuser = "+secret+"\n[other_2Eapp]\npass = "+secret+"\n")
+
+	put(".local/share/com.vercel.cli/auth.json", `{"token":"`+secret+`"}`)
+	put(".config/netlify/config.json", `{"users":{"1":{"auth":{"token":"`+secret+`"}}}}`)
+	put(".supabase/access-token", secret+"\n")
+	put(".fly/config.yml", "access_token: "+secret+"\n")
+	put(".config/configstore/firebase-tools.json", `{"tokens":{"refresh_token":"`+secret+`"},"user":{"email":"dev@example.com"}}`)
+	put(".config/stripe/config.toml", "[default]\ntest_mode_api_key = \""+secret+"\"\n")
+	put(".netrc", "machine api.heroku.com\n  login dev@example.com\n  password "+secret+"\n")
+	put(".terraform.d/credentials.tfrc.json", `{"credentials":{"app.terraform.io":{"token":"`+secret+`"}}}`)
+	put(".config/tailscale/tailscaled.state", `{"_current-profile":"p1","MachineKey":"`+secret+`"}`)
+	put(".config/gcloud/application_default_credentials.json", `{"refresh_token":"`+secret+`","quota_project_id":"my-gcp"}`)
+	put(".config/gcloud/credentials.db", "SQLite format 3\x00"+secret)
+
+	r := h.scanKeys()
+	rows := r["found"].([]Msg)
+	byRel := map[string]Msg{}
+	seenVisible := map[string]string{}
+	for _, row := range rows {
+		rel, _ := filepath.Rel(h.home, row.Str("path"))
+		byRel[rel] = row
+		vis := row.Str("title") + "\x00" + row.Str("detail")
+		if prev, dup := seenVisible[vis]; dup {
+			t.Errorf("duplicate visible row %q for %s and %s", vis, prev, rel)
+		}
+		seenVisible[vis] = rel
+		if row.Str("title") == "" || row.Str("icon") == "" {
+			t.Errorf("missing title or icon on %s: %v", rel, row)
+		}
+	}
+
+	check := func(rel, title, detail, icon string) {
+		t.Helper()
+		row, ok := byRel[rel]
+		if !ok {
+			t.Errorf("missing %s", rel)
+			return
+		}
+		if row.Str("title") != title || row.Str("detail") != detail || row.Str("icon") != icon {
+			t.Errorf("%s: got (%q, %q, %q), want (%q, %q, %q)", rel, row.Str("title"), row.Str("detail"), row.Str("icon"), title, detail, icon)
+		}
+	}
+
+	check(".ssh/id_ed25519", "SSH key", "me@laptop", "computer")
+	check(".ssh/id_ed25519_amd", "SSH key", "amd, amd-box", "computer")
+	check(".ssh/id_pixel", "SSH key", "pixel-phone", "phone")
+	check(".ssh/colab_doosha", "Google Colab", "doosha", "googlecolab")
+	check(".android/debug.keystore", "Android debug key", "all projects", "android")
+	check("projects/beta/app/debug.keystore", "Android debug key", "beta", "android")
+	check("projects/alpha/release.jks", "App signing key", "alpha", "android")
+	check(".config/gh/hosts.yml", "GitHub login", "github.com", "github")
+	check(".config/rclone/rclone.conf", "rclone", "gdrive, b2", "rclone")
+	check("projects/worker/.dev.vars", "Discord variables", "worker", "discord")
+	check("projects/hooks/.env", "Env variables", "hooks", "key")
+	check(".local/share/python_keyring/keyring_pass.cfg", "Python keyring", "my-service, other.app", "key")
+	check(".local/share/com.vercel.cli/auth.json", "Vercel login", "", "vercel")
+	check(".config/netlify/config.json", "Netlify login", "", "netlify")
+	check(".supabase/access-token", "Supabase CLI", "", "supabase")
+	check(".fly/config.yml", "Fly.io login", "", "flydotio")
+	check(".config/configstore/firebase-tools.json", "Firebase login", "dev@example.com", "firebase")
+	check(".config/stripe/config.toml", "Stripe CLI", "default", "stripe")
+	check(".netrc", "Heroku login", "api.heroku.com", "cloud")
+	check(".terraform.d/credentials.tfrc.json", "Terraform login", "app.terraform.io", "terraform")
+	check(".config/tailscale/tailscaled.state", "Tailscale login", "", "tailscale")
+	check(".config/gcloud/application_default_credentials.json", "Google Cloud ADC", "my-gcp", "googlecloud")
+	check(".config/gcloud/credentials.db", "Google Cloud login", "", "googlecloud")
+
+	// All 3 wrangler paths must be found and disambiguated
+	for _, rel := range []string{".config/.wrangler/config/default.toml", ".wrangler/config/default.toml", ".config/wrangler/config/default.toml"} {
+		row, ok := byRel[rel]
+		if !ok || row.Str("title") != "Cloudflare login" || row.Str("icon") != "cloudflare" {
+			t.Errorf("wrangler %s: %v", rel, row)
+		}
+	}
+
+	b, _ := encodeJSON(r)
+	log, _ := os.ReadFile(filepath.Join(h.configDir, "errors.log"))
+	if strings.Contains(string(b)+string(log), secret) {
+		t.Errorf("secret value leaked: %s", b)
+	}
+}
