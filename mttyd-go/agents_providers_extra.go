@@ -447,7 +447,9 @@ func (h *Hub) apAgentDefs() []apAgentDef {
 			installed: apInstalledSpec{exe: []string{bin("hermes")}, cmd: "hermes"},
 			install: fmt.Sprintf(
 				"rm -rf \"$HOME\"/.hermes/installs/*/environments \"$HOME\"/.hermes/cache/pnpm/store \"$HOME\"/.hermes/cache/uv\n%s\n%s",
-				apFromURL("https://hermes-agent.nousresearch.com/install.sh", "hermes", "bash", "--non-interactive --skip-computer-use"),
+				// Its Node.js needs libatomic1, and its installer does not wait for the packages that mtty still installs after the setup.
+				`if command -v apt-get >/dev/null && ! ldconfig -p | grep -q 'libatomic\.so\.1'; then apt-get -y -o DPkg::Lock::Timeout=1800 install --no-install-recommends libatomic1; fi`+"\n"+
+					apFromURL("https://hermes-agent.nousresearch.com/install.sh", "hermes", "bash", "--non-interactive --skip-computer-use"),
 				`test -x "$HOME/.local/bin/hermes" || { echo "The Hermes installer ended, but the hermes command is missing."; exit 1; }`,
 			),
 			remove: `rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"`,

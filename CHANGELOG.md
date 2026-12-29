@@ -4,6 +4,10 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
+- Hermes installs also right after the setup, while mtty still adds packages to Ubuntu. It failed before.
+
 ## 4.0.0
 
 I am really proud of this whole project. It is amazing to me what it has become, and I have learned so much while making it. Thank you to everyone who tried mtty and found it useful!
