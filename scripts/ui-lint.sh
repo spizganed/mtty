@@ -3,7 +3,7 @@
 # Fails when a Kotlin file outside the shared files uses ModalBottomSheet(, the Material TextButton(, OutlinedTextField, OutlinedButton,
 # DropdownMenu or CircularProgressIndicator, or a literal fontSize =. Use UiDialog, UiButton, UiField, UiDropdownMenu,
 # UiSpinner and the UiTokens styles.
-# One shape language (docs/DESIGN.md, "Shape and size"): RoundedCornerShape( stands only in Theme.kt (Corners), and only Modifier.glass (Ui.kt)
+# One shape language (docs/DESIGN.md, "The look"): RoundedCornerShape( stands only in Theme.kt (Corners), and only Modifier.glass (Ui.kt)
 # draws a box: no .background(p.group/sheet/menu) and no .border(... p.edge ...) elsewhere.
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ui-lint: not a git repo" >&2; exit 2; }
 cd "$repo" || exit 2

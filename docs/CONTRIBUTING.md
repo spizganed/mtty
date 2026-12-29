@@ -21,7 +21,7 @@ Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Giv
 - [CODEMAP.md](CODEMAP.md): where to change what in the big files.
 - [PROTOCOL.md](PROTOCOL.md): the messages between the app and mttyd.
 - [HARNESSES.md](HARNESSES.md): what each agent can do, and how to give every agent the same features.
-- [DESIGN.md](DESIGN.md): the theme tokens and the UI rules.
+- [DESIGN.md](DESIGN.md): the look, what never to do, and the words.
 
 The terminal core (`packages/term/`), sidepod (`packages/sidepod/`) and agentADB (`packages/agentADB/`) live in this repo. Send changes here. The standalone sidepod and agentADB repos are read-only mirrors.
 
@@ -29,7 +29,7 @@ The terminal core (`packages/term/`), sidepod (`packages/sidepod/`) and agentADB
 
 - **One change for every agent.** A chat feature works for each agent that can have it (see HARNESSES.md), in chat only and in the terminal. Say which agents you tested.
 - **Docs change with the code.** A new message goes into PROTOCOL.md. A change of structure goes into ARCHITECTURE.md in the same commit. Docs say what is true now: no history.
-- **No literal colors, sizes or durations in a screen.** Use the tokens of DESIGN.md. Touch targets are 48 dp or more. Every state change animates.
+- **No literal colors, sizes or durations in a screen.** Use the tokens in `ui/kit` (DESIGN.md names them). Touch targets are 48 dp or more. Every state change animates.
 - **Tests for logic that can break.** mttyd (`mttyd-go/`) has tests in the `_test.go` files (`CGO_ENABLED=0 go test -C mttyd-go ./...`). A bug fix gets a test that fails without the fix.
 - **Plain English** in docs, comments and commit messages: short sentences, active voice, one term for one thing.
 - **No new dependency** when a few lines do the job.
