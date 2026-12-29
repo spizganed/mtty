@@ -152,6 +152,8 @@ echo '{"type":"result","is_error":false,"result":""}'; done`
 	if text, _ := h.withRewindNote("s", "x"); text != "x" {
 		t.Error("the note comes twice")
 	}
+	// The end of the turn still writes to the store: the clean of the folder must come after it.
+	coreWait(t, "the files after the turn", func() bool { l, _ := h.checkpointList("s"); return l[len(l)-1].After })
 }
 
 func TestStreamResume(t *testing.T) {

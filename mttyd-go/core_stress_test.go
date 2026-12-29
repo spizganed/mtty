@@ -32,6 +32,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_BIN") != "" || os.Getenv("PROV_RUN") != "" { // a program of a test: it exits by itself
 		os.Exit(m.Run())
 	}
+	// A chat of mtty sets these for its programs.
+	for _, k := range []string{"GIT_CONFIG_COUNT", "MTTY_AGENT", "MTTY_NO_SUBAGENTS", "MTTY_PORT", "MTTY_SESSION"} {
+		_ = os.Unsetenv(k)
+	}
 	tmp, err := os.MkdirTemp("", "mt")
 	if err != nil {
 		panic(err)
