@@ -21,12 +21,13 @@ type ServiceEntry struct {
 	Env       map[string]string `json:"env,omitempty"`
 }
 
+// userHome is the home of a command. Without an absolute HOME it is a place where nothing can be, not even for root: never
+// the current folder, and never the real home, which a test with a wrong HOME must not touch.
 func userHome() string {
-	if h := os.Getenv("HOME"); h != "" {
+	if h := os.Getenv("HOME"); filepath.IsAbs(h) {
 		return h
 	}
-	h, _ := os.UserHomeDir()
-	return h
+	return os.DevNull
 }
 
 func servicesFile() string {

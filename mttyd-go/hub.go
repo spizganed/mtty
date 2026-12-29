@@ -437,6 +437,10 @@ func hubDirs() (home, conf string, err error) {
 			return "", "", errors.New("HOME is not set")
 		}
 	}
+	// It would write its token into the folder that it starts in: a project, maybe a public one.
+	if !filepath.IsAbs(home) {
+		return "", "", fmt.Errorf("HOME is not an absolute path: %q", home)
+	}
 	return home, filepath.Join(home, ".config", "mtty"), nil
 }
 
