@@ -1,13 +1,13 @@
 # Use fastroot in your own app
 
-How an Android app ships fastroot and runs a Linux system in its own folder, with no root and no Termux.
+How an Android app ships fastroot and runs a Linux system in its own folder, with no Termux. fastroot is [chroot without root](../README.md): the programs see user 0, the phone stays unrooted.
 [`example/`](../example) is a complete app that does it: three small Java files, no library. It installs Debian on the first start and runs what you type.
 
 ## What you need
 
-- An arm64 phone with Android 9 or newer. The example sets `minSdk 28` and `targetSdk 37`.
+- An arm64 phone. The example sets `minSdk 28` (Android 9) and `targetSdk 37`.
 - A glibc system for arm64: Ubuntu, Debian, Arch or Fedora. Alpine (musl) does not run.
-- Two files, built with `make` in this folder: `libfastroot.so` and `fastroot-launch`.
+- Two files: `libfastroot.so` and `fastroot-launch`. Build them ([README](../README.md#build)) or take them from the [latest release](https://github.com/spizganed/fastroot/releases/latest).
 
 ## 1. Put the two files into the APK
 
@@ -35,8 +35,8 @@ Unpack a root file system into the files folder of the app, for example `files/l
 
 - **Hard links:** Android forbids them to an app. Write a copy. (Under fastroot, `ln` works.)
 - **File times:** keep them. The image can hold package lists. With the time of the unpack, `apt` believes that old lists are new, the server answers "not modified", and `apt update` fails with "Release file is expired".
-- **Modes:** keep them, and add read and write for the owner, or the app cannot change and delete the files.
-- **Owners and device nodes:** leave them out. The app cannot set them.
+- **Modes:** keep them, and add read and write for the owner, or the app cannot change and delete the files. `sudo` and `su` need their set-user-ID bit; the example drops it.
+- **Owners and device nodes:** leave them out. The app cannot set them. Every file then belongs to root.
 - **Half an install:** unpack into a second folder and rename it at the end.
 
 Then write three files:
@@ -62,17 +62,21 @@ The environment of that process:
 
 | Variable | Value |
 | --- | --- |
-| `FR_ROOT` | the folder of the Linux system |
+| `FR_ROOT` | the folder of the Linux system, at most 255 bytes |
 | `FR_SHIM` | the path of `libfastroot.so` |
-| `FR_LAUNCH` | the path of `libfastroot-launch.so` |
+| `FR_LAUNCH` | the path of `libfastroot-launch.so`: each new program starts through it |
 | `FR_LIBPATH` | the library folders of the system as real paths, joined with `:` |
 | `FR_EXE` | the program as the system sees it: `/usr/bin/env` |
-| `FR_BINDS` | folders and files from outside, `guest=host` joined with `;`, at most 48 |
-| `FR_DAC=1` | optional: check the rights of users other than root, as Linux does |
+| `FR_BINDS` | folders and files from outside, `guest=host` joined with `;` |
+| `FR_DAC=1` | optional: check the rights of users other than root, as Linux does. Only when the unpack kept the modes |
 | `FR_LOG` | optional: a file for blocked calls and failed starts |
 
-Four things go wrong easily:
+All other variables: [ARCHITECTURE.md](ARCHITECTURE.md#environment-variables).
 
+These things go wrong easily:
+
+- **Set `FR_ROOT`, `FR_SHIM` and `FR_LIBPATH`, all three.** When one is missing or too long, fastroot changes no path and says nothing.
+- **Binds have limits:** 48 binds, 127 bytes for the guest path, 255 for the host path. fastroot leaves out a bind over a limit and says nothing. Keep the whole variable under 8000 bytes, or the binds are gone after `env -i`.
 - **Use canonical paths** (`getCanonicalFile()`). `getFilesDir()` can say `/data/user/0/...`, the kernel says `/data/data/...`, and fastroot compares the text.
 - **Remove `LD_PRELOAD` and `LD_LIBRARY_PATH`** from the environment. The Linux programs must not load Android libraries.
 - **Set the umask.** An app has 077, so every new file is private to its owner. `umask 022` is the normal value.
@@ -96,8 +100,8 @@ Four things go wrong easily:
 ## Limits
 
 - fastroot is **not a sandbox**. A Linux program has all rights of your app: its files, its permissions, its network.
-- No Docker, no `systemd`, no mounts, no ports below 1024.
-- Only arm64 programs run.
+- No Docker, no `systemd`, no real mounts, no ports below 1024.
+- Only 64-bit arm programs run.
 - What else differs from Linux: [GAPS.md](GAPS.md).
 
 ## License

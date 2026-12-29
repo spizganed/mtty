@@ -3,6 +3,8 @@
 fastroot breaks easily. A single wrong line in the hook can break every program of a Linux system, or corrupt files in a way that nobody sees at once.
 So the rules here are strict. A pull request or an issue that does not follow them is closed with no review.
 
+fastroot is developed in [mtty](https://github.com/spizganed/mtty), in the folder `packages/fastroot`. The repo `fastroot` is a read-only mirror. Open pull requests and issues at mtty.
+
 ## Tell us which AI you used
 
 Each pull request and each issue must say which AI model wrote or changed any part of it, or say "no AI".
@@ -43,12 +45,14 @@ A bug report must have:
 - the output of `FR_ERRS=<file>` (and `FR_TRACE=<file>` if you can);
 - which AI wrote any part of the report, or "no AI".
 
+`FR_ERRS` and `FR_TRACE` take a path of the phone, not of the Linux system ([environment variables](docs/ARCHITECTURE.md#environment-variables)).
 A report with no phone, no command or no proot result is closed.
 
 ## Style
 
-- C with no libc in the hook: raw system calls through `sys.h` only. The hook runs inside libc calls.
-- No FP registers, no large buffers on the stack in the hook (a `posix_spawn` child has about 36 KiB).
+- No libc in the hook: raw system calls through `sys.h` only. The hook runs inside libc calls.
+- No FP registers in the hook (`-mgeneral-regs-only`), and no `x28` (`-ffixed-x28`).
+- Keep big buffers off the stack. The hook has a small stack of its own, and sometimes only the stack of the caller.
 - Comments and docs in short, plain English: one idea in each sentence, present tense, active voice.
 
 ## License

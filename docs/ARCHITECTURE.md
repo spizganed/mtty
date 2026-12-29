@@ -304,7 +304,7 @@ Each agent window is its own instance. Nothing of one window reaches another.
 ## Why it is built this way
 
 - **No root, no kernel module.** fastroot runs a normal Linux system as an app. The app has no Termux code.
-- **fastroot is the only engine.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
+- **fastroot is the only engine.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead: 15 to 86 times faster at searches in many files, 4 to 8 times with git and dpkg (`packages/fastroot/bench/README.md`).
   Every system of the app is glibc, which fastroot needs. Extra binds go in `FR_BINDS`. If mttyd dies at start, the app shows the error and `files/logs/mttyd.log`.
 - **mttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
 - **mttyd in Go.** One static binary (no cgo) runs in every distro with no node or npm. A start costs no node bootstrap (500-600 ms under fastroot with the distro node), so a CLI command, a hook or a bridge starts at once: they are subcommands of the same binary. The daemon runs each slow task in its own goroutine, so a slow scan holds no key press. The parsers and rules have tests (`go test`). The runtime trades some CPU for a small memory use (`tuneRuntime`), because Android ends the biggest app first.

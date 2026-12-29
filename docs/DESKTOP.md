@@ -47,7 +47,7 @@ Open: WebGL in Firefox ESR; Plasma with a GL compositor.
 
 ## Video and Firefox
 
-- VLC: `screen.sh` sets `vout=xcb_x11` in `vlcrc` when the user set no output (the `gl` output caused late pictures). `xcb_x11` needs SysV shared memory, and `shmget` fails under fastroot, so `screen.sh` tests `shmget` and sets `vout=gl` where it fails. `gl` was black in an `import` screenshot (not seen on the real screen). `gles2`, `glx` and `xcb_xv` fail.
+- VLC: `screen.sh` sets `vout=xcb_x11` in `vlcrc` when the user set no output (the `gl` output caused late pictures). `xcb_x11` needs SysV shared memory, which fastroot has; `screen.sh` tests `shmget` and sets `vout=gl` where it fails. `gl` was black in an `import` screenshot (not seen on the real screen). `gles2`, `glx` and `xcb_xv` fail.
 - Firefox (`desktops/firefox.sh`, `screen.sh`) drops 1.2 % of 1080p60 H.264 frames with these steps: `MOZ_WEBRENDER=1` through the wrapper `/usr/local/bin/firefox-esr` when `/etc/mtty-gpu` exists (Firefox sees the driver as software); `layout.frame_rate=120` in `mtty.cfg` (software vsync ran at 59 Hz); h264ify (YouTube sent VP9); the desktop pinned to the fast cores with a priority loop for Firefox, VLC and Xvfb; a 1600 px wide screen. Also uBlock Origin, the sandbox bar hidden and a fractional scale (`layout.css.devPixelsPerPx`).
 - Firefox 157 and 159 crash their content processes under proot and fastroot ("Shared memory PlatformHandle is not safe to map"): SELinux denies `open("/proc/self/fd/N")` on a memfd. `MOZ_SHM_NO_SEALS=1` (set by `screen.sh`) ends the seal check.
 
