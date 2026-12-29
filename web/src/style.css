@@ -184,7 +184,7 @@ blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(
 .co-ground { position: absolute; z-index: -1; inset: 0; pointer-events: none; }
 .co-ground > span { position: absolute; inset: 0 0 var(--r-box); clip-path: inset(-100vh 0 0); }
 .co-ground i { position: absolute; left: 0; right: 0; border: 1px solid var(--edge); background: var(--group); transition: border-color var(--fade), background var(--fade); }
-.co-ground > span > i { top: 0; height: calc(100% + 100vh); border-bottom: 0; border-radius: var(--r-box) var(--r-box) 0 0; } .co-ground > i { bottom: 0; height: var(--r-box); border-top: 0; border-radius: 0 0 var(--r-box) var(--r-box); }
+.co-ground > span > i { top: 0; height: calc(100% + 100vh); border-bottom: 0; border-radius: var(--r-box) var(--r-box) 0 0; } .co-ground > i { bottom: 0; height: calc(var(--r-box) + 1px); border-top: 0; border-radius: 0 0 var(--r-box) var(--r-box); }
 .composer:focus-within .co-ground i { border-color: color-mix(in srgb, var(--label) 30%, var(--group)); } .composer.over .co-ground i { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--group)); }
 /* The mirror and the field lie in one cell: the mirror has the height of the text, the field takes it. */
 .co-clip { overflow: hidden; margin-bottom: -6px; padding-bottom: 6px; } .co-field { position: relative; display: grid; }

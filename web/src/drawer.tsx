@@ -3,7 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { firstBar } from "./chatusage"
 import { keep, newAgent, newAgents } from "./home"
 import { type Account, type Limit, type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
-import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, rise } from "./ui"
+import { flow, Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, rise } from "./ui"
 import { type ChatUse, OUTSIDE, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, usageBars, useNow, when } from "./words"
 import "./drawer.css"
 
@@ -115,7 +115,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <CatMark size={22} />
         <b class="grow">mtty</b>
       </header>
-      <div class="list">
+      <div class="list" ref={flow}>
         <For each={pinnedLive()}>{s => <OpenRow s={s} here={s.name === current()} pinned onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} onMenu={sessionMenu(s, "Close Chat")} />}</For>
         <For each={pinnedEarlier()}>{h => <PastRow h={h} pinned detail={query().text ? folderName(h.cwd) : undefined} onPick={() => pick(h)} onMenu={pastMenu(h)} />}</For>
         <For each={liveOpen()}>{s => <OpenRow s={s} here={s.name === current()} onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} onMenu={sessionMenu(s, "Close Chat")} />}</For>
