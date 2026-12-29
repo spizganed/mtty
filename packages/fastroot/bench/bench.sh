@@ -1,6 +1,7 @@
 #!/bin/bash
 # fastroot against proot: runs the tasks of tasks.sh in a Linux system of a mtty debug app, through adb run-as.
 # Run it on a machine with adb to the phone (the mtty Linux system of the phone works too).
+# The unattended comparison, with the software and compat checks: night.sh.
 #
 #   bash bench.sh setup                      install the tools and sources in the guest (network, once)
 #   bash bench.sh [options] [task...]        run the tasks (default: all) and print a Markdown table
@@ -8,27 +9,34 @@
 #     -m MODES    proot,fastroot (default) or one of them
 #     -a APP      the app id (default com.spizganed.mtty.dev)
 #     -d DISTRO   the Linux system (default ubuntu)
-#     -s FILE     a new build of libfastroot.so to test in place of the one in the app (setup uses it too)
+#     -b DIR      a build to test (fastroot-launch and libfastroot.so of `make`) in place of the one in the app
 #
 # Each run appends "task<TAB>mode<TAB>ms" to results/<date>.tsv, so a stopped run keeps its numbers.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-APP=com.spizganed.mtty.dev DISTRO=ubuntu N=3 MODES=proot,fastroot TEST_SHIM=
-while getopts n:m:a:d:s: o; do case $o in
-  n) N=$OPTARG ;; m) MODES=$OPTARG ;; a) APP=$OPTARG ;; d) DISTRO=$OPTARG ;; s) TEST_SHIM=$OPTARG ;; *) exit 2 ;;
+APP=com.spizganed.mtty.dev DISTRO=ubuntu N=3 MODES=proot,fastroot BUILD=
+while getopts n:m:a:d:b: o; do case $o in
+  n) N=$OPTARG ;; m) MODES=$OPTARG ;; a) APP=$OPTARG ;; d) DISTRO=$OPTARG ;; b) BUILD=$OPTARG ;; *) exit 2 ;;
 esac; done
 shift $((OPTIND - 1))
 
 NLD=$(dirname "$(adb shell pm path "$APP" | head -1 | cut -d: -f2 | tr -d '\r')")/lib/arm64
 put() { adb shell "run-as $APP sh -c 'mkdir -p \$(dirname $2) && cat > $2'" < "$1"; }
+# The programs of both engines, in a folder of the app: its own fastroot, or the build of -b, and the proot of Termux.
+LIB=/data/data/$APP/files/nb/lib
+adb shell "run-as $APP sh -c 'mkdir -p files/nb/lib && cp $NLD/libfastroot.so $NLD/libfastroot-launch.so files/nb/lib/'"
+if [ -n "$BUILD" ]; then
+  put "$BUILD/fastroot-launch" files/nb/lib/libfastroot-launch.so
+  put "$BUILD/libfastroot.so" files/nb/lib/libfastroot.so
+fi
+case $MODES in *proot*) P=$(bash "$HERE/get-proot.sh"); for f in "$P"/lib*; do put "$f" "files/nb/lib/${f##*/}"; done ;; esac
+adb shell "run-as $APP sh -c 'chmod 755 files/nb/lib/*'"
 put "$HERE/run-in.sh" cache/run-in.sh
 put "$HERE/setup.sh" "files/$DISTRO/root/fr-bench/setup.sh"
 put "$HERE/tasks.sh" "files/$DISTRO/root/fr-bench/tasks.sh"
-SHIM_ENV=
-if [ -n "$TEST_SHIM" ]; then put "$TEST_SHIM" cache/libfastroot-test.so; SHIM_ENV="env SHIM=/data/data/$APP/cache/libfastroot-test.so"; fi
-guest() { local mode=$1; shift; adb shell "run-as $APP $SHIM_ENV sh cache/run-in.sh $mode $DISTRO $NLD '$*'" | tr -d '\r'; }
+guest() { local mode=$1; shift; adb shell "run-as $APP sh cache/run-in.sh $mode $DISTRO $LIB '$*'" | tr -d '\r'; }
 
-if [ "${1:-}" = setup ]; then guest fastroot bash /root/fr-bench/setup.sh; exit; fi
+if [ "${1:-}" = setup ]; then guest fastroot bash /root/fr-bench/setup.sh all; exit; fi
 
 [ $# -gt 0 ] || set -- $(guest fastroot bash /root/fr-bench/tasks.sh list)
 mkdir -p "$HERE/results"

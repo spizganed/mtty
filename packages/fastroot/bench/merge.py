@@ -10,7 +10,7 @@ for f in sorted(glob.glob(sys.argv[1] if len(sys.argv) > 1 else 'results/*.tsv')
         t, m, v = p
         if v == 'fail': fails[(t, m)] += 1
         else: d[(t, m)].append(int(v))
-order = ['tree','find','du','untar','rm','rg','dpkg','npm-ci','true-200','python-20','node-20','agent-cli','git-clone','git-status','git-checkout','git-log','firefox','ffmpeg','c-lua','c-sqlite','cpp-fmt','rust-ripgrep','go-fzf','java-commons-lang','ts-vite','python-pyyaml','csharp-dotnet','kotlin-android']
+order = ['tree','find','du','untar','rm','rg','dpkg','npm-ci','true-200','python-20','node-20','agent-cli','git-clone','git-status','git-checkout','git-log','firefox','ffmpeg','c-lua','c-sqlite','cpp-fmt','rust-ripgrep','go-fzf','java-commons-lang','ts-vite','python-pyyaml','csharp-dotnet']
 def cell(t, m):
     v = d.get((t, m))
     if not v: return 'fail' if fails.get((t, m)) else 'not run'

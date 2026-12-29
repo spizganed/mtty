@@ -2,23 +2,32 @@
 
 fastroot against proot, on the same Linux system. 28 tasks: file work (tree, find, du, untar, rm, rg), packages (dpkg, npm ci), program starts (true, python3, node, agent CLIs), git, Firefox, ffmpeg (control), and builds in C, C++, Rust, Go, Java, TypeScript, Python, C# and Kotlin/Android. No timed task uses the network.
 
-## Run it
+## The night comparison
+
+`bash bench/night.sh` does the whole comparison with no question: a pre-check of the phone, software (install, start, one real thing), `compat.sh`, and the timed tasks, each under proot and under fastroot. It runs on the phone, detached, with the screen off, ends by itself (`HOURS=6`) and goes on where a stopped run ended. `bash bench/night.sh fetch` writes `results/night/report.md`. The other commands are at the top of the script.
+
+- **Build:** `fastroot-launch` and `libfastroot.so` of this folder's parent (`make`), or `BUILD=<folder>`.
+- **proot:** the package of Termux at a pinned version and SHA-256 (`get-proot.sh`), with the flags of `proot-distro login`. It gets none of the binds of Android and Termux folders: fewer binds is faster for proot.
+- **The Linux systems:** two, from one Ubuntu base tarball with a pinned SHA-256, unpacked by the tar of Android. Each engine then makes the hard links of the tarball itself and installs its own software, so neither runs on files that the other shaped: the hard link emulations of the two do not read each other.
+- **Order:** proot, fastroot, fastroot, proot. It waits while the phone is hot. A run during which the phone slept is left out.
+- **Not measured:** the seccomp filter of an app. The programs run as `adb run-as` starts them, which has none.
+
+## Run single tasks
 
 It runs in a debug build of an app with the folders of mtty (default: `com.spizganed.mtty.dev`), through `adb run-as`.
 
-1. `bash bench/bench.sh setup` once. It uses the network and installs tools and sources at fixed versions in an Ubuntu 26.04 system. Install `claude`, `codex` and `firefox` yourself: the tasks `agent-cli` and `firefox` need them. The last build step clones mtty from a fixed folder of the Linux system; change that line of `setup.sh` to your clone.
-2. `bash bench/bench.sh [-n 3] [-m proot,fastroot] [task...]` prints a Markdown table with the median of each task. Raw times go to `bench/results/`.
+1. `bash bench/bench.sh setup` once, on an Ubuntu 26.04 system. It uses the network and installs the software and sources at fixed versions (`setup.sh`).
+2. `bash bench/bench.sh [-n 3] [-m proot,fastroot] [-b <folder of a build>] [task...]` prints a Markdown table with the median of each task. Raw times go to `bench/results/`.
 
-- **proot:** mtty ships no proot any more. The mode `proot` needs an app with `libproot.so` and `libproot-loader.so` in its native libraries; else use `-m fastroot`.
-- **A new build:** `-s libfastroot.so` replaces only the shim, which the default path does not use. To measure a new launcher, put it into the app, or call `run-in.sh` with `LAUNCH=<path>`.
-- Run it only when the phone is free: the builds use all cores, and Gradle uses up to 1 GB.
+- Both modes here use one system, so hard links that one engine made look like symbolic links to the other. For a fair comparison use `night.sh`.
+- Run it only when the phone is free: the builds use all cores.
 - `python3 bench/merge.py 'bench/results/*.tsv'` joins several runs into one table.
 
 ## Results of 2026-11-07
 
 Nothing Phone (3a), Ubuntu 26.04, fastroot at the commit `e3e0f0b`: **before release 0.1.0**. Later versions start programs faster (below) and have a faster path for `open` and `stat`; the table does not show that.
 The median of 5 runs for each task, with the screen off and no other work on the phone. Raw runs: [2026-11-07-clean.tsv](data/2026-11-07-clean.tsv).
-The Gradle build (`kotlin-android`) did not finish: the phone got hot. In a run of the day before, with a video playing, it was about equal (487 s and 471 s).
+The Gradle build (`kotlin-android`, no longer a task) did not finish: the phone got hot. In a run of the day before, with a video playing, it was about equal (487 s and 471 s).
 
 | Task | proot | fastroot | Speed-up |
 |---|---:|---:|---:|

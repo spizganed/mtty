@@ -14,7 +14,7 @@ export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64 PATH=/usr/lib/jvm/java-21-op
 TASKS=(
   tree find du untar rm rg dpkg npm-ci true-200 python-20 node-20 agent-cli
   git-clone git-status git-checkout git-log firefox ffmpeg
-  c-lua c-sqlite cpp-fmt rust-ripgrep go-fzf java-commons-lang ts-vite python-pyyaml csharp-dotnet kotlin-android
+  c-lua c-sqlite cpp-fmt rust-ripgrep go-fzf java-commons-lang ts-vite python-pyyaml csharp-dotnet
 )
 
 t_tree() { tree -x /; }
@@ -52,7 +52,6 @@ t_ts-vite() { cd $W && npm run build; }
 t_python-pyyaml() { python3 -m venv $W/venv && $W/venv/bin/pip install -q --no-index --find-links $B/wheels --no-binary pyyaml pyyaml; }
 p_csharp-dotnet() { cp -a $S/dotnet-app/. $W/; rm -rf $W/bin $W/obj; }
 t_csharp-dotnet() { cd $W && dotnet build -nologo; }
-t_kotlin-android() { cd $S/mtty && sh gradlew -q --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1g -Dkotlin.daemon.jvm.options=-Xmx768m --offline --rerun-tasks assembleRelease; }
 
 case ${1:-} in
   list) printf '%s\n' "${TASKS[@]}" ;;
