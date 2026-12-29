@@ -137,9 +137,17 @@ internal fun UiChat(
         if (attached != name) return@LaunchedEffect
         mttyd.chat.collectLatest { incoming ->
             if (incoming.isEmpty()) kotlinx.coroutines.delay(EMPTY_HOLD_MS)
-            val now = incoming.filter { it.id != "live" && it.id != "live-think" }
             val old = settledRaw
-            if (now.size != old.size || now.indices.any { now[it] !== old[it] }) settledRaw = now
+            var same = true
+            var idx = 0
+            for (item in incoming) {
+                if (item.id == "live" || item.id == "live-think") continue
+                if (idx >= old.size || old[idx] !== item) { same = false; break }
+                idx++
+            }
+            if (!same || idx != old.size) {
+                settledRaw = incoming.filter { it.id != "live" && it.id != "live-think" }
+            }
         }
     }
     val sessions by mttyd.sessions.collectAsState()
@@ -577,11 +585,17 @@ private fun ChatListSlot(
     if (attached == name) SideEffect { kept = live }
     val rows = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
     val items = remember(rows, stoppedSettled) {
-        val settledCount = rows.count { it.id != "live" && it.id != "live-think" }
+        var settledCount = 0
+        var hasLive = false
+        for (item in rows) {
+            if (item.id == "live" || item.id == "live-think") hasLive = true else settledCount++
+        }
         if (settledCount != stoppedSettled.size) rows
+        else if (!hasLive) stoppedSettled
         else {
-            val liveTail = rows.filter { it.id == "live" || it.id == "live-think" }
-            if (liveTail.isEmpty()) stoppedSettled else stoppedSettled + liveTail
+            val tail = liveTailAtEnd(rows, settledCount)
+            if (tail != null) stoppedSettled + tail
+            else stoppedSettled + rows.filter { it.id == "live" || it.id == "live-think" }
         }
     }
     val order = sessions.map { it.name }
@@ -621,8 +635,8 @@ private fun ChatListSlot(
  * tick never changes the height of the composer column (bottomBar) and never moves the chat list.
  */
 @Composable
-internal fun UiTaskClock(task: ChatItem.Tool, p: UiTokens.Palette) {
-    val now by rememberNow(true)
+internal fun UiTaskClock(task: ChatItem.Tool, p: UiTokens.Palette, nowSec: Long? = null) {
+    val now = nowSec ?: rememberNow(true).value
     val line = with(androidx.compose.ui.platform.LocalDensity.current) { UiTokens.footnote.lineHeight.toDp() }
     taskClock(task, now * 1000)?.let { Text(it, Modifier.height(line), style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
 }

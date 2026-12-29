@@ -47,4 +47,9 @@ class HighlightTest {
         assertTrue(spans[1].any { it.kind == SyntaxKind.Comment && lines[1].substring(it.start, it.end).contains("two") })
         assertTrue(spans[1].any { it.kind == SyntaxKind.Keyword && lines[1].substring(it.start, it.end) == "val" })
     }
+
+    @Test fun uppercaseJsonAndYamlExtensionsGetColoured() {
+        assertEquals(SyntaxKind.Number, kinds("{\"a\": 42}", "JSON")["42"])
+        assertEquals(SyntaxKind.Comment, kinds("k: v # note", "YAML")["# note"])
+    }
 }

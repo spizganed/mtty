@@ -87,7 +87,8 @@ internal object Hint {
 
     @androidx.annotation.RequiresApi(31)
     private fun frame(deadline: Long, work: Long) {
-        if (failed || deadline <= 0 || work <= 0) return
+        // Without a touch only small marks and streamed text move: they need no higher clock, and each report is a call to the system.
+        if (failed || deadline <= 0 || work <= 0 || !FrameRatePolicy.touching) return
         val s = session ?: open(deadline) ?: return
         if (deadline != target) { target = deadline; runCatching { s.updateTargetWorkDuration(deadline) } }
         runCatching { s.reportActualWorkDuration(work) }

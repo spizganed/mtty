@@ -38,4 +38,59 @@ class ChatReplyPartsTest {
         assertEquals(true, closesFence("````", 3))
         assertEquals(false, closesFence("```kotlin", 3))
     }
+
+    @Test fun replyPartsFastPathMatchesFullScan() {
+        assertEquals(emptyList<ReplyPart>(), replyParts("   \n\n  "))
+        assertEquals(listOf(ReplyPart.Text("Hello\n\nWorld")), replyParts("\nHello\n\nWorld\n"))
+        assertEquals(listOf(ReplyPart.Text("a\nb")), replyParts("a\r\nb\r\n"))
+    }
+
+    @Test fun incrementalBlocksMatchFullParseAcrossStreamingPrefixes() {
+        val full = """
+            # Title
+
+            First paragraph line.
+
+            ```kotlin
+            fun f() {
+
+                val x = 1
+            }
+            ```
+
+            - [x] done
+            - [ ] todo
+
+            | A | B |
+            |---|---|
+            | 1 | 2 |
+
+            Final line.
+        """.trimIndent()
+        val inc = IncrementalBlocks()
+        for (len in 1..full.length step 7) {
+            val prefix = full.substring(0, len)
+            val (sealed, tail) = inc.update(prefix)
+            assertEquals("mismatch at prefix len $len", blocks(prefix), sealed.items + tail.items)
+        }
+        val (sealed, tail) = inc.update(full)
+        assertEquals(blocks(full), sealed.items + tail.items)
+    }
+
+    @Test fun liveTailAndCloseRowsWithTailMatchFullComputation() {
+        val t1 = ChatItem.Tool("t1", "Bash", emptyMap(), result = "ok")
+        val t2 = ChatItem.Tool("t2", "Read", emptyMap(), result = "ok")
+        val think = ChatItem.Thinking("live-think", "hmm")
+        val live = ChatItem.Reply("live", "hi")
+        val queued = ChatItem.User("queued:1", "next")
+
+        val normal = listOf(t1, t2, think, live)
+        val tail = liveTailAtEnd(normal, 2)
+        assertEquals(listOf(think, live), tail)
+        val settledClose = closeRows(listOf(t1, t2), foldThinking = true)
+        assertEquals(closeRows(normal, foldThinking = true), closeRowsWithTail(settledClose, t2, tail!!, foldThinking = true))
+
+        // Queued message after live item falls back (returns null) so order is never altered.
+        assertEquals(null, liveTailAtEnd(listOf(t1, live, queued), 2))
+    }
 }

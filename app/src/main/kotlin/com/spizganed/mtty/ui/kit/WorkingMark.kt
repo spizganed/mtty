@@ -14,15 +14,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -46,11 +48,11 @@ import kotlin.math.sqrt
 fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
     val still = Motion.off()
-    val clock = rememberMarkClock(!still, frameMs = FAST_FRAME_MS)
+    val clock = rememberMarkClock(!still, fps = FAST_FPS)
     val rail = Color(0xFF6E7681)
     val accent = p.accent
     val rim = remember(accent) { lerp(accent, Color.White, MARK_RIM) }
-    Canvas(modifier.size(size).semantics { contentDescription = "Working" }) { drawTokenWave(if (still) MARK_STILL else clock.floatValue, accent, rail, rim) }
+    Canvas(modifier.size(size).graphicsLayer {}.semantics { contentDescription = "Working" }) { drawTokenWave(if (still) MARK_STILL else clock.floatValue, accent, rail, rim) }
 }
 
 private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: Color) {
@@ -82,9 +84,9 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
 @Composable
 fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Waiting") {
     val p = uiPaletteOf()
-    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, FAST_FRAME_MS)
+    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, FAST_FPS)
     val sand = remember { androidx.compose.ui.graphics.Path() }
-    Canvas(modifier.size(size).semantics { contentDescription = label }) {
+    Canvas(modifier.size(size).graphicsLayer {}.semantics { contentDescription = label }) {
         val t = clock?.value ?: (HOURGLASS_RUN / 2)
         val run = (t / HOURGLASS_RUN).coerceAtMost(1f)
         val back = ((t - HOURGLASS_RUN) / (1f - HOURGLASS_RUN)).coerceAtLeast(0f) - 1f
@@ -104,11 +106,15 @@ fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Wait
         }
         rotate(turn) {
             // No thin lines: the glass is a quiet shape in the accent, the sand and the two ends are solid.
-            for (half in floatArrayOf(-deep, deep)) fill(half, 0f, p.accent.copy(alpha = GLASS))
+            val glass = p.accent.copy(alpha = GLASS)
+            fill(-deep, 0f, glass)
+            fill(deep, 0f, glass)
             if (run < 1f) fill(-level, 0f, p.label)
             if (run > 0f) fill(level, deep, p.label)
             if (run > 0f && run < 1f) drawLine(p.label, c, Offset(c.x, c.y + deep), strokeWidth = stroke * 0.5f, cap = StrokeCap.Round)
-            for (end in floatArrayOf(-deep, deep)) drawLine(p.accent, Offset(c.x - deep * slope, c.y + end), Offset(c.x + deep * slope, c.y + end), strokeWidth = stroke, cap = StrokeCap.Round)
+            val halfW = deep * slope
+            drawLine(p.accent, Offset(c.x - halfW, c.y - deep), Offset(c.x + halfW, c.y - deep), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(p.accent, Offset(c.x - halfW, c.y + deep), Offset(c.x + halfW, c.y + deep), strokeWidth = stroke, cap = StrokeCap.Round)
         }
     }
 }
@@ -174,7 +180,7 @@ fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier, an
 fun DownloadArrowMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
     val reduced = Motion.off()
     val bob = if (reduced) null else rememberMarkClock(true, 900)
-    Canvas(modifier.size(size).semantics { contentDescription = "Downloading" }) {
+    Canvas(modifier.size(size).graphicsLayer {}.semantics { contentDescription = "Downloading" }) {
         val v = bob?.value ?: 0.5f
         val dy = sin(v * 2f * PI.toFloat()) * this.size.height * 0.10f
         val cx = this.size.width * 0.5f
@@ -194,7 +200,7 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     val clock = rememberMarkClock(!reduced)
     val rail = Color(0xFF6E7681)
     val accent = p.accent
-    Canvas(modifier.size(size).semantics { contentDescription = "Loading" }) {
+    Canvas(modifier.size(size).graphicsLayer {}.semantics { contentDescription = "Loading" }) {
         val t = if (reduced) MARK_STILL else clock.floatValue
         val sw = (this.size.minDimension * 0.13f).coerceAtLeast(1.6f)
         val r = this.size.minDimension * 0.36f
@@ -213,24 +219,28 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps or one step each [frameMs], and it stands still while the app is not resumed. */
+/** The clock of every moving mark: 0 to 1 in [loopMs], in 30 or 60 steps a second ([fps]), and it stands still while the app is not resumed.
+ * All clocks step at the same moments, so two marks need no more frames than one, and between two steps nothing asks for a frame. */
 @Composable
-internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, frameMs: Long = MARK_FRAME_MS): androidx.compose.runtime.MutableFloatState {
+internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, fps: Int = MARK_FPS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(run, owner) {
         if (!run) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             var last = -1L
+            val step = 1_000_000_000L / fps // 30 divides 60: a slow mark steps together with a fast one
             while (true) {
-                androidx.compose.runtime.withFrameNanos { now ->
+                val wait = androidx.compose.runtime.withFrameNanos { now ->
                     if (last < 0) last = now
-                    val dt = (now - last) / 1_000_000L
-                    if (dt >= frameMs) {
+                    if (now / step != last / step) {
+                        clock.floatValue = (clock.floatValue + (now - last) / 1_000_000f / loopMs) % 1f
                         last = now
-                        clock.floatValue = (clock.floatValue + dt.toFloat() / loopMs) % 1f
                     }
+                    step - now % step
                 }
+                // The frame after the next step: a little early, the wake up takes a moment.
+                kotlinx.coroutines.delay(wait / 1_000_000L - WAKE_MS)
             }
         }
     }
@@ -238,36 +248,44 @@ internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, frameMs
 }
 
 /**
- * A label with a light band that moves across it, for a state that is in progress ("Thinking"). The band is drawn over the
- * text with SrcIn in an offscreen layer; the draw phase reads the clock. Reduce Motion: plain text.
+ * A label with a light band that moves across it, for a state that is in progress ("Thinking"). The text is painted directly
+ * with a moving gradient brush in its own graphicsLayer (no offscreen layer or BlendMode.SrcIn); the draw phase reads the clock.
+ * Reduce Motion: plain text.
  */
 @Composable
 fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val sweep = if (Motion.off()) null else rememberMarkClock(true, SHIMMER_MS, FAST_FRAME_MS)
+    val sweep = if (Motion.off()) null else rememberMarkClock(true, SHIMMER_MS, FAST_FPS)
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text,
-        modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-            drawContent()
-            val at = -1f + 3f * (sweep?.value ?: return@drawWithContent)
+        modifier.graphicsLayer {}.drawWithContent {
+            val l = layout
+            val s = sweep
+            if (s == null || l == null) {
+                drawContent()
+                return@drawWithContent
+            }
+            val at = -1f + 3f * s.value
             val w = size.width
             val band = w * SHIMMER_BAND
-            drawRect(
-                Brush.linearGradient(
+            drawText(
+                l,
+                brush = Brush.linearGradient(
                     0f to color, 0.5f to p.label, 1f to color,
                     start = Offset(at * w - band, 0f), end = Offset(at * w + band, 0f),
                 ),
-                blendMode = BlendMode.SrcIn,
             )
         },
-        style = style, color = color, maxLines = 1,
+        style = style, color = color, maxLines = 1, onTextLayout = { layout = it },
     )
 }
 
 private const val MARK_LOOP_MS = 9600
-private const val MARK_FRAME_MS = 33L
+private const val MARK_FPS = 30
+private const val WAKE_MS = 4L
 /** 60 fps, for the marks that are watched: a turning glass, the wave and the shimmer show each missing step. */
-private const val FAST_FRAME_MS = 15L
+private const val FAST_FPS = 60
 private const val MARK_STILL = 0.04f
 private const val MARK_RIM = 0.45f
 private const val SHIMMER_MS = 1800

@@ -440,6 +440,9 @@ internal sealed interface ReplyPart {
 
 /** The reply cut at its image lines ("![alt](src)" alone on a line, not in a code block). Blank lines between images join them. */
 internal fun replyParts(md: String): List<ReplyPart> {
+    if ("![" !in md && '\r' !in md) {
+        return if (md.isBlank()) emptyList() else listOf(ReplyPart.Text(md.trim('\n')))
+    }
     val out = mutableListOf<ReplyPart>()
     val text = StringBuilder()
     var fence = 0
@@ -471,7 +474,7 @@ internal fun fenceOf(t: String): Int {
 /** True when [t] ends a block that [open] ticks began: at least as many ticks and nothing after them. */
 internal fun closesFence(t: String, open: Int) = t.length >= open && t.all { it == '`' }
 
-private fun blocks(md: String): List<Block> {
+internal fun blocks(md: String): List<Block> {
     val out = mutableListOf<Block>()
     val lines = md.lines()
     var i = 0
@@ -483,10 +486,10 @@ private fun blocks(md: String): List<Block> {
     while (i < lines.size) {
         val line = lines[i]
         val t = line.trim()
+        val open = if (t.length >= 3 && t[0] == '`') fenceOf(t) else 0
         when {
-            fenceOf(t) > 0 -> {
+            open > 0 -> {
                 flush()
-                val open = fenceOf(t)
                 val lang = t.drop(open).trim()
                 val code = StringBuilder()
                 i++
@@ -494,16 +497,7 @@ private fun blocks(md: String): List<Block> {
                 out += Block.Code(code.toString().trimEnd('\n'), lang)
             }
             t.isEmpty() -> flush()
-            PICTURE.matches(t) -> { flush(); PICTURE.find(t)!!.let { out += Block.Picture(it.groupValues[1], it.groupValues[2]) } }
-            HEADING.matches(t) -> { flush(); HEADING.find(t)!!.let { out += Block.Heading(it.groupValues[1].length, it.groupValues[2]) } }
             t == "---" || t == "***" -> { flush(); out += Block.Rule }
-            ITEM.matches(line) -> {
-                flush()
-                ITEM.find(line)!!.let {
-                    val task = TASK.find(it.groupValues[3])
-                    out += Block.Item(it.groupValues[2], it.groupValues[1].length / 2, it.groupValues[3].substring(task?.value?.length ?: 0), task?.let { t -> t.groupValues[1] != " " })
-                }
-            }
             t.startsWith(">") -> {
                 flush()
                 val quote = mutableListOf<String>()
@@ -518,7 +512,21 @@ private fun blocks(md: String): List<Block> {
                 out += table(rows)
                 continue
             }
-            else -> para.append(t).append(' ')
+            else -> {
+                val pic = if (t.startsWith("![")) PICTURE.matchEntire(t) else null
+                val heading = if (pic == null && t[0] == '#') HEADING.matchEntire(t) else null
+                val item = if (pic == null && heading == null) ITEM.matchEntire(line) else null
+                when {
+                    pic != null -> { flush(); out += Block.Picture(pic.groupValues[1], pic.groupValues[2]) }
+                    heading != null -> { flush(); out += Block.Heading(heading.groupValues[1].length, heading.groupValues[2]) }
+                    item != null -> {
+                        flush()
+                        val task = TASK.find(item.groupValues[3])
+                        out += Block.Item(item.groupValues[2], item.groupValues[1].length / 2, item.groupValues[3].substring(task?.value?.length ?: 0), task?.let { it.groupValues[1] != " " })
+                    }
+                    else -> para.append(t).append(' ')
+                }
+            }
         }
         i++
     }
@@ -527,22 +535,35 @@ private fun blocks(md: String): List<Block> {
 }
 
 /** Last char index right after a blank line outside any code fence; everything before it is sealed during streaming. */
-private fun lastSealedBoundary(md: String): Int {
+internal fun lastSealedBoundary(md: String, from: Int = 0): Int {
     var fence = 0
-    var pos = 0
-    var lastBlankEnd = 0
+    var pos = from
+    var lastBlankEnd = from
     val len = md.length
     while (pos < len) {
         val nl = md.indexOf('\n', pos)
         val lineEnd = if (nl < 0) len else nl
         val nextPos = if (nl < 0) len else nl + 1
-        val t = md.substring(pos, lineEnd).trim()
+        var s = pos
+        while (s < lineEnd && md[s].isWhitespace()) s++
+        var e = lineEnd
+        while (e > s && md[e - 1].isWhitespace()) e--
         if (fence > 0) {
-            if (closesFence(t, fence)) fence = 0
-        } else {
-            val f = fenceOf(t)
-            if (f > 0) fence = f
-            else if (t.isEmpty() && nextPos < len) lastBlankEnd = nextPos
+            if (e - s >= fence && md[s] == '`') {
+                var allTicks = true
+                for (k in s until e) if (md[k] != '`') { allTicks = false; break }
+                if (allTicks) fence = 0
+            }
+        } else if (s == e) {
+            if (nextPos < len) lastBlankEnd = nextPos
+        } else if (e - s >= 3 && md[s] == '`') {
+            var ticks = 0
+            while (s + ticks < e && md[s + ticks] == '`') ticks++
+            if (ticks >= 3) {
+                var moreTick = false
+                for (k in (s + ticks) until e) if (md[k] == '`') { moreTick = true; break }
+                if (!moreTick) fence = ticks
+            }
         }
         pos = nextPos
     }
@@ -550,24 +571,29 @@ private fun lastSealedBoundary(md: String): Int {
 }
 
 @androidx.compose.runtime.Immutable
-private class BlockList(val items: List<Block>)
+internal class BlockList(val items: List<Block>)
 
-private class IncrementalBlocks {
+internal class IncrementalBlocks {
     private var sealedPrefix = ""
+    private val sealedList = ArrayList<Block>()
     private var sealed = BlockList(emptyList())
     private var lastMd: String? = null
     private var lastTail = BlockList(emptyList())
 
     fun update(md: String): Pair<BlockList, BlockList> {
         if (md == lastMd) return sealed to lastTail
-        val split = lastSealedBoundary(md)
-        if (split > sealedPrefix.length && md.startsWith(sealedPrefix)) {
+        val keepsPrefix = sealedPrefix.isNotEmpty() && md.startsWith(sealedPrefix)
+        val split = lastSealedBoundary(md, if (keepsPrefix) sealedPrefix.length else 0)
+        if (keepsPrefix && split > sealedPrefix.length) {
             val delta = md.substring(sealedPrefix.length, split)
-            sealed = BlockList(sealed.items + blocks(delta))
+            sealedList.addAll(blocks(delta))
+            sealed = BlockList(ArrayList(sealedList))
             sealedPrefix = md.substring(0, split)
-        } else if (split < sealedPrefix.length || !md.startsWith(sealedPrefix)) {
+        } else if (!keepsPrefix && (split > 0 || sealedPrefix.isNotEmpty())) {
             sealedPrefix = if (split > 0) md.substring(0, split) else ""
-            sealed = BlockList(if (split > 0) blocks(sealedPrefix) else emptyList())
+            sealedList.clear()
+            if (split > 0) sealedList.addAll(blocks(sealedPrefix))
+            sealed = BlockList(if (sealedList.isEmpty()) emptyList() else ArrayList(sealedList))
         }
         lastTail = BlockList(if (sealedPrefix.length < md.length) blocks(md.substring(sealedPrefix.length)) else emptyList())
         lastMd = md
@@ -795,7 +821,7 @@ private fun LinkText(
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 Toast.makeText(view.context, if (url.startsWith(FILE_SCHEME)) "Path copied" else "Link copied", Toast.LENGTH_SHORT).show()
             }
-        }.risingText(rise),
+        }.risingText(rise, color),
         color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, textAlign = textAlign,
         onTextLayout = { layout = it; rise?.laidOut(it) },
     )
@@ -1148,10 +1174,11 @@ internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: 
                 value = withContext(Dispatchers.Default) { highlight(code, lang.trim().lowercase(), colors) }
             }
         }
+        val codeInk = MaterialTheme.colorScheme.onSurface
         Text(
             styledCode,
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md).risingText(rise),
-            color = MaterialTheme.colorScheme.onSurface,
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md).risingText(rise, codeInk),
+            color = codeInk,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.small,
             softWrap = false,

@@ -22,12 +22,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.drawText
@@ -67,8 +66,13 @@ internal fun grownFrom(old: String, new: String): Int {
 
 /** The letters of a text that rise in, for [FluidText] and [RisingText]. Each frame draws the text again for them only, never the whole text in a layer. */
 internal class RisingLetters(private val ms: Int) {
-    private class Part(var from: Int, var to: Int) { var age = 0f }
+    private class Part(var from: Int, var to: Int) {
+        var age = 0f
+        var path: Path? = null
+    }
     private val parts = ArrayDeque<Part>()
+    private var cachedLayout: TextLayoutResult? = null
+    private val fresh = Path()
     val moving get() = parts.isNotEmpty()
 
     fun add(from: Int, to: Int) {
@@ -77,25 +81,46 @@ internal class RisingLetters(private val ms: Int) {
     }
     fun drop(range: IntRange) { parts.removeAll { it.to > range.first && it.from <= range.last } }
     /** The letters from [from] on moved [by] places in the text. */
-    fun move(from: Int, by: Int) = parts.forEach { if (it.from >= from) { it.from = maxOf(0, it.from + by); it.to += by } }
+    fun move(from: Int, by: Int) {
+        if (by == 0) return
+        parts.forEach {
+            if (it.from >= from) {
+                it.from = maxOf(0, it.from + by)
+                it.to += by
+                it.path = null
+            }
+        }
+    }
     fun step(dt: Float) {
         parts.forEach { it.age += dt * 1000 / ms }
         parts.removeAll { it.age >= 1f }
     }
 
-    fun draw(scope: ContentDrawScope, layout: TextLayoutResult?) = with(scope) {
-        val length = layout?.layoutInput?.text?.length ?: 0
-        val rising = parts.filter { it.from < it.to && it.to <= length }.map { it to layout!!.getPathForRange(it.from, it.to) }
-        if (rising.isEmpty()) return@with drawContent()
-        val fresh = Path().apply { rising.forEach { addPath(it.second) } }
+    fun draw(scope: ContentDrawScope, layout: TextLayoutResult?, color: Color = Color.Unspecified) = with(scope) {
+        val l = layout ?: return@with drawContent()
+        val length = l.layoutInput.text.length
+        if (cachedLayout !== l) {
+            cachedLayout = l
+            parts.forEach { it.path = null }
+        }
+        var any = false
+        fresh.rewind()
+        for (part in parts) {
+            if (part.from < part.to && part.to <= length) {
+                val p = part.path ?: l.getPathForRange(part.from, part.to).also { part.path = it }
+                fresh.addPath(p)
+                any = true
+            }
+        }
+        if (!any) return@with drawContent()
         clipPath(fresh, ClipOp.Difference) { this@with.drawContent() }
-        rising.forEach { (part, path) ->
-            val e = UiMotion.riseEase(part.age)
-            translate(0f, (1f - e) * UiMotion.lettersRise.toPx()) {
-                clipPath(path) {
-                    drawIntoCanvas { it.saveLayer(path.getBounds(), Paint().apply { alpha = e }) }
-                    this@with.drawContent()
-                    drawIntoCanvas { it.restore() }
+        val risePx = UiMotion.lettersRise.toPx()
+        for (part in parts) {
+            val path = part.path
+            if (path != null && part.from < part.to && part.to <= length) {
+                val e = UiMotion.riseEase(part.age)
+                translate(0f, (1f - e) * risePx) {
+                    clipPath(path) { drawText(l, color = color, alpha = e) }
                 }
             }
         }
@@ -131,7 +156,7 @@ internal class RisingText(private val fresh: Boolean = false) {
         wake = ++turns // no read: this runs in the layout
     }
 
-    fun draw(scope: ContentDrawScope) { frame; letters.draw(scope, layout) }
+    fun draw(scope: ContentDrawScope, color: Color = Color.Unspecified) { frame; letters.draw(scope, layout, color) }
 
     /** Asks for frames only while letters rise. */
     suspend fun run() = snapshotFlow { wake }.collect {
@@ -146,10 +171,10 @@ internal fun rememberRisingText(): RisingText? { val s = remember { RisingText()
 
 /** Goes last, on the text itself. The text gives its layout to [RisingText.laidOut]. */
 @Composable
-internal fun Modifier.risingText(s: RisingText?): Modifier {
+internal fun Modifier.risingText(s: RisingText?, color: Color = Color.Unspecified): Modifier {
     if (s == null) return this
     LaunchedEffect(s) { s.run() }
-    return drawWithContent { s.draw(this) }
+    return graphicsLayer {}.drawWithContent { s.draw(this, color) }
 }
 
 /**
@@ -257,7 +282,7 @@ internal fun Modifier.fluidText(s: FluidText?, selection: TextRange, color: Colo
             s.blink.animateTo(1f, tween(BLINK_FADE_MS))
         }
     }
-    return onFocusChanged { s.focused = it.isFocused }.drawWithContent { s.draw(this, selection, color) }
+    return onFocusChanged { s.focused = it.isFocused }.graphicsLayer {}.drawWithContent { s.draw(this, selection, color) }
 }
 
 private const val BLINK_ON_MS = 560L

@@ -1160,8 +1160,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 closing.retainAll(all.map { it.name }.toSet())
                 closedHere.listed(all.map { it.name })
                 // A new session can take the name of a closed one: its chat must not start with the old cached chat.
-                chatCache.keys.retainAll(all.map { it.name }.toSet())
-                rowKeys.keys.retainAll(all.map { it.name }.toSet() + "")
+                val liveNames = all.mapTo(HashSet(all.size)) { it.name }
+                chatCache.keys.retainAll(liveNames)
+                rowKeys.keys.retainAll { it.isEmpty() || it in liveNames }
+                resetChat.keys.retainAll(liveNames)
                 sessions.value = all.filter { it.name !in closing }
                 sessionsKnown.value = true // after the list: who sees it true sees the list too
                 harness.value = parsed.harnesses
@@ -1169,7 +1171,15 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             "status" -> {
                 val s = m.optJSONObject("session")?.let(::session)
                 current.value = s
-                if (s != null) sessions.value = sessions.value.map { if (it.name == s.name) s else it }
+                if (s != null) {
+                    val prev = sessions.value
+                    val idx = prev.indexOfFirst { it.name == s.name }
+                    if (idx >= 0 && prev[idx] != s) {
+                        val updated = ArrayList(prev)
+                        updated[idx] = s
+                        sessions.value = updated
+                    }
+                }
             }
             "created" -> {
                 val created = m.getString("session")
@@ -1188,7 +1198,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             "detached" -> {
                 m.optString("session").takeIf { it.isNotEmpty() }?.let { n ->
                     sessions.value = sessions.value.filter { it.name != n }
-                    chatCache.remove(n); rowKeys.remove(n)
+                    chatCache.remove(n); rowKeys.remove(n); resetChat.remove(n)
                 }
                 send("list")
             }
@@ -1423,7 +1433,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         if (BuildConfig.DEBUG && list.size > 20) android.util.Log.d("Perf", "chat merge: ${list.size} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
         if (reset) resetIds = items.mapTo(HashSet()) { it.id }
         setChat(items, keepMerger = true)
-        w?.let { chatCache[it] = items.filterNot { x -> x is ChatItem.User && x.id.startsWith(PENDING) } }
+        w?.let {
+            val hasPending = items.any { x -> x is ChatItem.User && x.id.startsWith(PENDING) }
+            chatCache[it] = if (hasPending) items.filterNot { x -> x is ChatItem.User && x.id.startsWith(PENDING) } else items
+        }
         showQueued()
         if (available != null) chatAvailable.value = available
     }
@@ -1695,15 +1708,23 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
      */
     private fun showQueued() {
         val q = queue.value
-        val qids = q.map { it.id }.toSet()
-        var items = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(QUEUED) && it.id.removePrefix(QUEUED) !in qids }
+        val currentItems = chat.value
+        if (q.isEmpty() && currentItems.none { it is ChatItem.User && it.id.startsWith(QUEUED) }) return
+        val qids = q.mapTo(HashSet(q.size)) { it.id }
+        var items = currentItems.filterNot { it is ChatItem.User && it.id.startsWith(QUEUED) && it.id.removePrefix(QUEUED) !in qids }
         val users = items.filterIsInstance<ChatItem.User>()
-        val cids = users.mapNotNull { it.cid }.toSet()
+        val cids = users.mapNotNullTo(HashSet()) { it.cid }
         // A row key must stay unique: a bubble that a transcript line replaced keeps the key of the queued bubble.
-        val shownQids = users.flatMap { listOf(it.id, it.key) }.filter { it.startsWith(QUEUED) }.map { it.removePrefix(QUEUED) }.toSet()
+        val shownQids = HashSet<String>()
+        for (u in users) {
+            if (u.id.startsWith(QUEUED)) shownQids.add(u.id.removePrefix(QUEUED))
+            if (u.key.startsWith(QUEUED)) shownQids.add(u.key.removePrefix(QUEUED))
+        }
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
-        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.words), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
-        if (items != chat.value) setChat(items)
+        if (missing.isNotEmpty()) {
+            items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.words), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
+        }
+        if (items != currentItems) setChat(items)
     }
 
     /** The queued message that the bubble [item] shows, or null. A bubble is the only mark of a queued message. */
@@ -1734,10 +1755,11 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         closedHere.add(session)
         chatCache.remove(session)
         rowKeys.remove(session)
+        resetChat.remove(session)
         VoiceNotes.forget(session)
         sessions.value = sessions.value.filter { it.name != session }
         send("kill", "session" to session)
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        main.postDelayed({
             if (closing.remove(session)) {
                 send("list")
                 events.tryEmit(Event.Failed("Could not close $name."))
@@ -1791,6 +1813,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val live = sessions.value.mapTo(HashSet()) { it.name }
         rowKeys.keys.retainAll { it == active || it in live }
         resetChat.keys.retainAll { it == active || it in live }
+        val kept = onScreen.keys
+        if (picSizes.size > PIC_META_MAX) picSizes.keys.retainAll { it in images || it in kept }
+        if (iconSrcs.size > PIC_META_MAX) iconSrcs.retainAll { it in images || it in kept }
     }
 
     /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */
@@ -1907,6 +1932,7 @@ internal const val FULL_PX = 2048
 /** The budget of [Mttyd.images]: at most this many decoded pictures, and at most this many bytes of them. */
 internal const val PIC_COUNT = 64
 internal const val PIC_BYTES = 64L * 1024 * 1024
+private const val PIC_META_MAX = 256
 
 /**
  * The decoded pictures in memory by their last use, oldest first, with their size. Pure, for tests: [Mttyd] removes from its

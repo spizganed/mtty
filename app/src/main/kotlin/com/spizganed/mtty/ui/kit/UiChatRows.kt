@@ -167,17 +167,22 @@ internal fun UiChatRows(
     val queuedFor = remember(queue, items) {
         if (queue.isEmpty()) emptyMap() else items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
     }
-    val rows = remember(items, runs, imageRuns, reactions) {
-        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
-        // imageRuns lists only the runs that show as their own row: the others are in a bubble.
-        var after: String? = null // the user message or system line that the next reaction belongs to
-        items.filter { item ->
-            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
-            if (item is ChatItem.User || item is ChatItem.Notice) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
-            !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
+    // Filter settled items once (only when settled changes), then append the 0..2 live tail items on streaming chunks.
+    val settledRows = remember(settled, runs, imageRuns, reactions) { filterChatRows(settled, runs, imageRuns, reactions) }
+    val liveAtTail = remember(items, settled) { liveTailAtEnd(items, settled.size) }
+    val rows = remember(items, settledRows, liveAtTail, runs, imageRuns, reactions) {
+        when {
+            liveAtTail == null -> filterChatRows(items, runs, imageRuns, reactions)
+            liveAtTail.isEmpty() -> settledRows
+            else -> settledRows + liveAtTail
         }
     }
-    val close = remember(rows, collapseThinking) { closeRows(rows, collapseThinking) }
+    val settledClose = remember(settledRows, collapseThinking) { closeRows(settledRows, collapseThinking) }
+    val close = remember(settledClose, settledRows, liveAtTail, rows, collapseThinking) {
+        if (liveAtTail == null) closeRows(rows, collapseThinking)
+        else closeRowsWithTail(settledClose, settledRows.lastOrNull(), liveAtTail, collapseThinking)
+    }
+    val speakingId = com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
     // The chat follows the end while it is pinned. A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
     var pinned by state.uiScroll::pinned
@@ -192,9 +197,12 @@ internal fun UiChatRows(
     }
     // The end of the chat is on screen: what this chat sent to the shade goes.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(name, current, rows.size) {
-        if (current && rows.isNotEmpty()) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            snapshotFlow { !list.canScrollForward }.collect { if (it) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Notify.seen(app, name) } }
+    val rowCount by androidx.compose.runtime.rememberUpdatedState(rows.size)
+    LaunchedEffect(name, current) {
+        if (current) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            snapshotFlow { if (rowCount > 0 && !list.canScrollForward) rowCount else 0 }.collect {
+                if (it > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Notify.seen(app, name) }
+            }
         }
     }
     // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again.
@@ -226,12 +234,21 @@ internal fun UiChatRows(
     if (seenIds.isEmpty()) {
         items.mapTo(seenIds) { it.id }
         ChatMotionMemory.seen(name, items.map { it.key } + reactions.keys.map { reactionKey(it) })
-    } else items.filter { it.id !in seenIds }.let { fresh ->
-        if (fresh.size <= 3) { val reset = mttyd.resetIds; fresh.filter { it.id !in reset }.mapTo(liveIds) { it.id } }
-        fresh.mapTo(seenIds) { it.id }
+    } else {
+        var fresh: ArrayList<ChatItem>? = null
+        for (item in items) if (item.id !in seenIds) (fresh ?: ArrayList<ChatItem>(4).also { fresh = it }).add(item)
+        fresh?.let { newItems ->
+            if (newItems.size <= 3) { val reset = mttyd.resetIds; for (it in newItems) if (it.id !in reset) liveIds.add(it.id) }
+            for (it in newItems) seenIds.add(it.id)
+        }
     }
     traceBegin("UiChat:list")
-    androidx.compose.runtime.CompositionLocalProvider(LocalChatSession provides name, LocalMotionSpeed provides AppTheme.chatSpeed) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalChatSession provides name,
+        LocalMotionSpeed provides AppTheme.chatSpeed,
+        LocalStepFiles provides steps,
+        LocalSpeakingId provides speakingId,
+    ) {
     ChatTextScale {
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
@@ -441,7 +458,7 @@ internal fun UiChatItem(
             // Copy, the speaker, More and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 MessageActions(body, md = true, "Copy", item.id, afterCopy = {
-                    val speakingId by com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
+                    val speakingId = (LocalSpeakingId.current ?: com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()).value
                     val speakingThis = speakingId == item.id
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     Box(
@@ -472,7 +489,8 @@ internal fun UiChatItem(
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
-                SelectionContainer { Text(thought(item.text), Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
+                val text = remember(item.text) { thought(item.text) }
+                SelectionContainer { Text(text, Modifier.risingText(rising, p.secondary), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
             } }
         }
         is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolStep(item, p, held, skippable = skippable)
@@ -499,7 +517,7 @@ internal fun UiChatItem(
 @Composable
 internal fun UiThinkingStep(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette, flat: Boolean = false) {
     var open by remember(item.key) { mutableStateOf(false) }
-    val text = thought(item.text)
+    val text = remember(item.text) { thought(item.text) }
     val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
     val peek = if (live) lines.takeLast(THINK_LIVE_LINES).joinToString("\n") else lines.firstOrNull().orEmpty()
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "thinkChevron")
@@ -681,13 +699,55 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
 private const val SINGLE_IMAGE_FRACTION = 0.7f
 private const val SINGLE_IMAGE_ASPECT = 4f / 3f
 
+/** Shared TTS speaking id for the active chat list, avoiding one StateFlow collector per finished reply. */
+private val LocalSpeakingId = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<String?>?> { null }
+
+/** Filters hidden tool-run children, placed reaction replies, and bubble-attached images out of [items]. */
+private fun filterChatRows(
+    items: List<ChatItem>,
+    runs: Map<String, List<ChatItem>>,
+    imageRuns: Map<String, List<String>>,
+    reactions: Map<String, String>,
+): List<ChatItem> {
+    val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+    var after: String? = null
+    return items.filter { item ->
+        val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
+        if (item is ChatItem.User || item is ChatItem.Notice) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
+        !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
+    }
+}
+
+/**
+ * Returns the trailing live items ("live" / "live-think") when all live items sit at the end of [items] right after [settledSize]
+ * settled items; returns null if any non-live item follows a live item (e.g. a queued message), so the caller falls back to full filtering.
+ */
+internal fun liveTailAtEnd(items: List<ChatItem>, settledSize: Int): List<ChatItem>? {
+    val tailCount = items.size - settledSize
+    if (tailCount < 0) return null
+    if (tailCount == 0) return emptyList()
+    for (i in settledSize until items.size) {
+        val id = items[i].id
+        if (id != "live" && id != "live-think") return null
+        if ((items[i] as? ChatItem.Reply)?.text?.trimStart()?.startsWith("[react") == true) return null // it goes on the message of the user, not in a row
+    }
+    return items.subList(settledSize, items.size)
+}
+
 /** The chat without the text that streams now. The same list as before while only that text changes, so what is worked out from it stays. */
 @Composable
 internal fun settled(items: List<ChatItem>): List<ChatItem> {
     val memory = remember { arrayOf<List<ChatItem>>(emptyList()) }
     return remember(items) {
-        val now = items.filter { it.id != "live" && it.id != "live-think" }
         val old = memory[0]
-        if (now.size == old.size && now.indices.all { now[it] === old[it] }) old else now.also { memory[0] = it }
+        var same = true
+        var idx = 0
+        for (item in items) {
+            if (item.id == "live" || item.id == "live-think") continue
+            if (idx >= old.size || old[idx] !== item) { same = false; break }
+            idx++
+        }
+        if (same && idx == old.size) old
+        else items.filter { it.id != "live" && it.id != "live-think" }.also { memory[0] = it }
     }
 }

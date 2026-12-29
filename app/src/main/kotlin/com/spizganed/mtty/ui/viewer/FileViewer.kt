@@ -350,13 +350,14 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, pretty: String?, startLine: I
     // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
     val canEditThis = !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX
 
+    val lineInfo = remember(f.text, f.truncated) { lineCount(f) }
     val fade = UiMotion.fade<Float>()
     UiFrame(
         f.path.substringAfterLast('/'), copy = false,
         subtitle = when {
             editing -> if (changed) "Edited" else "No changes"
             f.binary || image -> sizeText(f.size) // an image has no lines
-            else -> "${lineCount(f)} · ${sizeText(f.size)}"
+            else -> "$lineInfo · ${sizeText(f.size)}"
         },
         actions = {
             AnimatedContent(editing, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "fileActions") { isEditing ->
@@ -591,14 +592,16 @@ private fun CodeLines(
                         val cap = if (wrap) WRAP_LINE_MAX else LINE_MAX
                         val line = if (full.length <= cap) full else remember(full, cap) { full.take(cap) + " … ${full.length - cap} more characters" }
                         val marks = byLine[i]
-                        val text = remember(line, spans, colors, marks, hit) {
-                            val coloured = styled(line, spans.getOrElse(i) { emptyList() }, colors)
+                        val lineSpans = spans.getOrElse(i) { emptyList() }
+                        val activeHit = if (marks != null) hit else -1
+                        val text = remember(line, lineSpans, colors, marks, activeHit) {
+                            val coloured = styled(line, lineSpans, colors)
                             if (marks == null) coloured else buildAnnotatedString {
                                 append(coloured)
                                 // The current hit also turns bold, so it is not shown by colour alone.
                                 marks.forEach { (idx, col) ->
                                     if (col < line.length) addStyle(
-                                        if (idx == hit) SpanStyle(background = current, fontWeight = FontWeight.Bold) else SpanStyle(background = found),
+                                        if (idx == activeHit) SpanStyle(background = current, fontWeight = FontWeight.Bold) else SpanStyle(background = found),
                                         col, minOf(col + len, line.length),
                                     )
                                 }
@@ -802,9 +805,11 @@ private val FRONT_MATTER = Regex("^---\\n([\\s\\S]*?)\\n---\\n?")
 @Composable
 private fun MarkdownBody(text: String) {
     val p = uiPaletteOf()
-    val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
-    val body = UiTokens.subhead.copy(color = p.label)
-    val strong = body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = remember {
+        { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
+    }
+    val body = remember(p.label) { UiTokens.subhead.copy(color = p.label) }
+    val strong = remember(body) { body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
     com.mikepenz.markdown.m3.Markdown(
         content = text,
         colors = com.mikepenz.markdown.m3.markdownColor(text = p.label, codeBackground = p.label.copy(alpha = UiTokens.BADGE), dividerColor = p.separator, tableBackground = p.label.copy(alpha = UiTokens.TINT_OFF)),

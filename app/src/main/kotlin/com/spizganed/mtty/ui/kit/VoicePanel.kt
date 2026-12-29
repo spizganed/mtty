@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -493,6 +494,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     Canvas(
         Modifier.fillMaxWidth().height(waveHeight)
             .padding(horizontal = UiTokens.margin, vertical = if (compact) Space.xs else Space.sm)
+            .graphicsLayer {}
             .semantics { contentDescription = desc }
             .fastAlways(),
     ) {

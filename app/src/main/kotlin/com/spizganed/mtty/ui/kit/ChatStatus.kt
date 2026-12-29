@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -125,7 +126,7 @@ internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxSc
     val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else statusColor(status), UiMotion.fade(), label = "ring")
     val turn = if (status == ChatStatus.Working && !Motion.off()) rememberMarkClock(true, Motion.PULSE) else null
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(size)) {
+        Canvas(Modifier.size(size).graphicsLayer {}) {
             val w = Space.xxs.toPx()
             val at = Offset(w / 2, w / 2)
             val area = Size(this.size.width - w, this.size.height - w)

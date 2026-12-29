@@ -77,9 +77,29 @@ internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = co
 
 /** The chat rows that stand close to the row before them: a step after a step. Every other row has [UiTokens.gap] over it ([rowGap]). */
 internal fun closeRows(rows: List<ChatItem>, foldThinking: Boolean): Set<String> {
-    fun step(i: ChatItem) = (i is ChatItem.Tool && i.name != "TodoWrite") || (foldThinking && i is ChatItem.Thinking)
-    return rows.zipWithNext().filter { (a, b) -> step(a) && step(b) }.mapTo(HashSet()) { it.second.key }
+    if (rows.size < 2) return emptySet()
+    val out = HashSet<String>()
+    for (i in 1 until rows.size) {
+        if (isCloseStep(rows[i - 1], foldThinking) && isCloseStep(rows[i], foldThinking)) out.add(rows[i].key)
+    }
+    return out
 }
+
+internal fun closeRowsWithTail(settledClose: Set<String>, lastSettled: ChatItem?, tail: List<ChatItem>, foldThinking: Boolean): Set<String> {
+    if (tail.isEmpty()) return settledClose
+    var extra: HashSet<String>? = null
+    var prev = lastSettled
+    for (item in tail) {
+        if (prev != null && isCloseStep(prev, foldThinking) && isCloseStep(item, foldThinking)) {
+            (extra ?: HashSet(settledClose).also { extra = it }).add(item.key)
+        }
+        prev = item
+    }
+    return extra ?: settledClose
+}
+
+private fun isCloseStep(i: ChatItem, foldThinking: Boolean) =
+    (i is ChatItem.Tool && i.name != "TodoWrite") || (foldThinking && i is ChatItem.Thinking)
 
 /** The room over a row of a list whose rows stand [Space.xs] apart. */
 internal fun Modifier.rowGap(close: Boolean = false) = if (close) this else padding(top = UiTokens.gap - Space.xs)
@@ -115,7 +135,7 @@ private fun StepLine(item: ChatItem.Tool, facts: List<StepFact>, p: UiTokens.Pal
     val running = toolRunning(item)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         StepTag(if (held) "Needs you" else head.tag, p, if (held || running) p.accentText else if (item.error) MaterialTheme.colorScheme.error else null)
-        val quiet = UiTokens.footnote.toSpanStyle().copy(color = p.secondary)
+        val quiet = remember(p.secondary) { UiTokens.footnote.toSpanStyle().copy(color = p.secondary) }
         val subject = remember(head, quiet) {
             androidx.compose.ui.text.buildAnnotatedString {
                 append(head.subject)
@@ -185,16 +205,20 @@ internal fun UiToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean 
 @Composable
 private fun StepPictures(tools: List<ChatItem.Tool>, content: @Composable () -> Unit) {
     val mttyd = LocalMttyd.current
-    val pics = tools.filter { !it.error }.mapNotNull(::pictureOf).distinct()
+    val pics = remember(tools) { tools.filter { !it.error }.mapNotNull(::pictureOf).distinct() }
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         content()
         if (pics.isNotEmpty() && mttyd != null) UiImageRow(pics, mttyd, start = true)
     }
 }
 
+/** Shared rewind step files provided once by [UiChatRows] to avoid N StateFlow collectors across tool rows. */
+internal val LocalStepFiles = androidx.compose.runtime.compositionLocalOf<Map<String, List<TurnFile>>?> { null }
+
 /** What the commands of the chat on screen changed, by the id of the step. */
 @Composable
 internal fun stepFiles(): Map<String, List<TurnFile>> {
+    LocalStepFiles.current?.let { return it }
     val steps = LocalMttyd.current?.rewind?.steps?.collectAsState()?.value
     return steps?.second.orEmpty().takeIf { steps?.first == LocalChatSession.current }.orEmpty()
 }
@@ -580,9 +604,20 @@ private fun EditDiff(old: String, new: String, file: String) {
             val shown = filtered.take(EDIT_LINES)
             val addMark = p.green.copy(alpha = 0.35f)
             val remMark = errorColor.copy(alpha = 0.35f)
-            val styled = shown.map { (origIdx, l) ->
-                if (l.k == '~') return@map androidx.compose.ui.text.AnnotatedString("⋯")
-                val base = highlight(l.t, ext, colors)
+            val codeIndices = ArrayList<Int>(shown.size)
+            val codeLines = ArrayList<String>(shown.size)
+            shown.forEachIndexed { idx, (_, l) ->
+                if (l.k != '~') {
+                    codeIndices.add(idx)
+                    codeLines.add(l.t)
+                }
+            }
+            val allSpans = if (codeLines.isEmpty()) emptyList() else lineSpans(codeLines, ext)
+            val spansByIdx = HashMap<Int, List<SyntaxSpan>>(codeIndices.size)
+            codeIndices.forEachIndexed { spanIdx, shownIdx -> spansByIdx[shownIdx] = allSpans[spanIdx] }
+            val styled = shown.mapIndexed { idx, (origIdx, l) ->
+                if (l.k == '~') return@mapIndexed androidx.compose.ui.text.AnnotatedString("⋯")
+                val base = styled(l.t, spansByIdx[idx].orEmpty(), colors)
                 val ms = marks[origIdx]
                 if (ms.isNullOrEmpty()) base
                 else androidx.compose.ui.text.buildAnnotatedString {
@@ -820,7 +855,7 @@ private fun TaskMark(t: ChatItem.Tool, nowMs: Long, alone: Boolean = true) {
         else if (t.name == "CronCreate" || Motion.off()) Box(ring.clip(CircleShape).background(ink.copy(alpha = UiTokens.TINT)))
         else {
             val turn = rememberMarkClock(true, Motion.PULSE)
-            androidx.compose.foundation.Canvas(ring) {
+            androidx.compose.foundation.Canvas(ring.graphicsLayer {}) {
                 val w = Space.xxs.toPx()
                 val at = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
                 val area = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
@@ -853,7 +888,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
             TaskMark(first, now * 1000, alone = shown.size == 1)
             val label = if (shown.size == 1) taskTitle(first) else if (shown.all(::isMonitorTool)) "${shown.size} monitors" else "${shown.size} tasks"
             Text(label, Modifier.weight(1f, fill = false).widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            UiTaskClock(shown.filter { it.ts != null }.minByOrNull { it.ts!! } ?: first, p)
+            UiTaskClock(shown.filter { it.ts != null }.minByOrNull { it.ts!! } ?: first, p, nowSec = now)
         }
     }
 }
