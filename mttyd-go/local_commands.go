@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -225,6 +226,8 @@ func localSkills(c localCtx) string {
 	return "**Skills**\n\n" + cmp.Or(strings.Join(lines, "\n"), "No skills found.")
 }
 
+var reBlockText = regexp.MustCompile(`^[>|][-+0-9]*$`) // YAML: the text is in the lines below
+
 // frontmatter is a key at the start of a markdown file, or "".
 func frontmatter(path, key string) string {
 	b, _ := os.ReadFile(path)
@@ -233,10 +236,23 @@ func frontmatter(path, key string) string {
 	if !ok || !end {
 		return ""
 	}
-	for _, l := range strings.Split(head, "\n") {
-		if v, ok := strings.CutPrefix(l, key+":"); ok {
-			return strings.Trim(strings.TrimSpace(v), `"'`)
+	lines := strings.Split(head, "\n")
+	for i, l := range lines {
+		v, ok := strings.CutPrefix(l, key+":")
+		if !ok {
+			continue
 		}
+		v = strings.TrimSpace(v)
+		if reBlockText.MatchString(v) {
+			v = ""
+		}
+		for _, more := range lines[i+1:] { // the value goes on in indented lines
+			if more != "" && !strings.HasPrefix(more, " ") && !strings.HasPrefix(more, "\t") {
+				break
+			}
+			v += " " + strings.TrimSpace(more)
+		}
+		return strings.Trim(oneLine(v, len(v)), `"'`)
 	}
 	return ""
 }
@@ -266,23 +282,22 @@ func localDiff(c localCtx) string {
 }
 
 func localExport(c localCtx) string {
-	b, err := os.ReadFile(c.chat)
-	if err != nil {
-		return "Nothing to export yet: send a message first."
-	}
-	out := "# Claude Code chat\n"
-	for _, line := range strings.Split(string(b), "\n") {
-		for _, it := range parseChatLine([]byte(line), nil, false) {
+	var out strings.Builder
+	out.WriteString("# Claude Code chat\n")
+	if !eachFileLine(c.chat, func(line []byte) {
+		for _, it := range parseChatLine(line, nil, false) {
 			switch text := jstr(it["text"]); it["kind"] {
 			case "user":
-				out += "\n## You\n\n" + text + "\n"
+				out.WriteString("\n## You\n\n" + text + "\n")
 			case "text":
-				out += "\n## Claude\n\n" + text + "\n"
+				out.WriteString("\n## Claude\n\n" + text + "\n")
 			}
 		}
+	}) {
+		return "Nothing to export yet: send a message first."
 	}
 	file := filepath.Join(c.cwd, "claude-export-"+time.Now().UTC().Format("2006-01-02T15-04-05")+".md")
-	if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(out.String()), 0o600); err != nil {
 		return "Export failed: " + err.Error()
 	}
 	return "Exported to `" + file + "`"

@@ -86,6 +86,9 @@ func lastSettings(kind, path string) (model, effort string) {
 			if typ == "api-request" && !sawEffort {
 				sawEffort, effort = true, jstr(mapOf(mapOf(e["params"])["output_config"])["effort"])
 			}
+			if s := jstr(e["effort"]); typ == "assistant" && !sawEffort && s != "" && !isTruthy(e["isSidechain"]) {
+				sawEffort, effort = true, s
+			}
 			return model != "" && sawEffort
 		case kindCodex:
 			p := mapOf(e["payload"])

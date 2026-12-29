@@ -15,8 +15,8 @@ import (
 // subagent come from there, and the preview of a chat that only the terminal had.
 
 const (
-	agyLogName   = "transcript.jsonl"
-	agyLooksKept = 16
+	agyLogName = "transcript.jsonl"
+	looksKept  = 16
 )
 
 var (
@@ -197,10 +197,10 @@ func agyCard(name string, args map[string]any, at int64) acpTool {
 	return acpTool{cmp.Or(agyToolNames[name], name), in}
 }
 
-// agyLooks keeps what was read of the subagents of a chat: the app asks for their steps again and again while they work.
-type agyLooks struct {
+// keptLooks keeps what was read of subagents: the app asks for their steps again and again while they work.
+type keptLooks[T any] struct {
 	mu   sync.Mutex
-	kept map[string]*agyLook // by chat
+	kept map[string]*T
 }
 
 type agyLook struct {
@@ -208,25 +208,25 @@ type agyLook struct {
 	tails map[string]*sessionTail // by subagent
 }
 
-// take gives the look of a chat to one reader: no lock is held while it reads. A second reader starts from nothing.
-func (l *agyLooks) take(chat, brain string) *agyLook {
+// take gives a look to one reader: no lock is held while it reads. A second reader starts from nothing.
+func (l *keptLooks[T]) take(key string) *T {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	k := l.kept[chat]
+	k := l.kept[key]
 	if k == nil {
-		k = &agyLook{files: agyFiles{brain: brain}, tails: map[string]*sessionTail{}}
+		k = new(T)
 	}
-	delete(l.kept, chat)
+	delete(l.kept, key)
 	return k
 }
 
-func (l *agyLooks) put(chat string, k *agyLook) {
+func (l *keptLooks[T]) put(key string, k *T) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.kept == nil || len(l.kept) >= agyLooksKept {
-		l.kept = map[string]*agyLook{}
+	if l.kept == nil || len(l.kept) >= looksKept {
+		l.kept = map[string]*T{}
 	}
-	l.kept[chat] = k
+	l.kept[key] = k
 }
 
 // ceAgySubagent reads the steps of the subagent that a call of an Antigravity chat started.
@@ -235,8 +235,11 @@ func (h *Hub) ceAgySubagent(sess SessionInfo, tool string) Msg {
 	if !reAgyID.MatchString(chat) {
 		return ceNoneSteps()
 	}
-	look := h.chat.agy.take(chat, filepath.Join(h.home, ".gemini", "antigravity-cli", "brain"))
+	look := h.chat.agy.take(chat)
 	defer h.chat.agy.put(chat, look)
+	if look.tails == nil {
+		look.files.brain, look.tails = filepath.Join(h.home, ".gemini", "antigravity-cli", "brain"), map[string]*sessionTail{}
+	}
 	for _, sub := range look.files.subs(chat, look.files.notes(chat)) {
 		if sub.tool != tool || !reAgyID.MatchString(sub.id) {
 			continue

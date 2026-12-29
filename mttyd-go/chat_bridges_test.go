@@ -212,7 +212,7 @@ func TestChatParseLines(t *testing.T) {
 	} {
 		same(t, c.name, parseChatLine(line(c.in), &images, false), c.want)
 	}
-	same(t, "kept picture", images.byID["r.0.1"], txImage{"image/png", "AA"})
+	same(t, "kept picture", images.byID["r.0.1"], txImage{mime: "image/png", data: "AA"})
 	if got := parseClaudeChatLine(`{"type":"user", broken`); got != nil {
 		t.Errorf("a broken line gave %v", got)
 	}

@@ -92,18 +92,20 @@ func (h *Hub) noteTurnChanges(s *SessionInfo) {
 
 // changed lists the files that differ between checkpoint id and tree. left: files that are there, but in no checkpoint.
 func (p *cpProject) changed(ctx context.Context, id, tree string, left []string) ([]cpChange, error) {
-	out, err := p.own(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--numstat", "refs/cp/"+id, tree)
+	out, err := p.own(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--numstat", "refs/cp/"+id, tree)
 	if err != nil {
 		return nil, err
 	}
 	deleted := map[string]bool{}
-	if delOut, err := p.own(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--diff-filter=D", "--name-only", "refs/cp/"+id, tree); err == nil {
-		for _, pth := range split0(delOut) {
-			deleted[pth] = true
-		}
-	}
 	var files []cpChange
-	for _, line := range split0(out) {
+	lines := split0(out)
+	for len(lines) > 1 && strings.HasPrefix(lines[0], ":") { // the raw part comes first: ":<modes> <ids> <status>", then the path
+		if strings.HasSuffix(lines[0], " D") {
+			deleted[lines[1]] = true
+		}
+		lines = lines[2:]
+	}
+	for _, line := range lines {
 		f := strings.SplitN(line, "\t", 3)
 		if len(f) != 3 || slices.Contains(left, f[2]) || !utf8.ValidString(f[2]) {
 			continue

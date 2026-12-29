@@ -1831,6 +1831,9 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 		if text == "" {
 			return
 		}
+		if b.thought.Len() == 0 && strings.TrimSpace(b.text.String()) != "" { // the text before it stays before it
+			b.flushLocked()
+		}
 		b.thought.WriteString(text)
 		b.emitEvent(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "thinking_delta", "thinking": text}})
 	case "tool_call", "tool_call_update":
@@ -1941,8 +1944,8 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 	// An update can bring the input after the first event: the same id again updates the card.
 	t := acpToolOf(call)
 	changed := prev == nil || !reflect.DeepEqual(t, acpToolOf(prev))
-	if changed {
-		b.assistantLocked(map[string]any{"type": "tool_use", "id": id, "name": t.name, "input": t.input})
+	if changed || call[acpUnsaved] != nil {
+		b.saveCallLocked(id, t, call, call["status"] != prev["status"])
 	}
 	emitStart := func() {
 		m := map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": id, "name": t.name}
@@ -1988,11 +1991,32 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 	}
 }
 
+// The keys of the bridge in a call: the bytes of the input that the transcript has, and that it misses a newer one.
+const acpSaved, acpUnsaved = "mttySaved", "mttyUnsaved"
+
+// saveCallLocked writes the card of a call. An input that still grows (a file that the agent writes) goes out when it doubled, and
+// at the next status: each update has all of it. now: write it in any case.
+func (b *acpBridge) saveCallLocked(id string, t acpTool, call map[string]any, now bool) {
+	data, _ := encodeJSON(t.input)
+	saved, _ := call[acpSaved].(int)
+	if !now && len(data) > maxChatField && len(data) >= saved && len(data) < 2*saved {
+		call[acpUnsaved] = true
+		return
+	}
+	call[acpSaved] = len(data)
+	delete(call, acpUnsaved)
+	b.assistantLocked(map[string]any{"type": "tool_use", "id": id, "name": t.name, "input": t.input})
+}
+
 // closeToolsLocked ends the open cards: a call with no result spins for ever.
 func (b *acpBridge) closeToolsLocked(why string) {
 	for _, id := range slices.Sorted(maps.Keys(b.tools)) {
-		if acpDone(b.tools[id]) {
+		call := b.tools[id]
+		if acpDone(call) {
 			continue
+		}
+		if call[acpUnsaved] != nil {
+			b.saveCallLocked(id, acpToolOf(call), call, true)
 		}
 		b.endToolLocked(id)
 		b.toolResultLocked(id, why, true)
@@ -2333,6 +2357,11 @@ func (b *acpBridge) newSession() bridgeRPCResult {
 			b.cancelPermsLocked(nil)
 			b.stopTermsLocked()
 			b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": old}})
+			b.dropTurnLocked()
+			for _, m := range slices.Backward(b.queue) { // they waited for the end of the turn
+				b.backlog = slices.Insert(b.backlog, 0, map[string]any{"type": "user", "message": m})
+			}
+			b.queue = nil
 		}
 	}
 	canClose := isTruthy(b.sessCaps["close"]) || mapOf(b.sessCaps["close"]) != nil
@@ -2916,9 +2945,10 @@ func (b *acpBridge) runOps() {
 	b.opsRunning = false
 }
 
-// dropMessagesLocked: a Stop with no turn takes back the messages that wait for a setter.
-func (b *acpBridge) dropMessagesLocked() {
-	var held []map[string]any
+// dropMessagesLocked: a Stop takes back the messages that wait, for a setter or for the end of a turn that never came. True: there were some.
+func (b *acpBridge) dropMessagesLocked() bool {
+	held := b.queue
+	b.queue = nil
 	b.ops = slices.DeleteFunc(b.ops, func(op bridgeOp) bool {
 		if op.message != nil {
 			held = append(held, op.message)
@@ -2928,9 +2958,7 @@ func (b *acpBridge) dropMessagesLocked() {
 	for _, m := range held {
 		b.sayLocked(extractUserText(m["content"]), bridgeDropped)
 	}
-	if len(held) > 0 {
-		b.noTurnLocked()
-	}
+	return len(held) > 0
 }
 
 const bridgeDropped = "Stopped before the message was sent."
@@ -3093,6 +3121,19 @@ func (b *acpBridge) emitTurnLocked(res map[string]any, reason string) {
 	b.emit(o)
 }
 
+// dropTurnLocked ends the turn here, whatever the agent still does.
+func (b *acpBridge) dropTurnLocked() {
+	if b.cancelTimer != nil {
+		b.cancelTimer.Stop()
+		b.cancelTimer = nil
+	}
+	b.turnGen++
+	b.busy, b.inFlight = false, 0
+	b.flushLocked()
+	b.closeToolsLocked("Stopped")
+	b.stopKidsLocked()
+}
+
 // stopLocked cancels the turn. An agent that does not end it in time is ended, else the chat works for ever.
 func (b *acpBridge) stopLocked() {
 	if !b.busy {
@@ -3100,7 +3141,9 @@ func (b *acpBridge) stopLocked() {
 			b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": b.session}})
 			b.stopKidsLocked()
 		}
-		b.dropMessagesLocked()
+		if b.dropMessagesLocked() {
+			b.noTurnLocked()
+		}
 		return
 	}
 	if b.cancelTimer != nil {
@@ -3116,10 +3159,8 @@ func (b *acpBridge) stopLocked() {
 			b.mu.Unlock()
 			return
 		}
-		b.turnGen++
-		b.busy, b.inFlight, b.cancelTimer = false, 0, nil
-		b.flushLocked()
-		b.closeToolsLocked("Stopped")
+		b.dropTurnLocked()
+		b.dropMessagesLocked()
 		b.emit(map[string]any{"type": "result", "subtype": "error", "is_error": true, "stop_reason": "cancelled", "session_id": b.session, "result": "Interrupted (agent did not respond to cancel)"})
 		b.mu.Unlock()
 		b.exit(1)

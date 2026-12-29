@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -754,6 +755,17 @@ func prettyModel(id string) string {
 type streamMsg struct {
 	key, sig string
 	m        Msg
+	live     int // the bytes of a text that grows
+}
+
+const (
+	liveSmall = 4 << 10
+	liveSlow  = 250 * time.Millisecond
+)
+
+// livePace is the time between two sends of a live text. Each one has the whole text, so a long one goes out less often.
+func livePace(size int) time.Duration {
+	return min(chatTailInterval*time.Duration(size)/liveSmall, liveSlow)
 }
 
 func sigOf(v any) string {
@@ -809,19 +821,22 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	defer s.mu.Unlock()
 	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(now, retries)
 	out := []streamMsg{
-		{"usage", sigOf(u), Msg{"t": "usage", "session": ps.name, "usage": u}},
-		{"working", workingSig(w), Msg{"t": "working", "session": ps.name, "working": w}},
+		{key: "usage", sig: sigOf(u), m: Msg{"t": "usage", "session": ps.name, "usage": u}},
+		{key: "working", sig: workingSig(w), m: Msg{"t": "working", "session": ps.name, "working": w}},
 	}
-	add := func(key, sig string, item Msg) { out = append(out, streamMsg{key, sig, chat(item)}) }
+	add := func(key, sig string, item Msg) { out = append(out, streamMsg{key: key, sig: sig, m: chat(item)}) }
+	grows := func(key string, text []byte, item Msg) {
+		out = append(out, streamMsg{key: key, sig: itoa(len(text)), m: chat(item), live: len(text)})
+	}
 	// Claude Code and Codex write a failed turn into their transcript.
 	if s.err != "" && !s.errShown && (len(items) == 0 || (!claude && sess.Window != "codex")) {
 		add("error", itoa(s.errs), Msg{"id": "turn-error-" + itoa(s.errs), "kind": "error", "text": plainError(s.err), "ts": s.errAt})
 	}
 	if len(s.think) > 0 && !stored("thinking", s.think) {
-		add("think", itoa(len(s.think)), Msg{"id": "live-think", "kind": "thinking", "text": string(s.think)})
+		grows("think", s.think, Msg{"id": "live-think", "kind": "thinking", "text": string(s.think)})
 	}
 	if len(s.live) > 0 && !stored("text", s.live) {
-		add("live", itoa(len(s.live)), Msg{"id": "live", "kind": "text", "text": string(s.live)})
+		grows("live", s.live, Msg{"id": "live", "kind": "text", "text": string(s.live)})
 	}
 	if s.toolID != "" {
 		add("tool", s.toolID+itoa(len(s.toolText)), Msg{"id": s.toolID + ".live", "kind": "result", "tool": s.toolID, "text": s.toolText, "running": true, "images": []string{}})
@@ -841,7 +856,7 @@ func (cm *ChatManager) sendStream(st *sessionTail, sess SessionInfo, joiner *Cli
 	}
 	was := st.sent
 	st.sent = make(map[string]string, len(list))
-	news := false
+	news, now := false, time.Now()
 	for _, x := range list {
 		st.sent[x.key] = x.sig
 		if joiner != nil {
@@ -851,6 +866,13 @@ func (cm *ChatManager) sendStream(st *sessionTail, sess SessionInfo, joiner *Cli
 			continue
 		}
 		news = true
+		if x.live > 0 {
+			if !reset && was[x.key] != "" && now.Sub(st.liveAt) < livePace(x.live) {
+				st.sent[x.key] = was[x.key]
+				continue
+			}
+			st.liveAt = now
+		}
 		for _, c := range others {
 			send(c, x.m)
 		}
@@ -1031,16 +1053,19 @@ func (h *Hub) ownTitle(s SessionInfo, id string) string {
 	return ""
 }
 
-// readChatStart gives the items at the start of a transcript.
+// readChatStart gives the items at the start of a transcript, up to the first message of the user. A line counts whole: a
+// picture in the first message makes a long one.
 func readChatStart(path string) (out []Msg) {
-	b, err := readRange(path, 0, 256*1024)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
-	eachCompleteLine(b, func(line []byte) {
-		if len(out) == 0 || out[len(out)-1]["kind"] != "user" {
-			out = append(out, parseChatLine(line, nil, false)...)
-		}
+	defer f.Close()
+	left := 256 * 1024
+	eachLine(f, func(line []byte) bool {
+		out = append(out, parseChatLine(line, nil, false)...)
+		left -= len(line)
+		return left > 0 && (len(out) == 0 || out[len(out)-1]["kind"] != "user")
 	})
 	return out
 }
@@ -1067,7 +1092,7 @@ func (cm *ChatManager) checkpointMarks(st *sessionTail, sess SessionInfo, items 
 		st.changes = cm.h.changesOf(sess, st.marks)
 		st.marksSig = sigOf([]any{st.marks, st.changes})
 	}
-	return streamMsg{"checkpoints", st.marksSig, Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
+	return streamMsg{key: "checkpoints", sig: st.marksSig, m: Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
 }
 
 func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {

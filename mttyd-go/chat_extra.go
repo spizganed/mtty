@@ -1028,6 +1028,66 @@ func (h *Hub) ceHandleSubagent(c *Client, m Msg) {
 
 var ceResumedRe = regexp.MustCompile(`\\?"resumedAgentId\\?":\s*\\?"([0-9A-Za-z_-]{1,100})`)
 
+// lineTail reads the lines that a file got since the last read.
+type lineTail struct {
+	at   fileLine // the line that fn reads now. at.from: the start of the open line at the end
+	size int64    // read so far
+	file os.FileInfo
+	rest []byte
+}
+
+// read calls fn for each new line. again: the file is another one or was cut, and fn gets it from its start: reset comes first.
+func (t *lineTail) read(path string, reset func(), fn func(line []byte)) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if t.at.path != path || !os.SameFile(t.file, fi) || fi.Size() < t.size {
+		*t = lineTail{at: fileLine{path: path}}
+		reset()
+	}
+	t.file = fi
+	buf := make([]byte, min(1<<20, max(fi.Size()-t.size, 0)))
+	for t.size < fi.Size() {
+		n, err := f.ReadAt(buf[:min(int64(len(buf)), fi.Size()-t.size)], t.size)
+		t.size += int64(n)
+		t.rest = eachCompleteLine(append(t.rest, buf[:n]...), func(line []byte) {
+			t.at.size = len(line)
+			fn(line)
+			t.at.from += int64(len(line)) + 1
+		})
+		if err != nil {
+			break
+		}
+	}
+	return true
+}
+
+// helperLook is what was read of one subagent, for the next look at it.
+type helperLook struct {
+	parent, child lineTail
+	kids          map[string]*helperLook // the agents of one call of Oh My Pi
+	name, title   string
+	ended         bool
+	details       map[string]any
+	items         []Msg
+	stats         helperStats
+	pics          txImages
+}
+
+func (l *helperLook) add(items ...Msg) {
+	l.items = append(l.items, items...)
+	l.items = l.items[max(len(l.items)-ceSubagentMaxHist, 0):]
+}
+
+// shown is the steps for an answer.
+func (l *helperLook) shown() []Msg { return append([]Msg{}, l.items...) }
+
 // ceClaudeSubagent reads the steps of a subagent of Claude Code, or of OpenCode over ACP (acp_opencode.go): <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json
 // names the tool call that started it. A SendMessage that resumed one names the agent in its result.
 func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
@@ -1036,63 +1096,59 @@ func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 		return ceNoneSteps()
 	}
 	dir := filepath.Join(base, "subagents")
-	name := ""
-	list, _ := os.ReadDir(dir)
-	for _, e := range list {
-		if n, ok := strings.CutSuffix(e.Name(), ".meta.json"); ok && ceReadJSONMap(filepath.Join(dir, e.Name()))["toolUseId"] == tool {
-			name = n
-			break
+	key := sess.JSONLFile + "\n" + tool
+	look := h.chat.helpers.take(key)
+	defer h.chat.helpers.put(key, look)
+	if look.name == "" {
+		list, _ := os.ReadDir(dir)
+		for _, e := range list {
+			if n, ok := strings.CutSuffix(e.Name(), ".meta.json"); ok && ceReadJSONMap(filepath.Join(dir, e.Name()))["toolUseId"] == tool {
+				look.name = n
+				break
+			}
 		}
 	}
-	ended := false
-	if f, err := os.Open(sess.JSONLFile); err == nil {
-		mark := []byte("<tool-use-id>" + tool + "</tool-use-id>")
-		eachLine(f, func(line []byte) bool {
-			if !bytes.Contains(line, []byte(tool)) {
-				return true
-			}
-			if bytes.Contains(line, mark) && bytes.Contains(line, []byte("<status>")) {
-				ended = true
-			}
-			if m := ceResumedRe.FindSubmatch(line); m != nil && name == "" {
-				name = "agent-" + string(m[1])
-			}
-			return true
-		})
-		f.Close()
-	}
-	f, err := os.Open(filepath.Join(dir, name+".jsonl"))
-	if name == "" || err != nil {
+	mark := []byte("<tool-use-id>" + tool + "</tool-use-id>")
+	look.parent.read(sess.JSONLFile, func() { look.ended = false }, func(line []byte) {
+		if !bytes.Contains(line, []byte(tool)) {
+			return
+		}
+		if bytes.Contains(line, mark) && bytes.Contains(line, []byte("<status>")) {
+			look.ended = true
+		}
+		if m := ceResumedRe.FindSubmatch(line); m != nil && look.name == "" {
+			look.name = "agent-" + string(m[1])
+		}
+	})
+	if look.name == "" || !look.child.read(filepath.Join(dir, look.name+".jsonl"),
+		func() { look.items, look.stats, look.pics = nil, helperStats{}, txImages{} },
+		func(line []byte) {
+			look.pics.line = look.child.at
+			look.add(parseChatLine(line, &look.pics, true)...)
+			look.stats.feed(line)
+		}) {
 		return ceNoneSteps()
 	}
-	defer f.Close()
-	meta := ceReadJSONMap(filepath.Join(dir, name+".meta.json"))
-	items := []Msg{}
-	var stats helperStats
-	var pics txImages
-	eachLine(f, func(line []byte) bool {
-		items = append(items, parseChatLine(line, &pics, true)...)
-		stats.feed(line)
-		return true
-	})
+	meta := ceReadJSONMap(filepath.Join(dir, look.name+".meta.json"))
+	stats := &look.stats
 	title := "Subagent"
 	for _, k := range []string{"agentType", "description"} {
 		if s, _ := meta[k].(string); s != "" {
 			title = s
 		}
 	}
-	h.chat.keepPictures(sess.Name, pics)
+	h.chat.keepPictures(sess.Name, look.pics)
 	res := Msg{
 		"found":   true,
 		"title":   title,
-		"done":    ended || isTruthy(meta["finished"]) || isTruthy(meta["stoppedByUser"]) || isTruthy(meta["worktreeCleanlyRemoved"]),
-		"items":   items[max(len(items)-ceSubagentMaxHist, 0):],
+		"done":    look.ended || isTruthy(meta["finished"]) || isTruthy(meta["stoppedByUser"]) || isTruthy(meta["worktreeCleanlyRemoved"]),
+		"items":   look.shown(),
 		"harness": sess.Window,
 		"model":   stats.model,
 		"effort":  cmp.Or(stats.effort, jstr(meta["effort"])),
 		"stats":   stats.msg(ceReadJSONMap(h.contextSizesFile())),
 	}
-	addPicSizes(res, pics.byID, h.home, sess.Path)
+	addPicSizes(res, look.pics.byID, h.home, sess.Path)
 	return res
 }
 
@@ -1166,10 +1222,14 @@ func (h *Hub) codexRollout(id string) string {
 	if !ceToolIDRe.MatchString(id) {
 		return ""
 	}
+	if p, ok := h.chat.rollouts.Load(id); ok && pathExists(p.(string)) {
+		return p.(string)
+	}
 	l, _ := filepath.Glob(filepath.Join(h.home, ".codex", "sessions", "*", "*", "*", "rollout-*"+id+".jsonl"))
 	if len(l) == 0 {
 		return ""
 	}
+	h.chat.rollouts.Store(id, l[len(l)-1])
 	return l[len(l)-1]
 }
 
@@ -1195,9 +1255,11 @@ func (h *Hub) ceCodexSubagent(sess SessionInfo, tool string) Msg {
 	if parent == "" {
 		return ceNoneSteps()
 	}
-	child, title := "", "Subagent"
-	eachFileLine(parent, func(line []byte) {
-		if child != "" || !bytes.Contains(line, []byte(tool)) || !bytes.Contains(line, []byte("function_call_output")) {
+	key := parent + "\n" + tool
+	look := h.chat.helpers.take(key)
+	defer h.chat.helpers.put(key, look)
+	look.parent.read(parent, func() { look.name, look.title = "", "Subagent" }, func(line []byte) {
+		if look.name != "" || !bytes.Contains(line, []byte(tool)) || !bytes.Contains(line, []byte("function_call_output")) {
 			return
 		}
 		var e map[string]any
@@ -1216,16 +1278,16 @@ func (h *Hub) ceCodexSubagent(sess SessionInfo, tool string) Msg {
 			out = nil
 			_ = json.Unmarshal([]byte(text), &out)
 		}
-		child = h.codexRollout(jstr(out["agent_id"]))
-		title = cmp.Or(jstr(out["nickname"]), title)
+		look.name = jstr(out["agent_id"])
+		look.title = cmp.Or(jstr(out["nickname"]), look.title)
 	})
+	child := h.codexRollout(look.name)
 	if child == "" { // the child starts: its rollout comes soon
 		res := ceNoneSteps()
 		res["done"] = false
 		return res
 	}
-	items, done := []Msg{}, false
-	eachFileLine(child, func(line []byte) {
+	look.child.read(child, func() { look.items, look.ended = nil, false }, func(line []byte) {
 		var e map[string]any
 		if json.Unmarshal(line, &e) != nil {
 			return
@@ -1233,14 +1295,14 @@ func (h *Hub) ceCodexSubagent(sess SessionInfo, tool string) Msg {
 		if e["type"] == "event_msg" { // the last turn tells if the child works
 			switch mapOf(e["payload"])["type"] {
 			case "task_started":
-				done = false
+				look.ended = false
 			case "task_complete", "turn_aborted":
-				done = true
+				look.ended = true
 			}
 		}
-		items = append(items, codexItems(e)...)
+		look.add(codexItems(e)...)
 	})
-	return Msg{"found": true, "title": title, "done": done, "items": items[max(len(items)-ceSubagentMaxHist, 0):], "harness": "codex"}
+	return Msg{"found": true, "title": look.title, "done": look.ended, "items": look.shown(), "harness": "codex"}
 }
 
 // cePiSubagent reads the steps of the agents of one task call of Oh My Pi. The result of the call names them, and each one
@@ -1250,9 +1312,10 @@ func (h *Hub) cePiSubagent(sess SessionInfo, tool string) Msg {
 	if len(files) == 0 {
 		return ceNoneSteps()
 	}
-	title := "Subagent"
-	var details map[string]any
-	eachFileLine(files[0], func(line []byte) {
+	key := files[0] + "\n" + tool
+	look := h.chat.helpers.take(key)
+	defer h.chat.helpers.put(key, look)
+	look.parent.read(files[0], func() { *look = helperLook{parent: look.parent, title: "Subagent", kids: map[string]*helperLook{}} }, func(line []byte) {
 		if !bytes.Contains(line, []byte(tool)) {
 			return
 		}
@@ -1262,15 +1325,15 @@ func (h *Hub) cePiSubagent(sess SessionInfo, tool string) Msg {
 		}
 		m := mapOf(e["message"])
 		if m["role"] == "toolResult" && m["toolCallId"] == tool {
-			details = mapOf(m["details"])
+			look.details = mapOf(m["details"])
 		}
 		for _, x := range listOf(m["content"]) {
 			if c := mapOf(x); c["type"] == "toolCall" && c["id"] == tool {
-				title = cmp.Or(jstr(mapOf(c["arguments"])["i"]), title)
+				look.title = cmp.Or(jstr(mapOf(c["arguments"])["i"]), look.title)
 			}
 		}
 	})
-	list := listOf(details["progress"])
+	list := listOf(look.details["progress"])
 	done := true
 	for _, x := range list {
 		if s := mapOf(x)["status"]; s == "pending" || s == "running" {
@@ -1278,7 +1341,7 @@ func (h *Hub) cePiSubagent(sess SessionInfo, tool string) Msg {
 		}
 	}
 	if len(list) == 0 {
-		list = listOf(details["results"])
+		list = listOf(look.details["results"])
 	}
 	dir := strings.TrimSuffix(files[0], ".jsonl")
 	found, items := false, []Msg{}
@@ -1291,12 +1354,18 @@ func (h *Hub) cePiSubagent(sess SessionInfo, tool string) Msg {
 			done = true
 		}
 		found = true
-		eachFileLine(filepath.Join(dir, id+".jsonl"), func(line []byte) { items = append(items, parseChatLine(line, nil, false)...) })
+		kid := look.kids[id]
+		if kid == nil {
+			kid = &helperLook{}
+			look.kids[id] = kid
+		}
+		kid.child.read(filepath.Join(dir, id+".jsonl"), func() { kid.items = nil }, func(line []byte) { kid.add(parseChatLine(line, nil, false)...) })
+		items = append(items, kid.items...)
 	}
 	if !found {
 		return ceNoneSteps()
 	}
-	return Msg{"found": true, "title": title, "done": done, "items": items[max(len(items)-ceSubagentMaxHist, 0):], "harness": sess.Window}
+	return Msg{"found": true, "title": look.title, "done": done, "items": items[max(len(items)-ceSubagentMaxHist, 0):], "harness": sess.Window}
 }
 
 var (
@@ -1472,10 +1541,15 @@ func (h *Hub) ceOpenCodeSubagent(tool string) Msg {
 		return ceNoneSteps()
 	}
 
-	pat := likeText(`"id":"` + tool + `"`)
+	key := "opencode\n" + tool
+	look := h.chat.helpers.take(key)
+	defer h.chat.helpers.put(key, look)
 	var data string
-	if err := db.QueryRow(`SELECT data FROM session_message WHERE type = 'assistant' AND data LIKE ? ESCAPE '\' ORDER BY time_created DESC LIMIT 1`, pat).Scan(&data); err != nil {
-		return ceNoneSteps()
+	// The search reads the messages of all chats: once.
+	if look.name == "" || db.QueryRow("SELECT data FROM session_message WHERE id = ?", look.name).Scan(&data) != nil {
+		if err := db.QueryRow(`SELECT id, data FROM session_message WHERE type = 'assistant' AND data LIKE ? ESCAPE '\' ORDER BY time_created DESC LIMIT 1`, likeText(`"id":"`+tool+`"`)).Scan(&look.name, &data); err != nil {
+			return ceNoneSteps()
+		}
 	}
 	var d map[string]any
 	if err := json.Unmarshal([]byte(data), &d); err != nil {
@@ -1562,8 +1636,14 @@ func (h *Hub) ceHermesSubagent(tool string) Msg {
 	var ts float64
 	var session string // of Hermes: the name of the mtty session says nothing to it
 	var calls sql.NullString
-	if err := db.QueryRow(`SELECT session_id, timestamp, tool_calls FROM messages WHERE tool_calls LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT 1`, likeText(tool)).Scan(&session, &ts, &calls); err != nil {
-		return ceNoneSteps()
+	key := "hermes\n" + tool
+	look := h.chat.helpers.take(key)
+	defer h.chat.helpers.put(key, look)
+	// The search reads the messages of all chats: once.
+	if look.name == "" || db.QueryRow("SELECT session_id, timestamp, tool_calls FROM messages WHERE id = ?", look.name).Scan(&session, &ts, &calls) != nil {
+		if err := db.QueryRow(`SELECT id, session_id, timestamp, tool_calls FROM messages WHERE tool_calls LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT 1`, likeText(tool)).Scan(&look.name, &session, &ts, &calls); err != nil {
+			return ceNoneSteps()
+		}
 	}
 	var list []map[string]any
 	if calls.String != "" {

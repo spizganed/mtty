@@ -522,10 +522,14 @@ func (h *Hub) reserveChat(info SessionInfo, id, replaces string) (s *SessionInfo
 
 // freshStatus empties the status files of a window: a new session must not read the events or the chat of an old one.
 func freshStatus(file string) error {
+	// First what can fail: a start that fails here leaves the files to the session that still has them.
+	if err := writeAtomicFile(file, []byte("{}"), 0o600); err != nil {
+		return err
+	}
 	for _, x := range []string{"headless", "stream", "in", "err", "answered", "external", "cmds", "run", "events", "pid", "shelltype", "guard"} {
 		_ = os.Remove(file + "." + x)
 	}
-	return writeAtomicFile(file, []byte("{}"), 0o600)
+	return nil
 }
 
 func (h *Hub) handleNewSession(c *Client, m Msg) {

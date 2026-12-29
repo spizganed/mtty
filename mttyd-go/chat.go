@@ -20,7 +20,7 @@ import (
 
 const (
 	chatTailInterval = 50 * time.Millisecond
-	chatIdleInterval = 250 * time.Millisecond
+	chatIdleInterval = time.Second
 	chatIdleAfter    = 100 // quiet polls before the slow pace
 	maxChatField     = 4000
 
@@ -45,6 +45,9 @@ var (
 	reCmdArgs     = regexp.MustCompile(`<command-args>([^<]*)</command-args>`)
 	reInterrupted = regexp.MustCompile(`^\[Request interrupted by user[^\]]*\]$`)
 	reBgSummary   = regexp.MustCompile(`(?s)^Background command "(.*)" (completed|failed|was stopped)(.*)$`)
+	// What an agent itself writes as a message of the user. The words of the user can start with a tag too: "<div> is not centered".
+	reSystemTag = regexp.MustCompile(`^<(?:local-command-|command-|bash-|system-(?:reminder|note)|task-notification|teammate-message|cross-session-message|` +
+		`user-prompt-submit-hook|user-memory-input|ide_|mcp-|new-diagnostics|fork-boilerplate|previous-conversation|persisted-output|session[-_]context|environment_context|user_instructions|channel |tick>)`)
 	reAnyTag      = regexp.MustCompile(`<[^>]*>`)
 	entityDecoder = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'", "&amp;", "&")
 )
@@ -54,9 +57,22 @@ type txImages struct {
 	order []string
 	byID  map[string]txImage
 	bytes int
+	line  fileLine // the line that is read now. None: keep holds the pictures themselves
 }
 
-type txImage struct{ mime, data string }
+// txImage is a picture, or the line of a file that has it: a chat with many screenshots would hold them all in memory.
+type txImage struct {
+	mime, data string
+	size       [2]int
+	at         fileLine
+}
+
+// fileLine is one line of a file.
+type fileLine struct {
+	path string
+	from int64
+	size int
+}
 
 func (t *txImages) keep(id string, block map[string]any) string {
 	src, _ := block["source"].(map[string]any)
@@ -68,6 +84,15 @@ func (t *txImages) keep(id string, block map[string]any) string {
 	}
 	mime, _ := src["media_type"].(string)
 	data, _ := src["data"].(string)
+	img := txImage{mime: mime, data: data, size: headSize(data)}
+	if t.line.path != "" {
+		img.data, img.at = "", t.line
+	}
+	t.put(id, img)
+	return "tx:" + id
+}
+
+func (t *txImages) put(id string, img txImage) {
 	if t.byID == nil {
 		t.byID = make(map[string]txImage)
 	}
@@ -75,15 +100,29 @@ func (t *txImages) keep(id string, block map[string]any) string {
 		t.bytes -= len(old.data)
 		t.order = slices.DeleteFunc(t.order, func(x string) bool { return x == id })
 	}
-	t.byID[id] = txImage{mime, data}
+	t.byID[id] = img
 	t.order = append(t.order, id)
-	t.bytes += len(data)
+	t.bytes += len(img.data)
 	for len(t.order) > maxTxImages || (t.bytes > maxTxImageBytes && len(t.order) > 1) {
 		t.bytes -= len(t.byID[t.order[0]].data)
 		delete(t.byID, t.order[0])
 		t.order = t.order[1:]
 	}
-	return "tx:" + id
+}
+
+// load reads the picture from its line.
+func (img txImage) load(id string) (txImage, bool) {
+	if img.at.path == "" {
+		return img, true
+	}
+	b, err := readRange(img.at.path, img.at.from, img.at.from+int64(img.at.size))
+	if err != nil {
+		return img, false
+	}
+	var found txImages
+	parseChatLine(b, &found, true)
+	img, ok := found.byID[id]
+	return img, ok
 }
 
 // tailFile is one file of a chat and how far it was read.
@@ -105,6 +144,7 @@ type sessionTail struct {
 	headless bool
 	stopOnce sync.Once
 	stopCh   chan struct{}
+	wakeCh   chan struct{} // runTail looks now
 
 	// sendMu keeps the messages of the chat in order (a reset never passes a delta). Take it before mu.
 	sendMu sync.Mutex
@@ -125,6 +165,7 @@ type sessionTail struct {
 	marksSeen string
 	marksSig  string
 	sentPics  sentPicsState
+	liveAt    time.Time // the last send of a live text
 }
 
 func newSessionTail(s SessionInfo) *sessionTail {
@@ -139,6 +180,14 @@ func newSessionTail(s SessionInfo) *sessionTail {
 		items:     []Msg{},
 		followers: make(map[*Client]bool),
 		stopCh:    make(chan struct{}),
+		wakeCh:    make(chan struct{}, 1),
+	}
+}
+
+func (st *sessionTail) wake() {
+	select {
+	case st.wakeCh <- struct{}{}:
+	default:
 	}
 }
 
@@ -189,10 +238,12 @@ type ChatManager struct {
 	resending sync.Map // the sessions whose last message goes again now
 	taking    sync.Map // the sessions that take an outside chat over now
 	outside   outsideScan
+	rollouts  sync.Map // the file of a Codex thread, by its id: the search looks through all day folders
 	userCids  cidMatcher
 	sentPics  *picStore // the pictures that the user sent
 	pins      *picStore // the pictures of the replies
-	agy       agyLooks
+	agy       keptLooks[agyLook]
+	helpers   keptLooks[helperLook]
 }
 
 func NewChatManager(h *Hub) *ChatManager {
@@ -457,6 +508,7 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 	}
 	if joiner != nil {
 		st.followers[joiner] = true
+		st.wake()
 	}
 	var all []Msg
 	if joiner != nil || reset {
@@ -503,6 +555,8 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 	return news || reset || len(fresh) > 0
 }
 
+// runTail polls while the chat has news. After that a wake (output of the program, a link that follows) brings it back, and with
+// no link nothing else does: an idle chat must not wake the phone.
 func (cm *ChatManager) runTail(st *sessionTail) {
 	timer := time.NewTimer(chatTailInterval)
 	defer timer.Stop()
@@ -512,14 +566,44 @@ func (cm *ChatManager) runTail(st *sessionTail) {
 		case <-st.stopCh:
 			return
 		case <-timer.C:
+		case <-st.wakeCh:
+			if quiet > chatIdleAfter && st.followed() {
+				quiet = 0
+			}
+			select { // no faster than the pace, also when each line of the output wakes it
+			case <-st.stopCh:
+				return
+			case <-time.After(chatTailInterval):
+			}
 		}
-		next := chatTailInterval
 		if cm.pollTail(st) {
 			quiet = 0
-		} else if quiet++; quiet > chatIdleAfter {
-			next = chatIdleInterval
+		} else {
+			quiet++
 		}
-		timer.Reset(next)
+		switch {
+		case quiet <= chatIdleAfter:
+			timer.Reset(chatTailInterval)
+		case st.followed():
+			timer.Reset(chatIdleInterval)
+		default:
+			timer.Stop()
+		}
+	}
+}
+
+func (st *sessionTail) followed() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return len(st.followers) > 0
+}
+
+// wake makes the reader of a chat look now.
+func (cm *ChatManager) wake(name string) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	if st := cm.tails[name]; st != nil {
+		st.wake()
 	}
 }
 
@@ -547,9 +631,12 @@ func (cm *ChatManager) Image(session, id string) (txImage, bool) {
 		return txImage{}, false
 	}
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	img, ok := st.images.byID[id]
-	return img, ok
+	st.mu.Unlock()
+	if !ok {
+		return img, false
+	}
+	return img.load(id)
 }
 
 // keepPictures puts the pictures of a helper's page with those of the chat, where the app asks for them (Image).
@@ -563,8 +650,7 @@ func (cm *ChatManager) keepPictures(session string, pics txImages) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for _, id := range pics.order {
-		img := pics.byID[id]
-		st.images.keep(id, map[string]any{"source": map[string]any{"type": "base64", "media_type": img.mime, "data": img.data}})
+		st.images.put(id, pics.byID[id])
 	}
 }
 
@@ -690,9 +776,15 @@ func (cm *ChatManager) StartStatusWatcher(s *SessionInfo) {
 		file:   eventsPath,
 		stopCh: make(chan struct{}),
 	}
-	// A closed chat of the same name left its events: they are not turns of this one.
-	if fi, err := os.Stat(eventsPath); err == nil && time.Since(fi.ModTime()) > 2*time.Second {
+	// The events of a closed chat of the same name, and of the turns before, are no news. After a restart of mttyd the newest one
+	// can be: nobody told it yet.
+	if fi, err := os.Stat(eventsPath); err == nil {
 		sw.offset = fi.Size()
+		if time.Since(fi.ModTime()) <= 2*time.Second {
+			if b, err := readRange(eventsPath, 0, sw.offset); err == nil {
+				sw.offset = int64(bytes.LastIndexByte(bytes.TrimSuffix(b, []byte{'\n'}), '\n') + 1)
+			}
+		}
 	}
 	cm.watchers[s.Name] = sw
 	cm.mu.Unlock()
@@ -815,9 +907,13 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 	return fresh, reset
 }
 
-func (f *tailFile) parse(b []byte, images *txImages) (out []Msg) {
+// parse reads the lines of b, which start at the offset from of the file.
+func (f *tailFile) parse(b []byte, from int64, images *txImages) (out []Msg) {
+	defer func() { images.line = fileLine{} }()
 	codex, agy := reRollout.MatchString(filepath.Base(f.path)), filepath.Base(f.path) == agyLogName
 	f.rest = eachCompleteLine(b, func(line []byte) {
+		images.line = fileLine{f.path, from, len(line)}
+		from += int64(len(line)) + 1
 		if agy {
 			out = append(out, f.agy.feed(line)...)
 			return
@@ -851,7 +947,8 @@ func (f *tailFile) readOn(size int64, images *txImages) []Msg {
 		return nil
 	}
 	f.offset += int64(len(data))
-	return f.parse(append(f.rest, data...), images)
+	b := append(f.rest, data...)
+	return f.parse(b, f.offset-int64(len(b)), images)
 }
 
 // readEnd reads the end of a big file, twice as far back each time until it has enough items.
@@ -867,7 +964,7 @@ func (f *tailFile) readEnd(size int64, images *txImages) []Msg {
 			_, data, _ = bytes.Cut(data, []byte{'\n'})
 		}
 		*images, f.agy = txImages{}, agyReader{}
-		out := f.parse(data, images)
+		out := f.parse(data, end-int64(len(data)), images)
 		if len(out) >= chatResetItems || from == 0 || back >= chatTailMax {
 			f.offset = end
 			return out[max(len(out)-chatResetItems, 0):]
@@ -1161,12 +1258,25 @@ func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 func cutFields(in map[string]any) map[string]any {
 	out := make(map[string]any, len(in))
 	for k, v := range in {
-		if s, ok := v.(string); ok {
-			v = cutText(s)
-		}
-		out[k] = v
+		out[k] = cutField(v)
 	}
 	return out
+}
+
+func cutField(v any) any {
+	switch x := v.(type) {
+	case string:
+		return cutText(x)
+	case map[string]any:
+		return cutFields(x)
+	case []any: // the edits of a MultiEdit
+		l := make([]any, len(x))
+		for i, e := range x {
+			l[i] = cutField(e)
+		}
+		return l
+	}
+	return v
 }
 
 var piTools = map[string]string{"bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "find": "Glob", "grep": "Grep", "ls": "LS", "task": "Task"}
@@ -1269,7 +1379,7 @@ func cleanClaudeUserText(text string) string {
 		}
 		return strings.TrimSpace(strings.Join(parts, " "))
 	}
-	if strings.HasPrefix(text, "<") {
+	if reSystemTag.MatchString(text) {
 		return ""
 	}
 	if reInterrupted.MatchString(strings.TrimSpace(text)) {

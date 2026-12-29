@@ -612,6 +612,7 @@ func lineType(line []byte) string {
 func (pm *PTYManager) publishBusy(ps *ptySession) {
 	if ps.window != "shell" {
 		pm.setBusy(ps, ps.stream.busyTurn() > 0)
+		pm.h.chat.wake(ps.name)
 	}
 }
 

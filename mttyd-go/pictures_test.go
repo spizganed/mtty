@@ -187,7 +187,7 @@ func TestChatShowsPictures(t *testing.T) {
 }
 
 func TestPicSizesOfTranscriptPictures(t *testing.T) {
-	images := map[string]txImage{"i": {"image/gif", base64.StdEncoding.EncodeToString([]byte(picGIF))}}
+	images := map[string]txImage{"i": {size: headSize(base64.StdEncoding.EncodeToString([]byte(picGIF)))}}
 	m := Msg{"items": []Msg{{"kind": "image", "src": "tx:i"}, {"kind": "result", "images": []string{"tx:i", "tx:none"}}, {"kind": "user", "text": "![x](a.gif)"}}}
 	addPicSizes(m, images, "/h", "/w")
 	same(t, "sizes", m["sizes"], map[string][2]int{"tx:i": {10, 5}})

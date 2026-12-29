@@ -191,7 +191,9 @@ func TestProviderKeysInBridge(t *testing.T) {
 	r.user("first")
 	r.user("second")
 	same(t, "the turn runs", r.result()["is_error"], false)
-	if got := chatTexts(transcriptItems(t, filepath.Join(dir, "chat.jsonl.jsonl"))); !strings.Contains(got, "did not give the key") {
+	notes := filepath.Join(dir, "chat.jsonl.jsonl")
+	waitUntil(5000, func() bool { return pathExists(notes) }) // the note can come just after the first result
+	if got := chatTexts(transcriptItems(t, notes)); !strings.Contains(got, "did not give the key") {
 		t.Errorf("notes: %q", got)
 	}
 	providerKeyWait = 20 * time.Second

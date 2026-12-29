@@ -307,14 +307,19 @@ func (b *acpBridge) showsTermsLocked(id string, call map[string]any) {
 	}
 }
 
+const acpReleased = "mttyReleased" // in a call: the output of the terminals that the agent released before its end
+
 // termTextLocked is the output of the terminals that a call shows: its result when the agent sends no text of its own.
 func (b *acpBridge) termTextLocked(call map[string]any) string {
 	var out strings.Builder
 	for _, x := range listOf(call["content"]) {
 		if c := mapOf(x); c["type"] == "terminal" {
-			if t := b.termLocked(jstr(c["terminalId"])); t != nil {
+			id := jstr(c["terminalId"])
+			if t := b.termLocked(id); t != nil {
 				text, _ := t.out.text(termOutputMax)
 				out.WriteString(text)
+			} else {
+				out.WriteString(jstr(mapOf(call[acpReleased])[id]))
 			}
 		}
 	}
@@ -379,6 +384,15 @@ func (b *acpBridge) onTerminalLocked(id any, method string, p map[string]any) {
 		t.kill()
 	case "terminal/release":
 		t.kill()
+		call := b.tools[t.tool]
+		if slices.ContainsFunc(listOf(call["content"]), func(x any) bool { return mapOf(x)["terminalId"] == t.id }) { // its card gets the output when the call ends
+			text, _ := t.out.text(termOutputMax)
+			kept := maps.Clone(mapOf(call[acpReleased]))
+			if kept == nil {
+				kept = map[string]any{}
+			}
+			kept[t.id], call[acpReleased] = text, kept
+		}
 		t.tool = ""
 		t.out.drop()
 		b.terms = slices.DeleteFunc(b.terms, func(x *acpTerm) bool { return x == t })

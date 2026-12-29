@@ -108,6 +108,11 @@ Fixed
 - A new Linux system gets the real `adb`. An agent that needs Node.js takes the one of the system when it is new enough, which saves 200 MB.
 - An update of OpenCode or Oh My Pi no longer hangs when its download stops.
 - Linux desktop: no key stays pressed when the link ends, and a very long copied text no longer ends the link.
+- A message that starts with `<` shows in the chat. Only the agent saw it before.
+- A message that waits while you press Stop stays in the chat with a note, when the agent did not end in time.
+- Long answers cost far less while they stream, and an idle chat that nobody looks at does nothing.
+- The page of a subagent opens and updates much faster in long chats. `/export` of a long chat takes no time.
+- After a restart of mtty you get one "done" for a chat, not one for each old turn.
 - The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
 - Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
 - Usage says why an account shows old numbers, and its lines fit on the screen.

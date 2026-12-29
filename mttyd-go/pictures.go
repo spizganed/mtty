@@ -413,9 +413,7 @@ func addPicSizes(m Msg, images map[string]txImage, home, cwd string) {
 		}
 		size := [2]int{}
 		if id, ok := strings.CutPrefix(src, "tx:"); ok {
-			data := images[id].data
-			b, _ := base64.StdEncoding.DecodeString(data[:min(len(data), picHead)]) // 4 characters hold 3 bytes: the cut decodes
-			size = pictureSize(b)
+			size = images[id].size
 		} else {
 			size = fileSizeOf(picturePath(home, cwd, src))
 		}
@@ -450,6 +448,12 @@ func addPicSizes(m Msg, images map[string]txImage, home, cwd string) {
 	if len(sizes) > 0 {
 		m["sizes"] = sizes
 	}
+}
+
+// headSize is the size of a picture from the start of its base64 text.
+func headSize(data string) [2]int {
+	b, _ := base64.StdEncoding.DecodeString(data[:min(len(data), picHead)]) // 4 characters hold 3 bytes: the cut decodes
+	return pictureSize(b)
 }
 
 type keptSize struct {
