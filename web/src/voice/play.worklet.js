@@ -1,5 +1,5 @@
 // Plays the voice as it is made, and says how loud it is now and when it has nothing more. The sound of an older generation is dropped.
-const START = 7680 // 160 ms are there before it starts
+const START = sampleRate * 0.16 // what is there before it starts
 class Play extends AudioWorkletProcessor {
   constructor() {
     super()
@@ -15,8 +15,8 @@ class Play extends AudioWorkletProcessor {
     if (!this.on && this.size && (this.size >= START || this.last)) this.on = true
     let i = 0
     while (this.on && i < a.length && this.queue.length) {
-      const x = this.queue[0]
-      while (i < a.length && this.off < x.length) { const v = x[this.off++] / 32768; a[i++] = v; this.sum += v * v }
+      const x = this.queue[0], by = x instanceof Float32Array ? 1 : 1 / 32768
+      while (i < a.length && this.off < x.length) { const v = x[this.off++] * by; a[i++] = v; this.sum += v * v }
       if (this.off === x.length) { this.size -= x.length; this.queue.shift(); this.off = 0 }
     }
     for (let c = 1; c < out.length; c++) out[c].set(a)

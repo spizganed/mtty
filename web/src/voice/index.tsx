@@ -7,8 +7,8 @@ import { look } from "../prefs"
 import { Pixels } from "./pixels"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
-import { DOOSHA, type ModelFile, download, missing } from "./models"
-import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang } from "./sound"
+import { type ModelFile, download, missing } from "./models"
+import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles } from "./sound"
 import { Dictated, Speech, turnWait } from "./turns"
 
 export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
@@ -21,12 +21,19 @@ const DICTATION_MS = 60_000
 
 // ---- the models
 
+const ASK_BYTES = 1e6
 const [setup, setSetup] = createSignal<{ voice: boolean; then: () => void } | null>(null)
 export { setup }
-const needs = (voice: boolean): ModelFile[] => [...earFiles(), ...(voice ? [DOOSHA] : [])]
+const needs = (voice: boolean): ModelFile[] => [...earFiles(), ...(voice ? voiceFiles() : [])]
 /** Runs `then` when the models are here: the first time it asks for the download. */
 export async function withModels(voice: boolean, then: () => void) {
-  try { if ((await missing(needs(voice))).length) setSetup({ voice, then }); else then() }
+  try {
+    const files = await missing(needs(voice))
+    // One more voice is small: it comes at once.
+    if (files.reduce((n, f) => n + f.bytes, 0) > ASK_BYTES) return void setSetup({ voice, then })
+    if (files.length) try { await download(files, () => {}, AbortSignal.timeout(20_000)) } catch { return setToast({ text: "The voice could not be downloaded.", error: true }) }
+    then()
+  }
   catch { setToast({ text: "This browser keeps no files for the page (a private window?).", error: true }) }
 }
 /** The language, and the download of what is missing for it. */
@@ -61,7 +68,7 @@ const [state, setState] = createSignal<VoiceState>("loading")
 const [words, setWords] = createSignal("")
 const [error, setError] = createSignal<string | null>(null)
 const [micOff, setMicOff] = createSignal(false)
-let end: (() => void) | undefined, again: (() => void) | undefined, ears: Ears | undefined, voice: Player | undefined
+let end: (() => void) | undefined, again: (() => void) | undefined, other: (() => void) | undefined, ears: Ears | undefined, voice: Player | undefined
 
 export function startVoice(session: string) { void withModels(true, () => { if (current() === session) begin(session) }) }
 export const stopVoice = () => end?.()
@@ -76,7 +83,10 @@ function begin(session: string) {
     setState(!open ? "loading" : hearing ? "hearing" : player.speaking ? "speaking" : sent || row()?.busy ? "thinking" : "listening")
     if (state() === "thinking" || state() === "speaking") setWords("")
   }
-  const player = (voice = new Player(on => { mic.guarded = on; if (!on) player.duck(false); show() }, () => setError("The voice did not load. Replies stay silent.")))
+  const newPlayer = () => (voice = new Player(on => { mic.guarded = on; if (!on) player.duck(false); show() }, () => setError("The voice did not load. Replies stay silent.")))
+  let player = newPlayer()
+  /** Another voice was picked. */
+  other = () => withModels(true, () => { if (!end) return; player.close(); player = newPlayer(); setError(null); show(); void player.start() })
   const speech = new Speech(t => player.say(t))
   /** Sends the held lines when the microphone heard no voice for `quiet` ms. */
   const endTurn = (quiet: number) => {
@@ -149,7 +159,7 @@ function begin(session: string) {
     createEffect(on(current, name => { if (name !== session) stopVoice() }))
     return done
   })
-  end = () => { end = again = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
+  end = () => { end = again = other = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
   setTalking(session)
   void mic.start()
   void player.start()
@@ -187,7 +197,7 @@ export function Panel() {
         <span class="grow vo-state" role="status"><Swap text={micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]} /></span>
         <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
         <Button ref={at} kind="bar" class="round" label="Voice settings" onClick={() => setTune(true)}><Icon name="Settings" size={20} /></Button>
-        <Popup at={() => at} open={tune()} onClose={() => setTune(false)} label="Voice settings" width={420}><div class="vo-tune"><Speaking /><Listening onChange={() => again?.()} /></div></Popup>
+        <Popup at={() => at} open={tune()} onClose={() => setTune(false)} label="Voice settings" width={420}><div class="vo-tune"><Speaking onChange={() => other?.()} /><Listening onChange={() => again?.()} /></div></Popup>
         <Button ref={end_} kind="stop" class="round" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
       </div>
     </div>

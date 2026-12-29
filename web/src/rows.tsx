@@ -111,6 +111,7 @@ export function PickListRow(p: {
   const [open, setOpen] = createSignal(false)
   const [all, setAll] = createSignal(false)
   const [q, setQ] = createSignal("")
+  let row!: HTMLButtonElement
   const shown = () => (p.pending ? ((p.pending.value as string | null) ?? null) : p.picked)
   const currentLabel = () => p.options.find(([v]) => v === shown())?.[1] ?? "Default"
   const filtered = createMemo(() => {
@@ -124,7 +125,7 @@ export function PickListRow(p: {
   })
   return (
     <div>
-      <button type="button" class="st-row-btn" aria-expanded={open()} disabled={!!p.pending} onClick={() => setOpen(!open())}>
+      <button ref={row} type="button" class="st-row-btn" aria-expanded={open()} disabled={!!p.pending} onClick={() => setOpen(!open())}>
         <Show when={p.icon}><MatIcon name={p.icon!} size={22} class="dim" /></Show>
         <span class="grow">
           <b>{uiTitle(p.title)}</b>
@@ -142,7 +143,7 @@ export function PickListRow(p: {
           </Show>
           <div role="radiogroup" aria-label={uiTitle(p.title)}>
             <For each={visible()}>{([val, label]) => (
-              <button type="button" class="st-pick-opt" role="radio" aria-checked={val === shown()} onClick={() => { if (val !== p.picked) p.onPick(val); setOpen(false) }}>
+              <button type="button" class="st-pick-opt" role="radio" aria-checked={val === shown()} onClick={() => { if (val !== p.picked) p.onPick(val); setOpen(false); setQ(""); row.focus({ preventScroll: true }) }}>
                 <span class="grow">{label}</span>
                 <Show when={val === shown()}><Icon name="Check" size={18} class="st-check" /></Show>
               </button>

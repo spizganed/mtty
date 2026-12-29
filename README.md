@@ -124,7 +124,7 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
 *   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (221 MB, Settings → Voice), no audio leaves the phone.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
 *   **Talk over it.** Start to speak and the voice stops.
-*   **On your PC too.** In mtty Remote the browser of the PC listens and speaks. The phone gets only text.
+*   **On your PC too.** In mtty Remote the browser of the PC listens and speaks, with 42 English voices of [Phonon](https://gradium.ai/phonon) by Gradium. The phone gets only text.
 *   **It says when it works.** A short "Let me check" when the agent starts a longer job without a word.
 *   **Dictation** is the microphone in the message box: the same speech model, with no spoken answer.
 

@@ -50,6 +50,8 @@ add("mtty-xvfb (spizganed)", open(f"{ROOT}/packages/xvfb/LICENSE").read())
 add("SolidJS (Ryan Carniato)", open(f"{ROOT}/web/node_modules/solid-js/LICENSE").read())
 add("xterm.js", open(f"{ROOT}/web/node_modules/@xterm/xterm/LICENSE").read())
 add("Marked (Christopher Jeffrey, MarkedJS)", open(f"{ROOT}/web/node_modules/marked/LICENSE").read())
+add("phonon-tts, the engine of Phonon, and its voices (Gradium), MIT or Apache-2.0", APACHE)
+add("Rust crates in the engine of phonon-tts", open(f"{ROOT}/web/node_modules/phonon-tts/THIRD_PARTY_LICENSES.md").read())
 add("Unicode Character Database (BoxTable.kt)", get("https://www.unicode.org/license.txt").decode("utf-8-sig"))
 
 # The X server: the archives of its build script, with their pinned hashes.

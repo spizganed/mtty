@@ -7,10 +7,12 @@ import { Button, Dialog, Icon } from "../ui"
 import { Setup, setup, stopDictation, withModels } from "./index"
 import { removeAll, stored } from "./models"
 import { type Patience, keep, prefs } from "./prefs"
-import { Ears, LANGUAGES, Player, dropEngines, lang, setLang, setVolume } from "./sound"
+import { Ears, LANGUAGES, Player, dropEngines, lang, setLang, setVolume, voiceNames } from "./sound"
 
-export const Speaking = () => (
+/** onChange: another voice. */
+export const Speaking = (p: { onChange?: () => void }) => (
   <div class="group st-card">
+    <PickListRow title="Voice" options={voiceNames()} picked={prefs.voice} onPick={v => { keep({ voice: v! }); p.onChange?.() }} />
     <div class="set-row"><b class="grow">Volume</b><input class="vo-volume" type="range" min="0" max="100" value={prefs.volume} aria-label="Volume of the voice" onInput={e => setVolume(+e.currentTarget.value)} /></div>
     <SegmentRow title="You hear it on" options={[["speakers", "Speakers"], ["headphones", "Headphones"]]} value={prefs.headphones ? "headphones" : "speakers"} onPick={v => keep({ headphones: v === "headphones" })} />
     <ToggleRow title="Say when working" info="If the agent starts on a task without a word, voice mode says a short phrase. So you know that it heard you." on={prefs.filler} onChange={filler => keep({ filler })} />
@@ -37,7 +39,7 @@ export function Listening(p: { onChange?: () => void }) {
   )
 }
 
-const SAMPLE = "This is how Doosha sounds at this volume."
+const SAMPLE = "I changed three files and all the tests pass. Do you want me to push it now?"
 function TryIt(p: { onMic: () => void }) {
   const [playing, setPlaying] = createSignal(false), [testing, setTesting] = createSignal<"loading" | "on" | null>(null)
   const [heard, setHeard] = createSignal(""), [level, setLevel] = createSignal(0)

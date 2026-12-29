@@ -131,7 +131,7 @@ Cold prompt cache: a send that re-sends at least `BIG_CHAT_TOKENS` of context to
 
 ### Voice
 
-All speech stays on the phone, or on the PC for mtty Remote (`web/src/voice/`: TinyASR and Doosha as WebAssembly). The parts are in `platform/` of the app; mttyd only carries the messages.
+All speech stays on the phone, or on the PC for mtty Remote (`web/src/voice/`: TinyASR, and Phonon or Doosha, as WebAssembly). The parts are in `platform/` of the app; mttyd only carries the messages.
 - **Speech & voice models** (`SpeechModel.kt`): the recognizer (`Stt.kt`) plus Doosha 48 kHz TTS (about 82 MB, under 100 MB — one voice and English today). Doosha is unpinned: `SpeechModel.kt` reads `latest.json` on Hugging Face (`format: "DSH4"`), verifies its SHA-256, and prompts in Settings, Voice when a newer compatible voice model lands so future voices or upgrades swap in without an app release. The first use of voice mode asks; Settings, Voice updates or deletes them.
 - **Ears** (`Ears.kt`): one open microphone with the echo canceller of Android. It feeds `Parakeet`, which tells `Heard` of the start of a line, its words so far and its end after 0.45 s of silence.
   - Parakeet TDT 110M (int8, 136 MB, `app/libs/sherpa-onnx.aar` from `tools/fetch-speech.sh`). It reads a whole line at once. Silero VAD v5 finds the lines on the audio thread (v4 hears street noise as a voice). The thread `mtty-parakeet` reads the open line again for the live words, a third of the time at most, starts the last pass 0.26 s into a pause, and cuts a line over 14 s in its quietest gap. Hint words (Claude, OpenCode) go in with `hintLine`.
