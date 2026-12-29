@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
-import { modesOf, FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, ownEffort, pick, startNew } from "./home"
+import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, ownEffort, pick, startNew } from "./home"
 import { look } from "./look"
 import { back, current, data, needModels, say, send, session, setBack, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
@@ -136,7 +136,7 @@ export function ModePill(p: { mode: string; agent: string; onPick: (id: string) 
     <>
       <Button ref={at} kind="bar" class={`round ${p.mode === "bypassPermissions" ? "warm" : "dim"}`} label={`Permission mode: ${label()}`} onClick={() => setOpen(true)}><Icon name={MODE_ICON[p.mode] ?? "Ask"} size={20} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Permission mode">
-        <For each={MODES.filter(m => modesOf(p.agent).includes(m.id))}>{m => <MenuItem icon={MODE_ICON[m.id]} text={m.label} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} />}</For>
+        <For each={MODES.filter(m => p.agent !== "antigravity" || m.id !== "auto")}>{m => <MenuItem icon={MODE_ICON[m.id]} text={m.label} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} />}</For>
       </Popup>
     </>
   )

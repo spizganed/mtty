@@ -21,10 +21,7 @@ export const newModel = () => pick.models[newAgent()]
 export const newEffort = () => { const e = pick.efforts[newAgent()], m = data.models[newAgent()]; return e && m && !effortsFor(m, newModel()).includes(e) ? undefined : e }
 /** The level that the agent takes when none is picked, as far as mttyd knows it. */
 export const ownEffort = () => { const m = data.models[newAgent()], id = newModel(), e = m?.defaultEffort ?? m?.list.find(x => x.id === id)?.defaultEffort; return e && effortsFor(m, id).includes(e) ? e : undefined }
-/** The permission modes that an agent really has, as modesOf in Picker.kt. */
-export const modesOf = (agent: string): string[] => agent === "codex" ? ["plan", "bypassPermissions"] : agent === "deepseek" ? ["bypassPermissions"]
-  : ["manual", "acceptEdits", "plan", "auto", "bypassPermissions"].filter(m => m !== "auto" || !["antigravity", "opencode"].includes(agent))
-export const newMode = () => (pick.mode === "auto" && !modesOf(newAgent()).includes("auto") ? "manual" : pick.mode)
+export const newMode = () => (newAgent() === "antigravity" && pick.mode === "auto" ? "manual" : pick.mode)
 
 export function startNew(text: string, files: string[]) {
   const agent = newAgent(), mode = newMode()

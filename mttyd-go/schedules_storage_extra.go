@@ -830,9 +830,6 @@ func (h *Hub) ssStartArgs(s ssSchedule) Msg {
 		kind = "pi"
 	}
 	args := Msg{"cwd": s.Cwd, "harness": harness, "headless": apCapsFor(kind)["chat"] == true, "text": s.Prompt}
-	if harness == "opencode" { // nobody is there to answer: it runs as it did before the chats of OpenCode asked
-		args["mode"], args["bypass"] = "bypassPermissions", true
-	}
 	if model != "" {
 		args["model"] = model
 	}

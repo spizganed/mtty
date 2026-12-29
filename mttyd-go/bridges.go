@@ -45,8 +45,6 @@ type acpPreset struct {
 	// PlanOption: the category of the config option that holds plan mode.
 	PlanOption string
 	SignIn     string
-	// NoAsk: it runs with full access and never asks, in any mode of the app.
-	NoAsk bool
 	// List: History asks the agent for its chats (acp_lists.go).
 	List bool
 }
@@ -101,7 +99,6 @@ var acpPresets = []acpPreset{
 		Args:     []string{"--profile", "acp"},
 		EnvFiles: []string{"omp", "opencode"},
 		Env:      [][2]string{{"DSH_PERMISSION_MODE", "danger-full-access"}},
-		NoAsk:    true,
 		Store:    "bridge",
 		List:     true,
 		SignIn:   "DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.",
@@ -1275,8 +1272,6 @@ func appMode(id string) string {
 		return "plan"
 	case "auto":
 		return "auto"
-	case "agentfullaccess": // Codex
-		return "bypassPermissions"
 	}
 	return "default"
 }
@@ -1548,7 +1543,7 @@ type acpBridge struct {
 	sent       bool
 
 	model, wantMode, wantEffort       string
-	bypass, edits                     bool // it answers itself: all requests, or those for an edit
+	bypass                            bool
 	models, modes, effortOpt, planOpt *acpSelect
 	windows                           map[string]float64
 	ctxUsed, ctxSize, ctxCached       float64
@@ -2182,10 +2177,6 @@ func (b *acpBridge) onRequestLocked(id any, method string, p map[string]any) {
 	}
 	call := acpMerge(open[jstr(tc["toolCallId"])], tc)
 	t := acpToolOf(call)
-	if b.edits && isEditTool(t.name) {
-		b.replyLocked(id, map[string]any{"result": permissionOutcome(permissionPick(options, true, false))})
-		return
-	}
 	// A standing option of the agent is the "always" button of the app: a suggestion that the answer sends back.
 	suggestions := []any{}
 	if acpHasOption(options, "allow_always") {
@@ -2767,10 +2758,8 @@ func (b *acpBridge) takeOptionsLocked(options any) {
 
 func (b *acpBridge) shownModeLocked() string {
 	switch {
-	case b.bypass || b.preset.NoAsk:
+	case b.bypass:
 		return "bypassPermissions"
-	case b.edits:
-		return "acceptEdits"
 	case b.planOpt != nil && b.planOpt.current == "plan":
 		return "plan"
 	case b.modes != nil:
@@ -2875,9 +2864,6 @@ func (b *acpBridge) setMode(mode string) string {
 	}
 	b.mu.Lock()
 	b.wantMode, b.bypass = mode, mode == "bypassPermissions"
-	if b.edits = mode == "acceptEdits" && b.preset.Key == "opencode"; b.edits { // OpenCode has no such mode: the bridge allows the edits
-		mode = "default"
-	}
 	if b.bypass { // the cards that wait are allowed now
 		for key, p := range b.perms {
 			b.replyLocked(p.rpcID, map[string]any{"result": permissionOutcome(permissionPick(p.options, true, false))})
@@ -3534,9 +3520,6 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 	name, args, err := acpCommand(preset, env, home)
 	if err != nil {
 		return fail(preset.Name + " did not start: " + err.Error())
-	}
-	if preset.Key == "opencode" {
-		env["OPENCODE_CONFIG_CONTENT"] = openCodeAsks(env, cwd, home)
 	}
 	if dir := b.authOpener(); dir != "" {
 		defer os.RemoveAll(dir)

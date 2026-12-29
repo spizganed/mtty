@@ -312,7 +312,7 @@ internal fun UiComposer(
                     }
                     val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
                     UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
-                        PERMISSION_MODES.filter { it.first in modesOf(window.orEmpty()) && (it.first != "bypassPermissions" || bypassAllowed || fresh != null || m == it.first || window == "codex") }.forEach { (id, name) ->
+                        PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || fresh != null || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
                             UiMenuItem(name, modeIcon(id), tint = modeHue(id).ink(), trailing = if (id == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = modeHue(id).ink()) }) else null) {
                                 modeMenu = false
                                 if (id != m) { if (fresh != null) fresh.setMode(id) else mttyd.send("mode", "mode" to id) }
