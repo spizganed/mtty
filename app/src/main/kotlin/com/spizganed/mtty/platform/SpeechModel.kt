@@ -85,6 +85,7 @@ object SpeechModel {
         if (ok) {
             voiceVersion.value = readVoiceMeta(context)?.first
             state.value = State.Ready
+            File(context.filesDir, "speech/moonshine-base-en").deleteRecursively() // the models of a version before 3.5.3
         } else if (state.value !is State.Failed) {
             state.value = State.Missing
         }
