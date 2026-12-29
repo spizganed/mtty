@@ -1,5 +1,5 @@
 // The pixels of voice mode, as VoiceWave and VoiceVisualEngine in VoicePanel.kt: a change there changes here too.
-const TRAIL = 20, TRAIL_STEP = 0.0125, ATTACK = 36, USER_ATTACK = 42, DECAY = 11, BLEND = 9, GRAIN_RATE = 9
+const TRAIL = 20, TRAIL_STEP = 0.0125, ATTACK = 36, USER_ATTACK = 42, DECAY = 11, BLEND = 9, GRAIN_RATE = 9, LIFT = 0.65
 /** The size of a pixel and the room between two, in px of the page. */
 export const PIXEL = 5, GAP = 2
 export type Shows = "loading" | "thinking" | "voice"
@@ -42,25 +42,25 @@ export class Pixels {
   }
   voiceBar(i: number, half: number) {
     const far = Math.abs(i) / half, t = this.clock, energy = 0.52 * this.voice.level + 0.48 * this.voice.at(far)
-    const spoken = Math.tanh(energy * (1 - 0.68 * far * far) * (0.84 + 0.16 * Math.sin(i * 2.3)) * (0.68 + 0.32 * Math.sin(t * 14 - far * 7 + i * 0.35)) * 1.95)
+    const spoken = Math.tanh(energy * (1 - 0.5 * far * far) * (0.84 + 0.16 * Math.sin(i * 2.3)) * (0.68 + 0.32 * Math.sin(t * 14 - far * 7 + i * 0.35)) * 2.7)
     const u = 1 - Math.min(1, Math.abs((i + half) / (2 * half) - (0.14 + 0.72 * (0.5 - 0.5 * Math.cos(t * 3.4)))) / 0.22)
     const thinks = this.think * (0.06 + 0.56 * u * u * (3 - 2 * u)), loads = this.load * (0.04 + 0.28 * (1 - 0.7 * far * far) * (0.5 + 0.5 * Math.sin(t * 3 - far * 2.4)))
     return Math.max(spoken, thinks, loads)
   }
   userBar(i: number, half: number) {
     const far = Math.abs(i) / half, energy = 0.58 * this.user.level + 0.42 * this.user.at(far)
-    return Math.tanh(energy * (1 - 0.62 * far * far) * (0.85 + 0.15 * Math.sin(i * 2.7 + 0.9)) * (0.7 + 0.3 * Math.sin(this.clock * 16 - far * 6.2 - i * 0.42)) * 2.05) * (1 - this.mute)
+    return Math.tanh(energy * (1 - 0.5 * far * far) * (0.85 + 0.15 * Math.sin(i * 2.7 + 0.9)) * (0.7 + 0.3 * Math.sin(this.clock * 16 - far * 6.2 - i * 0.42)) * 2.8) * (1 - this.mute)
   }
   /** `by`: the pixels of the screen in one px of the page. */
   draw(g: CanvasRenderingContext2D, wide: number, high: number, by: number, ink: { label: string; accent: string }) {
     const dot = Math.max(1, Math.round(PIXEL * by)), step = Math.max(2, Math.round((PIXEL + GAP) * by)), half = Math.max(1, Math.floor((wide / step - 1) / 2)), rows = Math.floor((Math.max(3, Math.floor(high / step)) - 1) / 2) * 2 + 1 // odd: one row is the middle
     const mid = (rows - 1) / 2, left = Math.round((wide - (2 * half * step + dot)) / 2), top = Math.round((high - ((rows - 1) * step + dot)) / 2), grain = Math.floor(this.clock * GRAIN_RATE)
-    const inks: [string, number][] = [[ink.label, 0.16 - 0.08 * this.mute], [ink.label, 0.18], [ink.label, 0.5], [ink.accent, 1], [ink.accent, 0.22], [ink.accent, 0.55], [ink.accent, 1]]
+    const inks: [string, number][] = [[ink.label, 0.16 - 0.08 * this.mute], [ink.accent, 0.22], [ink.accent, 0.55], [ink.accent, 1], [ink.label, 0.18], [ink.label, 0.45], [ink.label, 0.9]]
     const paths = inks.map(() => new Path2D())
     for (let i = -half; i <= half; i++) {
-      const far = Math.abs(i) / half, taper = 1 - far * far * far, d = this.voiceBar(i, half) * taper, u = this.userBar(i, half) * taper
+      const far = Math.abs(i) / half, taper = 1 - 0.6 * far ** 4, d = this.voiceBar(i, half) * taper, u = this.userBar(i, half) * taper, h = Math.max(0, d, u) ** LIFT // a normal voice fills the box, not only a loud one
       for (let row = 0; row < rows; row++) {
-        const tone = pixelTone(Math.max(d, u), row, mid, pixelHash(i, row, grain))
+        const tone = pixelTone(h, row, mid, pixelHash(i, row, grain))
         if (!tone && row !== mid) continue
         paths[tone && u > d ? tone + 3 : tone].rect(left + (i + half) * step, top + row * step, dot, dot)
       }

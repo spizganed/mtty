@@ -97,6 +97,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.tanh
 
@@ -438,8 +439,8 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * The voices as one shape of pixels that grows out of a faint line in the middle: the voice in a dim text colour with a core in the accent, the
- * user in a dim accent with a bright core. Nothing is behind it. A crest travels through it while the agent
+ * The voices as one shape of pixels that grows out of a faint line in the middle: the voice in the accent, the user in the text
+ * colour, both dim with a bright core. It goes from edge to edge of the card, and nothing is behind it. A crest travels through it while the agent
  * thinks. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame allocations, stops when hidden.
  */
 @Composable
@@ -477,7 +478,6 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     val desc = voiceWaveDescription(state, micOff, quiet)
     Canvas(
         Modifier.fillMaxWidth().height(waveHeight)
-            .padding(horizontal = UiTokens.margin, vertical = if (compact) Space.xs else Space.sm)
             .graphicsLayer {}
             .semantics { contentDescription = desc }
             .fastAlways(),
@@ -496,11 +496,11 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         pixels.begin((2 * half + 1) * rows)
         for (i in -half..half) {
             val far = abs(i) / half.toFloat()
-            val taper = 1f - far * far * far
+            val taper = 1f - 0.6f * far * far * far * far
             val dh = engine.voiceBar(i, half) * taper
             val uh = engine.userBar(i, half) * taper
             val mine = uh > dh
-            val h = if (mine) uh else dh
+            val h = (if (mine) uh else dh).pow(LIFT) // a normal voice fills the card, not only a loud one
             for (row in 0 until rows) {
                 val tone = pixelTone(h, row, mid, pixelHash(i, row, grain))
                 if (tone == 0 && row != rows / 2) continue
@@ -511,12 +511,13 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         val talks = !(quiet && engine.voiceLevel < ACTIVE_FLOOR)
         val inks = pixels.inks
         inks[0] = p.label.copy(alpha = 0.16f - 0.08f * muted).toArgb()
-        inks[1] = p.label.copy(alpha = 0.18f).toArgb()
-        inks[2] = p.label.copy(alpha = if (talks) 0.5f else 0.3f).toArgb()
-        inks[3] = (if (talks) p.accent else p.secondary).toArgb()
-        inks[4] = p.accent.copy(alpha = 0.22f).toArgb()
-        inks[5] = p.accent.copy(alpha = 0.55f).toArgb()
-        inks[6] = p.accent.toArgb()
+        val voice = if (talks) p.accent else p.label
+        inks[1] = voice.copy(alpha = 0.22f).toArgb()
+        inks[2] = voice.copy(alpha = 0.55f).toArgb()
+        inks[3] = voice.toArgb()
+        inks[4] = p.label.copy(alpha = 0.18f).toArgb()
+        inks[5] = p.label.copy(alpha = 0.45f).toArgb()
+        inks[6] = p.label.copy(alpha = 0.9f).toArgb()
         drawIntoCanvas { pixels.draw(it.nativeCanvas, dot) }
     }
 }
@@ -651,9 +652,9 @@ internal class VoiceVisualEngine {
         val older = sampleTrail(voiceTrail, far)
         val energy = (0.52f * voiceLevel + 0.48f * older).coerceIn(0f, 1f)
         val ripple = 0.68f + 0.32f * sin(clock * 14f - far * 7f + i * 0.35f)
-        val envelope = (1f - 0.68f * far * far) * (0.84f + 0.16f * sin(i * 2.3f))
+        val envelope = (1f - 0.5f * far * far) * (0.84f + 0.16f * sin(i * 2.3f))
         // tanh: a loud voice comes near the edge and keeps its peaks.
-        val voiceH = tanh(energy * envelope * ripple * 1.95f)
+        val voiceH = tanh(energy * envelope * ripple * 2.7f)
 
         val thinkH = if (thinkBlend > 0.005f) {
             val pos = (i + safeHalf) / (2f * safeHalf)
@@ -679,8 +680,8 @@ internal class VoiceVisualEngine {
         val older = sampleTrail(userTrail, far)
         val energy = (0.58f * userLevel + 0.42f * older).coerceIn(0f, 1f)
         val ripple = 0.70f + 0.30f * sin(clock * 16f - far * 6.2f - i * 0.42f)
-        val envelope = (1f - 0.62f * far * far) * (0.85f + 0.15f * sin(i * 2.7f + 0.9f))
-        val voiceH = tanh(energy * envelope * ripple * 2.05f) * (1f - muteBlend)
+        val envelope = (1f - 0.5f * far * far) * (0.85f + 0.15f * sin(i * 2.7f + 0.9f))
+        val voiceH = tanh(energy * envelope * ripple * 2.8f) * (1f - muteBlend)
         val thinkEcho = if (thinkBlend > 0.005f && muteBlend < 0.99f) {
             thinkBlend * (1f - muteBlend) * 0.08f * (1f - far * far)
         } else 0f
@@ -701,6 +702,7 @@ private const val TRAIL_STEP = 0.0125f
 private const val ACTIVE_FLOOR = 0.06f
 /** How often a second the edge of the shape frays anew. */
 private const val GRAIN_RATE = 9f
+private const val LIFT = 0.65f
 private const val COMPACT_HEIGHT_DP = 520
 private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f

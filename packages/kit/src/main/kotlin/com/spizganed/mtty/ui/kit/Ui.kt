@@ -160,7 +160,7 @@ object UiTokens {
     /** The widest title of a chat tab: the chat on screen, and the others. */
     val tabHere = 180.dp
     val tabOther = 96.dp
-    val voiceWave = 116.dp
+    val voiceWave = 133.dp
     val voiceWaveCompact = 76.dp
     val voiceButton = 48.dp
     val voicePixel = 5.dp
