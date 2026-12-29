@@ -815,9 +815,9 @@ fun UiField(
     val focused by src.collectIsFocusedAsState()
     val shape = Corners.row
     val ring by androidx.compose.animation.animateColorAsState(
-        when { isError -> red; focused -> p.accent; else -> p.label.copy(alpha = 0.16f) }, UiMotion.fade(), label = "fieldRing",
+        when { isError -> red; focused -> p.accent; else -> Color.Transparent }, UiMotion.fade(), label = "fieldRing",
     )
-    val fill by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (!enabled) 0.04f else if (focused) 0.10f else 0.07f), UiMotion.fade(), label = "fieldFill")
+    val fill by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (!enabled) 0.05f else 0.10f), UiMotion.fade(), label = "fieldFill")
     val ink = if (enabled) p.label else p.secondary
     Column(modifier) {
         androidx.compose.foundation.text.BasicTextField(
@@ -829,7 +829,7 @@ fun UiField(
             decorationBox = { inner ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = UiTokens.field).clip(shape).background(fill, shape)
-                        .border(BorderStroke(if (focused || isError) 1.5.dp else 1.dp, ring), shape).padding(start = UiTokens.margin, end = if (value.isNotEmpty() && enabled && !readOnly || trailingIcon != null) 0.dp else UiTokens.margin, top = Space.xs, bottom = Space.xs),
+                        .border(BorderStroke(1.5.dp, ring), shape).padding(start = UiTokens.margin, end = if (value.isNotEmpty() && enabled && !readOnly || trailingIcon != null) 0.dp else UiTokens.margin, top = Space.xs, bottom = Space.xs),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
                 ) {
                     leadingIcon?.let { Box(Modifier.size(UiTokens.rowIcon), contentAlignment = Alignment.Center) { it() } }

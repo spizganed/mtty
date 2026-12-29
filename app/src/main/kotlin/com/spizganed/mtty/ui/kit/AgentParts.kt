@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.only
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
@@ -194,12 +195,8 @@ internal fun AgentStrip(
         items.forEach { item ->
             val selected = item.id == selectedId
             val bg by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accent.copy(alpha = 0.14f) else p.accent.copy(alpha = 0f),
+                if (selected) p.accent.copy(alpha = UiTokens.TINT) else trayColor(),
                 UiMotion.fade(), label = "agentChipBg",
-            )
-            val border by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accent.copy(alpha = 0.35f) else p.edge,
-                UiMotion.fade(), label = "agentChipBorder",
             )
             val ink by androidx.compose.animation.animateColorAsState(
                 if (selected) p.accentText else p.label,
@@ -207,7 +204,7 @@ internal fun AgentStrip(
             )
             Row(
                 Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = 40.dp)
-                    .glass(shape, tint = bg, line = border)
+                    .clip(shape).background(bg)
                     .selectable(selected, role = Role.RadioButton) { if (!selected) onPick(item.id) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

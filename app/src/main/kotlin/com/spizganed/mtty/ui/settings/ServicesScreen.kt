@@ -413,16 +413,16 @@ private fun PresetPicker(usedPorts: Set<Int>, onPick: (SvcEntry) -> Unit, onClos
         onDismiss = onClose, wide = true, dismiss = null,
         title = { Text("Add Server") },
         text = {
-            Column {
-                UiRow("Website From a Folder", leading = { ServerBadge(SvcKind.Web) }, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
+            UiGroup {
+                row { UiRow("Website From a Folder", leading = { ServerBadge(SvcKind.Web) }, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
                     scope.launch {
                         val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { freePort(usedPorts) }
                         onPick(SvcEntry("web", "", siteCommand(port, false), "", port, false, true, emptyMap()))
                     }
-                }
-                UiRow("Command or Script", leading = { ServerBadge(SvcKind.Script) }, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
+                } }
+                row { UiRow("Command or Script", leading = { ServerBadge(SvcKind.Script) }, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
                     onPick(SvcEntry("service", "", "", "/root", null, false, false, emptyMap()))
-                }
+                } }
             }
         },
         confirm = { UiAlertButton("Cancel", onClick = onClose) },

@@ -58,7 +58,7 @@ class DialogSpots {
 }
 val LocalDialogSpots = staticCompositionLocalOf<DialogSpots?> { null }
 
-/** Inside a [UiDialog], which draws the only box: a [UiGroup] draws bare rows there. A page over the dialog ([UiFrame]) has its boxes again. */
+/** Inside a [UiDialog] or a [UiAlert], which draws the only box: a [UiGroup] draws bare rows there. A page over the dialog ([UiFrame]) has its boxes again. */
 val LocalInDialog = staticCompositionLocalOf { false }
 
 /**

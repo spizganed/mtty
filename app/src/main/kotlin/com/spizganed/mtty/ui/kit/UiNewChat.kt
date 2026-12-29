@@ -333,11 +333,11 @@ internal fun newChat(
         UiAlert(
             onDismiss = { branchOpen = false }, title = { Text("Branch") },
             text = {
-                Column {
+                UiGroup {
                     branches.list.forEach { b ->
-                        UiRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) }) {
+                        row { UiRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) }) {
                             branchPick = b; branchOpen = false
-                        }
+                        } }
                     }
                 }
             },
@@ -386,11 +386,11 @@ internal fun newChat(
                 when {
                     list == null -> Text("Looking for projects on this phone…")
                     list.isEmpty() -> Text("No new project found.")
-                    else -> Column {
+                    else -> UiGroup {
                         list.forEach { path ->
-                            UiRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
+                            row { UiRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
                                 mttyd.send("workspace-add", "path" to path); mttyd.foundRepos.value = list - path
-                            }
+                            } }
                         }
                     }
                 }

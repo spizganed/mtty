@@ -214,8 +214,6 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
-    val cardBorder = p.edge
-    val insetBg = p.content.copy(alpha = if (p.isDark) 0.45f else 0.7f)
     val chipShape = Corners.pill
     val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
     val simple = AppTheme.detail == DetailLevel.Simple
@@ -245,7 +243,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 if (!simple) prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
                     Text(
                         tool,
-                        Modifier.clip(chipShape).background(insetBg, chipShape).border(1.dp, cardBorder, chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                        Modifier.clip(chipShape).background(trayColor()).padding(horizontal = 8.dp, vertical = 3.dp),
                         style = UiTokens.caption2.copy(fontFamily = FontFamily.Monospace), color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -266,10 +264,9 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
             }
         }
         if (prompt.detail.isNotBlank()) {
-            val detailShape = Corners.small
             // Simple: the last line of the command, cut. The sentence above is a reading of it, so the real text is never out of sight.
             Box(
-                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(detailShape).background(insetBg, detailShape).border(1.dp, cardBorder, detailShape)
+                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(Corners.small).background(trayColor())
                     .animateContentSize(UiMotion.settle())
                     .then(if (showDetail) Modifier.verticalScroll(rememberScrollState()) else Modifier.clickable(role = Role.Button, onClickLabel = "Expand") { showDetail = true })
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -419,7 +416,7 @@ private fun FormOption(label: String, description: String, on: Boolean, multi: B
     val p = uiPalette()
     val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.TINT) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).glass(Corners.row, tint = bg)
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).clip(Corners.row).background(bg)
             .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onPick() }
             .padding(horizontal = UiTokens.gap, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),

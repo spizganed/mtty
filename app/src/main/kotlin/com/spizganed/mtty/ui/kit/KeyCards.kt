@@ -103,7 +103,7 @@ private fun KeyCard(a: KeyAsk) {
         }
         Text(keyAskWords(a), style = UiTokens.footnote, color = p.secondary)
         a.command?.let { c ->
-            Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).glass(Corners.small).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
+            Text(c, Modifier.fillMaxWidth().heightIn(max = UiTokens.voiceWave).clip(Corners.small).background(trayColor()).verticalScroll(rememberScrollState()).padding(UiTokens.gap), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
         }
         if (form != null) Column(Modifier.heightIn(max = UiTokens.menuTitle).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             form.fields.forEach { f -> KeyFieldInput(f, { f.text = it }, onFile = f::take) }

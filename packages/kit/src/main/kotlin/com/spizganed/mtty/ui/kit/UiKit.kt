@@ -212,7 +212,7 @@ class UiGroupScope {
 /**
  * A grouped list: an optional [header] (title-style capitals) over it, the rows on one rounded block, an optional [footer].
  * [separate] gives each row its own rounded card, [UiTokens.cardGap] apart, with no separators (lists of chats and sessions).
- * In a [UiDialog] every group is bare rows from edge to edge, with a full line over a group that has something above it.
+ * In a [UiDialog] and a [UiAlert] every group is bare rows from edge to edge, with a full line over a group that has something above it.
  */
 @Composable
 fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: UiGroupScope.() -> Unit) {
@@ -248,7 +248,7 @@ fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = 
     }
 }
 
-/** Takes back the side padding of a [UiDialog]. */
+/** Takes back the side padding of a [UiDialog] or a [UiAlert]. */
 private fun Modifier.edgeToEdge() = layout { m, c ->
     val pad = UiTokens.margin.roundToPx()
     val wide = m.measure(c.copy(minWidth = c.maxWidth + pad * 2, maxWidth = c.maxWidth + pad * 2))
@@ -585,15 +585,15 @@ fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Com
             else Modifier.widthIn(max = UiTokens.alertWidth)).glass(shape),
         ) {
             // The buttons get their room first: in landscape a long text scrolls in what is left.
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().padding(vertical = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
-                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides UiTokens.headline.copy(textAlign = TextAlign.Center, color = p.label)) { it() }
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides UiTokens.headline.copy(textAlign = TextAlign.Center, color = p.label)) { Box(Modifier.padding(horizontal = UiTokens.margin)) { it() } }
                 }
                 text?.let {
                     val style = if (wide) UiTokens.subhead.copy(textAlign = TextAlign.Start, color = p.label) else UiTokens.footnote.copy(textAlign = TextAlign.Center, color = p.label)
-                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides style) {
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides style, LocalInDialog provides true) {
                         val scroll = rememberScrollState()
-                        Box((if (wide) Modifier.weight(1f, fill = false).fillMaxWidth().fadeEdges(scroll, false) else Modifier.heightIn(max = 360.dp)).verticalScroll(scroll)) { it() }
+                        Box((if (wide) Modifier.weight(1f, fill = false).fillMaxWidth().fadeEdges(scroll, false) else Modifier.heightIn(max = 360.dp)).verticalScroll(scroll).padding(horizontal = UiTokens.margin)) { it() }
                     }
                 }
             }
