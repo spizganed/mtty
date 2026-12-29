@@ -206,7 +206,7 @@ class App : Application() {
         val now = pins.keys.value
         if (!hello && now == pinsTold) return
         pinsTold = now
-        mttyd.send("pins", "list" to org.json.JSONArray(now.sorted()), "hello" to hello)
+        mttyd.send("chat-pins", "list" to org.json.JSONArray(now.sorted()), "hello" to hello)
     }
 
     override fun onCreate() {

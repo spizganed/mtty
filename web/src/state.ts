@@ -127,7 +127,7 @@ export { page, roomy, side, current, data, found, link, look, peek, review, setF
 export const markRead = (name: string) => set("unread", name, false)
 export const togglePin = (key: string) => {
   set("pins", list => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]))
-  send("pins", { toggle: key })
+  send("chat-pins", { toggle: key })
 }
 
 export const session = () => data.sessions.find(s => s.name === current())
@@ -194,7 +194,7 @@ export async function connect(): Promise<void> {
     if (Object.keys(picks).length) { send("look", { set: picks }); picks = {} }
     for (const src of asked) if (!data.images[src]) asked.delete(src)
     setWaits(n => n + 1)
-    for (const t of ["look", "pins", "list", "history", "projects", "agents"]) send(t)
+    for (const t of ["look", "chat-pins", "list", "history", "projects", "agents"]) send(t)
     send("visible", { on: !document.hidden })
     if (current() && !terminal()) follow(current()!)
     reopen?.()
@@ -271,7 +271,7 @@ function handle(m: any) {
       break
     }
     case "history": set("history", reconcile(m.list, { key: "id" })); setHistoryLoaded(true); break
-    case "pins": set("pins", Array.isArray(m.list) ? m.list : []); break
+    case "chat-pins": set("pins", Array.isArray(m.list) ? m.list : []); break
     case "look": takeLook(m.look); break
     case "history-search": setFound({ q: m.q, list: m.list, more: !!m.more }); break
     case "history-peek": setPeek({ harness: m.harness, id: m.id, messages: m.messages ?? [] }); break

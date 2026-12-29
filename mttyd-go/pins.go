@@ -12,11 +12,11 @@ const pinKeyMax = 128
 var pinsMu sync.Mutex
 
 // handlePins keeps the pinned chats of the app (Pins.kt) for the page in a browser.
-// The app sends its full list; a PC sends `toggle`. pins.json: `pins`, and `picks`, what a PC toggled while the app was away.
+// The app sends its full list; a PC sends `toggle`. chat-pins.json: `pins`, and `picks`, what a PC toggled while the app was away.
 func (h *Hub) handlePins(c *Client, m Msg) {
 	pinsMu.Lock()
 	defer pinsMu.Unlock()
-	path := filepath.Join(h.configDir, "pins.json")
+	path := filepath.Join(h.configDir, "chat-pins.json")
 	file := ceReadJSONMap(path)
 	pins := pinsSet(file["pins"])
 	picks := pinsPicks(file["picks"])
@@ -56,7 +56,7 @@ func (h *Hub) handlePins(c *Client, m Msg) {
 			return
 		}
 	}
-	out := Msg{"t": "pins", "list": next}
+	out := Msg{"t": "chat-pins", "list": next}
 	if hello, _ := m.Bool("hello"); (!hasList && toggle == "") || hello || c.isPC {
 		_ = c.SendJSON(out)
 	}
