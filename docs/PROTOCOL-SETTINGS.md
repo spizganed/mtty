@@ -13,6 +13,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`apAgentLogin` in `agents_providers_extra.go`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
 | `agent-tools` | | Answers `agent-tools`. |
 | `agent-tools-set` | `id`, `on` | Turns a group of agent tools on or off (`mcptools.go`, `~/.config/mtty/agent-tools.json`: `{"off":[...],"delegateSubagents":true}`). Writes the notes of the agents again and tells the running chats (`notifications/tools/list_changed`). Every client gets `agent-tools`. |
+| `agent-accounts`, `agent-account-add`, `agent-account-rename`, `agent-account-remove`, `agent-account-use` | `agent`; `id`, `name`, `service` | The accounts of an agent beside Claude Code (`accounts.go`). Answers `agent-accounts`: `agent`, `list` of `{ id, name, signedIn, active, service, serviceName }`. `claude-account-rename` takes `id`, `name` |
 | `keys-scan` | | Looks for keys in Linux (`scanKeys` in `keyscan.go`) and answers `keys-scan`: names only, never a value. It reads no file over 1 MB, follows no link out of the home folder, and skips the login places of the agents (`keySkip`). |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
 | `agy-usage` | | Runs `agy usage --json` and answers `agy-usage`. Also cached for `usage-all`. |

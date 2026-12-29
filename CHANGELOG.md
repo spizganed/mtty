@@ -38,6 +38,11 @@ New
 - mtty Remote pairs with a QR code.
 - Your own providers can speak the Anthropic format, and Groq, OpenRouter, Mistral, DeepSeek, Ollama and LM Studio fill in their address.
 - An agent that works for another agent starts no subagents of its own. Settings, Agent tools, Subagents in Delegates allows it.
+- Rewind takes back the files, the chat, or both. The old chat stays in History.
+- Review Changes (Settings, Look, off at first): keep or undo each change of an agent, or all of a file.
+- Several accounts for Codex, OpenCode, Antigravity, pi, Oh My Pi, Grok and Hermes, with "Switch to ..." in the menu of a chat.
+- When the phone runs short of RAM, the Servers page and the chat show your biggest server with a Stop button.
+- Speak in more than 70 languages, or let mtty find the language: Settings, Voice, Language. Each pack is a download of about 35 MB and works offline (TinyASR of Telegram). The voice that answers still speaks English.
 
 Changed
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.
