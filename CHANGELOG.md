@@ -6,7 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
-- Voice mode shows the voices as pixels: you in the accent color, the voice in white with a glowing core. On the phone and on the PC.
+- Voice mode shows the voices as pixels: you in the accent color, the voice in gray with a glowing core. On the phone and on the PC.
 - A chat bubble no longer goes away for good when the screen locks while it is open.
 - mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 100 MB). The voice is Phonon by Gradium, with 42 English voices to pick from, or Doosha. The microphone needs the https address. Settings, Voice on the page has the language, the microphone, the noise filter, the volume, how long it waits and a test; the gear in voice mode has them too.
 - The speech models stay loaded for 10 minutes after the last use: the next start is fast.

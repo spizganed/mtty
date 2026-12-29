@@ -455,8 +455,8 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * A grid of dim pixels over the whole width of the card. A voice lights them as one shape that grows out of the middle row: Doosha in the
- * text colour with a core in the accent, the user in the accent with a core in the text colour. A crest travels through it while the agent
+ * The voices as one shape of pixels that grows out of a faint line in the middle: Doosha in a dim text colour with a core in the accent, the
+ * user in a dim accent with a bright core. Nothing is behind it. A crest travels through it while the agent
  * thinks. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame allocations, stops when hidden.
  */
 @Composable
@@ -505,7 +505,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         val dot = UiTokens.voicePixel.toPx()
         val step = dot + UiTokens.voicePixelGap.toPx()
         val half = voiceBarHalf(size.width, step)
-        val rows = (size.height / step).toInt().coerceAtLeast(3)
+        val rows = ((size.height / step).toInt().coerceAtLeast(3) - 1) / 2 * 2 + 1 // odd: one row is the middle
         val mid = (rows - 1) / 2f
         val left = size.width / 2f - half * step
         val top = (size.height - (rows - 1) * step) / 2f
@@ -520,24 +520,25 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
             val h = if (mine) uh else dh
             for (row in 0 until rows) {
                 val tone = pixelTone(h, row, mid, pixelHash(i, row, grain))
+                if (tone == 0 && row != rows / 2) continue
                 pixels.add(if (tone == 0) 0 else if (mine) tone + 3 else tone, left + (i + half) * step, top + row * step)
             }
         }
         val muted = engine.muteBlend
         val talks = !(quiet && engine.dooshaLevel < ACTIVE_FLOOR)
         val inks = pixels.inks
-        inks[0] = p.label.copy(alpha = 0.13f - 0.06f * muted).toArgb()
-        inks[1] = p.secondary.copy(alpha = 0.55f).toArgb()
-        inks[2] = (if (talks) p.label else p.secondary).toArgb()
+        inks[0] = p.label.copy(alpha = 0.16f - 0.08f * muted).toArgb()
+        inks[1] = p.label.copy(alpha = 0.18f).toArgb()
+        inks[2] = p.label.copy(alpha = if (talks) 0.5f else 0.3f).toArgb()
         inks[3] = (if (talks) p.accent else p.secondary).toArgb()
-        inks[4] = p.accent.copy(alpha = 0.4f).toArgb()
-        inks[5] = p.accent.toArgb()
-        inks[6] = p.label.toArgb()
+        inks[4] = p.accent.copy(alpha = 0.22f).toArgb()
+        inks[5] = p.accent.copy(alpha = 0.55f).toArgb()
+        inks[6] = p.accent.toArgb()
         drawIntoCanvas { pixels.draw(it.nativeCanvas, dot) }
     }
 }
 
-/** The pixels of one frame, by ink: 0 rest, 1 to 3 the rim, the body and the core of Doosha, 4 to 6 those of the user. */
+/** The pixels of one frame, by ink: 0 the line at rest, 1 to 3 the rim, the body and the core of Doosha, 4 to 6 those of the user. */
 private class PixelField {
     val inks = IntArray(7)
     private var points = Array(7) { FloatArray(0) }

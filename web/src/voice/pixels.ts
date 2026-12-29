@@ -52,15 +52,16 @@ export class Pixels {
     return Math.tanh(energy * (1 - 0.62 * far * far) * (0.85 + 0.15 * Math.sin(i * 2.7 + 0.9)) * (0.7 + 0.3 * Math.sin(this.clock * 16 - far * 6.2 - i * 0.42)) * 2.05) * (1 - this.mute)
   }
   /** `by`: the pixels of the screen in one px of the page. */
-  draw(g: CanvasRenderingContext2D, wide: number, high: number, by: number, ink: { label: string; secondary: string; accent: string }) {
-    const dot = Math.max(1, Math.round(PIXEL * by)), step = Math.max(2, Math.round((PIXEL + GAP) * by)), half = Math.max(1, Math.floor((wide / step - 1) / 2)), rows = Math.max(3, Math.floor(high / step))
+  draw(g: CanvasRenderingContext2D, wide: number, high: number, by: number, ink: { label: string; accent: string }) {
+    const dot = Math.max(1, Math.round(PIXEL * by)), step = Math.max(2, Math.round((PIXEL + GAP) * by)), half = Math.max(1, Math.floor((wide / step - 1) / 2)), rows = Math.floor((Math.max(3, Math.floor(high / step)) - 1) / 2) * 2 + 1 // odd: one row is the middle
     const mid = (rows - 1) / 2, left = Math.round((wide - (2 * half * step + dot)) / 2), top = Math.round((high - ((rows - 1) * step + dot)) / 2), grain = Math.floor(this.clock * GRAIN_RATE)
-    const inks: [string, number][] = [[ink.label, 0.13 - 0.06 * this.mute], [ink.secondary, 0.55], [ink.label, 1], [ink.accent, 1], [ink.accent, 0.4], [ink.accent, 1], [ink.label, 1]]
+    const inks: [string, number][] = [[ink.label, 0.16 - 0.08 * this.mute], [ink.label, 0.18], [ink.label, 0.5], [ink.accent, 1], [ink.accent, 0.22], [ink.accent, 0.55], [ink.accent, 1]]
     const paths = inks.map(() => new Path2D())
     for (let i = -half; i <= half; i++) {
       const far = Math.abs(i) / half, taper = 1 - far * far * far, d = this.dooshaBar(i, half) * taper, u = this.userBar(i, half) * taper
       for (let row = 0; row < rows; row++) {
         const tone = pixelTone(Math.max(d, u), row, mid, pixelHash(i, row, grain))
+        if (!tone && row !== mid) continue
         paths[tone && u > d ? tone + 3 : tone].rect(left + (i + half) * step, top + row * step, dot, dot)
       }
     }
