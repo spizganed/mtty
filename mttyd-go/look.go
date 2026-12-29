@@ -29,7 +29,7 @@ func (h *Hub) handleLook(c *Client, m Msg) {
 	oldLook, oldPicks := maps.Clone(look), maps.Clone(picks)
 	set, _ := m["set"].(map[string]any)
 	if c.isPC {
-		away := len(h.clientList(func(c *Client) bool { return c.isApp })) == 0
+		away := len(h.clientList(func(c *Client) bool { return c.lookApp.Load() })) == 0
 		for k, v := range set {
 			// The app said which choices there are, and of what kind.
 			if text, ok := v.(string); look[k] == nil || reflect.TypeOf(v) != reflect.TypeOf(look[k]) || ok && len(text) > lookTextMax {
@@ -43,6 +43,7 @@ func (h *Hub) handleLook(c *Client, m Msg) {
 	} else {
 		maps.Copy(look, set)
 		if hello, _ := m.Bool("hello"); hello {
+			c.lookApp.Store(true) // the main link of the app: a bubble has one too, and says no hello
 			maps.Copy(look, picks)
 			picks = map[string]any{}
 		}

@@ -239,6 +239,9 @@ class KeyDesk(
         scope.launch(io) { end(a) { ok().put("name", put(d, keep)) } }
     }
 
+    /** As [give], for the page of a PC: a key that is no good throws, and the question stays. */
+    internal fun giveNow(a: KeyAsk, d: KeyDraft, keep: Boolean) { val name = put(d, keep); end(a) { ok().put("name", name) } }
+
     /** Keeps [d], or with no [keep] holds it in memory for an hour. */
     private fun put(d: KeyDraft, keep: Boolean) = vault.put(d, onlyNow = !keep).also { if (!keep) later(KeyVault.ONLY_NOW_MS) { vault.sweep() } }
 

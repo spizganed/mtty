@@ -23,6 +23,12 @@ class Pins(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet(KEY, keys.value).apply()
     }
 
+    fun take(next: Set<String>) {
+        if (next == keys.value) return
+        keys.value = next
+        prefs.edit().putStringSet(KEY, next).apply()
+    }
+
     /** A new chat was pinned by its session name. Its chat id takes the place of the name, so the pin stays with the chat. */
     fun adopt(sessions: List<Session>) {
         val next = adoptPins(keys.value, sessions)

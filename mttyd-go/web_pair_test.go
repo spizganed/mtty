@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,11 @@ func TestWebPairByQRCode(t *testing.T) {
 	for range webAsksMax + 5 {
 		c, _, _ = post("/pair-ask", "http://mtty", Msg{"name": "X"})
 	}
-	same(t, "not without end", []any{c, len(w.asks)}, []any{http.StatusTooManyRequests, webAsksMax})
+	same(t, "one device has a few places", []any{c, len(w.asks)}, []any{http.StatusOK, webAsksEach})
+	for i := range webAsksMax {
+		w.asks[strconv.Itoa(i)] = &webAsk{from: strconv.Itoa(i), until: time.Now().Add(webCodeLife)}
+	}
+	c, _, _ = post("/pair-ask", "http://mtty", Msg{"name": "X"})
+	same(t, "not without end", c, http.StatusTooManyRequests)
 	same(t, "a PC cannot let another in", pcMay["web-scan"], false)
 }

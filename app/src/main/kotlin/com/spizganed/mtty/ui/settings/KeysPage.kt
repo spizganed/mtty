@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.spizganed.mtty.App
+import com.spizganed.mtty.Notify
 import com.spizganed.mtty.ui.kit.Motion
 import com.spizganed.mtty.daemon.LinuxKey
 import com.spizganed.mtty.daemon.Mttyd
@@ -186,7 +188,7 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
             }
         }
     }) {
-        Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { KeyCards(null) }
+        Column(Modifier.padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { PcCards(); KeyCards(null) }
         if (keys.size >= SEARCH_FROM) UiSearchField(query, { query = it }, Modifier.padding(bottom = UiTokens.gap), placeholder = "Search keys")
         val found = keys.sortedBy { it.name.lowercase() }.filter { k ->
             val kind = KeyKinds.of(k.service)
@@ -262,6 +264,36 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
             if (file && !here) ({ UiAlertButton("Close") { shownLinux = null } }) else null,
         )
     }
+}
+
+/** What the pages of PCs want with a key. Each yes goes behind the screen lock. */
+@Composable
+private fun PcCards() {
+    val context = LocalContext.current
+    val desk = (context.applicationContext as App).pcKeys
+    val asks by desk.asks.collectAsState()
+    val p = uiPaletteOf()
+    asks.forEach { a -> key(a) {
+        val unlock = rememberScreenLock()
+        // The card can land under a finger: its buttons wait half a second.
+        var armed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(500); armed = true }
+        LifecycleResumeEffect(a) { a.seen = true; Notify.keyDone(context, a.req); onPauseOrDispose {} }
+        Column(Modifier.fillMaxWidth().glass(Corners.row).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                KeyMark(a.key.service)
+                Text(a.title, Modifier.weight(1f), style = UiTokens.headline, color = p.label)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Icon(UiIcons.Laptop, null, Modifier.size(16.dp), tint = p.secondary)
+                Text(a.pc, style = UiTokens.footnote, color = p.secondary)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                UiButton("No", Modifier.weight(1f)) { if (armed) desk.refuse(a) }
+                UiButton("Allow", Modifier.weight(1f), prominent = true) { if (armed) unlock("${a.title} ${a.pc}") { desk.allow(a) } }
+            }
+        }
+    } }
 }
 
 /** What a new entry can be. [choosing]: only the service of the open form. */

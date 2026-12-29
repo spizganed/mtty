@@ -33,6 +33,9 @@ class KeysClient(private val mttyd: Mttyd) {
     /** Hands the keys of the own providers to mttyd. [saved], [removed]: the id of the one that the user just changed. */
     fun providers(saved: String = "", removed: String = "") { onAsk?.invoke(JSONObject().put("what", "providers").put("saved", saved).put("removed", removed)) }
 
+    /** Tells the pages of the PCs that the keys or the questions changed: they ask again. */
+    fun news() { mttyd.answerKey(JSONObject().put("t", "key-answer").put("news", true)) }
+
     fun scan() { mttyd.send("keys-scan") }
 
     fun handle(type: String, m: JSONObject): Boolean {

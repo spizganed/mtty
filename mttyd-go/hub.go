@@ -77,7 +77,8 @@ type outFrame struct {
 type Client struct {
 	conn     *websocket.Conn
 	isPC     bool
-	isApp    bool // the link of the app, not of a command: it gets `key-ask`
+	lookApp  atomic.Bool // this link shares the look (look.go)
+	isApp    bool        // the link of the app, not of a command: it gets `key-ask`
 	pcID     string
 	attached string
 	followed map[string]bool

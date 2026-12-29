@@ -37,17 +37,19 @@ const (
 	webCodeLife  = 180 * time.Second
 	webCodeTries = 5
 	webAsksMax   = 20
+	webAsksEach  = 5 // of one address
 	webCookieAge = 400 * 86400
 )
 
-// pcMay is what a paired PC may ask for. All else (keys, accounts, installs, files, pairing) stays on the phone. A PC has the
-// terminal, where mtty-svc runs, so the services are no new right.
+// pcMay is what a paired PC may ask for. All else (accounts, installs, files, pairing) stays on the phone. A PC has the
+// terminal, where mtty-svc runs, so the services are no new right. `key` of a PC goes only to pcKey (keyspc.go).
 var pcMay = func() map[string]bool {
 	m := make(map[string]bool)
 	for _, t := range []string{
 		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
-		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
-		"usage-all", "usage-history", "svc",
+		"history-search", "history-peek", "chat-size", "projects", "project-files", "models", "agents", "subagent", "subagent-stop", "subagent-say", "skip-step", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
+		"usage-all", "usage-history", "svc", "key",
+		"pins", // the pinned chats of the list: names only
 		"look", // how the app looks: a PC follows it and may pick too, only what the app has
 		"attach", "resize", "scroll-end",
 	} {
@@ -896,6 +898,12 @@ func (w *WebServer) handleAsk(rw http.ResponseWriter, r *http.Request, m Msg) {
 	id, secret := webRandHex(8), webRandHex(32)
 	w.mu.Lock()
 	maps.DeleteFunc(w.asks, func(_ string, a *webAsk) bool { return !time.Now().Before(a.until) })
+	// A page that opens again asks again: the oldest question of its address goes, so one device never takes all places.
+	mine := slices.SortedFunc(maps.Keys(w.asks), func(a, b string) int { return w.asks[a].until.Compare(w.asks[b].until) })
+	mine = slices.DeleteFunc(mine, func(id string) bool { return w.asks[id].from != from })
+	if len(mine) >= webAsksEach {
+		delete(w.asks, mine[0])
+	}
 	full := len(w.asks) >= webAsksMax
 	if !full {
 		w.asks[id] = &webAsk{secret: webHash(secret), name: webSanitizeName(m.Str("name")), from: from, until: time.Now().Add(webCodeLife)}

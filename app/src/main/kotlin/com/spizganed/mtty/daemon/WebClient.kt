@@ -22,6 +22,9 @@ class WebClient(private val mttyd: Mttyd) {
     /** What the page picked in Settings, Look. */
     var onLook: ((JSONObject) -> Unit)? = null
 
+    /** The pinned chats, after a pin on the page. */
+    var onPins: ((Set<String>) -> Unit)? = null
+
     fun ask() { mttyd.send("web") }
     fun turn(on: Boolean) { mttyd.send("web", "on" to on) }
     fun newCode() { mttyd.send("web-code") }
@@ -34,6 +37,7 @@ class WebClient(private val mttyd: Mttyd) {
     fun handle(type: String, m: JSONObject): Boolean {
         if (type == "web-scan") { scanned.value = WebScan(m.getString("ask"), m.optString("name"), m.optString("from"), m.optBoolean("yes")); return true }
         if (type == "look") { onLook?.invoke(m.getJSONObject("look")); return true }
+        if (type == "pins") { m.getJSONArray("list").let { l -> onPins?.invoke(List(l.length()) { l.getString(it) }.toSet()) }; return true }
         if (type != "web") return false
         val pcs = m.getJSONArray("pcs")
         state.value = WebState(

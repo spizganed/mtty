@@ -55,6 +55,9 @@ class App : Application() {
         com.spizganed.mtty.keys.KeyDesk(com.spizganed.mtty.keys.KeyVault(java.io.File(filesDir, com.spizganed.mtty.keys.KeyVault.FILE), com.spizganed.mtty.keys.PhoneSealer), com.spizganed.mtty.keys.KeyFiles(::linuxRoot), ::linuxRoot, scope, answer = mttyd::answerKey)
     }
 
+    /** What the pages of paired PCs ask of the keys. */
+    val pcKeys by lazy { com.spizganed.mtty.keys.PcKeys(keys, scope, answer = mttyd::answerKey) }
+
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Mttyd("ws://127.0.0.1") { userland.installed.value?.let(userland::mttydSocket) }
 
@@ -198,6 +201,14 @@ class App : Application() {
     // A pref goes in before the field of AppTheme: the look is read after both. Held here: Android keeps only a weak reference.
     private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> scope.launch { tellLook() } }
 
+    private var pinsTold: Set<String>? = null
+    private fun tellPins(hello: Boolean = false) {
+        val now = pins.keys.value
+        if (!hello && now == pinsTold) return
+        pinsTold = now
+        mttyd.send("pins", "list" to org.json.JSONArray(now.sorted()), "hello" to hello)
+    }
+
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -249,15 +260,26 @@ class App : Application() {
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }
         // The page for the PC has a name in the home network while it is on.
-        scope.launch { mttyd.connected.collect { if (it) { mttyd.web.ask(); tellLook(hello = true) } } }
+        scope.launch { mttyd.connected.collect { if (it) { mttyd.web.ask(); tellLook(hello = true); tellPins(hello = true) } } }
+        scope.launch { pins.keys.collect { tellPins() } }
+        mttyd.web.onPins = { pinsTold = it; pins.take(it) }
         mttyd.web.onLook = { lookTold = null; com.spizganed.mtty.ui.kit.AppTheme.takeLook(it); lookTold = com.spizganed.mtty.ui.kit.AppTheme.look() }
         getSharedPreferences("mtty", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(lookChanged)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
-        mttyd.keys.onAsk = { keys.take(it) }
+        mttyd.keys.onAsk = { if (it.optString("what").startsWith("pc-")) pcKeys.take(it) else keys.take(it) }
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             keys.sweep()
-            launch { mttyd.connected.collect { if (!it) keys.drop() } }
+            launch { mttyd.connected.collect { if (it) mttyd.keys.news() else { keys.drop(); pcKeys.drop() } } }
+            launch { kotlinx.coroutines.flow.combine(keys.vault.keys, keys.asks) { a, b -> a to b }.collect { mttyd.keys.news() } }
+            launch {
+                var old = emptyList<com.spizganed.mtty.keys.PcAsk>()
+                pcKeys.asks.collect { now ->
+                    (old - now.toSet()).forEach { Notify.keyDone(this@App, it.req) }
+                    (now - old.toSet()).forEach { a -> launch { kotlinx.coroutines.delay(KEY_ALERT_MS); if (!a.seen && a in pcKeys.asks.value) Notify.pcKeyAsk(this@App, a) } }
+                    old = now
+                }
+            }
             var before = emptyList<com.spizganed.mtty.keys.KeyAsk>()
             keys.asks.collect { now ->
                 (before - now.toSet()).forEach { Notify.keyDone(this@App, it) }
@@ -478,16 +500,22 @@ object Notify {
 
     /** An agent asks for a key. A tap opens the card: in its chat, or on the page Keys when no chat shows it. Nothing is typed here. */
     fun keyAsk(context: Context, a: com.spizganed.mtty.keys.KeyAsk, chat: Session?) {
-        val tap = if (chat != null && chat.window != SHELL) open(context, chat.name) else PendingIntent.getActivity(
-            context, KEYS_CODE, Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, "Keys").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val tap = if (chat != null && chat.window != SHELL) open(context, chat.name) else keysPage(context)
         val text = com.spizganed.mtty.ui.kit.keyAskWords(a) + "\nTap to answer."
         post(context, a.req, builder(context, ALERTS).setContentTitle(com.spizganed.mtty.ui.kit.keyAskTitle(a)).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true), KEY_TAG)
     }
 
-    fun keyDone(context: Context, a: com.spizganed.mtty.keys.KeyAsk) = context.getSystemService(NotificationManager::class.java).cancel(KEY_TAG, a.req)
+    private fun keysPage(context: Context) = PendingIntent.getActivity(
+        context, KEYS_CODE, Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, "Keys").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The page of a PC wants something with a key: the card is on the page Keys. */
+    fun pcKeyAsk(context: Context, a: com.spizganed.mtty.keys.PcAsk) = post(context, a.req, builder(context, ALERTS).setContentTitle(a.title).setContentText("${a.pc}. Tap to answer.").setContentIntent(keysPage(context)).setAutoCancel(true), KEY_TAG)
+
+    fun keyDone(context: Context, a: com.spizganed.mtty.keys.KeyAsk) = keyDone(context, a.req)
+    fun keyDone(context: Context, req: Int) = context.getSystemService(NotificationManager::class.java).cancel(KEY_TAG, req)
 
     /** The tap on a notification: the app, or with a [session] its chat, as a bubble when they are on ([OpenChat]). */
     fun open(context: Context, session: String?): PendingIntent = PendingIntent.getActivity(

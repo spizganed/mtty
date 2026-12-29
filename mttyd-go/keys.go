@@ -25,7 +25,7 @@ import (
 )
 
 // Keys: the app holds them (keys/KeyDesk.kt). mttyd passes on questions, and sees names, public keys, signatures and paths, never a
-// secret, except the keys of own providers (providerkeys.go). Nothing here writes a name, a path or an answer to a log.
+// secret, except the keys of own providers (providerkeys.go) and what the page of a PC sends or may see (keyspc.go). Nothing here writes a name, a path or an answer to a log.
 
 const (
 	keyAsksMax    = 16
@@ -43,7 +43,8 @@ var keyListWait, keyUserWait = 5 * time.Second, 310 * time.Second
 
 type keyWaiter struct {
 	apps   []*Client // only these may answer
-	answer chan Msg  // has room for one
+	answer chan Msg  // has room for the answer, and before it for the word of a PC that the user must confirm
+	tag    string    // of a question of a PC (keyspc.go): random, and the answer repeats it
 }
 
 var (
@@ -54,13 +55,31 @@ var (
 
 // askKey sends a `key-ask` to the app and waits for its `key-answer`: {ok, error?, ...}.
 func (h *Hub) askKey(ctx context.Context, ask Msg) Msg {
+	wait := keyUserWait
+	if what := ask.Str("what"); what == "list" || what == "ssh-list" {
+		wait = keyListWait
+	}
+	return h.askKeyApp(ctx, ask, wait, nil)
+}
+
+// askKeyApp is askKey with its time. confirm: the question is of a PC, and confirm runs when the app waits for the user.
+func (h *Hub) askKeyApp(ctx context.Context, ask Msg, wait time.Duration, confirm func()) Msg {
 	apps := h.clientList(func(c *Client) bool { return c.isApp })
 	if len(apps) == 0 {
 		return toolFail(apiNoAnswer)
 	}
-	w := &keyWaiter{apps, make(chan Msg, 1)}
+	w := &keyWaiter{apps: apps, answer: make(chan Msg, 2)}
+	if confirm != nil {
+		w.tag = webRandHex(16)
+	}
 	keyMu.Lock()
-	if len(keyWaiters) >= keyAsksMax {
+	ofPCs := 0
+	for _, o := range keyWaiters {
+		if o.tag != "" {
+			ofPCs++
+		}
+	}
+	if len(keyWaiters) >= keyAsksMax || confirm != nil && ofPCs >= keyPCAsksMax {
 		keyMu.Unlock()
 		return toolFail("Too many requests for keys wait.")
 	}
@@ -78,30 +97,42 @@ func (h *Hub) askKey(ctx context.Context, ask Msg) Msg {
 	for k, v := range ask {
 		out[k] = v
 	}
+	if confirm != nil {
+		out["tag"] = w.tag
+	}
 	for _, c := range apps {
 		_ = c.SendJSON(out)
 	}
-	wait := keyUserWait
-	if what := ask.Str("what"); what == "list" || what == "ssh-list" {
-		wait = keyListWait
-	}
 	late := time.NewTimer(wait)
 	defer late.Stop()
-	select {
-	case r := <-w.answer:
-		return r
-	case <-late.C:
-		return toolFail(apiNoAnswer)
-	case <-ctx.Done():
-		return toolFail("The call was cancelled")
+	why := apiNoAnswer
+	for open := true; open; {
+		select {
+		case r := <-w.answer:
+			if confirm != nil && isTruthy(r["wait"]) {
+				confirm()
+				continue
+			}
+			return r
+		case <-late.C:
+		case <-ctx.Done():
+			why = "The call was cancelled"
+		}
+		open = false
 	}
+	if confirm != nil { // its card on the phone goes
+		for _, c := range apps {
+			_ = c.SendJSON(Msg{"t": "key-ask", "what": "pc-gone", "gone": req, "tag": w.tag})
+		}
+	}
+	return toolFail(why)
 }
 
 // keyAnswer takes a `key-answer`, only from a link that got the question.
 func keyAnswer(c *Client, m Msg) {
 	keyMu.Lock()
 	defer keyMu.Unlock()
-	if w := keyWaiters[m.Int("req")]; w != nil && slices.Contains(w.apps, c) {
+	if w := keyWaiters[m.Int("req")]; w != nil && slices.Contains(w.apps, c) && w.tag == m.Str("tag") {
 		select {
 		case w.answer <- m:
 		default:
@@ -226,7 +257,19 @@ func keyLines(keys []any) string {
 	return strings.Join(append(lines, keyRunHint), "\n")
 }
 
-// handleKeysMsg handles `key` (mtty-key), `key-answer` (the app) and `keys-scan`.
+// linkContext ends when the link closes: nobody waits then.
+func linkContext(c *Client) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for ctx.Err() == nil && !c.isClosed() {
+			time.Sleep(time.Second)
+		}
+		cancel()
+	}()
+	return ctx, cancel
+}
+
+// handleKeysMsg handles `key` (mtty-key, or a PC), `key-answer` (the app) and `keys-scan`.
 func (h *Hub) handleKeysMsg(c *Client, t string, m Msg) {
 	switch t {
 	case "key-answer":
@@ -234,24 +277,26 @@ func (h *Hub) handleKeysMsg(c *Client, t string, m Msg) {
 			h.takeProviderKeys(keys)
 			return
 		}
+		if c.isApp && isTruthy(m["news"]) {
+			h.tellKeyNews()
+			return
+		}
 		keyAnswer(c, m)
 	case "keys-scan":
 		h.spawn("keys scan", func() { _ = c.SendJSON(h.scanKeys()) })
 	case "key":
+		if c.isPC { // never a command of mtty-key: its answer has the path of a value
+			h.spawn("key of a PC", func() { h.pcKey(c, m) })
+			return
+		}
 		session := m.Str("session")
 		if !safeSessionName(session) {
 			session = ""
 		}
 		m["session"] = session
 		h.spawn("key", func() {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := linkContext(c)
 			defer cancel()
-			go func() { // the command went away: nobody waits
-				for ctx.Err() == nil && !c.isClosed() {
-					time.Sleep(time.Second)
-				}
-				cancel()
-			}()
 			_ = c.SendJSON(ssRetype(h.keyCall(ctx, m), "key-res"))
 		})
 	}
