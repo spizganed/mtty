@@ -2,9 +2,10 @@
 import "./voice.css"
 import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { current, data, say, setTalking, setToast } from "../state"
-import { Button, Dialog, Icon, Popup, Swap, reduced } from "../ui"
+import { Button, Dialog, Icon, Popup, reduced } from "../ui"
 import { look } from "../prefs"
-import { Pixels } from "./pixels"
+import { glideToEnd } from "../motion"
+import { Hills, type Rgb, type Shows } from "./hills"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
 import { type ModelFile, download, missing } from "./models"
@@ -165,24 +166,30 @@ function begin(session: string) {
   void player.start()
 }
 
+/** The line shows it. These words are for a screen reader. */
 const WORDS: Record<VoiceState, string> = { loading: "Getting ready", listening: "Listening", hearing: "Listening", thinking: "Thinking", speaking: "Talk to interrupt" }
 /** It stands in the place of the message box (VoicePanel.kt). */
 export function Panel() {
   const [tune, setTune] = createSignal(false)
-  let at!: HTMLButtonElement, canvas!: HTMLCanvasElement, end_!: HTMLButtonElement
+  let at!: HTMLButtonElement, canvas!: HTMLCanvasElement, end_!: HTMLButtonElement, lines: HTMLParagraphElement | undefined
+  // The newest line stays in sight.
+  createEffect(on(words, () => { if (lines?.isConnected) glideToEnd(lines) }, { defer: true }))
   onMount(() => {
     end_.focus({ preventScroll: true })
-    const g = canvas.getContext("2d")!, pixels = new Pixels()
+    const g = canvas.getContext("2d")!, hills = new Hills()
+    // The canvas gives every color back as #rrggbb.
+    const rgb = (color: string): Rgb => { g.fillStyle = color; const n = parseInt(String(g.fillStyle).slice(1, 7), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
     let frame = 0, last = performance.now()
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw)
       if (now - last < (reduced() ? 200 : 30)) return
       const dt = Math.min(0.05, (now - last) / 1000), by = devicePixelRatio * look.ui_scale, wide = Math.round(canvas.clientWidth * by), high = Math.round(canvas.clientHeight * by)
       last = now
-      pixels.step(reduced() ? 0.05 : dt, state() === "loading" || state() === "thinking" ? state() as "loading" | "thinking" : "voice", ears?.loud ?? 0, voice?.speaking ? voice.loudness : 0, micOff())
+      const shows: Shows = state() === "listening" ? "quiet" : state() as Shows
+      hills.step(reduced() ? 0.05 : dt, shows, ears?.loud ?? 0, voice?.speaking ? voice.loudness : 0, micOff())
       if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high }
-      const css = getComputedStyle(canvas), ink = (name: string) => css.getPropertyValue(name)
-      pixels.draw(g, wide, high, by, { line: ink("--secondary"), voice: ink("--accent"), user: css.color })
+      const css = getComputedStyle(canvas), ink = (name: string) => rgb(css.getPropertyValue(name).trim()), black = ink("--content"), gray = ink("--secondary"), part = micOff() ? 0.25 : 0.5
+      hills.draw(g, wide, high, by, { ground: black.map((c, k) => c + (gray[k] - c) * part) as Rgb, voice: ink("--accent"), user: ink("--label") })
     }
     frame = requestAnimationFrame(draw)
     onCleanup(() => cancelAnimationFrame(frame))
@@ -190,14 +197,15 @@ export function Panel() {
   return (
     <div class="composer vo" role="group" aria-label="Voice mode" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); stopVoice() } }}>
       <div class="co-ground"><span><i /></span><i /></div>
-      <Show when={words()}><p class="vo-words" aria-live="polite">{words()}</p></Show>
+      <Show when={words()}><p ref={lines} class="vo-words" aria-live="polite">{words()}</p></Show>
       <canvas ref={canvas} class="vo-wave" aria-hidden="true" />
       <Show when={error()}><p class="bad" role="alert">{error()}</p></Show>
       <div class="composer-row">
-        <span class="grow vo-state" role="status"><Swap text={micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]} /></span>
-        <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
         <Button ref={at} kind="bar" class="round" label="Voice settings" onClick={() => setTune(true)}><Icon name="Settings" size={20} /></Button>
         <Popup at={() => at} open={tune()} onClose={() => setTune(false)} label="Voice settings" width={420}><div class="vo-tune"><Speaking onChange={() => other?.()} /><Listening onChange={() => again?.()} /></div></Popup>
+        <span class="grow" />
+        <span class="vo-state" role="status">{micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]}</span>
+        <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
         <Button ref={end_} kind="stop" class="round" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
       </div>
     </div>

@@ -1,13 +1,8 @@
 package com.spizganed.mtty
 
-import androidx.compose.ui.graphics.Color
-import com.spizganed.mtty.platform.VoiceLevels
 import com.spizganed.mtty.platform.VoiceState
 import com.spizganed.mtty.ui.kit.VoiceFloor
 import com.spizganed.mtty.ui.kit.VoiceVisualEngine
-import com.spizganed.mtty.ui.kit.oppositeOf
-import com.spizganed.mtty.ui.kit.targetHorizonOf
-import com.spizganed.mtty.ui.kit.voiceBarHalf
 import com.spizganed.mtty.ui.kit.voiceFloorOf
 import com.spizganed.mtty.ui.kit.voiceWaveDescription
 import org.junit.Assert.assertEquals
@@ -31,106 +26,64 @@ class VoiceVisualizerTest {
         assertEquals(VoiceFloor.LOADING, voiceFloorOf(VoiceState.LOADING, 0f, 0f, micOff = false))
     }
 
-    @Test fun horizonShiftsForSpeakerTalkOverAndHandOver() {
-        val engine = VoiceVisualEngine()
-        // Silence stays centred.
-        repeat(20) { engine.step(0.016f, VoiceState.LISTENING, 0f, 0f, micOff = false) }
-        assertEquals(0.50f, engine.horizon, 0.01f)
+    private fun VoiceVisualEngine.run(state: VoiceState, user: Float = 0f, voice: Float = 0f, micOff: Boolean = false, frames: Int = 60) = apply { repeat(frames) { step(0.016f, state, user, voice, micOff) } }
+    private fun VoiceVisualEngine.line() = (-50..50).map { heightAt(it / 50f) }
+    private fun VoiceVisualEngine.accent() = (-50..50).map { accentAt(it / 50f) }
 
-        // Speaking pushes horizon down so upper bars get headroom.
-        repeat(40) { engine.step(0.016f, VoiceState.SPEAKING, 0f, 0.7f, micOff = false) }
-        assertEquals(VoiceFloor.VOICE, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon > 0.65f)
-        assertTrue(engine.voiceBar(0, 12) > 0.4f)
-        assertTrue(engine.userBar(0, 12) < 0.02f)
+    @Test fun theUserHasTheirColorAndTheVoiceTheAccent() {
+        val engine = VoiceVisualEngine().run(VoiceState.HEARING, user = 0.7f)
+        assertTrue(engine.line().max() > 0.5f)
+        assertTrue(engine.accent().max() < 0.02f && engine.live > 0.95f)
 
-        // User talks over the voice: both bars active, horizon pulls back toward middle.
-        repeat(12) { engine.step(0.016f, VoiceState.SPEAKING, 0.65f, 0.65f, micOff = false) }
+        // The accent starts in the middle and goes to the ends.
+        engine.run(VoiceState.SPEAKING, voice = 0.7f, frames = 14)
+        assertTrue(engine.accentAt(0f) > 0.9f && engine.accentAt(1f) < 0.2f)
+        engine.run(VoiceState.SPEAKING, voice = 0.7f)
+        assertTrue(engine.accent().min() > 0.9f)
+
+        // Talk-over: the louder one has the line.
+        engine.run(VoiceState.SPEAKING, user = 0.8f, voice = 0.3f)
         assertEquals(VoiceFloor.BOTH, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon in 0.35f..0.68f)
-        assertTrue(engine.voiceBar(0, 12) > 0.3f)
-        assertTrue(engine.userBar(0, 12) > 0.3f)
-
-        // Hand-over completes to user: the voice fades, horizon glides up to give user headroom.
-        repeat(45) { engine.step(0.016f, VoiceState.HEARING, 0.7f, 0f, micOff = false) }
-        assertEquals(VoiceFloor.USER, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon < 0.35f)
-        assertTrue(engine.userBar(0, 12) > 0.4f)
-        assertTrue(engine.voiceBar(0, 12) < 0.05f)
+        assertTrue(engine.accent().max() < 0.05f)
     }
 
-    @Test fun muteSuppressesUserBarsWhileTheVoiceStillShows() {
-        val engine = VoiceVisualEngine()
-        repeat(40) { engine.step(0.016f, VoiceState.SPEAKING, 0.8f, 0.6f, micOff = true) }
-        assertEquals(VoiceFloor.VOICE, engine.floor)
-        assertTrue(engine.muteBlend > 0.95f)
-        assertEquals(0f, engine.userBar(0, 10), 0.005f)
-        assertTrue(engine.voiceBar(0, 10) > 0.35f)
+    @Test fun aQuietLineIsFlatAndAMutedUserMovesNothing() {
+        assertEquals(0f, VoiceVisualEngine().run(VoiceState.LISTENING).line().max(), 0.001f)
+        val muted = VoiceVisualEngine().run(VoiceState.LISTENING, user = 0.8f, micOff = true)
+        assertEquals(0f, muted.line().max(), 0.001f)
+        assertEquals(0f, muted.live, 0.001f)
     }
 
-    @Test fun thinkingAndLoadingFlowFromSameBarsWithoutVoiceInput() {
-        val engine = VoiceVisualEngine()
-        repeat(40) { engine.step(0.016f, VoiceState.THINKING, 0f, 0f, micOff = false) }
-        assertEquals(VoiceFloor.THINKING, engine.floor)
-        val thinkHeights = (-10..10).map { engine.voiceBar(it, 10) }
-        assertTrue("thinking crest should rise", thinkHeights.max() > 0.35f)
-        assertTrue("thinking crest should be focused, not flat", thinkHeights.max() - thinkHeights.min() > 0.25f)
+    @Test fun thinkingWalksFromSideToSideAndLoadingRunsAlong() {
+        val think = VoiceVisualEngine().run(VoiceState.THINKING)
+        val places = (1..200).map { think.run(VoiceState.THINKING, frames = 1); think.line().let { l -> l.indexOf(l.max()) } }
+        assertTrue("from ${places.min()} to ${places.max()}", places.min() < 30 && places.max() > 70)
+        assertTrue(think.line().max() > 0.3f && think.accent().min() > 0.9f)
 
-        // Loading has its own gentler symmetric breathing shape.
-        val loader = VoiceVisualEngine()
-        repeat(30) { loader.step(0.016f, VoiceState.LOADING, 0f, 0f, micOff = false) }
-        assertEquals(VoiceFloor.LOADING, loader.floor)
-        val loadCenter = loader.voiceBar(0, 10)
-        val loadEdge = loader.voiceBar(10, 10)
-        assertTrue("loading center=$loadCenter edge=$loadEdge", loadCenter > loadEdge)
-        assertTrue(loadCenter in 0.04f..0.4f)
+        val load = VoiceVisualEngine().run(VoiceState.LOADING)
+        val lights = (1..100).map { load.run(VoiceState.LOADING, frames = 1); load.accent().max() }
+        assertTrue(lights.max() > 0.9f && load.line().max() < 0.2f)
+    }
+
+    @Test fun onlyTheSoundMovesAHill() {
+        val engine = VoiceVisualEngine().run(VoiceState.HEARING, user = 0.5f)
+        val before = engine.line()
+        engine.run(VoiceState.HEARING, user = 0.5f, frames = 20)
+        before.zip(engine.line()).forEach { (a, b) -> assertEquals(a, b, 0.01f) }
     }
 
     @Test fun reducedMotionStandsStillAndShowsWhoTalks() {
         val engine = VoiceVisualEngine()
         engine.setReduced(VoiceState.HEARING, micOff = false)
-        assertEquals(VoiceFloor.USER, engine.floor)
-        assertTrue(engine.horizon < 0.35f)
-        assertTrue(engine.userBar(0, 10) > 0.35f)
-        assertEquals(0f, engine.voiceBar(0, 10), 0.001f)
-
+        assertTrue(engine.line().max() > 0.35f && engine.accent().max() == 0f)
         engine.setReduced(VoiceState.SPEAKING, micOff = false)
-        assertEquals(VoiceFloor.VOICE, engine.floor)
-        assertTrue(engine.horizon > 0.65f)
-        assertTrue(engine.voiceBar(0, 10) > 0.35f)
-        assertEquals(0f, engine.userBar(0, 10), 0.001f)
-
+        assertTrue(engine.line().max() > 0.35f && engine.accent().min() > 0.9f)
         engine.setReduced(VoiceState.THINKING, micOff = false)
-        assertEquals(VoiceFloor.THINKING, engine.floor)
-        assertEquals(0.50f, engine.horizon, 0.001f)
-        assertTrue((-10..10).maxOf { engine.voiceBar(it, 10) } > 0.3f)
+        assertTrue(engine.line().max() > 0.3f)
     }
 
-    @Test fun aColumnMovesOnlyWithTheSound() {
-        val engine = VoiceVisualEngine()
-        repeat(60) { engine.step(0.016f, VoiceState.HEARING, 0.5f, 0f, micOff = false) }
-        val before = (-12..12).map { engine.userBar(it, 12) }
-        repeat(20) { engine.step(0.016f, VoiceState.HEARING, 0.5f, 0f, micOff = false) }
-        before.forEachIndexed { k, h -> assertEquals(h, engine.userBar(k - 12, 12), 0.01f) }
-        for (i in 1..12) assertEquals(engine.userBar(i, 12), engine.userBar(-i, 12), 0.001f)
-    }
-
-    @Test fun theUserHasTheOppositeColor() {
-        val blue = oppositeOf(Color(0xFFF2B155), Color.White)
-        assertTrue(blue.blue > blue.green && blue.green > blue.red)
-        assertEquals(Color.White, oppositeOf(Color(0xFF888888), Color.White))
-    }
-
-    @Test fun gridAndAccessibilityHelpersHandleEdgeCases() {
-        assertEquals(1, voiceBarHalf(0f, 8f))
-        assertEquals(1, voiceBarHalf(200f, 0f))
-        assertTrue(voiceBarHalf(320f, 8f) >= 15)
-        assertEquals(0.50f, targetHorizonOf(VoiceFloor.BOTH, 0.5f, 0.5f), 0.001f)
-        assertTrue(targetHorizonOf(VoiceFloor.BOTH, 0.1f, 0.9f) in 0.50f..0.62f)
+    @Test fun accessibilityHelpers() {
         assertEquals("Microphone muted", voiceWaveDescription(VoiceState.LISTENING, micOff = true, quiet = false))
         assertEquals("Speaking, talk to interrupt", voiceWaveDescription(VoiceState.SPEAKING, micOff = false, quiet = false))
-        val levels = VoiceLevels(0.2f, 0.8f)
-        assertEquals(0.2f, levels.user, 0.001f)
-        assertEquals(0.8f, levels.voice, 0.001f)
     }
 }

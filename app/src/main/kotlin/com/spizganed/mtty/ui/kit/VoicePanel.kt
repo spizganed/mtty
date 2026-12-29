@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -77,7 +77,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -101,8 +100,8 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Voice mode in the place of the message box: the words of the user as they come, a two-way visualizer showing the voice above
- * and the user below a living horizon, and three 48 dp controls. The chat over it stays readable. On the first use it asks for
+ * Voice mode in the place of the message box: the words of the user as they come, one line that shows who talks, that it thinks
+ * and that it loads, and a row of 48 dp controls. The chat over it stays readable. On the first use it asks for
  * the speech model.
  */
 @Composable
@@ -154,7 +153,7 @@ internal fun VoicePanel(voice: VoiceMode) {
 }
 
 /**
- * Plain-text live words above the voice card: 1 to 3 rows, then scrolls with a soft fade at the top edge.
+ * Plain-text live words above the voice card: 1 to 2 rows, then scrolls with a soft fade at the top edge.
  * Uses the same [FluidText] / [GlideCursor] motion as the message box; lifts off when sent.
  */
 @Composable
@@ -174,7 +173,7 @@ private fun VoiceLiveWords(words: String, canSpeak: Boolean) {
     }
     LaunchedEffect(words, scroll.maxValue) {
         if (scroll.maxValue > 0) {
-            if (still) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+            if (still) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue, UiMotion.follow())
         }
     }
 
@@ -213,7 +212,6 @@ internal fun VoiceCard(
     onMic: () -> Unit, onEnd: () -> Unit, onVolume: (Int) -> Unit, onMute: () -> Unit,
 ) {
     val p = uiPaletteOf()
-    val red = MaterialTheme.colorScheme.error
     var slider by remember { mutableStateOf(false) }
     var micMenu by remember { mutableStateOf(false) }
     val cardShape = Corners.box
@@ -221,55 +219,40 @@ internal fun VoiceCard(
         Modifier.fillMaxWidth().glass(cardShape),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                val currentMic = mics.firstOrNull { it.key == micKey }
+        VoiceWave(state, micOff, volume == 0, hear)
+        UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = Space.md).padding(top = Space.sm), onMute) }
+        if (error != null) Text(
+            error, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(top = Space.sm).semantics { liveRegion = LiveRegionMode.Polite },
+            style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center,
+        )
+        // What it is set to at the start, what a talk needs at the end.
+        Row(Modifier.fillMaxWidth().padding(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (onSettings != null) VoiceActionButton(UiIcons.Settings, "Voice settings", p.secondary, Color.Transparent, onSettings)
+            Box {
                 val context = LocalContext.current
                 // What Android really uses: a picked one that is gone gives way to another.
                 val used = remember(using) { using?.let { Microphones.nameOf(context, it) } }
-                val micLabel = if (used == null) Microphones.shortName(currentMic, micKey) else if (micKey == null) "Auto · $used" else used
-                Row(
-                    Modifier.heightIn(min = UiTokens.voiceButton).pressScale().clip(Corners.pill)
-                        .clickable(role = Role.Button, onClickLabel = "Choose microphone") { micMenu = true }
-                        .padding(horizontal = Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                ) {
-                    Icon(micIcon((using ?: currentMic?.device)?.let(Microphones::kind)), null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
-                    Text(micLabel, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
-                }
+                val picked = mics.firstOrNull { it.key == micKey }
+                VoiceActionButton(
+                    icon = micIcon((using ?: picked?.device)?.let(Microphones::kind) ?: MicKind.PHONE),
+                    label = "Choose microphone, ${used ?: Microphones.shortName(picked, micKey)}",
+                    tint = p.secondary, pill = Color.Transparent, onClick = { micMenu = true },
+                )
                 UiDropdownMenu(expanded = micMenu, onDismissRequest = { micMenu = false }) {
                     val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
-                    UiMenuItem("Automatic", UiIcons.Mic, trailing = if (micKey == null) check else null) { micMenu = false; onPickMic(null) }
+                    UiMenuItem(if (micKey == null && used != null) "Automatic · $used" else "Automatic", UiIcons.Mic, trailing = if (micKey == null) check else null) { micMenu = false; onPickMic(null) }
                     mics.forEach { m ->
                         UiMenuItem(m.name, micIcon(Microphones.kind(m.device)), trailing = if (micKey == m.key) check else null) { micMenu = false; onPickMic(m.key) }
                     }
                 }
             }
-            if (onSettings != null) {
-                VoiceActionButton(
-                    icon = UiIcons.Settings,
-                    label = "Voice settings",
-                    tint = p.secondary,
-                    pill = Color.Transparent,
-                    onClick = onSettings,
-                )
-            }
-        }
-        VoiceWave(state, micOff, volume == 0, hear)
-        UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = Space.md).padding(top = Space.sm), onMute) }
-        // One row, as the foot of the message box: what happens at the start, 48 dp buttons in the corner.
-        Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = Space.xs, top = Space.xs, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            UiSwapText(
-                error ?: when {
-                    state == VoiceState.SPEAKING -> "Talk to interrupt"
-                    state == VoiceState.THINKING -> "Thinking"
-                    state == VoiceState.LOADING -> "Getting ready"
-                    micOff -> "Microphone off"
-                    else -> "Listening"
-                },
-                UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), if (error != null) red else p.secondary, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2,
+            Box(Modifier.weight(1f))
+            VoiceActionButton(
+                icon = volumeIcon(volume),
+                label = if (slider) "Hide volume" else if (volume == 0) "Volume, muted" else "Volume",
+                tint = if (slider || volume == 0) p.accentText else p.secondary,
+                pill = if (slider) p.accent.copy(alpha = 0.14f) else Color.Transparent,
+                onClick = { slider = !slider },
             )
             VoiceActionButton(
                 icon = if (micOff) UiIcons.MicOff else UiIcons.Mic,
@@ -277,13 +260,6 @@ internal fun VoiceCard(
                 tint = if (micOff) p.accentText else p.secondary,
                 pill = if (micOff) p.accent.copy(alpha = 0.16f) else Color.Transparent,
                 onClick = onMic,
-            )
-            VoiceActionButton(
-                icon = volumeIcon(volume),
-                label = if (slider) "Hide volume" else if (volume == 0) "Volume, muted" else "Volume",
-                tint = if (slider || volume == 0) p.accentText else p.secondary,
-                pill = if (slider) p.accent.copy(alpha = 0.14f) else Color.Transparent,
-                onClick = { slider = !slider },
             )
             Box(
                 Modifier.size(UiTokens.voiceButton).pressScale().clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End voice mode" },
@@ -297,8 +273,7 @@ internal fun VoiceCard(
     }
 }
 
-/** Null: nobody knows which one yet. */
-private fun micIcon(kind: MicKind?) = when (kind) { MicKind.PHONE -> UiIcons.Phone; MicKind.HEADSET -> UiIcons.Headset; else -> UiIcons.Mic }
+private fun micIcon(kind: MicKind) = when (kind) { MicKind.PHONE -> UiIcons.Phone; MicKind.HEADSET -> UiIcons.Headset; else -> UiIcons.Mic }
 
 /** A 48 dp reachable action button with a compact visual icon (and optional active pill). */
 @Composable
@@ -445,10 +420,9 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * Two-way waves of boxes over the whole width of the card: the voice rises above the horizon in the accent, the user hangs below it in the
- * opposite color. The horizon shifts toward the quiet side, so whoever talks gets the room, and centres during talk-over. A crest travels
- * while the agent thinks. Each side has one flat color. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame
- * allocations, stops when hidden.
+ * One thin line over the whole width of the card. Speech pushes hills up out of it: in the color of the text for the user, in the accent
+ * for the voice, and the color spreads from the middle to the ends. A hill walks from side to side while the agent thinks, a light runs
+ * along the line while it loads. `web/src/voice/hills.ts` draws the same. Draw phase only, stops when hidden.
  */
 @Composable
 internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
@@ -458,8 +432,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     val waveHeight = if (compact) UiTokens.voiceWaveCompact else UiTokens.voiceWave
     val engine = remember { VoiceVisualEngine() }
     val levels = remember { VoiceLevels() }
-    val boxes = remember { BoxField() }
-    val userInk = remember(p.accent, p.label) { oppositeOf(p.accent, p.label).toArgb() }
+    val line = remember { HillLine() }
     val tick = remember { mutableLongStateOf(0L) }
     val latestState by rememberUpdatedState(state)
     val latestMicOff by rememberUpdatedState(micOff)
@@ -487,62 +460,39 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     Canvas(
         Modifier.fillMaxWidth().height(waveHeight)
             .graphicsLayer {}
-            .semantics { contentDescription = desc }
+            .semantics { contentDescription = desc; liveRegion = LiveRegionMode.Polite }
             .fastAlways(),
     ) {
         // Reading tick here invalidates only the draw phase; composition never re-runs per frame.
         @Suppress("UNUSED_VARIABLE")
         val frame = tick.longValue
-        val dot = UiTokens.voicePixel.toPx()
-        val step = dot + UiTokens.voicePixelGap.toPx()
-        val half = voiceBarHalf(size.width, step)
-        val rows = (size.height / step).toInt().coerceAtLeast(5)
-        val left = size.width / 2f - half * step
-        val top = (size.height - (rows - 1) * step) / 2f
-        val line = (engine.horizon * (rows - 1)).roundToInt()
-        boxes.begin((2 * half + 1) * rows)
-        for (i in -half..half) {
-            val x = left + (i + half) * step
-            val up = (engine.voiceBar(i, half) * line).roundToInt()
-            val down = (engine.userBar(i, half) * (rows - 1 - line)).roundToInt()
-            for (k in 1..up) boxes.add(1, x, top + (line - k) * step)
-            for (k in 1..down) boxes.add(2, x, top + (line + k) * step)
-            boxes.add(0, x, top + line * step)
-        }
-        val inks = boxes.inks
-        inks[0] = p.secondary.copy(alpha = 0.35f - 0.2f * engine.muteBlend).toArgb()
-        inks[1] = p.accent.toArgb()
-        inks[2] = userInk
-        drawIntoCanvas { boxes.draw(it.nativeCanvas, dot) }
+        val ground = lerp(p.content, p.secondary, if (micOff) 0.25f else 0.5f)
+        drawIntoCanvas { line.draw(it.nativeCanvas, engine, size.width, size.height, density, ground, p.label, p.accent) }
     }
 }
 
-/** The color of the user in voice mode: across the color wheel from the accent. An accent with no color gives [plain]. */
-internal fun oppositeOf(accent: Color, plain: Color): Color {
-    val max = maxOf(accent.red, accent.green, accent.blue)
-    val min = minOf(accent.red, accent.green, accent.blue)
-    // The same lightness and saturation, half a turn on: each part changes sides between the darkest and the brightest.
-    return if (max - min < 0.12f) plain else Color(max + min - accent.red, max + min - accent.green, max + min - accent.blue)
-}
-
-/** The boxes of one frame, by ink: 0 the horizon, 1 the voice, 2 the user. */
-private class BoxField {
-    val inks = IntArray(3)
-    private var points = Array(3) { FloatArray(0) }
-    private val counts = IntArray(3)
-    private val paint = android.graphics.Paint().apply { strokeCap = android.graphics.Paint.Cap.SQUARE }
-    fun begin(most: Int) {
-        if (points[0].size < most * 2) points = Array(3) { FloatArray(most * 2) }
-        counts.fill(0)
-    }
-    fun add(ink: Int, x: Float, y: Float) { val n = counts[ink]; points[ink][n] = x; points[ink][n + 1] = y; counts[ink] = n + 2 }
-    fun draw(canvas: android.graphics.Canvas, dot: Float) {
-        paint.strokeWidth = dot
-        for (k in inks.indices) if (counts[k] > 0) { paint.color = inks[k]; canvas.drawPoints(points[k], 0, counts[k], paint) }
+/** The path and the inks of one frame. */
+private class HillLine {
+    private val path = android.graphics.Path()
+    private val inks = IntArray(INKS + 1)
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND }
+    fun draw(canvas: android.graphics.Canvas, engine: VoiceVisualEngine, wide: Float, high: Float, dp: Float, ground: Color, user: Color, voice: Color) {
+        if (wide <= 0f) return
+        val base = lerp(ground, user, engine.live)
+        for (i in 0..INKS) inks[i] = lerp(base, voice, engine.accentAt(2f * i / INKS - 1f)).toArgb()
+        paint.shader = android.graphics.LinearGradient(0f, 0f, wide, 0f, inks, null, android.graphics.Shader.TileMode.CLAMP)
+        paint.strokeWidth = UiTokens.voiceLine.value * dp
+        val y = high - 6f * dp
+        val room = y - 6f * dp
+        path.rewind()
+        path.moveTo(0f, y - engine.heightAt(-1f) * room)
+        var x = 0f
+        while (x < wide) { x += 2f * dp; path.lineTo(x, y - engine.heightAt(2f * x / wide - 1f) * room) }
+        canvas.drawPath(path, paint)
     }
 }
 
-/** Who holds the conversational floor in the two-way visualizer. */
+/** Who holds the conversational floor in voice mode. */
 internal enum class VoiceFloor { QUIET, USER, VOICE, BOTH, THINKING, LOADING }
 
 /** Pure floor classification from the current state and smoothed levels. */
@@ -559,18 +509,6 @@ internal fun voiceFloorOf(state: VoiceState, user: Float, voice: Float, micOff: 
     }
 }
 
-/** Target vertical horizon fraction (0 = top, 1 = bottom) for the active floor. */
-internal fun targetHorizonOf(floor: VoiceFloor, user: Float, voice: Float): Float = when (floor) {
-    VoiceFloor.VOICE -> HORIZON_VOICE
-    VoiceFloor.USER -> HORIZON_USER
-    VoiceFloor.BOTH -> (0.50f + (voice - user) * 0.14f).coerceIn(0.38f, 0.62f)
-    VoiceFloor.QUIET, VoiceFloor.THINKING, VoiceFloor.LOADING -> 0.50f
-}
-
-/** The columns on each side of the middle one, across [widthPx] at the pitch [stepPx]. */
-internal fun voiceBarHalf(widthPx: Float, stepPx: Float): Int =
-    if (stepPx <= 0f) 1 else ((widthPx / stepPx - 1f) / 2f).toInt().coerceAtLeast(1)
-
 /** Accessibility description of the visualizer for TalkBack. */
 internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boolean): String = when (state) {
     VoiceState.LOADING -> "Getting ready"
@@ -584,22 +522,22 @@ internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boo
     }
 }
 
-/**
- * Pure, zero-allocation state machine and bar shaper for the two-way visualizer.
- * Holds 0.25 s loudness trails for both voices, and thinking/loading/reduced-motion shapes.
- */
+/** What the line of voice mode looks like, from the loudness of both voices and the state. Allocates nothing for a frame. */
 internal class VoiceVisualEngine {
     private val userTrail = FloatArray(TRAIL)
     private val voiceTrail = FloatArray(TRAIL)
+    private val tall = FloatArray(2 * SIDE + 1)
     private var shift = 0f
+    private var think = 0f
+    private var load = 0f
+    private var clock = 0f
 
     var userLevel = 0f; private set
     var voiceLevel = 0f; private set
-    var horizon = 0.50f; private set
-    var thinkBlend = 0f; private set
-    var loadBlend = 0f; private set
-    var muteBlend = 0f; private set
-    var clock = 0f; private set
+    /** 0 the ground is dim, 1 someone has it. */
+    var live = 0f; private set
+    /** 0 the color of the user, 1 the accent: it spreads from the middle to the ends. */
+    var tint = 0f; private set
     var floor = VoiceFloor.QUIET; private set
 
     fun step(dt: Float, state: VoiceState, rawUser: Float, rawVoice: Float, micOff: Boolean) {
@@ -617,58 +555,54 @@ internal class VoiceVisualEngine {
             voiceTrail.copyInto(voiceTrail, 1, 0, TRAIL - 1)
             voiceTrail[0] = voiceLevel
         }
-
-        floor = voiceFloorOf(state, userLevel, voiceLevel, micOff)
-
-        val targetH = targetHorizonOf(floor, userLevel, voiceLevel)
-        horizon += (targetH - horizon) * (1f - exp(-stepDt * UiMotion.VOICE_HORIZON_RATE))
-
-        val blendRate = 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE)
-        thinkBlend += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - thinkBlend) * blendRate
-        loadBlend += ((if (floor == VoiceFloor.LOADING) 1f else 0f) - loadBlend) * blendRate
-        muteBlend += ((if (micOff) 1f else 0f) - muteBlend) * blendRate
-        clock = (clock + stepDt) % 60f
+        clock = (clock + stepDt) % CLOCK
+        settle(state, micOff, 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE))
     }
 
-    /** Static, readable snapshot for Reduce Motion: stands still while clearly showing who talks. */
+    /** One still picture for Reduce Motion that shows who talks. */
     fun setReduced(state: VoiceState, micOff: Boolean) {
-        val u = if (state == VoiceState.HEARING && !micOff) REDUCED_LEVEL else 0f
-        val d = if (state == VoiceState.SPEAKING) REDUCED_LEVEL else 0f
-        userLevel = u
-        voiceLevel = d
-        userTrail.fill(u)
-        voiceTrail.fill(d)
-        floor = voiceFloorOf(state, u, d, micOff)
-        horizon = targetHorizonOf(floor, u, d)
-        thinkBlend = if (floor == VoiceFloor.THINKING) 1f else 0f
-        loadBlend = if (floor == VoiceFloor.LOADING) 1f else 0f
-        muteBlend = if (micOff) 1f else 0f
+        userLevel = if (state == VoiceState.HEARING && !micOff) REDUCED_LEVEL else 0f
+        voiceLevel = if (state == VoiceState.SPEAKING) REDUCED_LEVEL else 0f
+        userTrail.fill(userLevel)
+        voiceTrail.fill(voiceLevel)
         clock = REDUCED_CLOCK
+        settle(state, micOff, 1f)
     }
 
-    /** Normalized height (0..1) of the voice at column [i] in -[half]..[half]. */
-    fun voiceBar(i: Int, half: Int): Float {
-        val far = abs(i) / half.coerceAtLeast(1).toFloat()
-        val spoken = column(i, far, voiceLevel, voiceTrail)
-        // Both breathe in the middle: nothing in here runs sideways.
-        val thinks = thinkBlend * (0.46f + 0.2f * sin(clock * 2.6f)) * hump(far / 0.55f)
-        val loads = loadBlend * (0.2f + 0.1f * sin(clock * 3.0f)) * hump(far)
-        return maxOf(spoken, thinks, loads).coerceIn(0f, 1f)
+    private fun settle(state: VoiceState, micOff: Boolean, blend: Float) {
+        floor = voiceFloorOf(state, userLevel, voiceLevel, micOff)
+        val accent = floor == VoiceFloor.VOICE || floor == VoiceFloor.THINKING || (floor == VoiceFloor.BOTH && voiceLevel >= userLevel)
+        tint += ((if (accent) 1f else 0f) - tint) * blend
+        live += ((if (floor == VoiceFloor.QUIET || floor == VoiceFloor.LOADING) 0f else 1f) - live) * blend
+        think += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - think) * blend
+        load += ((if (floor == VoiceFloor.LOADING) 1f else 0f) - load) * blend
+        for (k in -SIDE..SIDE) tall[k + SIDE] = maxOf(hill(k, userLevel, userTrail), hill(k, voiceLevel, voiceTrail))
     }
 
-    /** Normalized height (0..1) of the user at column [i] in -[half]..[half]. */
-    fun userBar(i: Int, half: Int): Float =
-        (column(i, abs(i) / half.coerceAtLeast(1).toFloat(), userLevel, userTrail) * (1f - muteBlend)).coerceIn(0f, 1f)
-
-    /** A column grows and shrinks in its place. Only the sound moves it: each one follows it a little later, up to 0.25 s, and with a share of its own. */
-    private fun column(i: Int, far: Float, level: Float, trail: FloatArray): Float {
-        val own = 0.5f + 0.3f * sin(abs(i) * 0.47f + 1.1f) + 0.2f * sin(abs(i) * 0.21f + 2f)
-        val energy = 0.4f * level + 0.6f * sampleTrail(trail, 0.55f * far + 0.45f * own)
-        // tanh: a loud voice comes near the edge and keeps its peaks.
-        return tanh(energy * (1f - 0.6f * far * far) * (0.35f + 0.65f * own) * 2.3f)
+    /** The height 0 to 1 at [x], -1 to 1. */
+    fun heightAt(x: Float): Float {
+        var y = 0f
+        for (k in -SIDE..SIDE) y += tall[k + SIDE] * bell((x - k * SPACING) / WIDTH)
+        // A hill that walks from side to side, with two smaller ones behind it: they meet where it turns.
+        if (think > 0.01f) for (k in 0..2) y += think * (0.42f - 0.13f * k) * bell((x - 0.62f * sin(2f * clock - 0.45f * k)) / (WIDTH * 1.25f))
+        if (load > 0.01f) y += load * 0.12f * bell((x - glint()) / 0.16f)
+        return y.coerceIn(0f, 1f)
     }
 
-    private fun hump(x: Float): Float { val u = (1f - x).coerceIn(0f, 1f); return u * u * (3f - 2f * u) }
+    /** How much of the ink at [x] is the accent. */
+    fun accentAt(x: Float): Float = maxOf(live * ((tint * 1.4f - abs(x)) / 0.4f).coerceIn(0f, 1f), load * bell((x - glint()) / 0.3f))
+
+    /** Where the light of loading is: it runs to the right, again and again. */
+    private fun glint() = ((clock * 2f / Math.PI.toFloat()) % 1f) * 3f - 1.5f
+
+    /** Only the sound moves a hill: the farther out, the later it follows, up to 0.25 s. tanh: a loud voice comes near the edge and keeps its peaks. */
+    private fun hill(k: Int, level: Float, trail: FloatArray): Float {
+        val far = abs(k) / SIDE.toFloat()
+        val own = SHARE[k + SIDE]
+        return tanh((0.4f * level + 0.6f * sampleTrail(trail, 0.6f * far + 0.4f * (1f - own))) * (1f - 0.6f * far * far) * own * 2.3f)
+    }
+
+    private fun bell(x: Float) = exp(-x * x)
 
     private fun sampleTrail(trail: FloatArray, far: Float): Float {
         val at = (far * (TRAIL - 1)).coerceIn(0f, (TRAIL - 1).toFloat())
@@ -678,14 +612,20 @@ internal class VoiceVisualEngine {
     }
 }
 
-/** Ours: the loudness of the last 0.25 s, from the middle to the ends. */
+/** The loudness of the last 0.25 s. */
 private const val TRAIL = 20
 private const val TRAIL_STEP = 0.0125f
 private const val ACTIVE_FLOOR = 0.06f
-private const val HORIZON_VOICE = 0.82f
-private const val HORIZON_USER = 0.18f
+/** The hills on each side of the middle one, and how much of the loudness each gets, from the left to the right. */
+private const val SIDE = 4
+private const val SPACING = 0.2f
+private const val WIDTH = 0.075f
+private val SHARE = floatArrayOf(0.5f, 0.35f, 0.6f, 0.8f, 1f, 0.7f, 0.85f, 0.4f, 0.55f)
+/** Every part of the clock goes round a whole number of times in it. */
+private const val CLOCK = 20f * Math.PI.toFloat()
+private const val INKS = 32
 private const val COMPACT_HEIGHT_DP = 520
 private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f
-private const val LIVE_WORDS_MAX_LINES = 3
+private const val LIVE_WORDS_MAX_LINES = 2
 private const val VOLUME_SNAP = 0.6f

@@ -154,17 +154,16 @@ object UiTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
-    /** Voice mode: its two-way wave, compact height for landscape/bubbles, 48 dp actions, and live words alpha. */
+    /** Voice mode: its line, compact height for landscape/bubbles, 48 dp actions, and live words alpha. */
     /** A button of the dock of a chat (subagents, test screen). */
     val dockButton = 52.dp
     /** The widest title of a chat tab: the chat on screen, and the others. */
     val tabHere = 180.dp
     val tabOther = 96.dp
-    val voiceWave = 133.dp
+    val voiceWave = 150.dp
     val voiceWaveCompact = 76.dp
     val voiceButton = 48.dp
-    val voicePixel = 5.dp
-    val voicePixelGap = 2.dp
+    val voiceLine = 1.8.dp
     val voiceLogo = 72.dp
     const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */
@@ -374,12 +373,11 @@ object UiMotion {
     fun wiggle(): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> = androidx.compose.animation.core.tween(WIGGLE_MS)
     private const val WIGGLE_MS = 140
 
-    /** Voice mode visualizer smoothing rates (1/s): snappy rise like FluidText, calm horizon hand-over. */
+    /** Voice mode visualizer smoothing rates (1/s): snappy rise like FluidText, the color changes calmly. */
     const val VOICE_ATTACK = 36f
     const val VOICE_USER_ATTACK = 42f
     const val VOICE_DECAY = 11f
-    const val VOICE_HORIZON_RATE = 7.5f
-    const val VOICE_BLEND_RATE = 9f
+    const val VOICE_BLEND_RATE = 7f
 
     /** The spring that moves the tab pages when a tab is tapped. */
     fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
