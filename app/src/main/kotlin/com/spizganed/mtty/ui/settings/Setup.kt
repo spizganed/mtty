@@ -63,6 +63,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/** A new phone takes a backup in place of the setup. It stays on until the restart of the app: a restore installs Linux in its middle, and nothing may start in it then. */
+internal val setupRestore = mutableStateOf(false)
+
+@Composable
+private fun SetupRestore() {
+    val app = LocalContext.current.applicationContext as App
+    val busy = BackupJob.state.collectAsState().value.busy
+    val back = { setupRestore.value = false }
+    val stay = busy || app.userland.halted
+    BackHandler { if (!stay) back() }
+    UiFrame("Restore a Backup", onBack = if (stay) null else back) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) { PhoneBackupPage {} }
+    }
+}
+
 /**
  * First start: the pages of the guide that need no Linux system ([GuideQuestion]) run while it installs. The install starts when the first
  * page is left. It runs in the app (the foreground service keeps the process), so the user can leave this screen. [onInstall] starts it.
@@ -70,6 +85,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
+    if (setupRestore.value) { SetupRestore(); return }
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
     val log by userland.log.collectAsState()
@@ -88,7 +104,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
         step, onBack = if (step > GuideStep.Hello) ({ go(GuideStep.entries[step.ordinal - 1]) }) else null, onSkip = null,
         action = if (step == GuideStep.Hello) "Set Up" else "Next", enabled = step != GuideStep.Hello || running || free >= NEED_MB,
         onNext = { if (step == GuideStep.Hello && !running) onInstall(Distro.Ubuntu, emptySet()); go(GuideStep.entries[step.ordinal + 1]) },
-        note = if (step == GuideStep.Hello) null else ({
+        note = if (step == GuideStep.Hello) (if (running) null else ({ UiButton("Restore a Backup", Modifier.fillMaxWidth()) { setupRestore.value = true } })) else ({
             val now = steps.firstOrNull { it.state == Step.State.Running }
             UiSwapText(if (failed) "Install stopped; finish to try again." else "Setting up" + (now?.let { ": ${it.name}" } ?: ""), UiTokens.footnote, if (failed) MaterialTheme.colorScheme.error else uiPaletteOf().secondary)
         }),

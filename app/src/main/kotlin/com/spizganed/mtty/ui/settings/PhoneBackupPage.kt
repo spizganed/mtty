@@ -113,11 +113,13 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
 
     val here by produceState<Uri?>(null, job.busy) { value = withContext(Dispatchers.IO) { PhoneBackup.file(context) } }
     val unfinished = remember(job) { Backup.unfinished(context) }
-    UiGroup {
-        row {
+    /** A new phone: only the restore. */
+    val fresh = setupRestore.value
+    if (!fresh || job.busy || job.failed || app.userland.halted) UiGroup {
+        if (!fresh || job.busy) row {
             UiRow(
                 when { job.busy -> job.text ?: "Working…"; last > 0 -> "Last backup ${backupTime(last)}"; else -> "No backup yet" },
-                detail = when { distro == null -> "Install Ubuntu first."; last > 0 -> sizeText(PhoneBackup.size(context)); else -> null },
+                detail = when { fresh -> null; distro == null -> "Install Ubuntu first."; last > 0 -> sizeText(PhoneBackup.size(context)); else -> null },
                 icon = Icons.Rounded.SettingsBackupRestore, copy = false, trailing = if (job.busy) ({ UiSpinner() }) else null,
             )
         }
@@ -128,7 +130,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         }
         else {
             row {
-                if (job.failed) UiFailedRow("Backup Log", job.log, job.text, "Back Up".takeIf { distro != null }) { start() }
+                if (job.failed) UiFailedRow("Backup Log", job.log, job.text, "Back Up".takeIf { distro != null && !fresh }) { start() }
                 else UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() }
             }
             if (last > 0) row { UiActionRow("Send", icon = Icons.AutoMirrored.Rounded.Send) { PhoneBackup.shareIntent(context)?.let { context.startActivity(it) } } }
@@ -151,7 +153,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         leftOut -> "No password: mtty keys are left out."
         else -> null
     }
-    UiGroup {
+    if (!fresh) UiGroup {
         row {
             UiRow("Folder", icon = UiIcons.Folder, value = folder ?: "None", chevron = true, enabled = idle) { runAfterPick = false; pickFolder.launch(null) }
         }
@@ -160,7 +162,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             UiRow(PhoneBackup.fileName(context), icon = Icons.Rounded.FolderZip, copy = false, value = if (password) "Encrypted" else null, info = "One compressed archive with your projects, chats and settings. Each backup replaces the last one. With a password it is an encrypted ZIP, without one a tar.gz, and both open on a PC.")
         }
     }
-    UiGroup(footer = risk) {
+    if (!fresh) UiGroup(footer = risk) {
         row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay, info = "Once a day, while the phone charges, mtty writes a new backup over the last one. It then copies it to the places that are on under Copy To.") { nightly = it; PhoneBackup.setNightly(context, it) } }
         row { UiToggleRow("Include sign-ins", null, signIns, icon = Icons.Rounded.Key, enabled = !job.busy, info = "Adds your agent sign-ins, secret files of your projects and settings files with a key in them, so a restore needs no new sign-in. Without a password, anyone with the backup file can use them.") { signIns = it; PhoneBackup.setSignIns(context, it) } }
         if (!password && hasProviders) row { UiToggleRow("Provider keys", null, providerKeys, icon = Icons.Rounded.Key, enabled = !job.busy, info = "Adds the API keys of your own providers as plain text. Anyone with the backup file can use them.") { providerKeys = it; PhoneBackup.setProviderKeys(context, it) } }
@@ -176,7 +178,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         }
     }
 
-    UiGroup(header = "Copy to") {
+    if (!fresh) UiGroup(header = "Copy to") {
         row {
             var on by remember(job) { mutableStateOf(PhoneBackup.copies(context, CopyTo.Pc)) }
             UiExpandRow("My PC", copyLine(context, CopyTo.Pc, on), open == "pc", { open = if (open == "pc") null else "pc" }, icon = UiIcons.Desktop) {
@@ -211,7 +213,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             title = { Text(if (known) "Restore Backup?" else "Invalid Backup") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                    Text(if (known) "Stops all chats and replaces matching files." else "Cannot read this file.")
+                    Text(if (known) (if (fresh) "Installs Ubuntu, then your files and programs." else "Stops all chats and replaces matching files.") else "Cannot read this file.")
                     if (kind.password) SecureWindow()
                     if (kind.password) UiField(
                         typed, { typed = it; restoreError = null }, Modifier.fillMaxWidth(), placeholder = { Text("Password") }, singleLine = true, isError = restoreError != null,

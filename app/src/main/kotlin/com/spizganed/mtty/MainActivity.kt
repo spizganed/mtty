@@ -285,7 +285,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                     CrashDialog()
                     when {
-                        installed != null -> {
+                        installed != null && !setupRestore.value -> {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
