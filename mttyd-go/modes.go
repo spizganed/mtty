@@ -110,7 +110,7 @@ func orEmpty(l []agentMode) []agentMode {
 
 var modeIDRe = regexp.MustCompile(`^[0-9A-Za-z_.:/-]{1,100}$`)
 
-// nativeMode is the mode of an agent for an id that a chat kept. mtty before 4.0.1 had five modes for all agents: those of
+// nativeMode is the mode of an agent for an id that a chat kept. mtty before 4.1.0 had five modes for all agents: those of
 // Claude Code. Another agent gets its own of that name, or its own full access for bypassPermissions, else it starts as it does by itself.
 func (h *Hub) nativeMode(harness, id string) string {
 	list := h.agentModes(harness)
