@@ -32,7 +32,7 @@ import (
 
 func TestKeyMask(t *testing.T) {
 	value := `s"k/` + `läng <&> 'x+y' ~end`
-	mask := keyMask{}
+	mask := &keyMask{}
 	mask.secret(value, "K")
 	run := func(cut int, text string) string {
 		var out bytes.Buffer
@@ -70,9 +70,9 @@ func TestKeyMask(t *testing.T) {
 			}
 		}
 	}
-	short := keyMask{}
+	short := &keyMask{}
 	short.secret("abc12", "S")
-	same(t, "a short value stays", len(short), 0)
+	same(t, "a short value stays", len(short['a']), 0)
 
 	// Any other bytes pass as they are.
 	random := make([]byte, 300000)
@@ -80,7 +80,7 @@ func TestKeyMask(t *testing.T) {
 	same(t, "binary", run(4096, string(random)) == string(random), true)
 
 	// Two values, one the start of the other.
-	two := keyMask{}
+	two := &keyMask{}
 	two.secret("abcdefgh", "A")
 	two.secret("abcdefghijkl", "B")
 	var out bytes.Buffer
@@ -91,7 +91,7 @@ func TestKeyMask(t *testing.T) {
 	same(t, "the longer one", out.String(), "[key B] [key A].")
 
 	// A file: also its lines, and its private key out of the JSON.
-	file := keyMask{}
+	file := &keyMask{}
 	line := "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
 	file.file([]byte(`{"private_key": "-----BEGIN X-----\n`+line+`\nshort\n"}`), "F")
 	out.Reset()

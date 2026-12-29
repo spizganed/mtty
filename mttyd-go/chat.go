@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
@@ -18,11 +19,10 @@ import (
 )
 
 const (
-	chatTailInterval   = 50 * time.Millisecond
-	chatIdleInterval   = 250 * time.Millisecond
-	chatIdleAfter      = 100 // quiet polls before the slow pace
-	statusPollInterval = 100 * time.Millisecond
-	maxChatField       = 4000
+	chatTailInterval = 50 * time.Millisecond
+	chatIdleInterval = 250 * time.Millisecond
+	chatIdleAfter    = 100 // quiet polls before the slow pace
+	maxChatField     = 4000
 
 	// A big transcript opens at its end: 3 MB first, then twice as far back until it has chatResetItems.
 	chatTailBytes  = 3 * 1024 * 1024
@@ -172,7 +172,6 @@ type statusWatcher struct {
 	gen     int
 	file    string
 	offset  int64
-	rest    []byte
 	stopCh  chan struct{}
 	stopped bool
 }
@@ -670,7 +669,7 @@ func (cm *ChatManager) confirmStop(ps *ptySession, turn int, grace time.Duration
 
 // StartStatusWatcher watches <StatusFile>.events for Stop hook events and broadcasts done alerts.
 func (cm *ChatManager) StartStatusWatcher(s *SessionInfo) {
-	if s == nil || s.StatusFile == "" {
+	if s == nil || s.StatusFile == "" || !cm.h.isClaude(s.Window) { // only its hook writes the file
 		return
 	}
 	eventsPath := s.StatusFile + ".events"
@@ -701,48 +700,32 @@ func (cm *ChatManager) StartStatusWatcher(s *SessionInfo) {
 	go cm.runStatusWatcher(sw)
 }
 
+// runStatusWatcher waits for the lines of the file. It makes the file, so that it can wait for a write.
 func (cm *ChatManager) runStatusWatcher(sw *statusWatcher) {
-	ticker := time.NewTicker(statusPollInterval)
-	defer ticker.Stop()
-	for {
+	f, err := os.OpenFile(sw.file, os.O_RDONLY|os.O_CREATE, 0o600)
+	if err == nil {
+		defer f.Close()
+		_, err = f.Seek(sw.offset, io.SeekStart)
+	}
+	if err != nil {
+		cm.h.logError("chat events", err.Error())
+		return
+	}
+	for r := bufio.NewReader(newFileTail(f, sw.stopCh)); ; {
+		line, err := r.ReadBytes('\n')
 		select {
 		case <-sw.stopCh:
 			return
-		case <-ticker.C:
-			cm.pollStatus(sw)
+		default:
 		}
-	}
-}
-
-func (cm *ChatManager) pollStatus(sw *statusWatcher) {
-	fi, err := os.Stat(sw.file)
-	if err != nil {
-		return
-	}
-	size := fi.Size()
-	if size < sw.offset {
-		sw.offset, sw.rest = 0, nil
-	}
-	if size == sw.offset {
-		return
-	}
-	data, err := readRange(sw.file, sw.offset, size)
-	if err != nil || len(data) == 0 {
-		return
-	}
-	sw.offset += int64(len(data))
-	sw.rest = eachCompleteLine(append(sw.rest, data...), func(line []byte) {
-		if !bytes.Contains(line, []byte("Stop")) {
+		if err != nil {
 			return
 		}
 		var ev struct {
 			Name string `json:"hook_event_name"`
 		}
-		if json.Unmarshal(line, &ev) != nil || ev.Name != "Stop" {
-			return
-		}
-		if cm.h.queue.goesOn(sw.name) {
-			return
+		if json.Unmarshal(line, &ev) != nil || ev.Name != "Stop" || cm.h.queue.goesOn(sw.name) {
+			continue
 		}
 		sess, _ := cm.sessionCopy(sw.name)
 		m := Msg{"t": "alert", "session": sw.name, "kind": "done", "title": sess.Title}
@@ -750,7 +733,7 @@ func (cm *ChatManager) pollStatus(sw *statusWatcher) {
 			m["helpers"] = cm.h.helpersOf(ps)
 		}
 		cm.h.Broadcast(m)
-	})
+	}
 }
 
 // readRange reads the bytes of a file from one offset up to another.

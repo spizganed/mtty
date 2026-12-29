@@ -328,9 +328,9 @@ func TestHideVoice(t *testing.T) {
 		t.Fatalf("history: %v", list)
 	}
 	same(t, "title", list[0]["title"], "hello there")
-	hits, _ := h.searchHistory("voice mode")
+	hits, _ := h.searchHistory("voice mode", nil)
 	same(t, "search for the mark", len(hits), 0)
-	hits, _ = h.searchHistory("typed")
+	hits, _ = h.searchHistory("typed", nil)
 	same(t, "search", []any{len(hits), hits[0]["snippet"]}, []any{1, "typed words"})
 	f, _ := h.ceFindChatFile("codex", id)
 	same(t, "peek", cePeekFile(f), []cePeekMsg{{"user", "hello there"}, {"user", "typed words"}})

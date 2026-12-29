@@ -27,6 +27,7 @@ import (
 const (
 	sentMax   = 500
 	pinsMax   = 300
+	picsMax   = 1 << 30        // bytes of the copies of one store
 	sentEarly = 5000           // ms: how far the clock of a transcript line can be before the send
 	sentMatch = 30 * 60 * 1000 // ms: a line this long after a message is another one
 	sentTail  = 12             // a shorter text must be the whole line: "ok" ends many of them
@@ -90,11 +91,28 @@ func picCopies(list []picEntry) map[string]bool {
 	return out
 }
 
+// newestPics cuts the oldest entries: at most n stay, with at most size bytes of copies.
+func newestPics(list []picEntry, n int, size int64) []picEntry {
+	seen := map[string]bool{}
+	for i := len(list) - 1; i >= 0; i-- {
+		for c := range picCopies(list[i : i+1]) {
+			if fi, err := os.Stat(c); err == nil && !seen[c] {
+				seen[c] = true
+				size -= fi.Size()
+			}
+		}
+		if len(list)-i > n || size < 0 {
+			return list[i+1:]
+		}
+	}
+	return list
+}
+
 // editLocked changes the list and its file. The copies that no entry names any more go. p.work is held.
 func (p *picStore) editLocked(fn func([]picEntry) []picEntry) {
 	old := p.all()
 	list := fn(slices.Clone(old))
-	list = list[max(0, len(list)-p.max):]
+	list = newestPics(list, p.max, picsMax)
 	p.mu.Lock()
 	p.list = list
 	p.mu.Unlock()

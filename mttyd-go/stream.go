@@ -944,8 +944,8 @@ func (h *Hub) usageOf(session string) any {
 
 // runningDelegates counts the helpers of a session that still work.
 func (h *Hub) runningDelegates(session string) (n int) {
-	for _, d := range dlgList(h.delegatesRoot(), session) {
-		if !truthyVal(d["done"]) {
+	for _, d := range h.delegateRows(session) {
+		if d["done"] != true {
 			n++
 		}
 	}

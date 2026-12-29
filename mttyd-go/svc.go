@@ -41,7 +41,8 @@ type systemdUnit map[string]map[string][]string
 var (
 	unitSecRe    = regexp.MustCompile(`^\[(.+)\]$`)
 	unitKVRe     = regexp.MustCompile(`^([0-9A-Za-z_-]+)\s*=\s*(.*)$`)
-	envWordRe    = regexp.MustCompile(`"([^"]*)"|'([^']*)'|(\S+)`)
+	envWordRe    = regexp.MustCompile(`(?:"[^"]*"|'[^']*'|\S)+`)
+	envQuoteRe   = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	unitSuffixRe = regexp.MustCompile(`\.(service|socket|timer|target|mount|path)$`)
 	unitTmplRe   = regexp.MustCompile(`^([^@]+)@([^.]*)\.([0-9A-Za-z_]+)$`)
 	nonIDRe      = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
@@ -157,14 +158,8 @@ func entryOfUnit(unit systemdUnit, name, instance string) *ServiceEntry {
 	}
 	var envItems []string
 	for _, v := range svc["Environment"] {
-		for _, m := range envWordRe.FindAllStringSubmatch(spec(v), -1) {
-			w := m[1]
-			if w == "" {
-				w = m[2]
-			}
-			if w == "" {
-				w = m[3]
-			}
+		for _, w := range envWordRe.FindAllString(spec(v), -1) {
+			w = envQuoteRe.ReplaceAllString(w, "$1$2")
 			if envNameRe.MatchString(w) {
 				if idx := strings.IndexByte(w, '='); idx >= 0 {
 					envItems = append(envItems, w[:idx]+"="+shellQuote(w[idx+1:]))

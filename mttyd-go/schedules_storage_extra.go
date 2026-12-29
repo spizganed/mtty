@@ -549,7 +549,7 @@ func ssNextRun(s ssSchedule, now int64) (int64, bool) {
 	switch s.Repeat {
 	case "once":
 		t, ok := ssParseDate(s.At)
-		if !ok || s.Last != 0 {
+		if !ok || s.Last != 0 || t < s.Since {
 			return 0, false
 		}
 		return t, true

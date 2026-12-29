@@ -368,8 +368,9 @@ func apOpenCodeInstall() string {
 	return apFromURL("https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install", "opencode", "bash", "")
 }
 
+// apNodeSetup puts a node with npm on PATH. Its own one (200 MB) comes only to a system that has none of version 22 or newer.
 func apNodeSetup() string {
-	return fmt.Sprintf(`if [ ! -x "%s/node/bin/npm" ]; then
+	return fmt.Sprintf(`if [ ! -x "%s/node/bin/npm" ] && ! { command -v npm >/dev/null && node -e 'process.exit(parseInt(process.versions.node) < 22 ? 1 : 0)'; } 2>/dev/null; then
   echo "Downloading Node.js."
   case "$(uname -m)" in x86_64|amd64) NA=x64 ;; *) NA=arm64 ;; esac
   NU=https://nodejs.org/dist/latest-v22.x
@@ -826,12 +827,10 @@ func apCapsFor(kind string) Msg {
 func (h *Hub) apAgentList() []Msg {
 	pathEnv := os.Getenv("PATH")
 	defs := h.apAgentDefs()
-	apJobsMu.Lock()
-	defer apJobsMu.Unlock()
 
 	out := make([]Msg, 0, len(defs))
 	for _, a := range defs {
-		installed := apAgentInstalled(a.installed, pathEnv)
+		apJobsMu.Lock()
 		var busy any
 		line := ""
 		if a.id == "pi" && apPiInstall != nil {
@@ -851,6 +850,7 @@ func (h *Hub) apAgentList() []Msg {
 				logLines = append(logLines, l...)
 			}
 		}
+		apJobsMu.Unlock() // the output of an installer waits for it: no file work under it
 		kind := a.id
 		if kind == "pimono" {
 			kind = "pi"
@@ -861,7 +861,7 @@ func (h *Hub) apAgentList() []Msg {
 			"about":     a.about,
 			"caps":      apCapsFor(kind),
 			"login":     h.apAgentLogin(a.id) != "" && a.id != "opencode",
-			"installed": installed,
+			"installed": apAgentInstalled(a.installed, pathEnv),
 			"signedIn":  h.agentSignedIn(a.id),
 			"busy":      busy,
 			"line":      line,
@@ -941,8 +941,7 @@ func (l *apOutputLog) lines() []string {
 	return out
 }
 
-func (l *apOutputLog) last() string {
-	lines := l.lines()
+func lastOutput(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
@@ -1023,8 +1022,8 @@ func (h *Hub) apAgentRun(id, what string) error {
 		logMu.Lock()
 		outLog.push(d)
 		lines := outLog.lines()
-		last := outLog.last()
 		logMu.Unlock()
+		last := lastOutput(lines)
 
 		apJobsMu.Lock()
 		j, ok := apJobs[id]
@@ -1053,7 +1052,7 @@ func (h *Hub) apAgentRun(id, what string) error {
 		waitErr := apRunDone(cmd)
 
 		logMu.Lock()
-		last := outLog.last()
+		last := lastOutput(outLog.lines())
 		logMu.Unlock()
 
 		apJobsMu.Lock()

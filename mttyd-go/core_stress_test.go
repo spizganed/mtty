@@ -26,9 +26,20 @@ import (
 )
 
 // No test starts the PTY host of this machine by itself: hostHub asks for it.
+// The temp folder is one of its own for all tests: a clean in a test must never reach /tmp.
 func TestMain(m *testing.M) {
 	_ = os.Setenv("MTTY_PTYHOST", "/none")
-	os.Exit(m.Run())
+	if os.Getenv("TEST_BIN") != "" || os.Getenv("PROV_RUN") != "" { // a program of a test: it exits by itself
+		os.Exit(m.Run())
+	}
+	tmp, err := os.MkdirTemp("", "mt")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("TMPDIR", tmp)
+	code := m.Run()
+	_ = os.RemoveAll(tmp)
+	os.Exit(code)
 }
 
 // hostHub gives a hub whose sessions run in a PTY host of its own, and a function that restarts it as a new mttyd.

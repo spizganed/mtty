@@ -1006,6 +1006,7 @@ func (h *Hub) runTmpCleaner(ctx context.Context) {
 		case <-h.idle:
 			age, why = tmpAgeClosed, "closed"
 		}
+		h.sweepAttachments() // our own files: also with Auto Clean off
 		if h.tmpCleanReply()["off"] != true {
 			h.cleanLeftovers(age, why)
 		}
@@ -1041,7 +1042,7 @@ func (h *Hub) cleanLeftovers(age time.Duration, why string) bool {
 	return true
 }
 
-// tmpKeeps names what a running system needs in /tmp at any age. mtty-attach holds the pictures of chats.
+// tmpKeeps names what a running system needs in /tmp at any age. mtty-attach holds the pictures of chats and has a sweep of its own.
 func tmpKeeps(n string) bool {
 	switch n {
 	case "mtty-attach", "opencode-chat", "codex-chat", "mtty-pulse", "mtty-sound", ".X11-unix", ".ICE-unix", ".font-unix", ".XIM-unix", ".Test-unix":

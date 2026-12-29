@@ -343,7 +343,7 @@ func (h *Hub) renameAgentAccount(agent, id, name string) error {
 		return errors.New("Give the account a name")
 	}
 	if agent == "opencode" {
-		if !apReTargetOK.MatchString(id) {
+		if !apReTargetOK.MatchString(id) || strings.Contains(id, "/") || strings.Contains(id, "..") { // it is a part of a path
 			return errors.New("No such account")
 		}
 		body, _ := json.Marshal(map[string]string{"label": name})
@@ -555,6 +555,8 @@ func (h *Hub) switchAgentChat(name, service, to string) error {
 // accountUsage splits the usage row of an agent by account. mttyd learns the numbers of the account in use only, so each
 // account keeps the last ones that came while it was in use. list: the rows of the Usage page.
 func (h *Hub) accountUsage(list []Msg) []Msg {
+	h.plans.fileMu.Lock()
+	defer h.plans.fileMu.Unlock()
 	file := filepath.Join(h.cacheDir, "account-usage.json")
 	kept := ceReadJSONMap(file)
 	changed := false

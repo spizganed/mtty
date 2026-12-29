@@ -26,7 +26,7 @@ const (
 func (h *Hub) handleProjectsGitMsg(c *Client, t string, m Msg) bool {
 	switch t {
 	case "projects":
-		_ = c.SendJSON(Msg{"t": "projects", "list": h.pgProjects()})
+		_ = c.SendJSON(Msg{"t": "projects", "list": h.pgProjects(false)})
 	case "repos":
 		h.pgHandleRepos(c, m)
 	case "project-clone":
@@ -49,7 +49,7 @@ func (h *Hub) handleProjectsGitMsg(c *Client, t string, m Msg) bool {
 
 // broadcastProjects tells every link the projects after a change.
 func (h *Hub) broadcastProjects() {
-	h.Broadcast(Msg{"t": "projects", "list": h.pgProjects()})
+	h.Broadcast(Msg{"t": "projects", "list": h.pgProjects(false)})
 }
 
 func pgRun(timeout time.Duration, name string, args ...string) (string, error) {
@@ -210,7 +210,8 @@ func pgRepoGroup(dir string) (isGroup bool, main string, repos []string) {
 	return true, main, repos
 }
 
-func (h *Hub) pgProjects() []Msg {
+// pgProjects lists the projects. pathsOnly: just their folders, with no git and no icon.
+func (h *Hub) pgProjects(pathsOnly bool) []Msg {
 	pdir := filepath.Join(h.home, "projects")
 	_ = os.MkdirAll(pdir, 0o755)
 
@@ -262,6 +263,10 @@ func (h *Hub) pgProjects() []Msg {
 			path := item.dir
 			if isGroup && mainRepo != "" {
 				path = mainRepo
+			}
+			if pathsOnly {
+				results[idx] = Msg{"path": path}
+				return
 			}
 
 			var repos []Msg
@@ -414,7 +419,7 @@ func (h *Hub) pgHandleProjectTrash(c *Client, m Msg) {
 
 func (h *Hub) pgHandleWorkspaceFind(c *Client) {
 	known := make(map[string]bool)
-	for _, p := range h.pgProjects() {
+	for _, p := range h.pgProjects(true) {
 		if s, ok := p["path"].(string); ok && s != "" {
 			known[s] = true
 		}

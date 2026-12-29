@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -2319,7 +2321,7 @@ func (h *Hub) handleHub(c *Client, m Msg) {
 			failed[id] = e.Error()
 		}
 		all := h.allSkills()
-		if i := slices.IndexFunc(all, func(o hubSkill) bool { return o.name() == s.name() && folderSum(o.real) == sum }); i >= 0 {
+		if i := slices.IndexFunc(all, func(o hubSkill) bool { return o.name() == s.name() && o.sum() == sum }); i >= 0 {
 			at = all[i].Str("path")
 		}
 	case "skill-remove":
@@ -2358,7 +2360,8 @@ func (h *Hub) skillStore() string { return filepath.Join(h.configDir, "skills") 
 
 type hubSkill struct {
 	Msg
-	dir, real, root string // root: the skills folder that holds it
+	dir, real, root string        // root: the skills folder that holds it
+	sum             func() string // folderSum of real, read once
 }
 
 func (s hubSkill) name() string { return s.Str("name") }
@@ -2380,7 +2383,7 @@ func (h *Hub) allSkills() (out []hubSkill) {
 		for _, s := range skillsIn(root) {
 			dir := filepath.Dir(s.Str("path"))
 			if real, err := filepath.EvalSymlinks(dir); err == nil {
-				out = append(out, hubSkill{s, dir, real, root})
+				out = append(out, hubSkill{s, dir, real, root, sync.OnceValue(func() string { return folderSum(real) })})
 			}
 		}
 	}
@@ -2394,15 +2397,23 @@ func realPath(p string) string {
 	return p
 }
 
+func (h *Hub) realSkillRoots() map[string]string {
+	out := map[string]string{}
+	for _, p := range h.skillRoots() {
+		out[p] = realPath(p)
+	}
+	return out
+}
+
 // skillRootsOf gives the folder an agent has for itself, and all that it reads. A folder that is a link to the one of
-// another agent is not its own.
-func (h *Hub) skillRootsOf(id string) (own []string, reads []string) {
+// another agent is not its own. real: skillRoots with the folder that each one is.
+func (h *Hub) skillRootsOf(id string, real map[string]string) (own []string, reads []string) {
 	for _, rel := range skillDirs[id] {
 		p := filepath.Join(h.home, rel)
 		reads = append(reads, p)
 		shared := rel == sharedSkills
-		for _, o := range h.skillRoots() {
-			shared = shared || o != p && realPath(o) == realPath(p)
+		for o, r := range real {
+			shared = shared || o != p && r == real[p]
 		}
 		if !shared {
 			own = append(own, p)
@@ -2416,7 +2427,7 @@ func (h *Hub) skillRootsOf(id string) (own []string, reads []string) {
 
 // sameSkill compares two folders with all their files.
 func sameSkill(a, b hubSkill) bool {
-	return a.name() == b.name() && (a.real == b.real || folderSum(a.real) == folderSum(b.real))
+	return a.name() == b.name() && (a.real == b.real || a.sum() == b.sum())
 }
 
 func folderSum(dir string) string {
@@ -2431,8 +2442,14 @@ func folderSum(dir string) string {
 			fmt.Fprintf(sum, "%q > %q\n", rel, to)
 			return nil
 		}
-		b, err := os.ReadFile(p)
-		fmt.Fprintf(sum, "%q %x\n", rel, sha256.Sum256(b))
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		one := sha256.New()
+		_, err = io.Copy(one, f)
+		fmt.Fprintf(sum, "%q %x\n", rel, one.Sum(nil))
 		return err
 	})
 	if err != nil {
@@ -2454,9 +2471,9 @@ func (h *Hub) hubSkills(agents []*mcpHost) []Msg {
 		return strings.Compare(strings.ToLower(a[0].name()), strings.ToLower(b[0].name()))
 	})
 	type reach struct{ own, reads []string }
-	roots := map[string]reach{}
+	roots, real := map[string]reach{}, h.realSkillRoots()
 	for _, a := range agents {
-		own, reads := h.skillRootsOf(a.id)
+		own, reads := h.skillRootsOf(a.id, real)
 		roots[a.id] = reach{own, reads}
 	}
 	in := func(g []hubSkill, roots []string) bool {
@@ -2502,7 +2519,7 @@ func (h *Hub) hubSkillSet(id, path string, on, replace bool) error {
 	if err != nil {
 		return err
 	}
-	own, _ := h.skillRootsOf(id)
+	own, _ := h.skillRootsOf(id, h.realSkillRoots())
 	if len(own) == 0 {
 		return errors.New("It has no skills folder of its own.")
 	}

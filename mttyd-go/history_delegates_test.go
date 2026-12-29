@@ -262,7 +262,7 @@ func TestHistoryHidesDelegatesAllHarnesses(t *testing.T) {
 	}
 
 	// searchHistory: finds user chats, hides delegate chats
-	hits, _ := h.searchHistory("needle")
+	hits, _ := h.searchHistory("needle", nil)
 	hitIDs := map[string]bool{}
 	for _, m := range hits {
 		hitIDs[m.Str("id")] = true

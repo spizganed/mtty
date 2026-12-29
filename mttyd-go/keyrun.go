@@ -51,8 +51,8 @@ type keyValues struct {
 }
 
 // setup gives the variables and the mask. The files of the keys go into dir.
-func (v *keyValues) setup(dir string) (env []string, mask keyMask, err error) {
-	mask = keyMask{}
+func (v *keyValues) setup(dir string) (env []string, mask *keyMask, err error) {
+	mask = &keyMask{}
 	for i, k := range v.Keys {
 		for j, f := range k.Fields {
 			if !varNameOK(f.Var) {
@@ -276,7 +276,7 @@ func isTerminal(f *os.File) bool {
 
 // runMasked runs cmd with the stdin of this process and its masked outputs, and gives the exit code (128 + n for signal n). With a
 // terminal on stdout the command gets a terminal too.
-func runMasked(cmd *exec.Cmd, mask keyMask) (int, error) {
+func runMasked(cmd *exec.Cmd, mask *keyMask) (int, error) {
 	stdin, stdout, stderr := os.Stdin, os.Stdout, os.Stderr
 	var readers []*os.File
 	var writers []*maskWriterFile

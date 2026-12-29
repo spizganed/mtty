@@ -25,7 +25,7 @@ var (
 	pricesMu  sync.Mutex
 	prices    map[string]apiPrice
 	pricesAt  time.Time // of the list
-	pricesTry time.Time // of the last download that failed
+	pricesTry time.Time // of the last download
 )
 
 // The makers first: a reseller can have another price for the same model.
@@ -78,32 +78,40 @@ var loadPrices = func() map[string]apiPrice {
 	return out
 }
 
-// freshPrices makes the list ready. It is true when the prices are other ones than before, so what was counted with them is old.
-func (h *Hub) freshPrices() bool {
+// freshPrices makes the list ready. Only the first download makes the caller wait: later an old list serves until the new one is
+// there.
+func (h *Hub) freshPrices() {
 	pricesMu.Lock()
-	defer pricesMu.Unlock()
 	file := filepath.Join(h.cacheDir, "prices.json")
-	changed := false
 	if prices == nil {
 		var saved struct {
 			At   int64
 			List map[string]apiPrice
 		}
 		if ceReadJSON(file, &saved); len(saved.List) > 0 {
-			prices, pricesAt, changed = saved.List, time.UnixMilli(saved.At), true
+			prices, pricesAt = saved.List, time.UnixMilli(saved.At)
 		}
 	}
-	if time.Since(pricesAt) < pricesKept || time.Since(pricesTry) < 10*time.Minute {
-		return changed
-	}
-	list := loadPrices()
-	if len(list) == 0 {
+	first := prices == nil
+	due := time.Since(pricesAt) >= pricesKept && time.Since(pricesTry) >= 10*time.Minute
+	if due {
 		pricesTry = time.Now()
-		return changed
 	}
-	prices, pricesAt = list, time.Now()
-	_ = ceWriteJSONAtomic(file, Msg{"At": pricesAt.UnixMilli(), "List": list})
-	return true
+	pricesMu.Unlock()
+	load := func() {
+		if list := loadPrices(); len(list) > 0 {
+			now := time.Now()
+			pricesMu.Lock()
+			prices, pricesAt = list, now
+			pricesMu.Unlock()
+			_ = ceWriteJSONAtomic(file, Msg{"At": now.UnixMilli(), "List": list})
+		}
+	}
+	if due && first {
+		load()
+	} else if due {
+		h.spawn("prices", load)
+	}
 }
 
 var (

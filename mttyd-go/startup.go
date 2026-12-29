@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -295,6 +296,15 @@ var systemTools = [][4]string{
 	{"/usr/share/zoneinfo/UTC", "tzdata", "tzdata", "tzdata"},
 }
 
+// hasTool: PATH has a program of this name. Our own link does not count: adb is one to the guard, which needs the real adb.
+func hasTool(name string) bool {
+	exe, _ := os.Executable()
+	return slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
+		p, err := exec.LookPath(filepath.Join(dir, name))
+		return err == nil && realPath(p) != realPath(exe)
+	})
+}
+
 // ensureTools installs the programs that are missing, at most once a day after it worked.
 func (h *Hub) ensureTools(ctx context.Context) {
 	due := func(name string) bool {
@@ -303,13 +313,7 @@ func (h *Hub) ensureTools(ctx context.Context) {
 	}
 	var packages [3][]string
 	for _, t := range systemTools {
-		_, err := exec.LookPath(t[0])
-		if strings.HasPrefix(t[0], "/") {
-			_, err = os.Stat(t[0])
-		} else if t[0] == "sl" && err != nil {
-			_, err = os.Stat("/usr/games/sl")
-		}
-		if err != nil {
+		if !hasTool(t[0]) && !(t[0][0] == '/' && pathExists(t[0])) && !(t[0] == "sl" && pathExists("/usr/games/sl")) {
 			for i := range packages {
 				packages[i] = append(packages[i], t[i+1])
 			}
@@ -322,15 +326,23 @@ func (h *Hub) ensureTools(ctx context.Context) {
 	}
 }
 
-const toolsScript = `if command -v apt-get >/dev/null; then
+// A package that the system does not have must not bring all of it back at each start: with a fresh package list the day counts as
+// done. ok is empty when the list did not load, or when apt has a package and could not install it now.
+const toolsScript = `ok=
+if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update >/dev/null 2>&1
-  apt-get -y install --no-install-recommends $apt && done_ tools || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
+  apt-get -o APT::Update::Error-Mode=any update >/dev/null 2>&1 && ok=1
+  apt-get -y install --no-install-recommends $apt && ok=1 || for p in $apt; do
+    apt-get -y install --no-install-recommends $p || ! apt-get -s install $p >/dev/null 2>&1 || ok=
+  done
 elif command -v dnf >/dev/null; then
-  dnf -y install $dnf && done_ tools || for p in $dnf; do dnf -y install $p || true; done
+  dnf -q makecache && ok=1
+  dnf -y install $dnf && ok=1 || for p in $dnf; do dnf -y install $p || true; done
 else
-  pacman -Sy --noconfirm --needed $pac && done_ tools || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
+  pacman -Sy && ok=1
+  pacman -S --noconfirm --needed $pac && ok=1 || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
 fi
+[ -z "$ok" ] || done_ tools
 `
 
 const moduleScript = `#!/bin/sh

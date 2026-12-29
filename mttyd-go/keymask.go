@@ -27,9 +27,9 @@ type maskPattern struct {
 	b64   bool // line ends in it do not count: base64 breaks its lines
 }
 
-type keyMask map[byte][]maskPattern // by the first byte
+type keyMask [256][]maskPattern // by the first byte
 
-func (k keyMask) add(text, label string, b64 bool) {
+func (k *keyMask) add(text, label string, b64 bool) {
 	if len(text) < keyMaskMin {
 		return
 	}
@@ -42,7 +42,7 @@ func (k keyMask) add(text, label string, b64 bool) {
 var hexEscapeRe = regexp.MustCompile(`%[0-9A-F]{2}`)
 
 // secret adds a value in each form that it can have in an output.
-func (k keyMask) secret(value, label string) {
+func (k *keyMask) secret(value, label string) {
 	if len(value) < keyMaskMin {
 		return
 	}
@@ -80,7 +80,7 @@ func (k keyMask) secret(value, label string) {
 }
 
 // file adds the text of a key file, and its long lines: JSON holds a private key with \n in place of line ends.
-func (k keyMask) file(b []byte, label string) {
+func (k *keyMask) file(b []byte, label string) {
 	if len(b) > 64<<10 || bytes.IndexByte(b, 0) >= 0 {
 		return // a binary file: no command prints it as text
 	}
@@ -89,7 +89,7 @@ func (k keyMask) file(b []byte, label string) {
 	k.lines(text, label)
 }
 
-func (k keyMask) lines(text, label string) {
+func (k *keyMask) lines(text, label string) {
 	lines := strings.FieldsFunc(strings.ReplaceAll(text, `\n`, "\n"), func(r rune) bool { return r == '\n' || r == '\r' })
 	if len(lines) < 2 {
 		return
@@ -102,34 +102,38 @@ func (k keyMask) lines(text, label string) {
 }
 
 // match looks for a value at the start of b: how long it is there, and whether b ends inside one.
-func (k keyMask) match(b []byte) (n int, label string, partial bool) {
+func (k *keyMask) match(b []byte) (n int, label string, partial bool) {
 	for _, p := range k[b[0]] {
-		i, j := 0, 0
-		for i < len(b) && j < len(p.text) {
-			if b[i] == p.text[j] {
-				i, j = i+1, j+1
-			} else if p.b64 && (b[i] == '\n' || b[i] == '\r') {
-				i++
-			} else {
-				break
-			}
+		i, cut := p.match(b)
+		if i > n {
+			n, label = i, p.label
 		}
-		switch {
-		case j == len(p.text):
-			if i > n {
-				n, label = i, p.label
-			}
-		case i == len(b):
-			partial = true
-		}
+		partial = partial || cut
 	}
 	return n, label, partial
+}
+
+func (p *maskPattern) match(b []byte) (n int, partial bool) {
+	i, j := 0, 0
+	for i < len(b) && j < len(p.text) {
+		if b[i] == p.text[j] {
+			i, j = i+1, j+1
+		} else if p.b64 && (b[i] == '\n' || b[i] == '\r') {
+			i++
+		} else {
+			break
+		}
+	}
+	if j == len(p.text) {
+		return i, false
+	}
+	return 0, i == len(b)
 }
 
 // maskWriter writes to w what comes, with the label of its key for each value. It holds back only what can be the start of a value.
 type maskWriter struct {
 	w     io.Writer
-	mask  keyMask
+	mask  *keyMask
 	mu    sync.Mutex
 	held  []byte
 	shown int // of held: already written
@@ -137,7 +141,7 @@ type maskWriter struct {
 	err   error
 }
 
-func newMaskWriter(w io.Writer, mask keyMask) *maskWriter {
+func newMaskWriter(w io.Writer, mask *keyMask) *maskWriter {
 	m := &maskWriter{w: w, mask: mask}
 	m.timer = time.AfterFunc(time.Hour, func() { m.flush(false) })
 	return m
@@ -174,8 +178,19 @@ func (m *maskWriter) put(b []byte) {
 }
 
 func (m *maskWriter) pass(quiet, end bool) {
-	b, out, i := m.held, []byte{}, 0
-	for i < len(b) {
+	b, i := m.held, 0
+	out := make([]byte, 0, len(b))
+	for {
+		from := i
+		for i < len(b) && m.mask[b[i]] == nil {
+			i++
+		}
+		if from = max(from, m.shown); from < i {
+			out = append(out, b[from:i]...)
+		}
+		if i == len(b) {
+			break
+		}
 		n, label, partial := m.mask.match(b[i:])
 		if partial && !end && (n == 0 || !quiet) {
 			break
@@ -200,7 +215,7 @@ func (m *maskWriter) pass(quiet, end bool) {
 // labelAt is the label of the value that b is the start of.
 func (m *maskWriter) labelAt(b []byte) string {
 	for _, p := range m.mask[b[0]] {
-		if _, _, partial := (keyMask{b[0]: {p}}).match(b); partial {
+		if _, partial := p.match(b); partial {
 			return p.label
 		}
 	}

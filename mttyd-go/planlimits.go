@@ -218,7 +218,7 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 			close(done)
 			p.mu.Unlock()
 			if news {
-				h.tellAccounts()
+				h.tellAccounts(false)
 			}
 		}()
 		status, data = fetchPlanUsage(a.Dir)
@@ -319,7 +319,7 @@ func (h *Hub) tellReset(now time.Time) {
 	}
 	h.spawn("usage after a reset", func() {
 		h.refreshPlans(false)
-		h.tellAccounts()
+		h.tellAccounts(false)
 	})
 }
 
@@ -377,9 +377,16 @@ func (h *Hub) withPlan(harness string, usage any, at int64) any {
 	return u
 }
 
-// tellAccounts sends the limits of all accounts to the links that asked for them once.
-func (h *Hub) tellAccounts() {
+// tellAccounts sends the limits of all accounts to the links that asked for them once. With no such link it reads the stores of
+// all agents only for the chats of Codex and Antigravity (withPlan): after their turn (others), and once after the start.
+func (h *Hub) tellAccounts(others bool) {
 	asked := h.clientList(func(c *Client) bool { return c.usageAll.Load() })
+	h.plans.mu.Lock()
+	known := h.plans.others != nil
+	h.plans.mu.Unlock()
+	if len(asked) == 0 && known && !others {
+		return
+	}
 	m := Msg{"t": "usage-all", "list": h.usageRows()}
 	for _, c := range asked {
 		_ = c.SendJSON(m)
@@ -395,7 +402,7 @@ func (h *Hub) planAfterTurn(harness string) {
 	default:
 		return
 	}
-	h.tellAccounts()
+	h.tellAccounts(true)
 }
 
 // planRow puts the live limits of its account into a row of the Usage page. With no answer yet the kept ones stay.

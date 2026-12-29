@@ -1029,11 +1029,12 @@ func dlgFind(root, session, id string) (string, Msg) {
 	if !safeID(id) {
 		return "", nil
 	}
-	sessions := dlgSessions(root)
 	if safeID(session) {
-		sessions = append([]string{session}, sessions...)
+		if m := dlgLoad(root, session, id); m != nil {
+			return session, m
+		}
 	}
-	for _, s := range sessions {
+	for _, s := range dlgSessions(root) {
 		if m := dlgLoad(root, s, id); m != nil {
 			return s, m
 		}
@@ -2445,6 +2446,14 @@ func dlgBackground(o dlgArgs, session string) int {
 	c.Dir = o.cwd
 	c.Env = append(os.Environ(), "MTTY_DELEGATE_ID="+id, "MTTY_SESSION="+session, "MTTY_DELEGATE_BG=1")
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Why it did not start. A file with no name: the run writes on when this process is gone.
+	why, err := os.CreateTemp("", "mtty-delegate-")
+	if err != nil {
+		return fail(err)
+	}
+	defer why.Close()
+	_ = os.Remove(why.Name())
+	c.Stderr = why
 	if err := c.Start(); err != nil {
 		return fail(err)
 	}
@@ -2453,17 +2462,19 @@ func dlgBackground(o dlgArgs, session string) int {
 		_ = c.Wait()
 		close(gone)
 	}()
-	for end := time.After(5 * time.Second); ; {
-		if _, m := dlgFind(delegatesDir(), session, id); m != nil {
-			break
+	ended := false
+	for end := time.Now().Add(5 * time.Second); !pathExists(dlgMetaPath(delegatesDir(), session, id)) && time.Now().Before(end); {
+		if ended {
+			if _, err := io.Copy(os.Stderr, io.NewSectionReader(why, 0, 64<<10)); err != nil {
+				return fail(err)
+			}
+			return 1
 		}
 		select {
 		case <-gone:
-		case <-end:
+			ended = true // look once more: a short run can be over
 		case <-time.After(50 * time.Millisecond):
-			continue
 		}
-		break
 	}
 	fmt.Printf("[mtty-delegate:%s:%s] Started in background (pid %d)\n", id, o.harness, c.Process.Pid)
 	return 0
@@ -2561,13 +2572,13 @@ func runDelegate(args []string) int {
 			}
 		}
 	}
-	if isBG {
+	if isBG && session != "standalone" {
 		// The chat was told to wait for this note. It goes again until mttyd wrote `noted`: a restart of mttyd, or a chat
 		// that could not take it, must not lose it.
 		for end := time.Now().Add(10 * time.Minute); time.Now().Before(end); {
 			dlgNotify(Msg{"t": "delegate-notify", "event": "finished", "id": id, "session": session})
 			time.Sleep(3 * time.Second)
-			if _, m := dlgFind(root, session, id); session == "standalone" || m == nil || truthyVal(m["noted"]) {
+			if _, m := dlgFind(root, session, id); m == nil || truthyVal(m["noted"]) {
 				break
 			}
 		}

@@ -35,7 +35,7 @@ var (
 	limitWaitRe     = regexp.MustCompile(`(?i)(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:[0-9]+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)[\s,and]*)+)`)
 	limitRetryRe    = regexp.MustCompile(`(?i)retry-after:?\s*([0-9]+)\b`)
 	limitPartRe     = regexp.MustCompile(`(?i)([0-9]+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?`)
-	limitClockRe    = regexp.MustCompile(`(?i)(?:resets?|try again|available again|until)\s+(?:at\s+)?([0-9]{1,2})(?::([0-9]{2}))?\s*([ap]\.?m\.?)?`)
+	limitClockRe    = regexp.MustCompile(`(?i)(?:resets?|try again|available again|until)\s+(?:at\s+)?([0-9]{1,2})(?::([0-9]{2}))?\s*([ap]\.?m\.?)?(?:\s*\(([A-Za-z][\w+/-]*)\))?`)
 	limitStateNames = []string{"limitWaits", "limitWaitUnknown", "limitDeclined", "limitDismissed", "limitRetries", "limitSent"}
 )
 
@@ -80,7 +80,11 @@ func limitInfo(text string, now time.Time) (reset int64, ok bool) {
 		case strings.HasPrefix(half, "a") && hour == 12:
 			hour = 0
 		}
-		day := now.In(ssZone())
+		zone := ssZone()
+		if named, err := time.LoadLocation(m[4]); err == nil && m[4] != "" {
+			zone = named
+		}
+		day := now.In(zone)
 		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, day.Location())
 		if !at.After(now) {
 			at = time.Date(day.Year(), day.Month(), day.Day()+1, hour, minute, 0, 0, day.Location())
@@ -172,7 +176,11 @@ func (h *Hub) limitOf(window string, v limitView, now time.Time) Msg {
 				continue
 			}
 			row := Msg{"harness": a.Harness, "name": a.Name, "signedIn": a.SignedIn, "used": nil, "resetsAt": nil}
-			if l := h.accountLimits(a.Harness); l != nil {
+			l := h.newestLimits(a.Harness, nil, 0) // of the last poll: the files are many
+			if l == nil {
+				l = h.accountLimits(a.Harness)
+			}
+			if l != nil {
 				five, _ := ceAsFloat(mapOf(l["fiveHour"])["used_percentage"])
 				seven, _ := ceAsFloat(mapOf(l["sevenDay"])["used_percentage"])
 				row["used"] = max(five, seven)

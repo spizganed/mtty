@@ -398,7 +398,7 @@ func (k *keyFinds) walk(root string, projects bool) {
 		}
 		rel, _ := filepath.Rel(root, path)
 		if d.IsDir() {
-			if path != root && (keySkipped(k.home, path) || iconSkipDirs[d.Name()] && d.Name() != "local" || d.Name() == ".git" || strings.Count(rel, "/") >= keyWalkDepth-1) {
+			if path != root && (!projects && path == filepath.Join(k.home, "projects") || keySkipped(k.home, path) || iconSkipDirs[d.Name()] && d.Name() != "local" || d.Name() == ".git" || strings.Count(rel, "/") >= keyWalkDepth-1) {
 				return fs.SkipDir
 			}
 			return nil

@@ -369,6 +369,13 @@ func (c *Client) runModule(q string, latest bool, fn func()) {
 	}()
 }
 
+// waits is true when queue q has work after the one that runs.
+func (c *Client) waits(q string) bool {
+	c.modMu.Lock()
+	defer c.modMu.Unlock()
+	return len(c.mods[q]) > 0
+}
+
 // SessionInfo is one session. A published one (in Hub.sessions) changes only through Hub.updateSession, which puts a new
 // copy there: a reader may use the pointer after it let go of the lock.
 type SessionInfo struct {
@@ -726,6 +733,8 @@ func queueOf(t string) string {
 		return "files"
 	case "sound", "sound-enable", "sound-set":
 		return "sound"
+	case "hub":
+		return "hub"
 	case "checkpoint", "checkpoint-snapshot", "checkpoint-list", "checkpoints", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk":
 		return "rewind"
 	}

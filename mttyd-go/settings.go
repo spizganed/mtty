@@ -284,8 +284,8 @@ func updateScript(have []string, manager, what string) (script string, steps []s
 	}
 	for _, a := range []struct{ id, label, cmd string }{
 		{"claude", "Updating Claude Code", "claude update"},
-		{"opencode", "Updating OpenCode", "curl -fsSL https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install -o /tmp/mtty-opencode-install.sh && bash /tmp/mtty-opencode-install.sh </dev/null"},
-		{"pi", "Updating Oh My Pi", "curl -fsSL https://omp.sh/install -o /tmp/mtty-omp-install.sh && sh /tmp/mtty-omp-install.sh --binary </dev/null"},
+		{"opencode", "Updating OpenCode", apOpenCodeInstall()},
+		{"pi", "Updating Oh My Pi", apFromURL("https://omp.sh/install", "omp", "sh", "--binary")},
 		{"pimono", "Updating pi", npmShell + " install -g " + ssPiPkg + "@latest"},
 		{"cursor", "Updating Cursor", "cursor-agent update"},
 		{"codex", "Updating Codex", npmShell + " install -g @openai/codex@latest"},

@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"cmp"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"net/url"
@@ -19,6 +22,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
@@ -51,7 +55,11 @@ func (h *Hub) handleChatHistoryMsg(c *Client, t string, m Msg) bool {
 		_ = c.SendJSON(Msg{"t": "history", "list": h.buildHistory(historyMax)})
 	case "history-search":
 		q := strings.TrimSpace(m.Str("q"))
-		list, more := h.searchHistory(q)
+		stop := func() bool { return c.waits("search") } // a newer search: nobody wants this one
+		list, more := h.searchHistory(q, stop)
+		if stop() {
+			return true
+		}
 		_ = c.SendJSON(Msg{"t": "history-search", "q": q, "more": more, "list": list})
 	case "usage-history":
 		days := 14
@@ -678,8 +686,9 @@ const (
 	searchAtOnce  = 4 // files read at the same time
 )
 
-// searchHistory finds the chats whose messages hold q (any case), newest first. more: it stopped early.
-func (h *Hub) searchHistory(q string) ([]Msg, bool) {
+// searchHistory finds the chats whose messages hold q (any case), newest first. more: it stopped early. stop
+// ends it (nil: nothing does).
+func (h *Hub) searchHistory(q string, stop func() bool) ([]Msg, bool) {
 	hits := []Msg{}
 	if n := ceUTF16Len(q); n < 2 || n > 200 {
 		return hits, false
@@ -703,7 +712,7 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 	match := lineMatcher(q)
 	files := h.chatFiles()
 	for part := range slices.Chunk(files, searchAtOnce) {
-		if len(hits) >= searchMax || time.Since(start) > searchBudget {
+		if len(hits) >= searchMax || time.Since(start) > searchBudget || stop != nil && stop() {
 			more = true
 			break
 		}
@@ -840,27 +849,31 @@ func jsonInner(q string) string {
 	return s[1 : len(s)-1]
 }
 
-// lineMatcher gives a cheap test for the raw JSON lines, before their parse. An ASCII query makes no lowercase copy of a line
-// (it can be megabytes of tool output).
+// lineMatcher gives a cheap test for the raw JSON lines, before their parse. It makes no lowercase copy of a line (it can be
+// megabytes of tool output).
 func lineMatcher(q string) func([]byte) bool {
 	low := []byte(strings.ToLower(jsonInner(q)))
-	for _, c := range low {
-		if c >= utf8.RuneSelf {
-			return func(line []byte) bool { return bytes.Contains(bytes.ToLower(line), low) }
+	for _, r := range string(low) {
+		for f := unicode.SimpleFold(r); r >= utf8.RuneSelf && f != r; f = unicode.SimpleFold(f) {
+			if unicode.ToLower(f) == r && utf8.RuneLen(f) != utf8.RuneLen(r) { // ẞ and ß have another size
+				return func(line []byte) bool { return bytes.Contains(bytes.ToLower(line), low) }
+			}
 		}
 	}
 	return func(line []byte) bool { return containsFold(line, low) }
 }
 
-// containsFold: s holds low (lowercase ASCII, not empty) in any case.
+// containsFold: s holds low (lowercase, not empty, each letter as long as its other case) in any case.
 func containsFold(s, low []byte) bool {
-	next := func(c byte, from int) int {
-		if i := bytes.IndexByte(s[from:], c); i >= 0 {
+	next := func(c []byte, from int) int {
+		if i := bytes.Index(s[from:], c); i >= 0 {
 			return from + i
 		}
 		return len(s)
 	}
-	a, up := low[0], bytes.ToUpper(low[:1])[0]
+	_, n := utf8.DecodeRune(low)
+	a := low[:n]
+	up := bytes.ToUpper(a)
 	i, j := next(a, 0), next(up, 0)
 	for {
 		at := min(i, j)
@@ -1049,13 +1062,41 @@ type usageFile struct {
 	Days        usageDays
 
 	Cwd, Model string
-	LastID     string // Claude Code writes one line for each block of a reply, all with the same usage
+	IDs        []byte // of the replies counted here, 8 bytes each (once)
 	LastTotal  any    // Codex can repeat a token_count
 }
 
 // usageFiles: the readers of the transcripts, by path. An agent deletes its old chats (Claude Code after 30 days): what they used stays
 // here, the only copy. scanMu guards it.
 var usageFiles = map[string]*usageFile{}
+
+// usageIDs are the IDs of all usageFiles. A rewind and a switch of the account copy a chat, and Claude Code writes one line for each
+// block of a reply, all with the same usage: a reply counts in the file that had it first. scanMu guards it.
+var usageIDs = map[uint64]bool{}
+
+// once is true for a reply that no file has counted yet.
+func (u *usageFile) once(id string) bool {
+	h := fnv.New64a()
+	_, _ = io.WriteString(h, id)
+	k := h.Sum64()
+	if usageIDs[k] {
+		return false
+	}
+	usageIDs[k] = true
+	u.IDs = binary.LittleEndian.AppendUint64(u.IDs, k)
+	return true
+}
+
+// own marks the replies of u as counted, or as free for another file.
+func (u *usageFile) own(on bool) {
+	for b := u.IDs; len(b) >= 8; b = b[8:] {
+		if k := binary.LittleEndian.Uint64(b); on {
+			usageIDs[k] = true
+		} else {
+			delete(usageIDs, k)
+		}
+	}
+}
 
 // usageCache is usageFiles on disk, so a new mttyd reads only what is new. Prices holds what each model cost when it was
 // counted: with another price the count is old. scanMu guards usagePrices and usageDirty.
@@ -1078,8 +1119,10 @@ func loadUsage(file string) {
 		return
 	}
 	for path, u := range c.Files {
-		if u != nil && u.Days != nil {
+		old := u != nil && u.IDs == nil && len(u.Days) > 0 && (u.Kind == kindClaude || u.Kind == kindPi) // of an older mttyd: it counts again
+		if u != nil && u.Days != nil && !(old && pathExists(path)) {
 			usageFiles[path] = u
+			u.own(true)
 		}
 	}
 	usagePrices = c.Prices
@@ -1174,20 +1217,13 @@ func (h *Hub) usageStore() string {
 	return filepath.Join(h.home, ".local", "share", "mtty", "usage-history.json")
 }
 
-// usageName tells a chat file that moved from one that is gone: its name holds the id of the chat. The files of Antigravity all have one name.
-func usageName(path, kind string) string {
-	if kind == kindAgy {
-		return path
-	}
-	return filepath.Base(path)
-}
-
 // buildUsageHistory adds up the tokens of the last numDays local days.
 func (h *Hub) buildUsageHistory(numDays int) Msg {
 	scanMu.Lock()
 	defer scanMu.Unlock()
 	store, before := h.usageStore(), filepath.Join(h.cacheDir, "usage-history.json") // up to 3.9.0 it was a cache
 	if len(usageFiles) == 0 {
+		clear(usageIDs)
 		if pathExists(store) {
 			loadUsage(store)
 		} else {
@@ -1198,7 +1234,13 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 	for model, was := range usagePrices {
 		if now, _ := priceOf(model); !reflect.DeepEqual(now, was) {
 			// Count again at the new price. A file that is gone keeps its count.
-			maps.DeleteFunc(usageFiles, func(path string, _ *usageFile) bool { return pathExists(path) })
+			maps.DeleteFunc(usageFiles, func(path string, u *usageFile) bool {
+				if !pathExists(path) {
+					return false
+				}
+				u.own(false)
+				return true
+			})
 			break
 		}
 	}
@@ -1206,13 +1248,13 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
 	since := noon.AddDate(0, 0, -numDays)
 
-	seen, names := map[string]bool{}, map[string]bool{}
+	seen := map[string]bool{}
 	var all []usageDays
 	read := func(path, kind, agent string, fi os.FileInfo) {
 		if seen[path] {
 			return
 		}
-		seen[path], names[usageName(path, kind)] = true, true
+		seen[path] = true
 		all = append(all, readUsageFile(path, kind, agent, fi))
 	}
 	h.eachClaudeProject(func(harness, dir string) {
@@ -1236,15 +1278,9 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 		}
 	}
 	for path, u := range usageFiles {
-		if seen[path] || pathExists(path) {
-			continue
+		if !seen[path] && !pathExists(path) {
+			all = append(all, u.Days)
 		}
-		if names[usageName(path, u.Kind)] { // it moved: the new place counts
-			delete(usageFiles, path)
-			usageDirty = true
-			continue
-		}
-		all = append(all, u.Days)
 	}
 	if usageDirty {
 		saveUsage(store)
@@ -1282,7 +1318,22 @@ func readUsageFile(path, kind, agent string, fi os.FileInfo) usageDays {
 		ino = sys.Ino
 	}
 	u := usageFiles[path]
+	if u == nil && kind != kindAgy { // it moved? The name holds the id of the chat. The files of Antigravity all have one name
+		name := "/" + filepath.Base(path)
+		for was, o := range usageFiles {
+			if o.Kind == kind && strings.HasSuffix(was, name) && !pathExists(was) {
+				u = o
+				delete(usageFiles, was)
+				usageFiles[path] = u
+				usageDirty = true
+				break
+			}
+		}
+	}
 	if u == nil || u.Kind != kind || u.Agent != agent || u.Ino != ino || fi.Size() < u.Offset {
+		if u != nil {
+			u.own(false)
+		}
 		u = &usageFile{Kind: kind, Agent: agent, Ino: ino, Days: usageDays{}}
 		usageFiles[path] = u
 		usageDirty = true
@@ -1362,10 +1413,9 @@ func (u *usageFile) feed(line []byte) {
 			u.Cwd = c
 		}
 		id, _ := msg["id"].(string)
-		if e["type"] != "assistant" || usage == nil || !timed || model == "<synthetic>" || (id != "" && id == u.LastID) {
+		if e["type"] != "assistant" || usage == nil || !timed || model == "<synthetic>" || !u.once(cmp.Or(id, jstr(e["uuid"]), stamp)) {
 			return
 		}
-		u.LastID = id
 		u.Days.add(at, u.Agent, model, u.Cwd, usageTotals{
 			Input:      jsonInt64(usage["input_tokens"]),
 			Output:     jsonInt64(usage["output_tokens"]),
@@ -1407,7 +1457,7 @@ func (u *usageFile) feed(line []byte) {
 		if n, ok := msg["timestamp"].(float64); ok && !timed {
 			at, timed = int64(n), true
 		}
-		if e["type"] != "message" || msg["role"] != "assistant" || usage == nil || !timed {
+		if e["type"] != "message" || msg["role"] != "assistant" || usage == nil || !timed || !u.once(fmt.Sprint(e["id"], " ", at)) {
 			return
 		}
 		cost, _ := usage["cost"].(float64)

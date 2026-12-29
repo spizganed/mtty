@@ -428,11 +428,11 @@ func TestChatStopAlerts(t *testing.T) {
 	h.mu.Unlock()
 	h.chat.OnSessionCreated(info)
 	defer h.chat.OnSessionKilled("w")
-	time.Sleep(3 * statusPollInterval)
+	time.Sleep(300 * time.Millisecond)
 	chatWrite(t, events, `{"hook_event_name":"PreToolUse","x":"Stop"}`, `{"hook_event_name":"Stop"}`)
 	m := a.wait("alert", func(m Msg) bool { return m["t"] == "alert" })
 	same(t, "alert", []any{m["session"], m["kind"], m["title"]}, []any{"w", "done", "My chat"})
-	time.Sleep(3 * statusPollInterval)
+	time.Sleep(300 * time.Millisecond)
 	for {
 		select {
 		case m := <-a.in:
@@ -555,11 +555,11 @@ func TestChatDatabases(t *testing.T) {
 		got = append(got, fmt.Sprint(m["harness"], ":", m["title"], ":", m["modified"]))
 	}
 	same(t, "history", got, []string{fmt.Sprint("opencode:OC chat:", now), "hermes:hermes question:20000"})
-	hits, _ := h.searchHistory("100%")
+	hits, _ := h.searchHistory("100%", nil)
 	if len(hits) != 1 || hits[0]["id"] != "ses_1" {
 		t.Errorf("search: %v", hits)
 	}
-	if hits, _ := h.searchHistory("0_o"); len(hits) != 0 {
+	if hits, _ := h.searchHistory("0_o", nil); len(hits) != 0 {
 		t.Errorf("_ is a wildcard: %v", hits)
 	}
 	same(t, "peek", h.cePeekOpenCode("ses_1"), []cePeekMsg{{"user", "look at 100% of it"}, {"assistant", "done"}})

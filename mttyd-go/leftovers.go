@@ -105,8 +105,12 @@ func (h *Hub) sweepCheckpoint(ctx context.Context, store string) {
 	cpMu.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var meta checkpointMeta
+	if !ceReadJSON(filepath.Join(store, "mtty.json"), &meta) {
+		return // it does not read: that is no empty list
+	}
 	now := time.Now().UnixMilli()
-	keep, gone := splitOldCheckpoints(p.meta().List, now)
+	keep, gone := splitOldCheckpoints(meta.List, now)
 	switch {
 	case len(keep) == 0 && !pathExists(p.offFile()): // one that is off stays off
 		if err := os.RemoveAll(store); err != nil {
