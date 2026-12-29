@@ -108,4 +108,20 @@ class AutoRecognizerTest {
         assertEquals(1, tries.get())
         auto.close()
     }
+
+    @Test(timeout = 10_000) fun onSwitchRunsOnAudioThreadBeforeReplayAndAfterTurn() {
+        audio = Thread.currentThread()
+        val switches = AtomicInteger()
+        val auto = AutoRecognizer(heard, { it.last() }, { _, turn -> Engine(turn, 50) }, onSwitch = {
+            if (Thread.currentThread() !== audio) wrong += "onSwitch on ${Thread.currentThread().name}"
+            switches.incrementAndGet()
+        }) { released.incrementAndGet() }
+        repeat(150) { i ->
+            auto.feed(frame(if (i < 60) 0.9f else 0.1f))
+            if (i % 10 == 0) Thread.sleep(1)
+        }
+        auto.close()
+        assertEquals(emptySet<String>(), wrong.toSet())
+        assertTrue("expected >= 2 switches (before replay + after turn), got ${switches.get()}", switches.get() >= 2)
+    }
 }

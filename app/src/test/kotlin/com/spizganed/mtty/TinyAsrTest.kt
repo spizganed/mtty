@@ -105,6 +105,33 @@ class TinyAsrTest {
         }
     }
 
+    @Test fun transcriptCommitsImmediatelyWithoutEouHeadAndAcrossSplitEouPushes() {
+        // Model without EOU head: native end_sentence() emits commit + empty partial.
+        val t1 = TinyAsrTranscript()
+        t1.apply("""[{"type":"partial","open":[{"text":"Hallo"}],"tail":[]}]""")
+        val u1 = t1.apply("""[{"type":"commit","words":[{"text":"Hallo."}]},{"type":"partial","open":[],"tail":[]}]""")
+        assertEquals("Hallo.", u1.line)
+        assertFalse(t1.inLine)
+
+        // Model with EOU head: eou > 0.5 arrives at 240 ms, commit + empty partial arrives at 480 ms.
+        val t2 = TinyAsrTranscript()
+        t2.apply("""[{"type":"partial","open":[{"text":"Bonjour"}],"tail":[]}]""")
+        val eou = t2.apply("""[{"type":"eou","at":1.2,"p":0.91}]""")
+        assertNull(eou.line)
+        assertFalse(t2.eouUnfinished)
+        val u2 = t2.apply("""[{"type":"commit","words":[{"text":"Bonjour."}]},{"type":"partial","open":[],"tail":[]}]""")
+        assertEquals("Bonjour.", u2.line)
+        assertFalse(t2.inLine)
+
+        // EOU head says speaker is continuing (p <= 0.5): eouUnfinished stays true until new speech arrives.
+        val t3 = TinyAsrTranscript()
+        t3.apply("""[{"type":"partial","open":[{"text":"Ich"}],"tail":[]}]""")
+        t3.apply("""[{"type":"eou","at":0.8,"p":0.2}]""")
+        assertTrue(t3.eouUnfinished)
+        t3.apply("""[{"type":"partial","open":[{"text":"Ich"},{"text":"komme"}],"tail":[]}]""")
+        assertFalse(t3.eouUnfinished)
+    }
+
     @Test fun turnWaitHandlesMultilingualPunctuation() {
         assertEquals(1_300L, turnWaitMs("Guten Tag, wie geht es dir."))
         assertEquals(1_500L, turnWaitMs("这是一个完整的句子。"))

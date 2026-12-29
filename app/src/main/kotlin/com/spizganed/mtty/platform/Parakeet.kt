@@ -15,7 +15,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** Where speech starts, pauses and ends, from the voice probability of each frame (32 ms). */
-internal class SpeechEdges {
+internal class SpeechEdges(private val end: Int = END) {
     enum class Edge { START, PAUSE, END }
     var open = false
         private set
@@ -34,7 +34,7 @@ internal class SpeechEdges {
         if (voice >= OFF) { quiet = 0; return null }
         return when (++quiet) {
             PAUSE -> Edge.PAUSE
-            END -> { reset(); Edge.END }
+            end -> { reset(); Edge.END }
             else -> null
         }
     }
@@ -120,9 +120,9 @@ internal class SpeechLine {
  * Parakeet TDT 110M reads a whole line at once, so it gets better words than a streaming model. Silero VAD finds the lines on the audio
  * thread; a thread of its own reads the line again and again while the user talks (the live words), and a last time at the pause.
  */
-internal class Parakeet(context: Context, private val heard: Heard) : SpeechRecognizerEngine {
+internal class Parakeet(context: Context, private val heard: Heard, private val sharedVad: Vad? = null) : SpeechRecognizerEngine {
     private val engine = model.take(context)
-    private val vad = try {
+    private val vad = sharedVad ?: try {
         Vad(null, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(model = SpeechModel.file(context, "silero_vad_v5.onnx"), windowSize = FRAME), sampleRate = Ears.RATE, numThreads = 1))
     } catch (e: Throwable) { model.giveBack(); throw e }
     private val window = FloatArray(CONTEXT + FRAME)
@@ -171,7 +171,7 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
 
     override fun close() {
         synchronized(lock) { live = false; lock.notifyAll() }
-        vad.release()
+        if (sharedVad == null) vad.release()
         // The reader can be in the middle of a pass: it gives the model back itself.
     }
 

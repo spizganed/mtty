@@ -34,7 +34,7 @@ static void throw_err(JNIEnv *e, const char *msg) {
 }
 
 static int count_big_cores(int pin) {
-    int cap[CPU_SETSIZE], n = 0, max = 0, big = 0;
+    int cap[CPU_SETSIZE], n = 0, low = 0, high = 0, big = 0;
     for (; n < CPU_SETSIZE; n++) {
         char path[64];
         snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
@@ -42,12 +42,21 @@ static int count_big_cores(int pin) {
         if (!f) break;
         if (fscanf(f, "%d", &cap[n]) != 1) cap[n] = 0;
         fclose(f);
-        if (cap[n] > max) max = cap[n];
+        if (!n || cap[n] < low) low = cap[n];
+        if (cap[n] > high) high = cap[n];
+    }
+    /* Each thread gets an equal part of the work, so the slowest core sets the pace: take the cores where (their number) x (the
+     * slowest of them) is the highest. A chip with one prime core then gives its middle cores too, not one thread. Never the slowest group: the app and the system run there. */
+    int least = 0; long best = 0;
+    for (int i = 0; i < n; i++) {
+        long k = 0;
+        for (int j = 0; j < n; j++) k += cap[j] >= cap[i];
+        if (k * cap[i] > best && (cap[i] > low || low == high)) { best = k * cap[i]; least = cap[i]; }
     }
     cpu_set_t set;
     CPU_ZERO(&set);
     for (int i = 0; i < n; i++) {
-        if (max > 0 && cap[i] * 10 >= max * 9) {
+        if (least > 0 && cap[i] >= least) {
             CPU_SET(i, &set);
             big++;
         }
@@ -104,7 +113,8 @@ JNIEXPORT jlong JNICALL Java_com_spizganed_mtty_platform_TinyAsrNative_sessionNe
     (void)c;
     const char *lang = (*e)->GetStringUTFChars(e, jLang, NULL);
     char err[512] = "";
-    tinyasr_session *s = tinyasr_session_new((const tinyasr_models *)(uintptr_t)modelPtr, lang, NULL, 0, 0, err, sizeof err);
+    /* low_cpu=1: greedy (beam 1) for mid-sentence refreshes, full beam 4 on sentence-end and finish. */
+    tinyasr_session *s = tinyasr_session_new((const tinyasr_models *)(uintptr_t)modelPtr, lang, NULL, 0, 1, err, sizeof err);
     (*e)->ReleaseStringUTFChars(e, jLang, lang);
     if (!s) { throw_err(e, err); return 0; }
     return (jlong)(uintptr_t)s;

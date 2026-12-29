@@ -378,7 +378,11 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         sendJob = scope.launch {
             val now = android.os.SystemClock::elapsedRealtime
             val latest = now() + quiet + NOISE_MAX_MS
-            while (quiet > 0 && now() < minOf(ears.voiceAt + quiet, latest)) delay(30)
+            while (quiet > 0) {
+                val wait = minOf(ears.voiceAt + quiet, latest) - now()
+                if (wait <= 0L) break
+                delay(wait)
+            }
             hearing = false
             val text = held; held = ""
             if (text.isNotEmpty()) { say(text); logTurn(quiet) }

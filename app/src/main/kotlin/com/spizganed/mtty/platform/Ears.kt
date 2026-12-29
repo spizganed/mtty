@@ -36,6 +36,8 @@ private val NUMBER_WORDS = ("zero one two three four five six seven eight nine t
     "thirty forty fifty sixty seventy eighty ninety hundred thousand oh").split(' ').toSet()
 private val SPELLED = Regex("(\\w-)+\\w")
 private val SENTENCE_END = Regex("[.!?]\\s+")
+private val OPEN_PUNCT = setOf('…', ',', '-', ':')
+private val END_PUNCT = setOf('.', '!', '?', '。', '！', '？')
 
 /**
  * The quiet time in ms after [words] that ends the turn. The values come from 190 labelled recordings of `livekit/eot-bench-data` that went
@@ -45,9 +47,9 @@ internal fun turnWaitMs(words: String): Long {
     val t = words.trim()
     val last = t.substringAfterLast(' ').lowercase().trim { !it.isLetterOrDigit() }
     return when {
-        t.endsWith("...") || t.lastOrNull() in setOf('…', ',', '-', ':') || last in OPEN_WORDS -> 2_600L
+        t.endsWith("...") || t.lastOrNull() in OPEN_PUNCT || last in OPEN_WORDS -> 2_600L
         last in NUMBER_WORDS || last.any { it.isDigit() } || last.length == 1 || SPELLED.matches(last) -> 1_800L // a phone number, a name letter by letter
-        t.lastOrNull() !in setOf('.', '!', '?', '。', '！', '？') -> 1_400L
+        t.lastOrNull() !in END_PUNCT -> 1_400L
         t.split(SENTENCE_END).last().split(' ').size <= 2 -> 1_500L // "Yes.", "Sure.": often only the start
         else -> 1_300L
     }
@@ -77,18 +79,20 @@ internal class SpeechLevel {
     @Volatile var usual = NORMAL
         private set
     private var taught = false
-    private val line = ArrayList<Float>()
+    private val line = FloatArray(LONGEST)
+    private var count = 0
 
     /** One frame while the recognizer hears speech. */
-    @Synchronized fun frame(rms: Float) { if (line.size < LONGEST) line += rms }
+    @Synchronized fun frame(rms: Float) { if (count < LONGEST) line[count++] = rms }
 
     /** The line ended. [words]: it was speech, not a noise. */
     @Synchronized fun lineEnd(words: Boolean) {
-        val l = line.sorted()
-        line.clear()
-        if (!words || l.size < SHORTEST) return
+        val n = count
+        count = 0
+        if (!words || n < SHORTEST) return
+        java.util.Arrays.sort(line, 0, n)
         // The loud syllables, not the gaps between the words.
-        val loud = l[l.size * 8 / 10]
+        val loud = line[n * 8 / 10]
         // The first line says the most: the start value is only a guess.
         usual = (usual + (loud - usual) * if (taught) 0.4f else 0.85f).coerceIn(0.004f, 0.2f)
         taught = true
@@ -263,15 +267,21 @@ class Ears(private val context: Context) {
                         got += n
                     }
                     if (!live) break
-                    val frame = FloatArray(raw.size) { if (muted) 0f else raw[it] / 32768f }
-                    var sq = 0f
-                    for (x in frame) sq += x * x
-                    val rms = sqrt(sq / frame.size)
+                    val frame: FloatArray
+                    val rms: Float
+                    if (muted) {
+                        frame = silence
+                        rms = 0f
+                    } else {
+                        var sq = 0f
+                        frame = FloatArray(raw.size) { i -> val v = raw[i] / 32768f; sq += v * v; v }
+                        rms = sqrt(sq / frame.size)
+                    }
                     val at = android.os.SystemClock.elapsedRealtime()
                     if (gate.feed(rms)) voiceAt = at
                     log?.frame(rms, at)
                     if (inLine) speech.frame(rms)
-                    level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
+                    level.value = if (rms == 0f) 0f else min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     if (cut) {
                         cut = false
                         recognizer.cut()

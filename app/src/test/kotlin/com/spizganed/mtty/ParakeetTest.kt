@@ -24,6 +24,16 @@ class ParakeetTest {
         assertEquals(false, e.open)
     }
 
+    @Test fun aLongerEndThresholdKeepsNormalPausesOpen() {
+        val e = SpeechEdges(end = 18)
+        fun run(voice: Float, frames: Int) = (1..frames).mapNotNull { e.feed(voice) }
+        assertEquals(listOf(Edge.START), run(0.9f, 10))
+        assertEquals(listOf(Edge.PAUSE), run(0.1f, 14)) // 448 ms: still open for end=18
+        assertEquals(true, e.open)
+        assertEquals(listOf(Edge.END), run(0.1f, 4)) // 576 ms: now ends
+        assertEquals(false, e.open)
+    }
+
     @Test fun aLongLineIsCutInItsQuietestGap() {
         val pcm = FloatArray(16_000 * 10) { if (it in 96_000..100_800) 0.001f else if (it in 60_000..62_000) 0f else 0.2f }
         assertEquals(98_400f, quietCut(pcm, 16_000, 150_000).toFloat(), 1_000f)

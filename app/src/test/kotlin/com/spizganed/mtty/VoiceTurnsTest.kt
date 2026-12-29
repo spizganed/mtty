@@ -37,6 +37,20 @@ class VoiceTurnsTest {
         assert(run(0.1f, 10) >= 7)
     }
 
+    @Test fun speechLevelLearnsLoudnessWithoutShortOrNoiseLines() {
+        val s = com.spizganed.mtty.platform.SpeechLevel()
+        assertEquals(com.spizganed.mtty.platform.SpeechLevel.NORMAL, s.usual, 1e-6f)
+        repeat(5) { s.frame(0.15f) }
+        s.lineEnd(words = true) // too short (< 12 frames)
+        assertEquals(com.spizganed.mtty.platform.SpeechLevel.NORMAL, s.usual, 1e-6f)
+        repeat(20) { s.frame(0.15f) }
+        s.lineEnd(words = false) // noise only
+        assertEquals(com.spizganed.mtty.platform.SpeechLevel.NORMAL, s.usual, 1e-6f)
+        repeat(20) { i -> s.frame(if (i < 16) 0.02f else 0.10f) }
+        s.lineEnd(words = true) // 80th percentile = 0.10f -> 0.03 + 0.85 * (0.10 - 0.03) = 0.0895
+        assertEquals(0.0895f, s.usual, 1e-4f)
+    }
+
     @Test fun theVoiceLogTellsWhatCameAfterASend() {
         val l = com.spizganed.mtty.platform.VoiceLog { null }
         // Quiet for 2 s, a voice for 2 s, quiet until the send at 14 s, then a voice again.

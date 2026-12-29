@@ -52,6 +52,11 @@ internal class TinyAsrTranscript {
     var inLine = false
         private set
     private var openEmpty = true
+    /** Persists across pushes: tinyasr emits eou at 240 ms and commits the sentence at 480 ms. */
+    private var eouEnd = false
+    /** The end-of-turn head said the speaker is continuing (p <= 0.5): do not cut early on a short pause. */
+    var eouUnfinished = false
+        private set
 
     data class Update(val started: Boolean, val words: String?, val line: String?)
 
@@ -63,7 +68,8 @@ internal class TinyAsrTranscript {
             ?: return if (finish) flush() else Update(false, null, null)
         var started = false
         var live: String? = null
-        var eouEnd = false
+        var sawCommit = false
+        var sawEmptyPartial = false
         for (i in 0 until arr.length()) {
             val ev = arr.optJSONObject(i) ?: continue
             when (ev.optString("type")) {
@@ -73,6 +79,7 @@ internal class TinyAsrTranscript {
                         if (!inLine) { inLine = true; started = true }
                         appendWords(committed, w)
                         live = committed.toString()
+                        sawCommit = true
                     }
                 }
                 "partial" -> {
@@ -81,14 +88,20 @@ internal class TinyAsrTranscript {
                     openEmpty = (open == null || open.length() == 0) && (tail == null || tail.length() == 0)
                     if (!openEmpty) {
                         if (!inLine) { inLine = true; started = true }
+                        eouEnd = false
+                        eouUnfinished = false
                         val sb = StringBuilder(committed)
                         if (open != null) appendWords(sb, open)
                         if (tail != null) appendWords(sb, tail)
                         live = sb.toString()
+                    } else {
+                        sawEmptyPartial = true
                     }
                 }
                 "eou" -> {
-                    if (ev.optDouble("p", 0.0) > 0.5) eouEnd = true
+                    val done = ev.optDouble("p", 0.0) > 0.5
+                    eouEnd = done
+                    eouUnfinished = !done
                 }
             }
         }
@@ -97,7 +110,8 @@ internal class TinyAsrTranscript {
             reset()
             return Update(started, null, text)
         }
-        if (eouEnd && committed.isNotEmpty() && openEmpty) {
+        // Native end_sentence() emits commit + empty partial (with or without an earlier eou > 0.5).
+        if (committed.isNotEmpty() && openEmpty && (eouEnd || (sawCommit && sawEmptyPartial && !eouUnfinished))) {
             val text = committed.toString().trim()
             reset()
             return Update(started, null, text)
@@ -117,6 +131,8 @@ internal class TinyAsrTranscript {
         committed.setLength(0)
         inLine = false
         openEmpty = true
+        eouEnd = false
+        eouUnfinished = false
     }
 
     companion object {
@@ -136,32 +152,65 @@ internal class TinyAsrTranscript {
 /**
  * TinyASR streaming recognizer (TelegramMessenger/TinyASR, GPL-3.0-or-later).
  * Same [SpeechRecognizerEngine] interface as [Parakeet]: [feed] never blocks the audio thread.
+ * Silero VAD gates idle silence on the audio thread so the native recognizer sleeps between utterances
+ * and finalizes promptly after a pause (~576 ms) even for packs without an end-of-turn head.
  */
-internal class TinyAsr(context: Context, private val lang: String, private val heard: Heard) : SpeechRecognizerEngine {
+internal class TinyAsr(
+    context: Context,
+    private val lang: String,
+    private val heard: Heard,
+    private val sharedVad: Vad? = null,
+) : SpeechRecognizerEngine {
     private val pack = packFor(lang) ?: error("Unknown language: $lang")
     private val handle = takeModel(context, pack)
+    private val vad = sharedVad ?: try {
+        Vad(null, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(model = SpeechModel.file(context, "silero_vad_v5.onnx"), windowSize = FRAME), sampleRate = Ears.RATE, numThreads = 1))
+    } catch (e: Throwable) { giveBackModel(handle); throw e }
+    private val window = FloatArray(CONTEXT + FRAME)
+    private val edges = SpeechEdges(end = END_FRAMES)
+    private val before = ArrayDeque<FloatArray>()
     private val lock = Object()
     private val queue = ArrayDeque<FloatArray>()
     private var live = true
-    private var cutting = false
+    /** True while an EOU head says the speaker is continuing: keep feeding silence until speech resumes or native commit. */
+    @Volatile private var holdOpen = false
 
     private val worker = Thread(::run, "mtty-tinyasr").apply { isDaemon = true; start() }
 
-    override fun feed(frame: FloatArray) = synchronized(lock) {
-        if (!live) return@synchronized
-        queue.addLast(frame)
-        lock.notifyAll()
+    override fun feed(frame: FloatArray) {
+        window.copyInto(window, 0, FRAME)
+        frame.copyInto(window, CONTEXT)
+        val edge = edges.feed(vad.compute(window))
+        synchronized(lock) {
+            if (!live) return
+            if (edge == SpeechEdges.Edge.START) {
+                while (before.isNotEmpty()) queue.addLast(before.removeFirst())
+            }
+            if (!edges.open && edge != SpeechEdges.Edge.END && !holdOpen) {
+                if (before.size >= BEFORE) before.removeFirst()
+                before.addLast(frame)
+                return
+            }
+            queue.addLast(frame)
+            if (edge == SpeechEdges.Edge.END) queue.addLast(END_MARKER)
+            lock.notifyAll()
+        }
     }
 
     override fun cut() = synchronized(lock) {
         if (!live) return@synchronized
-        cutting = true
+        edges.reset()
+        before.clear()
+        queue.addLast(CUT_MARKER)
         lock.notifyAll()
     }
 
-    override fun close() = synchronized(lock) {
-        live = false
-        lock.notifyAll()
+    override fun close() {
+        synchronized(lock) {
+            live = false
+            lock.notifyAll()
+        }
+        if (sharedVad == null) vad.release()
     }
 
     private fun run() {
@@ -170,26 +219,33 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
         var session = 0L
         val transcript = TinyAsrTranscript()
         var quietAfterCommit = 0
+        var sessionPushed = false
+        var scratch = FloatArray(FRAME * 8)
         try {
             session = TinyAsrNative.sessionNew(handle.ptr, lang)
             val batch = ArrayList<FloatArray>(16)
             while (true) {
-                val doCut: Boolean
+                var marker: FloatArray? = null
                 synchronized(lock) {
-                    while (live && queue.isEmpty() && !cutting) lock.wait()
+                    while (live && queue.isEmpty()) lock.wait()
                     if (!live) return
-                    while (queue.isNotEmpty()) batch.add(queue.removeFirst())
-                    doCut = cutting
-                    cutting = false
+                    while (queue.isNotEmpty()) {
+                        val f = queue.removeFirst()
+                        if (f === END_MARKER || f === CUT_MARKER) { marker = f; break }
+                        batch.add(f)
+                    }
                 }
                 if (batch.isNotEmpty()) {
-                    val total = batch.sumOf { it.size }
-                    val pcm = FloatArray(total)
+                    var total = 0
+                    for (f in batch) total += f.size
+                    if (scratch.size < total) scratch = FloatArray(total)
                     var off = 0
-                    for (f in batch) { f.copyInto(pcm, off); off += f.size }
+                    for (f in batch) { f.copyInto(scratch, off); off += f.size }
                     batch.clear()
-                    val json = TinyAsrNative.sessionPush(session, pcm, total)
+                    sessionPushed = true
+                    val json = TinyAsrNative.sessionPush(session, scratch, total)
                     val u = transcript.apply(json)
+                    holdOpen = transcript.eouUnfinished
                     if (u.started) heard.onStart()
                     if (u.line != null) {
                         quietAfterCommit = 0
@@ -205,14 +261,40 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
                         }
                     }
                 }
-                if (doCut) {
-                    val fin = TinyAsrNative.sessionFinish(session)
-                    val u = transcript.apply(fin, finish = true)
-                    quietAfterCommit = 0
-                    heard.onLine(u.line.orEmpty())
-                    TinyAsrNative.sessionFree(session)
-                    session = 0L // sessionNew can throw: never free the old one twice
-                    session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                if (marker === END_MARKER) {
+                    if (transcript.inLine && !transcript.eouUnfinished) {
+                        val fin = TinyAsrNative.sessionFinish(session)
+                        val u = transcript.apply(fin, finish = true)
+                        holdOpen = false
+                        quietAfterCommit = 0
+                        heard.onLine(u.line.orEmpty())
+                        TinyAsrNative.sessionFree(session)
+                        session = 0L
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        sessionPushed = false
+                    } else if (!transcript.inLine && sessionPushed) {
+                        // Already committed natively or noise-only audio: reset session so old audio does not accumulate.
+                        holdOpen = false
+                        TinyAsrNative.sessionFree(session)
+                        session = 0L
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        sessionPushed = false
+                        quietAfterCommit = 0
+                    }
+                } else if (marker === CUT_MARKER) {
+                    holdOpen = false
+                    if (sessionPushed || transcript.inLine) {
+                        val fin = TinyAsrNative.sessionFinish(session)
+                        val u = transcript.apply(fin, finish = true)
+                        quietAfterCommit = 0
+                        heard.onLine(u.line.orEmpty())
+                        TinyAsrNative.sessionFree(session)
+                        session = 0L // sessionNew can throw: never free the old one twice
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        sessionPushed = false
+                    } else {
+                        heard.onLine("")
+                    }
                 }
             }
         } catch (e: Throwable) {
@@ -246,7 +328,14 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
     internal class ModelHandle(val packId: String, val ptr: Long)
 
     companion object {
-        private const val QUIET_FLUSH_SAMPLES = Ears.RATE / 2 // 500 ms of silence after a commit with no open words
+        private const val FRAME = 512
+        private const val CONTEXT = 64
+        private const val BEFORE = 16
+        /** 576 ms of silence ends a line: longer than a normal pause, shorter than native 1.6 s fallback. */
+        internal const val END_FRAMES = 18
+        private val END_MARKER = FloatArray(0)
+        private val CUT_MARKER = FloatArray(0)
+        private const val QUIET_FLUSH_SAMPLES = Ears.RATE / 2 // fallback if commit arrives without empty partial or eou
         const val HF_COMMIT = "fd84d0d9d53869464859e521b7e783ddae89f056"
         private const val HF_BASE = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/$HF_COMMIT/models/"
         const val LID_ID = "tinylid"
@@ -599,7 +688,11 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
  * thread, and no lock of this class is held while an engine works. [release] runs once, when nothing uses [voice] and [pick] any more.
  */
 internal class AutoRecognizer(
-    private val heard: Heard, private val voice: (FloatArray) -> Float, private val pick: (FloatArray, Heard) -> SpeechRecognizerEngine, private val release: () -> Unit,
+    private val heard: Heard,
+    private val voice: (FloatArray) -> Float,
+    private val pick: (FloatArray, Heard) -> SpeechRecognizerEngine,
+    private val onSwitch: () -> Unit = {},
+    private val release: () -> Unit,
 ) : SpeechRecognizerEngine {
     /** One turn. Its engine calls from a thread of its own; [ended] tells the audio thread to close it. */
     private inner class Turn : Heard {
@@ -627,11 +720,12 @@ internal class AutoRecognizer(
 
     /** Takes over what the other threads did since the last call: a turn ended, or its engine is here. */
     private fun settle() {
-        turn?.let { if (it.ended) { it.engine.close(); turn = null; edges.reset() } }
+        turn?.let { if (it.ended) { it.engine.close(); turn = null; edges.reset(); onSwitch() } }
         val got = synchronized(lock) { found.also { found = null } } ?: return
         detecting = false
         got.getOrNull()?.let { t ->
             turn = t
+            onSwitch()
             probe.forEach(t.engine::feed)
             if (cutAfter) t.engine.cut()
         } ?: edges.reset() // no engine: the next start of speech is a new turn
@@ -711,8 +805,8 @@ internal class AutoRecognizer(
             return AutoRecognizer(heard, vad::compute, { pcm, turn ->
                 TinyAsrNative.pinBigCores()
                 val picked = TinyAsrNative.lidDetect(lid, pcm, pcm.size, TinyAsr.installedLanguages(context).joinToString(",")) ?: Stt.ENGLISH
-                if (picked == Stt.ENGLISH || !TinyAsr.isLanguageInstalled(context, picked)) Parakeet(context, turn) else TinyAsr(context, picked, turn)
-            }) { vad.release(); TinyAsr.lidModel.giveBack() }
+                if (picked == Stt.ENGLISH || !TinyAsr.isLanguageInstalled(context, picked)) Parakeet(context, turn, sharedVad = vad) else TinyAsr(context, picked, turn, sharedVad = vad)
+            }, vad::reset) { vad.release(); TinyAsr.lidModel.giveBack() }
         }
     }
 }
