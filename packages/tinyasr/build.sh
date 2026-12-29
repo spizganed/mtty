@@ -18,6 +18,11 @@ T=$NDK/toolchains/llvm/prebuilt/linux-x86_64
 RT=$(ls -d "$T"/lib/clang/*/lib/linux)
 RD=$(ls -d "$T"/lib/clang/*)
 
+# On a PC the clang of the NDK runs; on an arm64 phone the one of the system does its work.
+CC=clang STRIP=llvm-strip
+if "$T/bin/clang" --version >/dev/null 2>&1; then CC=$T/bin/clang STRIP=$T/bin/llvm-strip; fi
+rustup target add aarch64-linux-android 2>/dev/null || true
+
 mkdir -p "$W"
 if [ ! -d "$W/src/.git" ]; then
   git clone --depth 1 --filter=blob:none --sparse "$REPO_URL" "$W/src"
@@ -34,7 +39,7 @@ LIBA="$W/target/aarch64-linux-android/release/libtinyasr.a"
 DEST="$REPO/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$DEST"
 
-clang --target=aarch64-linux-android$API \
+"$CC" --target=aarch64-linux-android$API \
   --sysroot="$T/sysroot" \
   -resource-dir="$RD" \
   -fuse-ld=lld -rtlib=compiler-rt --unwindlib=libunwind \
@@ -46,7 +51,7 @@ clang --target=aarch64-linux-android$API \
   -lm -ldl \
   -o "$DEST/libmtty-tinyasr.so"
 
-llvm-strip --strip-unneeded "$DEST/libmtty-tinyasr.so" 2>/dev/null || strip --strip-unneeded "$DEST/libmtty-tinyasr.so"
+"$STRIP" --strip-unneeded "$DEST/libmtty-tinyasr.so" 2>/dev/null || strip --strip-unneeded "$DEST/libmtty-tinyasr.so"
 chmod 755 "$DEST/libmtty-tinyasr.so"
 ls -lh "$DEST/libmtty-tinyasr.so"
 readelf -d "$DEST/libmtty-tinyasr.so" | grep NEEDED

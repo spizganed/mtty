@@ -112,6 +112,7 @@ jobs:
           chmod 755 _native/_native/mttyd
           sh tools/fetch-xvfb.sh
           sh tools/fetch-speech.sh
+          bash packages/tinyasr/build.sh
           make -C packages/fastroot install-app
           MTTYD_BIN="$PWD/_native/_native/mttyd" sh setup/pack-mttyd.sh
 
