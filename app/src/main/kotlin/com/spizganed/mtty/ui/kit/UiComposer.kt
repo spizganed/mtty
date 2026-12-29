@@ -139,8 +139,8 @@ internal fun UiComposer(
     LaunchedEffect(hears) { if (hears) Haptic.confirm(view) }
     val voiceLevel by dictation.level.collectAsState()
     fun listen() {
-        val before = draft
-        dictation.start({ text, _ -> draft = if (before.isBlank()) text else "$before $text" }) {
+        val box = DictatedText(draft)
+        dictation.start({ words, done -> draft = box.put(draft, words, done) }) {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -278,8 +278,11 @@ internal fun UiComposer(
                 var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                 val shown = if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length))
                 val fluid = rememberFluidText()
+                val scroll = rememberScrollState()
+                // Without the focus the field does not follow its cursor: the new words of a long dictation would be out of sight.
+                LaunchedEffect(listening) { if (listening) androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collectLatest { scroll.animateScrollTo(it) } }
                 // The field has its full height, and this box scrolls it: so the place of the cursor in the text is its place on screen too.
-                Box(Modifier.fillMaxWidth().animateContentSize(UiMotion.drawerClose(), Alignment.BottomStart).heightIn(max = with(LocalDensity.current) { UiTokens.body.lineHeight.toDp() } * MAX_LINES).verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxWidth().animateContentSize(UiMotion.drawerClose(), Alignment.BottomStart).heightIn(max = with(LocalDensity.current) { UiTokens.body.lineHeight.toDp() } * MAX_LINES).verticalScroll(scroll)) {
                     BasicTextField(
                         // A key in a paste is found before the draft with it can be saved ([KeepDraft]).
                         shown, { field = it; if (it.text != draft) { state.pasted = state.pasted.filter { k -> k.secret in it.text } + com.spizganed.mtty.keys.pastedKeys(draft, it.text); draft = it.text } },

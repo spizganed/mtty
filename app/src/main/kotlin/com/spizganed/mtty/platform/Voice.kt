@@ -38,6 +38,23 @@ import androidx.compose.material.icons.rounded.PlayArrow
  * speech service of the phone. The text comes back while the user speaks. It stops after a pause in the speech, or on [stop].
  * Call every function on the main thread.
  */
+/**
+ * The text of the message box while the user dictates: each line goes after the ones before it. What the user types between two lines stays.
+ */
+internal class DictatedText(private var base: String) {
+    /** The words of the line that the user speaks now, as they are in the box. */
+    private var line = ""
+
+    private fun joined() = if (base.isBlank()) line else if (line.isEmpty() || base.last().isWhitespace()) base + line else "$base $line"
+
+    /** [now]: the box before the new words. Gives the box with them. */
+    fun put(now: String, words: String, done: Boolean): String {
+        if (now != joined()) { base = now.removeSuffix(line); if (base == now) line = "" }
+        if (words.isNotBlank() || !done) line = words
+        return joined().also { if (done) { base = it; line = "" } }
+    }
+}
+
 class Dictation(private val context: Context) {
     val listening = MutableStateFlow(false)
     /** It hears the user now. False while the speech model loads. */
@@ -48,21 +65,29 @@ class Dictation(private val context: Context) {
     private var loud: kotlinx.coroutines.CoroutineScope? = null
 
     private var ears: Ears? = null
+    /** The user tapped Stop: the next line is the last one. */
+    private var stopping = false
 
     val available get() = SpeechModel.look(context) || SpeechRecognizer.isRecognitionAvailable(context)
 
-    /** [onText] gets the words so far ([done] false) and then the end result ([done] true). */
+    /** [onText] gets the words of a line so far ([done] false) and then the whole line ([done] true). With the speech model more lines follow until [stop]. */
     fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
         destroy()
         if (SpeechModel.look(context)) {
             val e = Ears(context); ears = e
+            var quiet: kotlinx.coroutines.Job? = null
+            val scope = kotlinx.coroutines.MainScope().also { loud = it }
+            // A microphone that the user forgot does not stay open.
+            fun heard() { quiet?.cancel(); quiet = scope.launch { kotlinx.coroutines.delay(QUIET_MS); stop() } }
             e.start(object : Ears.Listener {
-                override fun onWords(words: String) = onText(words, false)
-                override fun onTurn(words: String) { if (words.isNotBlank()) onText(words, true); destroy() }
+                override fun onWords(words: String) { heard(); onText(words, false) }
+                // A line ends at each short pause: only the user ends the dictation.
+                override fun onTurn(words: String) { if (words.isNotBlank()) heard(); onText(words, true); if (stopping) destroy() }
                 override fun onError(why: String) { destroy(); onError(why) }
             })
             listening.value = true
-            loud = kotlinx.coroutines.MainScope().also { s -> s.launch { e.level.collect { level.value = it } }; s.launch { e.open.collect { ready.value = it } } }
+            scope.launch { e.level.collect { level.value = it } }
+            scope.launch { e.open.collect { ready.value = it; if (it) heard() } }
             return
         }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
@@ -101,12 +126,14 @@ class Dictation(private val context: Context) {
 
     /** Stops listening. The words so far still come as the end result. */
     fun stop() {
+        stopping = true
         ears?.finish()
         recognizer?.stopListening()
     }
 
     fun destroy() {
         loud?.cancel(); loud = null
+        stopping = false
         ears?.stop(); ears = null
         ready.value = false
         recognizer?.destroy()
@@ -123,4 +150,6 @@ class Dictation(private val context: Context) {
     }
 
     private fun words(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+
+    private companion object { const val QUIET_MS = 60_000L }
 }

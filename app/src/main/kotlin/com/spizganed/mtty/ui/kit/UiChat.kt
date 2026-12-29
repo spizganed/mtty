@@ -233,6 +233,7 @@ internal fun UiChat(
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
     val dictation = remember { Dictation(context) }
+    val dictating by dictation.listening.collectAsState()
     androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
     val voice = remember(mttyd) { com.spizganed.mtty.platform.VoiceMode(context, mttyd) }
     androidx.compose.runtime.DisposableEffect(voice) { onDispose { voice.destroy() } }
@@ -244,7 +245,7 @@ internal fun UiChat(
     androidx.compose.runtime.DisposableEffect(voice, name) { onDispose { voice.stop() } }
     // The screen stays on while the user talks with the agent.
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(talking) { view.keepScreenOn = talking; onDispose { view.keepScreenOn = false } }
+    androidx.compose.runtime.DisposableEffect(talking || dictating) { view.keepScreenOn = talking || dictating; onDispose { view.keepScreenOn = false } }
     val askVoice = rememberPermissionAsk(android.Manifest.permission.RECORD_AUDIO) { ok ->
         if (ok) voice.start(name) else android.widget.Toast.makeText(context, "Voice mode needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
