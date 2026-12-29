@@ -49,12 +49,14 @@ class Held:
     def __init__(self, fake, shift):
         self.fake, self.shift = fake, shift  # fake(event type, keycode or button)
         self.keys, self.buttons = {}, set()  # keysym -> (keycode, with Shift)
+        self.shifted = False  # Shift is down in X: a repeated key does not press it again
 
     def key(self, sym, down, keycode_for):
         if down:
             code, sh = self.keys[sym] = keycode_for(sym)
-            if sh:
+            if sh and not self.shifted:
                 self.fake(X.KeyPress, self.shift)
+                self.shifted = True
             self.fake(X.KeyPress, code)
         else:
             code, sh = self.keys.pop(sym, None) or keycode_for(sym)
@@ -62,6 +64,9 @@ class Held:
             # Shift stays down while another key needs it, and while the client holds it itself.
             if sh and not any(c == self.shift or s for c, s in self.keys.values()):
                 self.fake(X.KeyRelease, self.shift)
+                self.shifted = False
+        if code == self.shift:
+            self.shifted = bool(down)
 
     def button(self, b, down):
         (self.buttons.add if down else self.buttons.discard)(b)

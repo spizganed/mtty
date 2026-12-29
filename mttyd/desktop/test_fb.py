@@ -37,6 +37,20 @@ class HeldTest(unittest.TestCase):
         self.held.release()
         self.assertEqual(self.down, [])
 
+    def test_a_repeated_key_presses_shift_once(self):
+        sent = []
+        held = Held(lambda kind, code: sent.append((kind, code)), 'shift')
+        for _ in range(10):
+            held.key('A', 1, self.codes)
+        self.assertEqual(sent.count((X.KeyPress, 'shift')), 1)
+        # The client's own Shift went up: the next repeat needs it again.
+        held.key('Shift', 1, self.codes)
+        held.key('Shift', 0, self.codes)
+        held.key('A', 0, self.codes)
+        sent.clear()
+        held.key('A', 1, self.codes)
+        self.assertEqual(sent, [(X.KeyPress, 'shift'), (X.KeyPress, 1)])
+
     def test_shift_stays_while_a_key_needs_it(self):
         for held in ('B', 'Shift'):
             self.held.key(held, 1, self.codes)

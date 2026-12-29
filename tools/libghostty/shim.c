@@ -14,6 +14,8 @@ typedef struct { char* uri; uint32_t hash; int next; } Link;
 typedef struct {
   GhosttyTerminal term;
   GhosttyRenderState st;
+  GhosttyRenderStateRowIterator row_iter;
+  GhosttyRenderStateRowCells row_cells;
   JavaVM* vm;
   jobject cb;          // global ref: the Kotlin callbacks
   jmethodID m_write;   // write(byte[])
@@ -36,7 +38,15 @@ typedef struct {
   char* titles[10]; int ntitles;
   size_t max_scrollback;
   uint8_t* feed_buf; size_t feed_cap;
+  uint8_t* extra_buf; size_t extra_cap;
+  GhosttyCell* prev_cells;
+  GhosttyRenderStateRowId* prev_ids;
+  int32_t* prev_flags;
+  uint8_t* prev_valid;
+  int prev_rows, prev_cols;
   int palette_dirty;
+  int force_full_rows;
+  int marks_dirty;
 } H;
 
 static jclass g_string_cls = NULL;
@@ -131,6 +141,7 @@ static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemantic
   }
   m->bits |= bit;
   if (bit == 8 && ev->has_exit_code) m->exit = ev->exit_code;
+  h->marks_dirty = 1;
 }
 
 // ---- helpers ----
@@ -227,6 +238,7 @@ static int title_stack_step(H* h, uint8_t b) {
     case 0: if (b == 0x1b) h->fs = 1; return 0;
     case 1:
       if (b == ']' || b == 'c') h->palette_dirty = 1;
+      if (b == 'c') h->force_full_rows = 1;
       h->fs = b == '[' ? 2 : b == 0x1b ? 1 : 0; h->fp = 0; h->fn = 0; return 0;
     default:
       if (b >= '0' && b <= '9') { if (!h->fn && h->fp < 1000) h->fp = h->fp * 10 + (b - '0'); return 0; }
@@ -264,9 +276,12 @@ jlong J(nCreate)(JNIEnv* e, jclass k, jint cols, jint rows, jlong scrollback_lin
   if (ghostty_terminal_new(NULL, &h->term, (uint16_t)cols, (uint16_t)rows) != GHOSTTY_SUCCESS) { free(h); return 0; }
   init_string_cache(e);
   ghostty_render_state_new(NULL, &h->st);
+  ghostty_render_state_row_iterator_new(NULL, &h->row_iter);
+  ghostty_render_state_row_cells_new(NULL, &h->row_cells);
   h->rows = rows;
   h->max_scrollback = (size_t)scrollback_lines;
   h->palette_dirty = 1;
+  h->force_full_rows = 1;
   (*e)->GetJavaVM(e, &h->vm);
   h->cb = (*e)->NewGlobalRef(e, cb);
   jclass c = (*e)->GetObjectClass(e, cb);
@@ -295,7 +310,10 @@ void J(nFree)(JNIEnv* e, jclass k, jlong hp) {
   for (int i = 0; i < h->nmarks; i++) ghostty_tracked_grid_ref_free(h->marks[i].ref);
   if (h->links) for (int i = 0; i < MAX_LINKS; i++) free(h->links[i].uri);
   for (int i = 0; i < h->ntitles; i++) free(h->titles[i]);
-  free(h->links); free(h->heads); free(h->uri); free(h->feed_buf);
+  free(h->links); free(h->heads); free(h->uri); free(h->feed_buf); free(h->extra_buf);
+  free(h->prev_cells); free(h->prev_ids); free(h->prev_flags); free(h->prev_valid);
+  ghostty_render_state_row_cells_free(h->row_cells);
+  ghostty_render_state_row_iterator_free(h->row_iter);
   ghostty_render_state_free(h->st);
   ghostty_terminal_free(h->term);
   (*e)->DeleteGlobalRef(e, h->cb);
@@ -374,11 +392,317 @@ void J(nResize)(JNIEnv* e, jclass k, jlong hp, jint cols, jint rows) {
   (void)k; H* h = (H*)(intptr_t)hp; h->env = e;
   ghostty_terminal_resize(h->term, (uint16_t)cols, (uint16_t)rows, 0, 0);
   h->rows = rows;
+  h->force_full_rows = 1;
+  h->prev_rows = 0;
   // A reflow moves rows between the history and the screen: not counted. On the alternate screen (the keyboard opens in vim)
   // the anchor must not move to that screen: `scrolled` then jumped by the whole history at the return.
   int scr = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &scr);
   if (scr == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) h->anchor_lost = 1; else anchor_reset(h);
   h->env = NULL;
+}
+
+static int resolve_marks(H* h, int* my) {
+  for (int i = 0; i < h->nmarks; ) {
+    my[i] = screen_y(h->marks[i].ref);
+    if (my[i] < 0) {
+      ghostty_tracked_grid_ref_free(h->marks[i].ref);
+      memmove(h->marks + i, h->marks + i + 1, sizeof(Mark) * (size_t)(h->nmarks - i - 1)); h->nmarks--;
+      memmove(my + i, my + i + 1, sizeof(int) * (size_t)(h->nmarks - i));
+    } else i++;
+  }
+  return h->nmarks;
+}
+
+static int32_t row_marks_flags(const H* h, const int* my, int sy) {
+  int32_t flags = 0;
+  for (int i = 0; i < h->nmarks; i++) if (my[i] == sy) {
+    flags |= h->marks[i].bits << ROW_MARKS_SHIFT;
+    if (h->marks[i].exit >= 0 && h->marks[i].exit < 65535) flags |= (h->marks[i].exit + 1) << ROW_EXIT_SHIFT;
+  }
+  return flags;
+}
+
+static int append_extra(H* h, size_t* xbytes, const uint32_t* cps, size_t count) {
+  size_t need = *xbytes + 4 + count * 4;
+  if (need > h->extra_cap) {
+    size_t cap = h->extra_cap ? h->extra_cap * 2 : 4096;
+    while (cap < need) cap *= 2;
+    uint8_t* nb = realloc(h->extra_buf, cap);
+    if (!nb) return 0;
+    h->extra_buf = nb; h->extra_cap = cap;
+  }
+  put32(h->extra_buf + *xbytes, (int32_t)count);
+  memcpy(h->extra_buf + *xbytes + 4, cps, count * 4);
+  *xbytes = need;
+  return 1;
+}
+
+// Reads only dirty active-screen rows from the render state into `buf`.
+// `scroll_delta` is the number of rows Kotlin already rotated `screen` up by (0 if none).
+// Layout: i32 count, then `count` rows of (i32 y, i32 flags, cols * 24B cells),
+// then i32 xcount, then xcount entries of (i32 len, u32 cps[len]).
+// Returns `count` (0 when clean), or -1 if the buffer is too small.
+jint J(nReadDirtyRows)(JNIEnv* e, jclass k, jlong hp, jobject buf, jint scroll_delta, jboolean force_full) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
+  ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+  int hard_full = force_full || h->force_full_rows;
+  int full = hard_full || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
+  if (!full && dirty == GHOSTTY_RENDER_STATE_DIRTY_FALSE && !h->marks_dirty && scroll_delta == 0) return 0;
+
+  uint8_t* out = (*e)->GetDirectBufferAddress(e, buf);
+  size_t cap = (size_t)(*e)->GetDirectBufferCapacity(e, buf);
+  uint16_t cols = 0, rows = 0;
+  ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
+  ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
+  if (!rows || !cols) {
+    ghostty_render_state_clean(h->st);
+    h->force_full_rows = 0; h->marks_dirty = 0; h->prev_rows = 0;
+    return 0;
+  }
+  size_t row_bytes = 8 + (size_t)cols * CELL_BYTES;
+  if (!out || cap < 8 + row_bytes) return -1;
+
+  int can_skip = !hard_full && h->prev_rows == (int)rows && h->prev_cols == (int)cols;
+  if (h->prev_rows != (int)rows || h->prev_cols != (int)cols) {
+    free(h->prev_cells); free(h->prev_ids); free(h->prev_flags); free(h->prev_valid);
+    h->prev_cells = malloc((size_t)rows * (size_t)cols * sizeof(GhosttyCell));
+    h->prev_ids = malloc((size_t)rows * sizeof(GhosttyRenderStateRowId));
+    h->prev_flags = malloc((size_t)rows * sizeof(int32_t));
+    h->prev_valid = calloc((size_t)rows, 1);
+    if (h->prev_cells && h->prev_ids && h->prev_flags && h->prev_valid) {
+      h->prev_rows = rows; h->prev_cols = cols;
+    } else {
+      free(h->prev_cells); free(h->prev_ids); free(h->prev_flags); free(h->prev_valid);
+      h->prev_cells = NULL; h->prev_ids = NULL; h->prev_flags = NULL; h->prev_valid = NULL;
+      h->prev_rows = 0; h->prev_cols = 0;
+    }
+    can_skip = 0;
+  } else if (scroll_delta > 0 && scroll_delta < (int)rows && h->prev_valid) {
+    int keep = (int)rows - scroll_delta;
+    memmove(h->prev_cells, h->prev_cells + (size_t)scroll_delta * cols, (size_t)keep * cols * sizeof(GhosttyCell));
+    memmove(h->prev_ids, h->prev_ids + scroll_delta, (size_t)keep * sizeof(GhosttyRenderStateRowId));
+    memmove(h->prev_flags, h->prev_flags + scroll_delta, (size_t)keep * sizeof(int32_t));
+    memmove(h->prev_valid, h->prev_valid + scroll_delta, (size_t)keep);
+    memset(h->prev_valid + keep, 0, (size_t)scroll_delta);
+  } else if (scroll_delta >= (int)rows && h->prev_valid) {
+    memset(h->prev_valid, 0, (size_t)rows);
+    can_skip = 0;
+  }
+  if (hard_full && h->prev_valid) memset(h->prev_valid, 0, (size_t)rows);
+
+  size_t hist = 0;
+  int my[MAX_MARKS];
+  int marks_resolved = 0;
+  if (h->nmarks > 0) {
+    ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
+    resolve_marks(h, my);
+    marks_resolved = 1;
+  }
+
+  ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &h->row_iter);
+  int32_t count = 0, xcount = 0;
+  size_t pos = 4, xbytes = 0;
+  int use_next_dirty = !full && !h->marks_dirty && scroll_delta == 0 && dirty == GHOSTTY_RENDER_STATE_DIRTY_PARTIAL;
+  uint16_t y = 0;
+  for (uint16_t iter_y = 0; ; iter_y++) {
+    if (use_next_dirty) {
+      if (!ghostty_render_state_row_iterator_next_dirty(h->row_iter, &y)) break;
+    } else {
+      if (!ghostty_render_state_row_iterator_next(h->row_iter)) break;
+      y = iter_y;
+      if (!full) {
+        bool rd = false;
+        if (dirty == GHOSTTY_RENDER_STATE_DIRTY_PARTIAL)
+          ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &rd);
+        if (!rd && !(h->prev_valid && !h->prev_valid[y])) {
+          int has_m = 0;
+          if (marks_resolved) {
+            int sy = (int)hist + (int)y;
+            for (int i = 0; i < h->nmarks; i++) if (my[i] == sy) { has_m = 1; break; }
+          }
+          if (!has_m) continue;
+        }
+      }
+    }
+    if (y >= rows) break;
+
+    GhosttyRow raw_row = 0;
+    ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw_row);
+    bool wrap = false, row_styled = false, row_link = false, row_grapheme = false;
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrap);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_STYLED, &row_styled);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_HYPERLINK, &row_link);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_GRAPHEME, &row_grapheme);
+
+    int32_t flags = wrap ? ROW_FLAG_WRAPPED : 0;
+    if (marks_resolved) flags |= row_marks_flags(h, my, (int)hist + (int)y);
+
+    GhosttyCellsView cv = { NULL, 0 };
+    ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cv);
+    uint16_t ncells = cv.len < cols ? (uint16_t)cv.len : cols;
+
+    GhosttyRenderStateRowId rid = { { 0, 0 } };
+    if (h->prev_valid) {
+      ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &rid);
+      if (can_skip && h->prev_valid[y] && !row_grapheme && !row_link && ncells == cols &&
+          h->prev_flags[y] == flags &&
+          h->prev_ids[y].bits[0] == rid.bits[0] && h->prev_ids[y].bits[1] == rid.bits[1] &&
+          memcmp(h->prev_cells + (size_t)y * cols, cv.ptr, (size_t)cols * sizeof(GhosttyCell)) == 0) {
+        continue;
+      }
+      if (!row_grapheme && !row_link && ncells == cols) {
+        memcpy(h->prev_cells + (size_t)y * cols, cv.ptr, (size_t)cols * sizeof(GhosttyCell));
+        h->prev_ids[y] = rid;
+        h->prev_flags[y] = flags;
+        h->prev_valid[y] = 1;
+      } else {
+        h->prev_valid[y] = 0;
+      }
+    }
+
+    if (pos + row_bytes + 4 > cap) return -1;
+    uint8_t* row = out + pos; pos += row_bytes;
+    count++;
+    put32(row, (int32_t)y);
+    put32(row + 4, flags);
+
+    if (row_styled || row_grapheme)
+      ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &h->row_cells);
+
+    GhosttyGridRef ref;
+    int have_ref = 0;
+    if (row_link) {
+      GhosttyPoint pt; memset(&pt, 0, sizeof pt);
+      pt.tag = GHOSTTY_POINT_TAG_ACTIVE; pt.value.coordinate.x = 0; pt.value.coordinate.y = (uint32_t)y;
+      have_ref = ghostty_terminal_grid_ref(h->term, pt, &ref) == GHOSTTY_SUCCESS;
+    }
+
+    uint16_t last_sid = 0;
+    int64_t last_style = 0;
+    int32_t last_ul = 0;
+    for (uint16_t x = 0; x < ncells; x++) {
+      uint8_t* c = row + 8 + (size_t)x * CELL_BYTES;
+      GhosttyCell cell = cv.ptr[x];
+      if (cell == 0) { memset(c, 0, CELL_BYTES); continue; }
+
+      int ctag = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &ctag);
+      int32_t bg_override = -1;
+      if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) {
+        uint8_t pi = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &pi); bg_override = pi + 1;
+      } else if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) {
+        GhosttyColorRgb rgb; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &rgb);
+        bg_override = (1 << 24) | (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+      }
+
+      int64_t packed_style = 0;
+      int32_t ul_color = 0;
+      if (row_styled) {
+        uint16_t sid = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_STYLE_ID, &sid);
+        if (sid != 0) {
+          if (sid != last_sid) {
+            ghostty_render_state_row_cells_select(h->row_cells, x);
+            GhosttyStyle sty; ghostty_style_default(&sty);
+            ghostty_render_state_row_cells_get(h->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &sty);
+            last_sid = sid;
+            last_style = pack_style(&sty, -1, -1);
+            last_ul = ((sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7) ? color_code(sty.underline_color) : 0;
+          }
+          packed_style = last_style;
+          ul_color = last_ul;
+          if (bg_override >= 0)
+            packed_style = (packed_style & ~(0x1FFFFFFLL << 25)) | (((int64_t)bg_override & 0x1FFFFFFLL) << 25);
+        } else if (bg_override >= 0) {
+          packed_style = ((int64_t)bg_override & 0x1FFFFFFLL) << 25;
+        }
+      } else if (bg_override >= 0) {
+        packed_style = ((int64_t)bg_override & 0x1FFFFFFLL) << 25;
+      }
+
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+      int32_t cp = 0, extra = 0;
+      if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) cp = -1;
+      else if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) cp = 0;
+      else if (ctag == GHOSTTY_CELL_CONTENT_CODEPOINT) {
+        uint32_t base = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &base); cp = (int32_t)base;
+      } else if (ctag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME) {
+        ghostty_render_state_row_cells_select(h->row_cells, x);
+        uint32_t g[16];
+        GhosttyCodepointBuffer gb = { g, 16, 0 };
+        GhosttyResult gr = ghostty_render_state_row_cells_get(
+            h->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &gb);
+        if (gr == GHOSTTY_OUT_OF_SPACE) {
+          uint32_t base = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &base); cp = (int32_t)base;
+        } else if (gr == GHOSTTY_SUCCESS && gb.len > 0) {
+          cp = (int32_t)g[0];
+          if (gb.len > 1 && pos + 4 + xbytes + 4 + (gb.len - 1) * 4 <= cap &&
+              append_extra(h, &xbytes, g + 1, gb.len - 1)) {
+            extra = ++xcount;
+          }
+        }
+      }
+
+      int32_t lid = 0;
+      if (have_ref) {
+        bool has_link = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link);
+        if (has_link) { GhosttyGridRef cr = ref; cr.x = x; lid = link_id(h, &cr); }
+      }
+      put32(c, cp); put32(c + 4, extra); put64(c + 8, packed_style);
+      put32(c + 16, lid); put32(c + 20, ul_color);
+    }
+    if (ncells < cols) memset(row + 8 + (size_t)ncells * CELL_BYTES, 0, (size_t)(cols - ncells) * CELL_BYTES);
+  }
+
+  put32(out, count);
+  if (pos + 4 + xbytes <= cap) {
+    put32(out + pos, xcount);
+    if (xbytes > 0) memcpy(out + pos + 4, h->extra_buf, xbytes);
+  } else {
+    put32(out + pos, 0);
+  }
+  ghostty_render_state_clean(h->st);
+  h->force_full_rows = 0;
+  h->marks_dirty = 0;
+  return count;
+}
+
+// Reads only code points (-1 for wide tail, 0 for empty) for `count` rows from `first` of `tag` into `out_arr`.
+jint J(nReadCodePoints)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint count, jintArray out_arr) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  uint16_t cols = 0;
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+  if (count <= 0 || cols == 0) return 0;
+  jsize total = (jsize)((size_t)count * (size_t)cols);
+  if ((*e)->GetArrayLength(e, out_arr) < total) return -1;
+  jint* dst = (*e)->GetPrimitiveArrayCritical(e, out_arr, NULL);
+  if (!dst) return -1;
+  for (int r = 0; r < count; r++) {
+    jint* row_dst = dst + (size_t)r * cols;
+    GhosttyPoint pt; memset(&pt, 0, sizeof pt);
+    pt.tag = (GhosttyPointTag)tag; pt.value.coordinate.x = 0; pt.value.coordinate.y = (uint32_t)(first + r);
+    GhosttyGridRef ref;
+    if (ghostty_terminal_grid_ref(h->term, pt, &ref) != GHOSTTY_SUCCESS) {
+      memset(row_dst, 0, (size_t)cols * sizeof(jint));
+      continue;
+    }
+    for (uint16_t x = 0; x < cols; x++) {
+      GhosttyGridRef cr = ref; cr.x = x;
+      GhosttyCell cell = 0; ghostty_grid_ref_cell(&cr, &cell);
+      if (cell == 0) { row_dst[x] = 0; continue; }
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+      if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) { row_dst[x] = -1; continue; }
+      if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) { row_dst[x] = 0; continue; }
+      int ctag = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &ctag);
+      if (ctag == GHOSTTY_CELL_CONTENT_CODEPOINT || ctag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME) {
+        uint32_t base = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &base);
+        row_dst[x] = (jint)base;
+      } else {
+        row_dst[x] = 0;
+      }
+    }
+  }
+  (*e)->ReleasePrimitiveArrayCritical(e, out_arr, dst, 0);
+  return total;
 }
 
 // Reads `count` rows from `first` of the coordinate system `tag` (0 active, 3 history) into a direct buffer.
@@ -395,16 +719,13 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
   size_t row_bytes = 4 + (size_t)cols * CELL_BYTES;
   size_t pos = 0, extras_at = row_bytes * (size_t)count;
   if (!out || cap < extras_at + 4) return -1;
-  size_t hist = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
-  // The screen row of each mark. A mark whose row left the history is dropped.
+  size_t hist = 0;
   int my[MAX_MARKS];
-  for (int i = 0; i < h->nmarks; ) {
-    my[i] = screen_y(h->marks[i].ref);
-    if (my[i] < 0) {
-      ghostty_tracked_grid_ref_free(h->marks[i].ref);
-      memmove(h->marks + i, h->marks + i + 1, sizeof(Mark) * (size_t)(h->nmarks - i - 1)); h->nmarks--;
-      memmove(my + i, my + i + 1, sizeof(int) * (size_t)(h->nmarks - i));
-    } else i++;
+  int marks_resolved = 0;
+  if (h->nmarks > 0) {
+    ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
+    resolve_marks(h, my);
+    marks_resolved = 1;
   }
   size_t xpos = extras_at + 4; int32_t xcount = 0;
   for (int r = 0; r < count; r++) {
@@ -413,35 +734,48 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
     pt.tag = (GhosttyPointTag)tag; pt.value.coordinate.x = 0; pt.value.coordinate.y = (uint32_t)(first + r);
     GhosttyGridRef ref;
     if (ghostty_terminal_grid_ref(h->term, pt, &ref) != GHOSTTY_SUCCESS) { memset(row, 0, row_bytes); continue; }
-    GhosttyRow raw_row = 0; bool wrap = false;
+    GhosttyRow raw_row = 0; bool wrap = false, row_styled = false, row_link = false;
     ghostty_grid_ref_row(&ref, &raw_row);
     ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrap);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_STYLED, &row_styled);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_HYPERLINK, &row_link);
     int32_t flags = wrap ? ROW_FLAG_WRAPPED : 0;
-    int sy = (tag == GHOSTTY_POINT_TAG_ACTIVE ? (int)hist : 0) + first + r;
-    for (int i = 0; i < h->nmarks; i++) if (my[i] == sy) {
-      flags |= h->marks[i].bits << ROW_MARKS_SHIFT;
-      if (h->marks[i].exit >= 0 && h->marks[i].exit < 65535) flags |= (h->marks[i].exit + 1) << ROW_EXIT_SHIFT;
-    }
+    if (marks_resolved) flags |= row_marks_flags(h, my, (tag == GHOSTTY_POINT_TAG_ACTIVE ? (int)hist : 0) + first + r);
     put32(row, flags);
+    uint16_t last_sid = 0;
+    int64_t last_style = 0;
+    int32_t last_ul = 0;
     for (uint16_t x = 0; x < cols; x++) {
       uint8_t* c = row + 4 + (size_t)x * CELL_BYTES;
       GhosttyGridRef cr = ref; cr.x = x;
       GhosttyCell cell = 0; ghostty_grid_ref_cell(&cr, &cell);
+      if (cell == 0) { memset(c, 0, CELL_BYTES); continue; }
       GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
       int ctag = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &ctag);
       int32_t bg_override = -1;
       if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) { uint8_t pi = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &pi); bg_override = pi + 1; }
       else if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) { GhosttyColorRgb rgb; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &rgb); bg_override = (1 << 24) | (rgb.r << 16) | (rgb.g << 8) | rgb.b; }
-      bool has_styling = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_STYLING, &has_styling);
       int64_t packed_style = 0;
       int32_t ul_color = 0;
-      if (has_styling) {
-        GhosttyStyle sty; ghostty_style_default(&sty);
-        ghostty_grid_ref_style(&cr, &sty);
-        packed_style = pack_style(&sty, -1, bg_override);
-        if ((sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7) ul_color = color_code(sty.underline_color);
+      if (row_styled) {
+        uint16_t sid = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_STYLE_ID, &sid);
+        if (sid != 0) {
+          if (sid != last_sid) {
+            GhosttyStyle sty; ghostty_style_default(&sty);
+            ghostty_grid_ref_style(&cr, &sty);
+            last_sid = sid;
+            last_style = pack_style(&sty, -1, -1);
+            last_ul = ((sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7) ? color_code(sty.underline_color) : 0;
+          }
+          packed_style = last_style;
+          ul_color = last_ul;
+          if (bg_override >= 0)
+            packed_style = (packed_style & ~(0x1FFFFFFLL << 25)) | (((int64_t)bg_override & 0x1FFFFFFLL) << 25);
+        } else if (bg_override >= 0) {
+          packed_style = ((int64_t)bg_override & 0x1FFFFFFLL) << 25;
+        }
       } else if (bg_override >= 0) {
-        packed_style = ((int64_t)bg_override & 0x1FFFFFF) << 25;
+        packed_style = ((int64_t)bg_override & 0x1FFFFFFLL) << 25;
       }
       int32_t cp = 0, extra = 0;
       if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) cp = -1;
@@ -461,9 +795,13 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
           }
         }
       }
-      bool has_link = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link);
+      int32_t lid = 0;
+      if (row_link) {
+        bool has_link = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link);
+        if (has_link) lid = link_id(h, &cr);
+      }
       put32(c, cp); put32(c + 4, extra); put64(c + 8, packed_style);
-      put32(c + 16, has_link ? link_id(h, &cr) : 0);
+      put32(c + 16, lid);
       put32(c + 20, ul_color);
     }
   }
@@ -502,7 +840,10 @@ void J(nInfo)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
   if (mode_on(h, GHOSTTY_MODE_ORIGIN)) m |= 256;
   if (mode_on(h, GHOSTTY_MODE_INSERT)) m |= 512;
   if (mode_on(h, GHOSTTY_MODE_LINEFEED)) m |= 1024;
+  if (h->palette_dirty) m |= 2048;
   o[9] = m;
+  o[10] = (jint)(uint32_t)h->scrolled;
+  o[11] = (jint)(uint32_t)((uint64_t)h->scrolled >> 32);
   (*e)->SetIntArrayRegion(e, arr, 0, 12, o);
 }
 

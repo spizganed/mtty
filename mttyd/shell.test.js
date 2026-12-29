@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -51,6 +51,38 @@ test('mtty-as-user: another user name takes no sudo rule away', (t) => {
     users.forEach(as)
     const have = readFileSync(rules, 'utf8').trim().split('\n').sort()
     assert.deepEqual(have, ['Defaults !use_pty', 'alice ALL=(ALL) NOPASSWD:ALL', 'user ALL=(ALL) NOPASSWD:ALL'])
+  }
+})
+
+test('fish: no end with no start, no math error with no CMD_DURATION, no `sort`', { skip: !fish && 'fish is missing' }, (t) => {
+  const d = temp(t), status = join(d, 'st')
+  stub(join(d, 'bin'), 'date', 'echo 1000')
+  stub(join(d, 'bin'), 'sort', `echo . >> "${d}/sorts"`)
+  const script = 'set -g mtty_theme 0; source $argv[1]; emit fish_postexec x; emit fish_preexec "echo hi"; set -e CMD_DURATION; emit fish_postexec x'
+  const r = run('fish', ['--no-config', '-c', script, join(dir, 'shell/integration.fish')], { HOME: d, PATH: `${d}/bin:${process.env.PATH}`, MTTY_STATUS: status })
+  const lines = readFileSync(`${status}.cmds`, 'utf8').trim().split('\n').map(JSON.parse)
+  assert.deepEqual(lines.map((l) => [l.start ?? l.end, l.time]), [[-1, 1000], [-1, 1000]], r.stderr)
+  assert.equal(r.stderr, '')
+  assert.equal(existsSync(`${d}/sorts`), false)
+})
+
+test('mtty-as-user: a dot in a name, an empty rules file, two runs at once', async (t) => {
+  const d = temp(t), bin = join(d, 'bin'), script = join(d, 'as-user.sh'), rules = join(d, 'sudoers.d/mtty-user')
+  writeFileSync(script, readFileSync(join(dir, 'mtty-as-user.sh'), 'utf8').replaceAll('/etc/sudoers.d', join(d, 'sudoers.d')))
+  stub(bin, 'id', 'echo 0')
+  for (const name of ['useradd', 'runuser', 'sudo']) stub(bin, name, 'true')
+  stub(bin, 'chmod', 'sleep 0.05') // the two runs meet between the read and the rename
+  const env = (user) => ({ PATH: `${bin}:${process.env.PATH}`, MTTY_USER: user })
+  const have = () => readFileSync(rules, 'utf8').trim().split('\n').sort()
+  const line = (u) => `${u} ALL=(ALL) NOPASSWD:ALL`
+  mkdirSync(dirname(rules), { recursive: true })
+  writeFileSync(rules, '')
+  for (const user of ['alice', 'a.ice']) assert.equal(run('sh', [script, 'true'], env(user)).status, 0)
+  assert.deepEqual(have(), ['Defaults !use_pty', line('a.ice'), line('alice')])
+  for (let i = 0; i < 5; i++) {
+    rmSync(rules)
+    const codes = await Promise.all(['u1', 'u2'].map((u) => new Promise((done) => spawn('sh', [script, 'true'], { env: env(u) }).on('close', done))))
+    assert.deepEqual([codes, have()], [[0, 0], ['Defaults !use_pty', line('u1'), line('u2')]])
   }
 })
 

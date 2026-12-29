@@ -56,9 +56,9 @@ def limits():
             time.sleep(0.1)
         raise AssertionError((sid, text, got))
 
-    def part(test, **popen):
+    def part(test, *wrap, **popen):
         d = tempfile.mkdtemp()
-        h = subprocess.Popen([HOST, d + "/s"], **popen)
+        h = subprocess.Popen([*wrap, HOST, d + "/s"], **popen)
         try:
             for i in range(100):
                 try:
@@ -117,7 +117,50 @@ def limits():
         assert Conn(path).req("hello")["op"] == "hello"
         print("no memory for a frame: that client goes, the host stays")
 
-    for test in (queue, history, reply, huge):
+    def queued(c, pid, sid, sleep):
+        c.req("spawn", id=sid, file="sh", args=["-c", "stty raw -echo; printf ready; exec sleep " + sleep])
+        until(c, sid, "ready")
+        r0 = status(pid, "VmRSS")
+        c.data(sid, b"x" * 4000000)
+        c.req("list")
+        return r0
+
+    def replaced(c, pid, path):
+        r0 = queued(c, pid, "swap", "60")
+        c.req("spawn", id="swap", replace=True, file="sleep", args=["60"])
+        assert status(pid, "VmRSS") - r0 < 2500, (r0, status(pid, "VmRSS"))
+        print("a replace frees the input queue")
+
+    def ended(c, pid, path):
+        r0 = queued(c, pid, "quit", "1")
+        while not [x for x in c.req("list")["list"] if x["id"] == "quit" and x["exit"]]:
+            time.sleep(0.05)
+        assert status(pid, "VmRSS") - r0 < 2500, (r0, status(pid, "VmRSS"))
+        print("an exit frees the input queue")
+
+    def scarce(c, pid, path):
+        # Each limit makes another allocation the one that fails: input, copy, string, environment, answer.
+        # Built in the test of one frame: a fork of a test that holds them is slow and large.
+        big = lambda: "x" * 30000000
+        frames = [lambda: {"op": "x", "a": big()}, lambda: {"op": "spawn", "id": "big", "file": "true", "env": {"A": big()}},
+                  lambda: {"op": "detach", "id": big()}, lambda: {"op": "x", "a": [0] * 3000000}]
+        size = status(pid, "VmSize")  # a host with no session; the limit is set at its start
+        for room in (20, 50, 80, 110, 140, 170):
+            lim = (size + room * 1024) * 1024
+            for m in frames:
+                def one(c, pid, path, m=m):
+                    c.req("spawn", id="keep", file="sleep", args=["60"])
+                    other = Conn(path)
+                    try:
+                        other.frame(b"J", json.dumps({"rid": 1, **m()}).encode())
+                        other.req("hello")
+                    except (AssertionError, BrokenPipeError, ConnectionResetError):
+                        pass  # it lost its connection
+                    assert [x["id"] for x in c.req("list")["list"] if x["id"] == "keep" and not x["exit"]], (room, m()["op"])
+                part(one, "prlimit", "--as=%d" % lim)  # set by a small process: python does not start under it
+        print("no memory at any step: the host and the sessions stay")
+
+    for test in (queue, replaced, ended, history, reply, huge, scarce):
         part(test)
 
 

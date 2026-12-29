@@ -42,23 +42,27 @@ extern char** environ;
 
 // ---- growable buffer ----
 
-typedef struct { char* p; size_t head, n, cap; } Buf;
+// bad: it could not grow and takes no more. No memory never ends the host: the sessions of the user live in it.
+typedef struct { char* p; size_t head, n, cap; int bad; } Buf;
 static inline size_t b_len(const Buf* b) { return b->n - b->head; }
 static inline char* b_data(const Buf* b) { return b->p + b->head; }
-static void b_need(Buf* b, size_t more) {
-  if (b->n + more <= b->cap) return;
+static int b_need(Buf* b, size_t more) {
+  if (b->bad) return 0;
+  if (b->n + more <= b->cap) return 1;
   size_t len = b->n - b->head;
   if (b->head > 0) {
     if (len) memmove(b->p, b->p + b->head, len);
     b->n = len; b->head = 0;
-    if (b->n + more <= b->cap) return;
+    if (b->n + more <= b->cap) return 1;
   }
   size_t c = b->cap ? b->cap : 256;
   while (c < b->n + more) c *= 2;
-  char* p = realloc(b->p, c); if (!p) abort();
+  char* p = realloc(b->p, c); if (!p) { b->bad = 1; return 0; }
   b->p = p; b->cap = c;
+  return 1;
 }
-static void b_put(Buf* b, const void* d, size_t n) { b_need(b, n); memcpy(b->p + b->n, d, n); b->n += n; }
+static void b_put(Buf* b, const void* d, size_t n) { if (n && b_need(b, n)) { memcpy(b->p + b->n, d, n); b->n += n; } }
+static void b_chr(Buf* b, char c) { if (b_need(b, 1)) b->p[b->n++] = c; }
 static void b_cat(Buf* b, const char* s) { b_put(b, s, strlen(s)); }
 static void b_fmt(Buf* b, const char* f, ...) {
   va_list a; va_start(a, f); char t[256]; int n = vsnprintf(t, sizeof t, f, a); va_end(a);
@@ -92,7 +96,7 @@ static size_t u8_len(const unsigned char* s, size_t n) {
 // A JSON string. A byte that is no UTF-8 (a program can put any byte into a notification) becomes U+FFFD: mttyd drops a frame
 // that is not valid.
 static void b_jstr(Buf* b, const char* s, size_t n) {
-  b_need(b, n + 2); b->p[b->n++] = '"';
+  b_need(b, n + 2); b_chr(b, '"');
   for (size_t i = 0; i < n; i++) {
     unsigned char c = (unsigned char)s[i];
     if (c == '"' || c == '\\') { char e[2] = { '\\', (char)c }; b_put(b, e, 2); }
@@ -100,13 +104,13 @@ static void b_jstr(Buf* b, const char* s, size_t n) {
     else if (c == '\r') b_cat(b, "\\r");
     else if (c == '\t') b_cat(b, "\\t");
     else if (c < 0x20 || c == 0x7f) b_fmt(b, "\\u%04x", c);
-    else if (c < 0x80) { b_need(b, 1); b->p[b->n++] = (char)c; }
+    else if (c < 0x80) b_chr(b, (char)c);
     else {
       size_t l = u8_len((const unsigned char*)s + i, n - i);
       if (l) { b_put(b, s + i, l); i += l - 1; } else b_cat(b, "\xef\xbf\xbd");
     }
   }
-  b_need(b, 1); b->p[b->n++] = '"';
+  b_chr(b, '"');
 }
 static void b_jcstr(Buf* b, const char* s) { if (s) b_jstr(b, s, strlen(s)); else b_cat(b, "null"); }
 
@@ -114,6 +118,8 @@ static void b_jcstr(Buf* b, const char* s) { if (s) b_jstr(b, s, strlen(s)); els
 
 enum { JNULL, JBOOL, JNUM, JSTR, JARR, JOBJ };
 typedef struct Jv { int t; double n; char* s; int len; struct Jv* v; char** k; } Jv;
+
+static int j_oom; // the parse failed for lack of memory, not for bad text
 
 static void j_free(Jv* j) {
   if (j->t == JSTR) free(j->s);
@@ -161,6 +167,7 @@ static int j_str(const char** p, char** out) {
   if (**p != '"') { free(b.p); return -1; }
   (*p)++;
   b_put(&b, "", 1);
+  if (b.bad) { j_oom = 1; free(b.p); return -1; }
   *out = b.p;
   return 0;
 }
@@ -181,11 +188,11 @@ static int j_parse(const char** p, Jv* j, int depth) {
       if (j->len == cap) {
         int ncap = cap ? cap * 2 : 8;
         Jv* nv = realloc(j->v, sizeof(Jv) * (size_t)ncap);
-        if (!nv) { free(key); return -1; }
+        if (!nv) { j_oom = 1; free(key); return -1; }
         j->v = nv;
         if (j->t == JOBJ) {
           char** nk = realloc(j->k, sizeof(char*) * (size_t)ncap);
-          if (!nk) { free(key); return -1; }
+          if (!nk) { j_oom = 1; free(key); return -1; }
           j->k = nk;
         }
         cap = ncap;
@@ -267,24 +274,24 @@ static void drop_client(int c);
 static void send_frame(int c, char type, const void* p, size_t n) {
   Client* k = &clients[c];
   if (k->fd < 0) return;
-  if (b_len(&k->out) + n + 5 > MAX_OUT) { drop_client(c); return; }
+  if (b_len(&k->out) + n + 5 > MAX_OUT || !b_need(&k->out, n + 5)) { drop_client(c); return; }
   unsigned char h[5] = { (unsigned char)type, (unsigned char)(n >> 24), (unsigned char)(n >> 16), (unsigned char)(n >> 8), (unsigned char)n };
   b_put(&k->out, h, 5); b_put(&k->out, p, n);
 }
-static void send_json(int c, Buf* j) { send_frame(c, 'J', b_data(j), b_len(j)); }
+// A client whose message has no memory goes: it connects again and reads the state anew.
+static void send_json(int c, Buf* j) { if (j->bad) drop_client(c); else send_frame(c, 'J', b_data(j), b_len(j)); }
 static void send_data(int c, const char* id, const char* d, size_t n) {
   Client* k = &clients[c];
   if (k->fd < 0) return;
   size_t idn = strlen(id);
   size_t flen = 1 + idn + n;
-  if (b_len(&k->out) + flen + 5 > MAX_OUT) { drop_client(c); return; }
+  if (b_len(&k->out) + flen + 5 > MAX_OUT || !b_need(&k->out, flen + 5)) { drop_client(c); return; }
   unsigned char h[6] = {
     'D',
     (unsigned char)(flen >> 24), (unsigned char)(flen >> 16),
     (unsigned char)(flen >> 8), (unsigned char)flen,
     (unsigned char)idn
   };
-  b_need(&k->out, 6 + idn + n);
   b_put(&k->out, h, 6);
   b_put(&k->out, id, idn);
   b_put(&k->out, d, n);
@@ -295,6 +302,16 @@ static void flush_pending(Session* s) {
   if (!b_len(&s->pending)) return;
   for (int c = 0; c < MAX_CLIENTS; c++) if (s->attached[c]) send_data(c, s->id, b_data(&s->pending), b_len(&s->pending));
   b_drop(&s->pending, b_len(&s->pending));
+}
+
+// Output for the attached views. It waits for BATCH_MS; with no memory to wait in, it goes out now.
+static void queue_out(Session* s, const char* d, size_t n) {
+  if (!s->pending.n) s->pending_since = mono_ms();
+  b_put(&s->pending, d, n);
+  if (!s->pending.bad) return;
+  s->pending.bad = 0;
+  flush_pending(s);
+  for (int c = 0; c < MAX_CLIENTS; c++) if (s->attached[c]) send_data(c, s->id, d, n);
 }
 
 static void exit_event(Session* s, int c) {
@@ -442,6 +459,7 @@ static void info_json(Buf* j, Session* s) {
 // ---- spawn, end ----
 
 static void free_session(int i);
+static void drop_in(Session* s);
 
 static void set_size(int fd, int cols, int rows) {
   struct winsize w = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
@@ -459,7 +477,7 @@ static void leave_modes(Session* s) {
   if (alternate(s->term)) b_cat(&b, screen); // on the main screen it would move the cursor
   b_cat(&b, rest);
   ghostty_terminal_vt_write(s->term, (const uint8_t*)b.p, b.n);
-  if (s->nattached) { b_put(&s->pending, b.p, b.n); flush_pending(s); }
+  if (s->nattached) { queue_out(s, b.p, b.n); flush_pending(s); }
   free(b.p);
 }
 
@@ -486,30 +504,45 @@ static const char* spawn_session(Jv* m, Session** out) {
   Jv* args = j_get(m, "args"); Jv* env = j_get(m, "env");
   int na = args && args->t == JARR ? args->len : 0;
   char** argv = calloc((size_t)na + 2, sizeof(char*));
+  if (!argv) return "out of memory";
   argv[0] = (char*)file;
   for (int i = 0; i < na; i++) argv[i + 1] = args->v[i].t == JSTR ? args->v[i].s : "";
   char** envp = NULL;
   Buf store = { 0 };
   if (env && env->t == JOBJ) {
     envp = calloc((size_t)env->len + 1, sizeof(char*));
-    size_t* offs = calloc((size_t)env->len, sizeof(size_t)); int ne = 0;
+    size_t* offs = calloc((size_t)env->len + 1, sizeof(size_t)); int ne = 0;
+    if (!envp || !offs) { free(offs); free(envp); free(argv); return "out of memory"; }
     for (int i = 0; i < env->len; i++) {
       if (env->v[i].t != JSTR) continue;
       offs[ne++] = store.n;
       b_cat(&store, env->k[i]); b_cat(&store, "="); b_cat(&store, env->v[i].s); b_put(&store, "", 1);
     }
-    for (int i = 0; i < ne; i++) envp[i] = store.p + offs[i];
+    for (int i = 0; i < ne && !store.bad; i++) envp[i] = store.p + offs[i];
     free(offs);
+    if (store.bad) { free(argv); free(envp); free(store.p); return "out of memory"; }
   }
   const char* tname = j_s(m, "term");
   if (!tname) tname = "xterm-256color";
 
+  Session* s = NULL; // the new session, not used by a replace
+  if (!replace) {
+    s = calloc(1, sizeof *s);
+    if (!s || ghostty_terminal_new(NULL, &s->term, (uint16_t)cols, (uint16_t)rows) != GHOSTTY_SUCCESS) {
+      free(s); free(argv); free(envp); free(store.p); return "out of memory";
+    }
+  }
+
   int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
-  if (master < 0 || grantpt(master) || unlockpt(master)) { if (master >= 0) close(master); free(argv); free(envp); free(store.p); return "no PTY"; }
-  char* slave_name = ptsname(master);
-  set_size(master, cols, rows);
-  pid_t pid = fork();
-  if (pid < 0) { close(master); free(argv); free(envp); free(store.p); return "fork failed"; }
+  const char* bad = master < 0 || grantpt(master) || unlockpt(master) ? "no PTY" : NULL;
+  char* slave_name = bad ? NULL : ptsname(master);
+  if (!bad) set_size(master, cols, rows);
+  pid_t pid = bad ? -1 : fork();
+  if (pid < 0) {
+    if (master >= 0) close(master);
+    if (s) { ghostty_terminal_free(s->term); free(s); }
+    free(argv); free(envp); free(store.p); return bad ? bad : "fork failed";
+  }
   if (pid == 0) {
     setsid();
     int sl = open(slave_name, O_RDWR);
@@ -533,7 +566,7 @@ static const char* spawn_session(Jv* m, Session** out) {
   if (replace) {
     if (!old->exited && old->pid > 1) kill(-old->pid, SIGHUP); // the whole group: the child leads its own session // reap() ignores it: the pid changes below
     if (old->fd >= 0) { flush_pending(old); close(old->fd); }
-    old->in_len = 0; // input for the old program does not go to the new one
+    drop_in(old); // input for the old program does not go to the new one
     old->pid = pid; old->fd = master; old->exited = old->code = old->sig = 0;
     leave_modes(old);
     free(old->file); old->file = strdup(file);
@@ -544,13 +577,11 @@ static const char* spawn_session(Jv* m, Session** out) {
     return NULL;
   }
   if (old) free_session(slot); // the slot of an ended session with the same id
-  Session* s = calloc(1, sizeof *s);
   snprintf(s->id, sizeof s->id, "%s", id);
   s->pid = pid; s->fd = master; s->cols = cols; s->rows = rows; s->created = now_ms();
   s->file = strdup(file); s->cwd = cwd ? strdup(cwd) : NULL;
   const char* nm = j_s(m, "name"); s->name = nm ? strdup(nm) : NULL;
   s->st_state = GHOSTTY_PROGRAM_STATUS_STATE_CLEAR; s->st_progress = -1;
-  ghostty_terminal_new(NULL, &s->term, (uint16_t)cols, (uint16_t)rows);
   size_t sb = HISTORY_BYTES, lines = HISTORY;
   ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &sb);
   ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
@@ -573,13 +604,14 @@ static void session_read(Session* s) {
     ssize_t n = read(s->fd, buf, sizeof buf);
     if (n > 0) {
       ghostty_terminal_vt_write(s->term, (const uint8_t*)buf, (size_t)n);
-      if (s->nattached) { if (!s->pending.n) s->pending_since = mono_ms(); b_put(&s->pending, buf, (size_t)n); }
+      if (s->nattached) queue_out(s, buf, (size_t)n);
       if (s->pending.n >= 65536) flush_pending(s);
       continue;
     }
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
     // EIO: the program and all its children closed the terminal.
     flush_pending(s);
+    drop_in(s); // nothing reads it any more
     close(s->fd); s->fd = -1;
     return;
   }
@@ -659,6 +691,7 @@ static void request(int c, Jv* m) {
     uint8_t* shot = format_rows(s, -1, -1, 1, 0, GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE, &n);
     if (shot && n) send_data(c, s->id, (const char*)shot, n);
     free(shot);
+    if (clients[c].fd < 0) return; // dropped: its slot follows nothing
     if (!s->attached[c]) { s->attached[c] = 1; s->nattached++; }
     begin(&j, m, "attached"); b_cat(&j, ","); info_json(&j, s); b_cat(&j, "}");
     send_json(c, &j); free(j.p);
@@ -779,14 +812,15 @@ static size_t session_write(Session* s, const char* d, size_t dn) {
   memcpy(s->in_buf + s->in_len, d, dn); s->in_len += dn;
   return taken + dn;
 }
+static void drop_in(Session* s) { free(s->in_buf); s->in_buf = NULL; s->in_len = s->in_cap = 0; }
 static void session_flush_in(Session* s) {
-  if (!s->in_len || s->fd < 0) { s->in_len = 0; return; }
+  if (!s->in_len || s->fd < 0) { drop_in(s); return; }
   ssize_t w = write(s->fd, s->in_buf, s->in_len);
-  if (w < 0) { if (errno != EAGAIN && errno != EINTR) s->in_len = 0; return; }
+  if (w < 0) { if (errno != EAGAIN && errno != EINTR) drop_in(s); return; }
   s->in_len -= (size_t)w;
   memmove(s->in_buf, s->in_buf + w, s->in_len);
   // A long input that waited does not keep its memory.
-  if (!s->in_len && s->in_cap > 65536) { free(s->in_buf); s->in_buf = NULL; s->in_cap = 0; }
+  if (!s->in_len && s->in_cap > 65536) drop_in(s);
 }
 
 // Handles the whole frames in the input of client c. mttyd sends the text, `kill` and `list` of all sessions over one connection, so
@@ -819,7 +853,9 @@ static void client_process(int c) {
     } else if (type == 'J') {
       char* text = malloc(len + 1); if (!text) { drop_client(c); return; } memcpy(text, p, len); text[len] = 0;
       const char* q = text; Jv m;
-      if (!j_parse(&q, &m, 0) && m.t == JOBJ) request(c, &m);
+      j_oom = 0;
+      if (!j_parse(&q, &m, 0)) { if (m.t == JOBJ) request(c, &m); }
+      else if (j_oom) drop_client(c);
       j_free(&m); free(text);
     }
     if (clients[c].fd >= 0) b_drop(&k->in, 5 + len);
@@ -833,6 +869,7 @@ static void client_input(int c) {
   if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) { drop_client(c); return; }
   if (n < 0) return;
   b_put(&k->in, buf, (size_t)n);
+  if (k->in.bad) { drop_client(c); return; }
   client_process(c);
 }
 
