@@ -37,7 +37,19 @@ func commandDir(exe, want string) (dir string, installed bool) {
 	return want, installed
 }
 
-const gnuTimeout = "/usr/bin/gnutimeout"
+const gnuTools = "/usr/bin/gnu"
+
+// uutilsWithGnu gives the names of the tools that come from uutils and lie beside a GNU one, <prefix><name>.
+func uutilsWithGnu(prefix string) (names []string) {
+	files, _ := filepath.Glob(prefix + "*")
+	for _, f := range files {
+		name := strings.TrimPrefix(f, prefix)
+		if to, err := os.Readlink(filepath.Join(filepath.Dir(prefix), name)); err == nil && strings.Contains(to, "/coreutils/") {
+			names = append(names, name)
+		}
+	}
+	return names
+}
 
 func (h *Hub) setupSystem(ctx context.Context) {
 	exe, err := os.Executable()
@@ -131,11 +143,15 @@ func (h *Hub) installCommands(exe, dir string, installed bool) {
 		}
 	}
 	// The timeout of Ubuntu 26.04 (uutils) is paused together with a program that wants the terminal from the background, and then
-	// never ends it: an agent waits for ever. The one of GNU ends it. A timeout of the user in this folder stays.
-	timeout := filepath.Join(dir, "timeout")
-	if _, err := os.Lstat(timeout); errors.Is(err, fs.ErrNotExist) && pathExists(gnuTimeout) {
-		if err := replaceLink(gnuTimeout, timeout); err != nil {
-			h.logError("command timeout", err.Error())
+	// never ends it: an agent waits for ever. The one of GNU ends it. A tool of the user in this folder stays.
+	// The other tools too: those of uutils read their texts at each start, cat 12 ms against 6 ms. The packages stay as they are, because
+	// build-essential needs uutils.
+	for _, name := range uutilsWithGnu(gnuTools) {
+		link := filepath.Join(dir, name)
+		if _, err := os.Lstat(link); errors.Is(err, fs.ErrNotExist) {
+			if err := replaceLink(gnuTools+name, link); err != nil {
+				h.logError("command "+name, err.Error())
+			}
 		}
 	}
 	files := map[string]string{

@@ -86,9 +86,18 @@ func TestSystemCommandsAndScripts(t *testing.T) {
 	h.installCommands(installedMttyd, dir, true)
 	h.writeAgentScripts(true)
 	same(t, "installed", []any{link("mtty-api"), link("systemctl"), strings.Contains(readText(t, omp), "omp-agent")}, []any{installedMttyd, installedMttyd, true})
-	if pathExists(gnuTimeout) {
-		same(t, "timeout", link("timeout"), gnuTimeout)
+	for _, name := range uutilsWithGnu(gnuTools) {
+		same(t, name, link(name), gnuTools+name)
 	}
+	bin := t.TempDir()
+	for name, to := range map[string]string{"gnucat": "", "cat": "../lib/cargo/bin/coreutils/cat", "gnurm": "", "rm": "gnurm", "gnuplot": ""} {
+		if to == "" {
+			writeText(t, filepath.Join(bin, name), "")
+		} else if err := os.Symlink(to, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same(t, "only the ones of uutils", uutilsWithGnu(bin+"/gnu"), []string{"cat"})
 	if left, _ := filepath.Glob(filepath.Join(dir, "*.new")); len(left) > 0 {
 		t.Errorf("left over: %v", left)
 	}
