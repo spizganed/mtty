@@ -96,6 +96,17 @@ val PERMISSION_MODES = listOf(
     "bypassPermissions" to "Never ask",
 )
 
+/** The ids of [PERMISSION_MODES] that [window] really has: Codex and DeepSeek Harness run with full access, and only Claude Code judges the risk itself. */
+internal fun modesOf(window: String): List<String> = when (window) {
+    "codex" -> listOf("plan", "bypassPermissions")
+    "deepseek" -> listOf("bypassPermissions")
+    "antigravity", "opencode" -> PERMISSION_MODES.map { it.first } - "auto"
+    else -> PERMISSION_MODES.map { it.first }
+}
+
+/** The mode that a new chat of [window] gets for the pick [mode]. */
+internal fun modeFor(window: String, mode: String?): String? = if (mode == "auto" && mode !in modesOf(window)) "manual" else mode
+
 /** What an agent ran with last: the model, the source (the harness that serves it) and the effort. Null: the agent picks. */
 data class LastPick(val model: String?, val source: String?, val effort: String?)
 

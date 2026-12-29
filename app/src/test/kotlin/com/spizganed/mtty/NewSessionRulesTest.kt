@@ -79,4 +79,12 @@ class NewSessionRulesTest {
         org.junit.Assert.assertNull(modelShownName("other", list))
         org.junit.Assert.assertNull(modelShownName("gpt-6-luna", null))
     }
+
+    /** The shield offers only what the agent does. */
+    @Test fun theModesOfAnAgentAreTheOnesItHas() {
+        assertEquals("manual", modeFor("opencode", "auto"))
+        assertEquals("auto", modeFor("claude_b", "auto"))
+        assertEquals("acceptEdits", modeFor("opencode", "acceptEdits"))
+        assertEquals(listOf("plan", "bypassPermissions"), modesOf("codex"))
+    }
 }

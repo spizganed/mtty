@@ -38,7 +38,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Background tasks chip | Chat only (`task_started`, `CronCreate`) | No | No | No | No | Chat only (`schedule`, `invoke_subagent`) | No | No |
 | Jobs of a subagent in the running tasks, "Waiting for a job" (`shells.go`) | Chat only (`owned_by_subagent`, `waiting_task_ids`) | No | No | No | No | No | No | No |
 | Model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model only | Chat only: model and effort | Chat only: Grok model + effort; Cursor model | Chat only: model only |
-| Permission modes | Chat only: plan, accept edits, auto, bypass | Chat only: plan (`collaboration_mode`), bypass | Chat only: plan (`build` alias) | No | If ACP agent exposes modes | Chat only: default, accept edits, plan, bypass | If ACP agent exposes modes | No (`danger-full-access`) |
+| Permission modes | Chat only: plan, accept edits, auto, bypass | Chat only: plan (`collaboration_mode`), else full access ("Never ask") | Chat only: manual, accept edits (the bridge), plan, bypass; the rules are in `acp_opencode_rules.go` | No | If ACP agent exposes modes | Chat only: default, accept edits, plan, bypass | If ACP agent exposes modes | No: "Never ask" (`danger-full-access`) |
 | Plan approval card | Chat only | Chat only | No | No | No | Chat only | No | No |
 | Question form | Chat only | Chat only | Chat only | Chat only (extension dialogs) | No | Chat only | No | No |
 | Live chat title | Own (transcript) | Made (Haiku) | Own (database) | Made (Haiku) | Own (database) | Own (`session_info_update`) | Own (`session_info_update`) or made | Made (Haiku) |

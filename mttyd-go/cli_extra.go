@@ -1311,6 +1311,7 @@ func mergeOpenCodeNoSubagents(existing string) string {
 		perm[k] = "deny"
 	}
 	doc["permission"] = perm
+	doc["permissions"] = append(listOf(doc["permissions"]), ocNoSubagents()...)
 	b, _ := json.Marshal(doc)
 	return string(b)
 }
