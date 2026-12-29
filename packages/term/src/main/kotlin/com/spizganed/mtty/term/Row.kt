@@ -56,6 +56,12 @@ class Row(columns: Int) {
         version++
     }
 
+    /** Sets the combining-character string of a cell directly, capped at [MAX_EXTRA] UTF-16 chars. */
+    internal fun setExtra(x: Int, value: String) {
+        val e = extra ?: arrayOfNulls<String>(cp.size).also { extra = it }
+        e[x] = if (value.length <= MAX_EXTRA) value else value.substring(0, MAX_EXTRA)
+    }
+
     fun extraAt(x: Int): String? = extra?.get(x)
 
     fun linkAt(x: Int): Int = link?.get(x) ?: 0

@@ -53,7 +53,7 @@ class GhosttyTerminal(
     private var lastSyncScrolled = 0L
     private var lastSyncAlt = false
     private var screen = Array(rows) { Row(columns) }
-    private var buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
+    private var buffer = ByteBuffer.allocateDirect(dirtyBufferSize(columns, rows)).order(ByteOrder.nativeOrder())
     /** The buffer for one history row: one for all reads, made again after a resize. */
     private var rowBuffer = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
     private val oldRows = object : LinkedHashMap<Long, Row>(64, 0.75f, true) {
@@ -61,14 +61,17 @@ class GhosttyTerminal(
     }
 
     private fun bufferSize(columns: Int, rows: Int) = rows * (4 + columns * CELL) + 4 + EXTRA_ROOM
+    private fun dirtyBufferSize(columns: Int, rows: Int) = 4 + rows * (8 + columns * CELL) + 4 + EXTRA_ROOM
 
     /** Refreshes cursor and mode metadata only (no row copy). */
     private fun syncInfo() {
         if (!infoDirty) return
         infoDirty = false
         GhosttyNative.nInfo(handle, info)
-        scrolled = GhosttyNative.nScrolled(handle)
+        scrolled = (info[10].toLong() and 0xFFFFFFFFL) or (info[11].toLong() shl 32)
     }
+
+    private val extraSb = StringBuilder()
 
     /** Refreshes the screen rows and colors when something changed since the last read. */
     private fun syncRows() {
@@ -77,23 +80,60 @@ class GhosttyTerminal(
         syncInfo()
         syncColors()
         val alt = info[5] != 0
+        val forceFull = alt != lastSyncAlt
+        var scrollDelta = 0
         if (!alt && !lastSyncAlt && scrolled > lastSyncScrolled) {
             val delta = (scrolled - lastSyncScrolled).toInt()
             if (delta in 1 until rows) {
-                val displaced = Array(delta) { screen[it] }
-                for (y in 0 until rows - delta) screen[y] = screen[y + delta]
-                for (y in 0 until delta) screen[rows - delta + y] = displaced[y]
+                rotateScreen(delta)
+                scrollDelta = delta
+            } else if (delta >= rows) {
+                scrollDelta = rows
             }
         }
         lastSyncScrolled = scrolled
         lastSyncAlt = alt
-        val used = GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ACTIVE, 0, rows, buffer)
-        if (used >= 0) extras(rows, buffer).let { e -> for (y in 0 until rows) load(screen[y], y, buffer, e) }
+        val count = GhosttyNative.nReadDirtyRows(handle, buffer, scrollDelta, forceFull)
+        if (count > 0) {
+            val rowBytes = 8 + columns * CELL
+            val e = extrasAt(4 + count * rowBytes, buffer)
+            for (i in 0 until count) {
+                val base = 4 + i * rowBytes
+                val y = buffer.getInt(base)
+                loadAt(screen[y], base + 4, buffer, e)
+            }
+        }
+    }
+
+    private fun rotateScreen(delta: Int) {
+        if (delta == 1) {
+            val first = screen[0]
+            System.arraycopy(screen, 1, screen, 0, rows - 1)
+            screen[rows - 1] = first
+            return
+        }
+        reverseScreen(0, delta - 1)
+        reverseScreen(delta, rows - 1)
+        reverseScreen(0, rows - 1)
+    }
+
+    private fun reverseScreen(from: Int, to: Int) {
+        var l = from
+        var r = to
+        while (l < r) {
+            val t = screen[l]
+            screen[l] = screen[r]
+            screen[r] = t
+            l++
+            r--
+        }
     }
 
     private fun syncColors() {
         if (!paletteDirty) return
+        syncInfo()
         paletteDirty = false
+        if ((info[9] and 2048) == 0) return
         if (!GhosttyNative.nPalette(handle, colors)) return
         var changed = false
         for (i in 0 until Palette.SIZE) {
@@ -103,42 +143,60 @@ class GhosttyTerminal(
         if (changed) host.colorsChanged()
     }
 
-    /** The extra code points of cells (combining marks) of a read of [count] rows: they come after the rows. */
-    private fun extras(count: Int, buf: ByteBuffer): Array<String>? {
-        var at = count * (4 + columns * CELL)
+    /** The extra code points of cells (combining marks) starting at [offset] in [buf]. */
+    private fun extrasAt(offset: Int, buf: ByteBuffer): Array<String>? {
+        var at = offset
         val extraCount = buf.getInt(at); at += 4
         if (extraCount <= 0) return null
+        val sb = extraSb
         return Array(extraCount) {
             val n = buf.getInt(at); at += 4
-            val sb = StringBuilder()
+            sb.setLength(0)
             repeat(n) { sb.appendCodePoint(buf.getInt(at)); at += 4 }
             sb.toString()
         }
     }
 
-    /** Copies row [index] of the rows in [buf] into [row]. Cells that did not change keep their data, and the row keeps its version. */
-    private fun load(row: Row, index: Int, buf: ByteBuffer, extras: Array<String>?) {
-        val rowBytes = 4 + columns * CELL
-        val base = index * rowBytes
-        val wrapped = buf.getInt(base) and 1 != 0
-        if (row.wrapped != wrapped) { row.wrapped = wrapped; row.touch() }
+    /** Copies one row starting at [base] (flags + cells) in [buf] into [row]. Cells that did not change keep their data, and the row keeps its version. */
+    private fun loadAt(row: Row, base: Int, buf: ByteBuffer, extras: Array<String>?) {
         val flags = buf.getInt(base)
+        val wrapped = flags and 1 != 0
         val marks = (flags ushr 4) and 15
         val exit = (flags ushr 16).let { if (it == 0) null else it - 1 }
-        if (row.marks != marks || row.exitCode != exit) { row.marks = marks; row.exitCode = exit; row.touch() }
+        var dirty = false
+        if (row.wrapped != wrapped) { row.wrapped = wrapped; dirty = true }
+        if (row.marks != marks || row.exitCode != exit) { row.marks = marks; row.exitCode = exit; dirty = true }
+        val rcp = row.cp
+        val rstyle = row.style
+        var rextra = row.extra
+        var rlink = row.link
+        var rul = row.underlineColor
         for (x in 0 until columns) {
             val p = base + 4 + x * CELL
             val cp = buf.getInt(p)
-            val extra = buf.getInt(p + 4).let { if (it > 0 && extras != null) extras[it - 1] else null }
+            val ei = buf.getInt(p + 4)
+            val extra = if (ei > 0 && extras != null) extras[ei - 1] else null
             val style = buf.getLong(p + 8)
             val code = if (cp == -1) Row.WIDE_TAIL else cp
             val link = buf.getInt(p + 16)
             val ul = buf.getInt(p + 20)
-            if (row.cp[x] == code && row.style[x] == style && row.extraAt(x) == extra && row.linkAt(x) == link && row.underlineColorAt(x) == ul) continue
+            if (rcp[x] == code && rstyle[x] == style &&
+                (rextra?.get(x) == extra) &&
+                ((rlink?.get(x) ?: 0) == link) &&
+                ((rul?.get(x) ?: 0) == ul)
+            ) continue
             row.set(x, code, style)
-            if (link != 0 || ul != 0) row.setMeta(x, link, ul)
-            if (extra != null) for (c in extra.codePoints()) row.addExtra(x, c)
+            if (link != 0 || ul != 0) {
+                row.setMeta(x, link, ul)
+                rlink = row.link
+                rul = row.underlineColor
+            }
+            if (extra != null) {
+                row.setExtra(x, extra)
+                rextra = row.extra
+            }
         }
+        if (dirty) row.touch()
     }
 
     override val isAlt get() = run { syncInfo(); info[5] != 0 }
@@ -178,19 +236,17 @@ class GhosttyTerminal(
             val row = Row(columns)
             val y = info[6] + i
             val one = rowBuffer
-            if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) load(row, 0, one, extras(1, one))
+            if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) {
+                loadAt(row, 0, one, extrasAt(4 + columns * CELL, one))
+            }
             row
         }
     }
 
     override fun codePoints(first: Int, count: Int): IntArray {
         syncInfo()
-        val rowBytes = 4 + columns * CELL
-        val buf = ByteBuffer.allocateDirect(bufferSize(columns, count)).order(ByteOrder.nativeOrder())
-        GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ALL, info[6] + first, count, buf)
         val out = IntArray(count * columns)
-        var i = 0
-        for (y in 0 until count) for (x in 0 until columns) out[i++] = buf.getInt(y * rowBytes + 4 + x * CELL)
+        GhosttyNative.nReadCodePoints(handle, GhosttyNative.TAG_ALL, info[6] + first, count, out)
         return out
     }
 
@@ -210,8 +266,14 @@ class GhosttyTerminal(
         columns = newColumns
         rows = newRows
         screen = Array(rows) { Row(columns) }
-        buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
-        rowBuffer = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
+        val needBuf = dirtyBufferSize(columns, rows)
+        if (needBuf > buffer.capacity() || buffer.capacity() > needBuf * 4) {
+            buffer = ByteBuffer.allocateDirect(needBuf).order(ByteOrder.nativeOrder())
+        }
+        val needRow = bufferSize(columns, 1)
+        if (needRow > rowBuffer.capacity() || rowBuffer.capacity() > needRow * 4) {
+            rowBuffer = ByteBuffer.allocateDirect(needRow).order(ByteOrder.nativeOrder())
+        }
         oldRows.clear()  // a reflow changes the history rows
         lastSyncScrolled = GhosttyNative.nScrolled(handle)
         infoDirty = true

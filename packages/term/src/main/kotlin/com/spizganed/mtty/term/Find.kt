@@ -16,6 +16,7 @@ internal inline fun TermCore.find(query: String, part: (compare: () -> Unit) -> 
     val out = ArrayList<FindHit>()
     if (query.isEmpty()) return out
     val q = query.lowercase()
+    val qAscii = isAscii(q)
     val end = scrolledRows + rows
     var line = scrolledRows - historySize // below 0 when a resize made more rows than ever scrolled
     while (true) {
@@ -26,15 +27,76 @@ internal inline fun TermCore.find(query: String, part: (compare: () -> Unit) -> 
         val from = line
         val width = columns
         val cps = codePoints((from - scrolledRows).toInt(), count)
-        if (!part { for (y in 0 until count) findInRow(cps, y * width, width, q, from + y, out) }) return null
+        if (!part {
+                var sb: StringBuilder? = null
+                var cells: IntArray? = null
+                for (y in 0 until count) {
+                    val at = y * width
+                    if (qAscii && findInRowAscii(cps, at, width, q, from + y, out)) continue
+                    val b = sb ?: StringBuilder(width).also { sb = it }
+                    val c = cells ?: IntArray(width * 2).also { cells = it }
+                    findInRowUnicode(cps, at, width, q, from + y, out, b, c)
+                }
+            }) return null
         line += count
     }
 }
 
+private fun isAscii(s: String): Boolean {
+    for (i in 0 until s.length) if (s[i].code >= 128) return false
+    return true
+}
+
+/** Fast zero-allocation ASCII search for a row. Returns false if the row contains non-ASCII or wide chars. */
+internal fun findInRowAscii(cps: IntArray, at: Int, columns: Int, q: String, line: Long, out: MutableList<FindHit>): Boolean {
+    for (x in 0 until columns) {
+        val cp = cps[at + x]
+        if (cp >= 128 || cp == Row.WIDE_TAIL) return false
+    }
+    val qLen = q.length
+    val limit = columns - qLen
+    if (limit < 0) return true
+    val first = q[0].code
+    var x = 0
+    while (x <= limit) {
+        var c = cps[at + x]
+        c = if (c <= 0) ' '.code else if (c in 'A'.code..'Z'.code) c + 32 else c
+        if (c == first) {
+            var k = 1
+            while (k < qLen) {
+                var ck = cps[at + x + k]
+                ck = if (ck <= 0) ' '.code else if (ck in 'A'.code..'Z'.code) ck + 32 else ck
+                if (ck != q[k].code) break
+                k++
+            }
+            if (k == qLen) {
+                out += FindHit(line, x, x + qLen - 1)
+                x += qLen
+                continue
+            }
+        }
+        x++
+    }
+    return true
+}
+
 /** Adds the hits of [q] (lowercase) in the row of [columns] cells that starts at [at] in [cps]. */
 internal fun findInRow(cps: IntArray, at: Int, columns: Int, q: String, line: Long, out: MutableList<FindHit>) {
-    val sb = StringBuilder(columns)
-    val cells = IntArray(columns * 2)
+    if (isAscii(q) && findInRowAscii(cps, at, columns, q, line, out)) return
+    findInRowUnicode(cps, at, columns, q, line, out, StringBuilder(columns), IntArray(columns * 2))
+}
+
+internal fun findInRowUnicode(
+    cps: IntArray,
+    at: Int,
+    columns: Int,
+    q: String,
+    line: Long,
+    out: MutableList<FindHit>,
+    sb: StringBuilder,
+    cells: IntArray,
+) {
+    sb.setLength(0)
     for (x in 0 until columns) {
         val cp = cps[at + x]
         if (cp == Row.WIDE_TAIL) continue

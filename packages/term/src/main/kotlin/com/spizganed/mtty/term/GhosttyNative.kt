@@ -33,6 +33,10 @@ internal object GhosttyNative {
 
     /** Rows [first] until first + count of [tag] (0 active screen, 2 history and screen, 3 history) into a direct buffer. Returns the bytes used, or -1. */
     @JvmStatic external fun nReadRows(handle: Long, tag: Int, first: Int, count: Int, buffer: ByteBuffer): Int
+    /** Dirty active-screen rows from the render state into a direct buffer. Returns the row count, or -1. */
+    @JvmStatic external fun nReadDirtyRows(handle: Long, buffer: ByteBuffer, scrollDelta: Int, forceFull: Boolean): Int
+    /** Code points only (-1 for wide tail, 0 for empty) for [count] rows from [first] of [tag] into [out]. */
+    @JvmStatic external fun nReadCodePoints(handle: Long, tag: Int, first: Int, count: Int, out: IntArray): Int
     @JvmStatic external fun nInfo(handle: Long, out: IntArray)
     @JvmStatic external fun nPalette(handle: Long, out: IntArray): Boolean
     @JvmStatic external fun nScrolled(handle: Long): Long

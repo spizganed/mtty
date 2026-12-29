@@ -545,13 +545,14 @@ jint J(nReadDirtyRows)(JNIEnv* e, jclass k, jlong hp, jobject buf, jint scroll_d
     GhosttyRenderStateRowId rid = { { 0, 0 } };
     if (h->prev_valid) {
       ghostty_render_state_row_get(h->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &rid);
-      if (can_skip && h->prev_valid[y] && !row_grapheme && !row_link && ncells == cols &&
+      // Not a styled row: a cell names its style by a number, and a number that nobody uses any more goes to another style.
+      if (can_skip && h->prev_valid[y] && !row_styled && !row_grapheme && !row_link && ncells == cols &&
           h->prev_flags[y] == flags &&
           h->prev_ids[y].bits[0] == rid.bits[0] && h->prev_ids[y].bits[1] == rid.bits[1] &&
           memcmp(h->prev_cells + (size_t)y * cols, cv.ptr, (size_t)cols * sizeof(GhosttyCell)) == 0) {
         continue;
       }
-      if (!row_grapheme && !row_link && ncells == cols) {
+      if (!row_styled && !row_grapheme && !row_link && ncells == cols) {
         memcpy(h->prev_cells + (size_t)y * cols, cv.ptr, (size_t)cols * sizeof(GhosttyCell));
         h->prev_ids[y] = rid;
         h->prev_flags[y] = flags;

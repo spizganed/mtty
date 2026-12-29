@@ -140,7 +140,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         line.strokeWidth = sw
         dottedEffect = DashPathEffect(floatArrayOf(sw, sw * 2), 0f)
         dashedEffect = DashPathEffect(floatArrayOf(sw * 4, sw * 3), 0f)
-        hasGlyph.clear() // another font has other glyphs
+        glyphCacheKeys.fill(-1) // another font has other glyphs
         updateGrid()
         invalidateAll()
     }
@@ -339,31 +339,47 @@ class TermView(context: Context, private val client: Client) : View(context) {
             val delta = topLine - lastTopLine
             if (delta in 1 until rows) {
                 val d = delta.toInt()
-                val tmp = arrayOfNulls<RenderNode>(d)
-                for (y in 0 until d) tmp[y] = nodes[y]
-                for (y in 0 until rows - d) {
-                    nodes[y] = nodes[y + d]
-                    nodeKeys[y] = nodeKeys[y + d]
-                    nodeVersions[y] = nodeVersions[y + d]
-                }
-                for (y in 0 until d) {
-                    nodes[rows - d + y] = tmp[y]
-                    nodeKeys[rows - d + y] = null
-                    nodeVersions[rows - d + y] = 0L
+                if (d == 1) {
+                    val first = nodes[0]
+                    System.arraycopy(nodes, 1, nodes, 0, rows - 1)
+                    System.arraycopy(nodeKeys, 1, nodeKeys, 0, rows - 1)
+                    System.arraycopy(nodeVersions, 1, nodeVersions, 0, rows - 1)
+                    nodes[rows - 1] = first
+                    nodeKeys[rows - 1] = null
+                    nodeVersions[rows - 1] = 0L
+                } else {
+                    if (nodeScratch.size < d) nodeScratch = arrayOfNulls(d)
+                    System.arraycopy(nodes, 0, nodeScratch, 0, d)
+                    System.arraycopy(nodes, d, nodes, 0, rows - d)
+                    System.arraycopy(nodeKeys, d, nodeKeys, 0, rows - d)
+                    System.arraycopy(nodeVersions, d, nodeVersions, 0, rows - d)
+                    System.arraycopy(nodeScratch, 0, nodes, rows - d, d)
+                    for (y in rows - d until rows) {
+                        nodeKeys[y] = null
+                        nodeVersions[y] = 0L
+                    }
                 }
             } else if (-delta in 1 until rows) {
                 val d = (-delta).toInt()
-                val tmp = arrayOfNulls<RenderNode>(d)
-                for (y in 0 until d) tmp[y] = nodes[rows - d + y]
-                for (y in rows - 1 downTo d) {
-                    nodes[y] = nodes[y - d]
-                    nodeKeys[y] = nodeKeys[y - d]
-                    nodeVersions[y] = nodeVersions[y - d]
-                }
-                for (y in 0 until d) {
-                    nodes[y] = tmp[y]
-                    nodeKeys[y] = null
-                    nodeVersions[y] = 0L
+                if (d == 1) {
+                    val last = nodes[rows - 1]
+                    System.arraycopy(nodes, 0, nodes, 1, rows - 1)
+                    System.arraycopy(nodeKeys, 0, nodeKeys, 1, rows - 1)
+                    System.arraycopy(nodeVersions, 0, nodeVersions, 1, rows - 1)
+                    nodes[0] = last
+                    nodeKeys[0] = null
+                    nodeVersions[0] = 0L
+                } else {
+                    if (nodeScratch.size < d) nodeScratch = arrayOfNulls(d)
+                    System.arraycopy(nodes, rows - d, nodeScratch, 0, d)
+                    System.arraycopy(nodes, 0, nodes, d, rows - d)
+                    System.arraycopy(nodeKeys, 0, nodeKeys, d, rows - d)
+                    System.arraycopy(nodeVersions, 0, nodeVersions, d, rows - d)
+                    System.arraycopy(nodeScratch, 0, nodes, 0, d)
+                    for (y in 0 until d) {
+                        nodeKeys[y] = null
+                        nodeVersions[y] = 0L
+                    }
                 }
             }
         }
@@ -425,8 +441,25 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     private val glyphs = Glyphs()
-    private val hasGlyph = HashMap<Int, Boolean>()
-    private val fontHas: (Int) -> Boolean = { cp -> hasGlyph.getOrPut(cp) { paint.typeface = faces[0]; paint.hasGlyph(String(Character.toChars(cp))) } }
+    private val glyphCacheKeys = IntArray(256) { -1 }
+    private val glyphCacheVals = BooleanArray(256)
+    private val glyphChars = CharArray(4)
+    private var nodeScratch = emptyArray<RenderNode?>()
+    private val fontHas: (Int) -> Boolean = { cp ->
+        val slot = (cp * 0x9E3779B9.toInt() ushr 24) and 255
+        if (glyphCacheKeys[slot] == cp) {
+            glyphCacheVals[slot]
+        } else {
+            val prev = paint.typeface
+            paint.typeface = faces[0]
+            val n = Character.toChars(cp, glyphChars, 0)
+            val ok = paint.hasGlyph(String(glyphChars, 0, n))
+            paint.typeface = prev
+            glyphCacheKeys[slot] = cp
+            glyphCacheVals[slot] = ok
+            ok
+        }
+    }
 
     private var chars = CharArray(512)
     private var linkCells = BooleanArray(512)
@@ -437,11 +470,13 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (n > chars.size) { chars = CharArray(n); linkCells = BooleanArray(n) }
         findLinks(row, n)
         // Backgrounds: one rect for each run of the same color.
+        val styles = row.style
         var x = 0
         while (x < n) {
-            val bg = bgOf(t, row.style[x])
+            val s0 = styles[x]
+            val bg = bgOf(t, s0)
             var e = x + 1
-            while (e < n && (row.style[e] == row.style[x] || bgOf(t, row.style[e]) == bg)) e++
+            while (e < n && (styles[e] == s0 || bgOf(t, styles[e]) == bg)) e++
             if (bg != 0) {
                 fill.color = bg
                 c.drawRect(x * cellWidth, py, e * cellWidth, py + cellHeight, fill)
@@ -449,10 +484,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
             x = e
         }
         // Text: runs of ASCII with one style go out in one call. Other chars go one by one, fitted to their cells.
+        val cps = row.cp
         x = 0
         while (x < n) {
-            val cp = row.cp[x]
-            val style = row.style[x]
+            val cp = cps[x]
+            val style = styles[x]
             val ul = row.underlineColorAt(x)
             if (cp <= 0 || cp == ' '.code || cp == 0x7F) { // DEL has no picture, and the ASCII run below would never pass it
                 decorate(c, t, style, x, x + 1, py, linkCells[x], ul)
@@ -463,8 +499,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
             setStyle(t, style, link)
             val end = runEnd(row, x, n, linkCells)
             val w = end - x
-            if (cp in 0x21..0x7E && row.extraAt(x) == null) {
-                for (i in x until end) chars[i - x] = row.cp[i].toChar()
+            val extra = row.extraAt(x)
+            if (cp in 0x21..0x7E && extra == null) {
+                for (i in x until end) chars[i - x] = cps[i].toChar()
                 c.drawText(chars, 0, w, x * cellWidth, py + baseline, paint)
                 decorate(c, t, style, x, end, py, link, ul)
                 x = end
@@ -473,18 +510,33 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 decorate(c, t, style, x, x + w, py, link, ul)
                 x += w
             } else {
-                val text = String(Character.toChars(cp)) + (row.extraAt(x) ?: "")
                 val target = w * cellWidth
-                val measured = paint.measureText(text)
-                c.save()
                 var left = x * cellWidth
-                if (measured > target) {
-                    c.scale(target / measured, 1f, left, 0f)
+                if (extra == null) {
+                    val len = Character.toChars(cp, glyphChars, 0)
+                    val measured = paint.measureText(glyphChars, 0, len)
+                    if (measured > target) {
+                        c.save()
+                        c.scale(target / measured, 1f, left, 0f)
+                        c.drawText(glyphChars, 0, len, left, py + baseline, paint)
+                        c.restore()
+                    } else {
+                        left += (target - measured) / 2
+                        c.drawText(glyphChars, 0, len, left, py + baseline, paint)
+                    }
                 } else {
-                    left += (target - measured) / 2
+                    val text = String(Character.toChars(cp)) + extra
+                    val measured = paint.measureText(text)
+                    if (measured > target) {
+                        c.save()
+                        c.scale(target / measured, 1f, left, 0f)
+                        c.drawText(text, left, py + baseline, paint)
+                        c.restore()
+                    } else {
+                        left += (target - measured) / 2
+                        c.drawText(text, left, py + baseline, paint)
+                    }
                 }
-                c.drawText(text, left, py + baseline, paint)
-                c.restore()
                 decorate(c, t, style, x, x + w, py, link, ul)
                 x += w
             }
@@ -619,7 +671,13 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 if (cp > 0 && cp != ' '.code) {
                     setStyle(t, row.style[x], false)
                     paint.color = t.palette.colors[Palette.BACKGROUND]
-                    canvas.drawText(String(Character.toChars(cp)) + (row.extraAt(x) ?: ""), l, top + baseline, paint)
+                    val extra = row.extraAt(x)
+                    if (extra == null) {
+                        val len = Character.toChars(cp, glyphChars, 0)
+                        canvas.drawText(glyphChars, 0, len, l, top + baseline, paint)
+                    } else {
+                        canvas.drawText(String(Character.toChars(cp)) + extra, l, top + baseline, paint)
+                    }
                 }
             }
         }
@@ -1345,10 +1403,21 @@ class TermView(context: Context, private val client: Client) : View(context) {
  * is one run; any other cell is its own, with the tail of a wide character.
  */
 internal fun runEnd(row: Row, x: Int, n: Int, links: BooleanArray): Int {
-    fun plain(i: Int) = row.cp[i] in 0x21..0x7E && row.extraAt(i) == null
-    if (!plain(x)) return if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) x + 2 else x + 1
+    val cp = row.cp
+    val extra = row.extra
+    val c0 = cp[x]
+    if (c0 !in 0x21..0x7E || (extra != null && extra[x] != null)) {
+        return if (x + 1 < n && cp[x + 1] == Row.WIDE_TAIL) x + 2 else x + 1
+    }
+    val style = row.style
+    val ul = row.underlineColor
+    val s0 = style[x]
+    val l0 = links[x]
+    val u0 = ul?.get(x) ?: 0
     var e = x + 1
-    while (e < n && plain(e) && row.style[e] == row.style[x] && links[e] == links[x] && row.underlineColorAt(e) == row.underlineColorAt(x)) e++
+    while (e < n && cp[e] in 0x21..0x7E && (extra == null || extra[e] == null) &&
+        style[e] == s0 && links[e] == l0 && (ul?.get(e) ?: 0) == u0
+    ) e++
     return e
 }
 
