@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 /** Common interface of Parakeet (English) and TinyASR (other languages and automatic detection). */
 internal interface SpeechRecognizerEngine {
     fun feed(frame: FloatArray)
+    /** How sure the voice detector is that the last frame is speech, 0 to 1. */
+    val speech: Float
     fun cut()
     fun close()
 }

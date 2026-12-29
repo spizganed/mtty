@@ -25,6 +25,7 @@ class AutoRecognizerTest {
 
     /** As Parakeet: it calls out of its own thread with its lock held. It ends the line after [length] frames, or at a cut. */
     private inner class Engine(private val turn: Heard, private val length: Int) : SpeechRecognizerEngine {
+        override val speech = 0f
         private val lock = Object()
         private var frames = 0
         private var last = false
@@ -59,7 +60,7 @@ class AutoRecognizerTest {
         val picked = CountDownLatch(1)
         val auto = AutoRecognizer(heard, { 0.9f }, { pcm, _ ->
             assertEquals(47 * 512, pcm.size); go.await()
-            object : SpeechRecognizerEngine { override fun feed(frame: FloatArray) { got += frame[0] }; override fun cut() { got += -1f }; override fun close() {} }.also { picked.countDown() }
+            object : SpeechRecognizerEngine { override val speech = 0f; override fun feed(frame: FloatArray) { got += frame[0] }; override fun cut() { got += -1f }; override fun close() {} }.also { picked.countDown() }
         }) {}
         for (i in 0 until 100) auto.feed(frame(i.toFloat()))
         auto.cut() // while it still looks for the language
@@ -76,7 +77,7 @@ class AutoRecognizerTest {
         val ended = CountDownLatch(2)
         val auto = AutoRecognizer(heard, { 0.9f }, { _, _ ->
             go.await()
-            object : SpeechRecognizerEngine { override fun feed(frame: FloatArray) { wrong += "feed" }; override fun cut() {}; override fun close() { ended.countDown() } }
+            object : SpeechRecognizerEngine { override val speech = 0f; override fun feed(frame: FloatArray) { wrong += "feed" }; override fun cut() {}; override fun close() { ended.countDown() } }
         }) { ended.countDown() }
         repeat(60) { auto.feed(frame(1f)) }
         auto.close()
@@ -89,7 +90,7 @@ class AutoRecognizerTest {
         val go = CountDownLatch(1)
         val cuts = AtomicInteger()
         val auto = AutoRecognizer(heard, { it.last() }, { _, _ -> go.await()
-            object : SpeechRecognizerEngine { override fun feed(frame: FloatArray) {}; override fun cut() { cuts.incrementAndGet() }; override fun close() {} }
+            object : SpeechRecognizerEngine { override val speech = 0f; override fun feed(frame: FloatArray) {}; override fun cut() { cuts.incrementAndGet() }; override fun close() {} }
         }) {}
         repeat(60) { auto.feed(frame(0.9f)) }
         repeat(60) { auto.feed(frame(0.1f)) } // the user stopped, the language is not known yet

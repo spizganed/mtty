@@ -85,6 +85,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.spizganed.mtty.App
 import com.spizganed.mtty.ui.kit.Motion
 import com.spizganed.mtty.platform.Mic
+import com.spizganed.mtty.platform.MicKind
 import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.SpeechModel
 import com.spizganed.mtty.platform.VoiceHear
@@ -94,10 +95,8 @@ import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.VoiceState
 import com.spizganed.mtty.ui.kit.fastAlways
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.tanh
 
@@ -119,6 +118,7 @@ internal fun VoicePanel(voice: VoiceMode) {
     val volume by VoicePrefs.volume(app).collectAsState()
     val micKey by VoicePrefs.micFlow(app).collectAsState()
     var mics by remember { mutableStateOf(Microphones.list(app)) }
+    val using by voice.ears.using.collectAsState()
     val hear = remember(voice) { VoiceHear(voice::hear) }
 
     DisposableEffect(app) {
@@ -140,7 +140,7 @@ internal fun VoicePanel(voice: VoiceMode) {
         ) { ModelAsk(voice) }
         else VoiceCard(
             state, error, micOff, if (quiet) 0 else volume ?: VoicePrefs.VOLUME_NORMAL, hear,
-            micKey = micKey, mics = mics,
+            micKey = micKey, mics = mics, using = using,
             onPickMic = { key -> VoicePrefs.setMic(app, key); voice.switchMic() },
             // A bubble has no pages of its own: the app opens there.
             onSettings = {
@@ -208,7 +208,7 @@ private fun VoiceLiveWords(words: String, canSpeak: Boolean) {
 @Composable
 internal fun VoiceCard(
     state: VoiceState, error: String?, micOff: Boolean, volume: Int, hear: VoiceHear,
-    micKey: String? = null, mics: List<Mic> = emptyList(),
+    micKey: String? = null, mics: List<Mic> = emptyList(), using: android.media.AudioDeviceInfo? = null,
     onPickMic: (String?) -> Unit = {}, onSettings: (() -> Unit)? = null,
     onMic: () -> Unit, onEnd: () -> Unit, onVolume: (Int) -> Unit, onMute: () -> Unit,
 ) {
@@ -224,7 +224,10 @@ internal fun VoiceCard(
         Row(Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 val currentMic = mics.firstOrNull { it.key == micKey }
-                val micLabel = Microphones.shortName(currentMic, micKey)
+                val context = LocalContext.current
+                // What Android really uses: a picked one that is gone gives way to another.
+                val used = remember(using) { using?.let { Microphones.nameOf(context, it) } }
+                val micLabel = if (used == null) Microphones.shortName(currentMic, micKey) else if (micKey == null) "Auto · $used" else used
                 Row(
                     Modifier.heightIn(min = UiTokens.voiceButton).pressScale().clip(Corners.pill)
                         .clickable(role = Role.Button, onClickLabel = "Choose microphone") { micMenu = true }
@@ -232,7 +235,7 @@ internal fun VoiceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
-                    Icon(UiIcons.Mic, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
+                    Icon(micIcon((using ?: currentMic?.device)?.let(Microphones::kind)), null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
                     Text(micLabel, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
                 }
@@ -240,7 +243,7 @@ internal fun VoiceCard(
                     val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
                     UiMenuItem("Automatic", UiIcons.Mic, trailing = if (micKey == null) check else null) { micMenu = false; onPickMic(null) }
                     mics.forEach { m ->
-                        UiMenuItem(m.name, UiIcons.Mic, trailing = if (micKey == m.key) check else null) { micMenu = false; onPickMic(m.key) }
+                        UiMenuItem(m.name, micIcon(Microphones.kind(m.device)), trailing = if (micKey == m.key) check else null) { micMenu = false; onPickMic(m.key) }
                     }
                 }
             }
@@ -293,6 +296,9 @@ internal fun VoiceCard(
         }
     }
 }
+
+/** Null: nobody knows which one yet. */
+private fun micIcon(kind: MicKind?) = when (kind) { MicKind.PHONE -> UiIcons.Phone; MicKind.HEADSET -> UiIcons.Headset; else -> UiIcons.Mic }
 
 /** A 48 dp reachable action button with a compact visual icon (and optional active pill). */
 @Composable
@@ -439,9 +445,10 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * The voices as one shape of pixels that grows out of a faint line in the middle: the voice in the accent, the user in the text
- * colour, both dim with a bright core. It goes from edge to edge of the card, and nothing is behind it. A crest travels through it while the agent
- * thinks. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame allocations, stops when hidden.
+ * Two-way waves of boxes over the whole width of the card: the voice rises above the horizon in the accent, the user hangs below it in the
+ * opposite color. The horizon shifts toward the quiet side, so whoever talks gets the room, and centres during talk-over. A crest travels
+ * while the agent thinks. Each side has one flat color. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame
+ * allocations, stops when hidden.
  */
 @Composable
 internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
@@ -451,7 +458,8 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     val waveHeight = if (compact) UiTokens.voiceWaveCompact else UiTokens.voiceWave
     val engine = remember { VoiceVisualEngine() }
     val levels = remember { VoiceLevels() }
-    val pixels = remember { PixelField() }
+    val boxes = remember { BoxField() }
+    val userInk = remember(p.accent, p.label) { oppositeOf(p.accent, p.label).toArgb() }
     val tick = remember { mutableLongStateOf(0L) }
     val latestState by rememberUpdatedState(state)
     val latestMicOff by rememberUpdatedState(micOff)
@@ -488,48 +496,43 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         val dot = UiTokens.voicePixel.toPx()
         val step = dot + UiTokens.voicePixelGap.toPx()
         val half = voiceBarHalf(size.width, step)
-        val rows = ((size.height / step).toInt().coerceAtLeast(3) - 1) / 2 * 2 + 1 // odd: one row is the middle
-        val mid = (rows - 1) / 2f
+        val rows = (size.height / step).toInt().coerceAtLeast(5)
         val left = size.width / 2f - half * step
         val top = (size.height - (rows - 1) * step) / 2f
-        val grain = (engine.clock * GRAIN_RATE).toInt()
-        pixels.begin((2 * half + 1) * rows)
+        val line = (engine.horizon * (rows - 1)).roundToInt()
+        boxes.begin((2 * half + 1) * rows)
         for (i in -half..half) {
-            val far = abs(i) / half.toFloat()
-            val taper = 1f - 0.6f * far * far * far * far
-            val dh = engine.voiceBar(i, half) * taper
-            val uh = engine.userBar(i, half) * taper
-            val mine = uh > dh
-            val h = (if (mine) uh else dh).pow(LIFT) // a normal voice fills the card, not only a loud one
-            for (row in 0 until rows) {
-                val tone = pixelTone(h, row, mid, pixelHash(i, row, grain))
-                if (tone == 0 && row != rows / 2) continue
-                pixels.add(if (tone == 0) 0 else if (mine) tone + 3 else tone, left + (i + half) * step, top + row * step)
-            }
+            val x = left + (i + half) * step
+            val up = (engine.voiceBar(i, half) * line).roundToInt()
+            val down = (engine.userBar(i, half) * (rows - 1 - line)).roundToInt()
+            for (k in 1..up) boxes.add(1, x, top + (line - k) * step)
+            for (k in 1..down) boxes.add(2, x, top + (line + k) * step)
+            boxes.add(0, x, top + line * step)
         }
-        val muted = engine.muteBlend
-        val talks = !(quiet && engine.voiceLevel < ACTIVE_FLOOR)
-        val inks = pixels.inks
-        inks[0] = p.label.copy(alpha = 0.16f - 0.08f * muted).toArgb()
-        val voice = if (talks) p.accent else p.label
-        inks[1] = voice.copy(alpha = 0.22f).toArgb()
-        inks[2] = voice.copy(alpha = 0.55f).toArgb()
-        inks[3] = voice.toArgb()
-        inks[4] = p.label.copy(alpha = 0.18f).toArgb()
-        inks[5] = p.label.copy(alpha = 0.45f).toArgb()
-        inks[6] = p.label.copy(alpha = 0.9f).toArgb()
-        drawIntoCanvas { pixels.draw(it.nativeCanvas, dot) }
+        val inks = boxes.inks
+        inks[0] = p.secondary.copy(alpha = 0.35f - 0.2f * engine.muteBlend).toArgb()
+        inks[1] = p.accent.toArgb()
+        inks[2] = userInk
+        drawIntoCanvas { boxes.draw(it.nativeCanvas, dot) }
     }
 }
 
-/** The pixels of one frame, by ink: 0 the line at rest, 1 to 3 the rim, the body and the core of the voice, 4 to 6 those of the user. */
-private class PixelField {
-    val inks = IntArray(7)
-    private var points = Array(7) { FloatArray(0) }
-    private val counts = IntArray(7)
+/** The color of the user in voice mode: across the color wheel from the accent. An accent with no color gives [plain]. */
+internal fun oppositeOf(accent: Color, plain: Color): Color {
+    val max = maxOf(accent.red, accent.green, accent.blue)
+    val min = minOf(accent.red, accent.green, accent.blue)
+    // The same lightness and saturation, half a turn on: each part changes sides between the darkest and the brightest.
+    return if (max - min < 0.12f) plain else Color(max + min - accent.red, max + min - accent.green, max + min - accent.blue)
+}
+
+/** The boxes of one frame, by ink: 0 the horizon, 1 the voice, 2 the user. */
+private class BoxField {
+    val inks = IntArray(3)
+    private var points = Array(3) { FloatArray(0) }
+    private val counts = IntArray(3)
     private val paint = android.graphics.Paint().apply { strokeCap = android.graphics.Paint.Cap.SQUARE }
     fun begin(most: Int) {
-        if (points[0].size < most * 2) points = Array(7) { FloatArray(most * 2) }
+        if (points[0].size < most * 2) points = Array(3) { FloatArray(most * 2) }
         counts.fill(0)
     }
     fun add(ink: Int, x: Float, y: Float) { val n = counts[ink]; points[ink][n] = x; points[ink][n + 1] = y; counts[ink] = n + 2 }
@@ -537,21 +540,6 @@ private class PixelField {
         paint.strokeWidth = dot
         for (k in inks.indices) if (counts[k] > 0) { paint.color = inks[k]; canvas.drawPoints(points[k], 0, counts[k], paint) }
     }
-}
-
-/** The tone of a pixel in a column of height [h] (0..1) around the row [mid]: 0 rest, 1 rim, 2 body, 3 core. [grain] (0..1) frays the edge. */
-internal fun pixelTone(h: Float, row: Int, mid: Float, grain: Float): Int {
-    if (h < 0.05f) return 0
-    val off = abs(row - mid)
-    val v = (h * (mid + 0.9f) - off + 0.45f) / 1.1f + (grain - 0.5f) * 0.3f * (h * 3f).coerceAtMost(1f)
-    return when { v >= 0.55f -> if (off < 0.8f && h >= 0.42f) 3 else 2; v >= 0.15f -> 1; else -> 0 }
-}
-
-/** Always the same 0..1 for the same pixel and moment. */
-internal fun pixelHash(x: Int, y: Int, t: Int): Float {
-    var n = x * 73_856_093 xor y * 19_349_663 xor t * 83_492_791
-    n = (n xor (n ushr 15)) * 668_265_263
-    return ((n xor (n ushr 13)) and 0xffff) / 65_535f
 }
 
 /** Who holds the conversational floor in the two-way visualizer. */
@@ -569,6 +557,14 @@ internal fun voiceFloorOf(state: VoiceState, user: Float, voice: Float, micOff: 
         state == VoiceState.THINKING -> VoiceFloor.THINKING
         else -> VoiceFloor.QUIET
     }
+}
+
+/** Target vertical horizon fraction (0 = top, 1 = bottom) for the active floor. */
+internal fun targetHorizonOf(floor: VoiceFloor, user: Float, voice: Float): Float = when (floor) {
+    VoiceFloor.VOICE -> HORIZON_VOICE
+    VoiceFloor.USER -> HORIZON_USER
+    VoiceFloor.BOTH -> (0.50f + (voice - user) * 0.14f).coerceIn(0.38f, 0.62f)
+    VoiceFloor.QUIET, VoiceFloor.THINKING, VoiceFloor.LOADING -> 0.50f
 }
 
 /** The columns on each side of the middle one, across [widthPx] at the pitch [stepPx]. */
@@ -599,6 +595,7 @@ internal class VoiceVisualEngine {
 
     var userLevel = 0f; private set
     var voiceLevel = 0f; private set
+    var horizon = 0.50f; private set
     var thinkBlend = 0f; private set
     var loadBlend = 0f; private set
     var muteBlend = 0f; private set
@@ -623,6 +620,9 @@ internal class VoiceVisualEngine {
 
         floor = voiceFloorOf(state, userLevel, voiceLevel, micOff)
 
+        val targetH = targetHorizonOf(floor, userLevel, voiceLevel)
+        horizon += (targetH - horizon) * (1f - exp(-stepDt * UiMotion.VOICE_HORIZON_RATE))
+
         val blendRate = 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE)
         thinkBlend += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - thinkBlend) * blendRate
         loadBlend += ((if (floor == VoiceFloor.LOADING) 1f else 0f) - loadBlend) * blendRate
@@ -639,6 +639,7 @@ internal class VoiceVisualEngine {
         userTrail.fill(u)
         voiceTrail.fill(d)
         floor = voiceFloorOf(state, u, d, micOff)
+        horizon = targetHorizonOf(floor, u, d)
         thinkBlend = if (floor == VoiceFloor.THINKING) 1f else 0f
         loadBlend = if (floor == VoiceFloor.LOADING) 1f else 0f
         muteBlend = if (micOff) 1f else 0f
@@ -647,46 +648,27 @@ internal class VoiceVisualEngine {
 
     /** Normalized height (0..1) of the voice at column [i] in -[half]..[half]. */
     fun voiceBar(i: Int, half: Int): Float {
-        val safeHalf = half.coerceAtLeast(1)
-        val far = abs(i) / safeHalf.toFloat()
-        val older = sampleTrail(voiceTrail, far)
-        val energy = (0.52f * voiceLevel + 0.48f * older).coerceIn(0f, 1f)
-        val ripple = 0.68f + 0.32f * sin(clock * 14f - far * 7f + i * 0.35f)
-        val envelope = (1f - 0.5f * far * far) * (0.84f + 0.16f * sin(i * 2.3f))
-        // tanh: a loud voice comes near the edge and keeps its peaks.
-        val voiceH = tanh(energy * envelope * ripple * 2.7f)
-
-        val thinkH = if (thinkBlend > 0.005f) {
-            val pos = (i + safeHalf) / (2f * safeHalf)
-            val center = 0.14f + 0.72f * (0.5f - 0.5f * cos(clock * 3.4f))
-            val d = abs(pos - center)
-            val u = (1f - (d / 0.22f).coerceAtMost(1f))
-            val crest = u * u * (3f - 2f * u)
-            thinkBlend * (0.06f + 0.56f * crest)
-        } else 0f
-
-        val loadH = if (loadBlend > 0.005f) {
-            val breath = 0.5f + 0.5f * sin(clock * 3.0f - far * 2.4f)
-            loadBlend * (0.04f + 0.28f * (1f - 0.70f * far * far) * breath)
-        } else 0f
-
-        return maxOf(voiceH, thinkH, loadH).coerceIn(0f, 1f)
+        val far = abs(i) / half.coerceAtLeast(1).toFloat()
+        val spoken = column(i, far, voiceLevel, voiceTrail)
+        // Both breathe in the middle: nothing in here runs sideways.
+        val thinks = thinkBlend * (0.46f + 0.2f * sin(clock * 2.6f)) * hump(far / 0.55f)
+        val loads = loadBlend * (0.2f + 0.1f * sin(clock * 3.0f)) * hump(far)
+        return maxOf(spoken, thinks, loads).coerceIn(0f, 1f)
     }
 
     /** Normalized height (0..1) of the user at column [i] in -[half]..[half]. */
-    fun userBar(i: Int, half: Int): Float {
-        val safeHalf = half.coerceAtLeast(1)
-        val far = abs(i) / safeHalf.toFloat()
-        val older = sampleTrail(userTrail, far)
-        val energy = (0.58f * userLevel + 0.42f * older).coerceIn(0f, 1f)
-        val ripple = 0.70f + 0.30f * sin(clock * 16f - far * 6.2f - i * 0.42f)
-        val envelope = (1f - 0.5f * far * far) * (0.85f + 0.15f * sin(i * 2.7f + 0.9f))
-        val voiceH = tanh(energy * envelope * ripple * 2.8f) * (1f - muteBlend)
-        val thinkEcho = if (thinkBlend > 0.005f && muteBlend < 0.99f) {
-            thinkBlend * (1f - muteBlend) * 0.08f * (1f - far * far)
-        } else 0f
-        return maxOf(voiceH, thinkEcho).coerceIn(0f, 1f)
+    fun userBar(i: Int, half: Int): Float =
+        (column(i, abs(i) / half.coerceAtLeast(1).toFloat(), userLevel, userTrail) * (1f - muteBlend)).coerceIn(0f, 1f)
+
+    /** A column grows and shrinks in its place. Only the sound moves it: each one follows it a little later, up to 0.25 s, and with a share of its own. */
+    private fun column(i: Int, far: Float, level: Float, trail: FloatArray): Float {
+        val own = 0.5f + 0.3f * sin(abs(i) * 0.47f + 1.1f) + 0.2f * sin(abs(i) * 0.21f + 2f)
+        val energy = 0.4f * level + 0.6f * sampleTrail(trail, 0.55f * far + 0.45f * own)
+        // tanh: a loud voice comes near the edge and keeps its peaks.
+        return tanh(energy * (1f - 0.6f * far * far) * (0.35f + 0.65f * own) * 2.3f)
     }
+
+    private fun hump(x: Float): Float { val u = (1f - x).coerceIn(0f, 1f); return u * u * (3f - 2f * u) }
 
     private fun sampleTrail(trail: FloatArray, far: Float): Float {
         val at = (far * (TRAIL - 1)).coerceIn(0f, (TRAIL - 1).toFloat())
@@ -700,9 +682,8 @@ internal class VoiceVisualEngine {
 private const val TRAIL = 20
 private const val TRAIL_STEP = 0.0125f
 private const val ACTIVE_FLOOR = 0.06f
-/** How often a second the edge of the shape frays anew. */
-private const val GRAIN_RATE = 9f
-private const val LIFT = 0.65f
+private const val HORIZON_VOICE = 0.82f
+private const val HORIZON_USER = 0.18f
 private const val COMPACT_HEIGHT_DP = 520
 private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f

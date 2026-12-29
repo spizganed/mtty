@@ -66,6 +66,8 @@ export interface Heard { onOpen(): void; onStart(): void; onWords(words: string)
 const FRAMES_BEFORE = 16
 /** The recognizer sleeps while nobody talks. After this quiet time a line that is still open ends. */
 const QUIET_MS = 1500
+/** So long a word shows on over a soft sound in it. */
+const SHOW_MS = 180
 const level = new SpeechLevel()
 const micError = (e: unknown) => {
   const name = e instanceof DOMException ? e.name : ""
@@ -108,12 +110,13 @@ export class Ears {
         let sq = 0
         for (const v of data) sq += v * v
         const rms = this.muted ? 0 : Math.sqrt(sq / data.length), now = performance.now()
-        this.loud = Math.min(1, Math.max(0, rms / level.usual - 0.12) ** 0.55)
         const talks = gate.feed(rms)
         if (this.text.inLine) level.frame(rms)
         const pass = !this.muted && (!this.spoke || this.text.inLine || this.over.feed(rms, prefs.headphones))
         if (this.spoke) this.to.onOver?.(pass)
         if (talks && pass) this.voiceAt = now
+        // A clock is too short for the gate, and it gets used to the noise of a room.
+        this.loud = now - this.voiceAt < SHOW_MS ? Math.min(1, Math.max(0, rms / level.usual - 0.12) ** 0.55) : 0
         if (talks && pass && !this.feeding) { this.feeding = true; for (const f of before.splice(0)) this.pcm(f) }
         if (this.feeding) {
           this.pcm(pass ? data : new Float32Array(data.length))

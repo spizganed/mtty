@@ -135,12 +135,16 @@ internal class Parakeet(context: Context, private val heard: Heard, private val 
 
     private val reader = Thread(::read, "mtty-parakeet").apply { isDaemon = true; start() }
 
+    @Volatile override var speech = 0f
+        private set
+
     /** One frame of [Ears], on the audio thread: it never waits for the model. */
     override fun feed(frame: FloatArray) {
         // v5 wants the end of the frame before in front of each frame.
         window.copyInto(window, 0, FRAME)
         frame.copyInto(window, CONTEXT)
-        val edge = edges.feed(vad.compute(window))
+        speech = vad.compute(window)
+        val edge = edges.feed(speech)
         synchronized(lock) {
             if (edge == SpeechEdges.Edge.START) {
                 val line = SpeechLine()

@@ -378,6 +378,7 @@ object UiMotion {
     const val VOICE_ATTACK = 36f
     const val VOICE_USER_ATTACK = 42f
     const val VOICE_DECAY = 11f
+    const val VOICE_HORIZON_RATE = 7.5f
     const val VOICE_BLEND_RATE = 9f
 
     /** The spring that moves the tab pages when a tab is tapped. */

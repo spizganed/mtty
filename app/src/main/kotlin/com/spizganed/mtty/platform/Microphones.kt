@@ -9,6 +9,9 @@ import android.os.Build
 /** A microphone that Android names now. [key] finds the same one again later. [call]: Android has to open it as for a phone call. */
 internal data class Mic(val key: String, val name: String, val call: Boolean, val device: AudioDeviceInfo)
 
+/** What a microphone sits in, for its icon. */
+internal enum class MicKind { PHONE, HEADSET, OTHER }
+
 /** The microphones of the phone and of what is connected to it, for voice mode and dictation. */
 internal object Microphones {
     private val CALL = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
@@ -25,6 +28,17 @@ internal object Microphones {
             (if (Build.VERSION.SDK_INT >= 31) am.availableCommunicationDevices.filter { it.type in CALL }.map { Mic("bluetooth:${it.productName}", "${it.productName}", true, it) } else emptyList())
         return mics.distinctBy { it.key }
     }
+
+    fun kind(device: AudioDeviceInfo) = when (device.type) {
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> MicKind.PHONE
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> MicKind.HEADSET
+        else -> MicKind.OTHER
+    }
+
+    /** The name of the microphone that Android uses now, as [list] has it. */
+    fun nameOf(context: Context, device: AudioDeviceInfo): String =
+        if (device.type != AudioDeviceInfo.TYPE_BUILTIN_MIC) "${device.productName}"
+        else phoneMicName(device.address, context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_INPUTS).count { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC })
 
     /** "bottom" and "back" are the words of Android for the places. */
     internal fun phoneMicName(address: String?, count: Int) = when {

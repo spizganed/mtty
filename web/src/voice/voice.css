@@ -1,6 +1,6 @@
 .vo { display: flex; flex-direction: column; gap: var(--gap); }
 .vo-words { margin: 0; padding: 4px 6px 0; max-height: 7.5em; overflow-y: auto; font: var(--t-body) system-ui, sans-serif; overflow-wrap: anywhere; }
-.vo-wave { display: block; width: calc(100% + 26px); height: 98px; margin-inline: -13px; } /* over the padding of the box: from edge to edge */
+.vo-wave { display: block; width: calc(100% + 26px); height: 98px; margin-inline: -13px; color: var(--label); color: hsl(from var(--accent) calc(h + 180) s l); } /* over the padding of the box: from edge to edge */
 .vo-state { color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; text-align: center; }
 .vo-volume { flex: 0 1 200px; min-width: 0; accent-color: var(--accent); }
 .vo-lang { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }

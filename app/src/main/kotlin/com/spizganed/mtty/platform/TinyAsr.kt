@@ -177,10 +177,14 @@ internal class TinyAsr(
 
     private val worker = Thread(::run, "mtty-tinyasr").apply { isDaemon = true; start() }
 
+    @Volatile override var speech = 0f
+        private set
+
     override fun feed(frame: FloatArray) {
         window.copyInto(window, 0, FRAME)
         frame.copyInto(window, CONTEXT)
-        val edge = edges.feed(vad.compute(window))
+        speech = vad.compute(window)
+        val edge = edges.feed(speech)
         synchronized(lock) {
             if (!live) return
             if (edge == SpeechEdges.Edge.START) {
@@ -712,6 +716,8 @@ internal class AutoRecognizer(
     private var turn: Turn? = null
     private var detecting = false
     private var cutAfter = false
+    override var speech = 0f
+        private set
 
     private val lock = Any()
     // Guarded by [lock].
@@ -735,10 +741,11 @@ internal class AutoRecognizer(
 
     override fun feed(frame: FloatArray) {
         settle()
-        turn?.let { it.engine.feed(frame); return }
+        turn?.let { it.engine.feed(frame); speech = it.engine.speech; return }
         window.copyInto(window, 0, FRAME)
         frame.copyInto(window, CONTEXT)
-        val edge = edges.feed(voice(window))
+        speech = voice(window)
+        val edge = edges.feed(speech)
         if (edge == SpeechEdges.Edge.START && probe.isEmpty()) {
             probe.addAll(preRoll)
             preRoll.clear()

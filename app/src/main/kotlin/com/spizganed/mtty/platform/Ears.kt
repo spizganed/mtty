@@ -172,9 +172,8 @@ class Ears(private val context: Context) {
     @Volatile var guarded = false
         set(on) { if (on && !field) talkOver.reset(); field = on }
     @Volatile private var talkOver = TalkOver()
-    /** The microphone that Android really uses now, for the voice log. */
-    @Volatile var mic: String? = null
-        private set
+    /** The microphone that Android really uses now. It can change while it is open. Null: none is open. */
+    val using = MutableStateFlow<android.media.AudioDeviceInfo?>(null)
     @Volatile var guard = Interrupt.HARD
 
     /** Gets the loudness of each frame, on the audio thread. */
@@ -195,7 +194,7 @@ class Ears(private val context: Context) {
     /** Ends the turn now: its words still come ([Listener.onTurn]). */
     fun finish() { run?.cut = true }
 
-    fun stop() { run?.live = false; run = null; open.value = false; level.value = 0f; meter.clear() }
+    fun stop() { run?.live = false; run = null; open.value = false; using.value = null; level.value = 0f; meter.clear() }
 
     private inner class Run(val listener: Listener) {
         @Volatile var live = true
@@ -235,6 +234,8 @@ class Ears(private val context: Context) {
             val noise = if (filter) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
             val raw = ShortArray(FRAME)
             val silence = FloatArray(FRAME)
+            val quiet = ShortArray(FRAME)
+            var speechAt = 0L
             val recognizer = try {
                 Stt.open(context, object : Heard {
                     override fun onStart() { inLine = true; tell { onStart() } }
@@ -254,7 +255,9 @@ class Ears(private val context: Context) {
                 val tape = Ears.tape
                 if (tape == null) rec.startRecording()
                 main.post { if (live) this@Ears.open.value = true }
-                mic = rec.routedDevice?.let { "${it.type}:${it.address}:${it.productName}" }
+                fun route() { val device = rec.routedDevice; main.post { if (live) using.value = device } }
+                rec.addOnRoutingChangedListener(android.media.AudioRouting.OnRoutingChangedListener { route() }, main)
+                route()
                 val before = ArrayDeque<FloatArray>()
                 var open = true
                 val gate = VoiceGate(speech)
@@ -289,12 +292,13 @@ class Ears(private val context: Context) {
                     }
                     // While the voice speaks, only a user who talks over it gets through, with the start of the first word.
                     val pass = !guarded || inLine || talkOver.feed(rms, guard)
-                    // The frame shows over the next 32 ms, slice by slice; echo of the voice stays out of the user meter.
-                    if (!muted && pass) loudness.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     if (pass && !open) while (before.isNotEmpty()) recognizer.feed(before.removeFirst())
                     open = pass
                     if (pass) before.clear() else { if (before.size >= TalkOver.BEFORE) before.removeFirst(); before.addLast(frame) }
                     recognizer.feed(if (pass) frame else silence)
+                    // The frame shows over the next 32 ms, slice by slice, and only speech shows: no clock, no car, no echo of the voice.
+                    if (pass && !muted && recognizer.speech >= SPEECH) speechAt = at
+                    loudness.feed(if (at - speechAt < SPEECH_HOLD_MS) raw else quiet, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                 }
             } finally {
                 main.post { if (live) this@Ears.open.value = false } // the microphone went away by itself
@@ -307,6 +311,9 @@ class Ears(private val context: Context) {
 
     internal companion object {
         const val RATE = 16_000
+        /** The voice detector is this sure, and so long a word goes on over a soft sound in it. */
+        private const val SPEECH = 0.5f
+        private const val SPEECH_HOLD_MS = 180L
         /** 2 s, in bytes: a phone that is busy for a moment loses no word. */
         private const val BUFFER = 2 * 2 * RATE
         /** Tests only: fills a frame in place of the microphone, at the pace of real sound, and gives its size. */

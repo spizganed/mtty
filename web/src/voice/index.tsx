@@ -182,7 +182,7 @@ export function Panel() {
       pixels.step(reduced() ? 0.05 : dt, state() === "loading" || state() === "thinking" ? state() as "loading" | "thinking" : "voice", ears?.loud ?? 0, voice?.speaking ? voice.loudness : 0, micOff())
       if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high }
       const css = getComputedStyle(canvas), ink = (name: string) => css.getPropertyValue(name)
-      pixels.draw(g, wide, high, by, { label: ink("--label"), accent: ink("--accent") })
+      pixels.draw(g, wide, high, by, { line: ink("--secondary"), voice: ink("--accent"), user: css.color })
     }
     frame = requestAnimationFrame(draw)
     onCleanup(() => cancelAnimationFrame(frame))
