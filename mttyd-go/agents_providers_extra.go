@@ -105,6 +105,14 @@ type apAgentDef struct {
 // OpenCode auth list, window check, and custom OpenAI-compatible provider management.
 func (h *Hub) handleAgentsProvidersExtraMsg(c *Client, t string, m Msg) bool {
 	switch t {
+	case "agent-accounts", "agent-account-add", "agent-account-rename", "agent-account-remove", "agent-account-use":
+		h.handleAgentAccountMsg(c, t, m)
+		return true
+
+	case "claude-account-rename":
+		h.renameClaudeAccount(c, m)
+		return true
+
 	case "agent-install":
 		if err := h.apAgentRun(strings.TrimSpace(m.Str("id")), "install"); err != nil {
 			c.SendError(err.Error())
@@ -614,6 +622,20 @@ func (h *Hub) apLoginCommand(id, target, action string) (string, error) {
 	if cmd == "" {
 		return "", fmt.Errorf("no sign-in for %s", id)
 	}
+	// target: the account to sign in; none: the one in use.
+	if _, ok := accountAgents[id]; ok {
+		set := h.agentAccountSet(id)
+		acc := cmp.Or(target, set.Active, "main")
+		if !set.has(acc) {
+			return "", errors.New("No such account")
+		}
+		if words, _ := h.accountEnv(id, acc); words != nil {
+			if err := h.shareAccount(id, acc); err != nil {
+				return "", err
+			}
+			cmd = "(export " + strings.Join(words, " ") + "; " + cmd + ")"
+		}
+	}
 	return cmd, nil
 }
 
@@ -742,11 +764,25 @@ func (h *Hub) watchSignIn(id, session string, gen int) {
 		id = "claude"
 	}
 	was := h.agentSignedIn(id)
+	accounts := func() string {
+		if _, ok := accountAgents[id]; !ok {
+			return ""
+		}
+		list, _ := h.agentAccountList(id)
+		return fmt.Sprint(list)
+	}
+	wasAccounts := accounts()
 	for end := time.Now().Add(signInWatch); time.Now().Before(end); {
 		time.Sleep(2 * time.Second)
 		if now := h.agentSignedIn(id); now != was {
 			was = now
 			clearModelCache()
+			h.apTellAgents()
+		}
+		if now := accounts(); now != wasAccounts {
+			wasAccounts = now
+			clearModelCache()
+			h.tellAgentAccounts(id)
 			h.apTellAgents()
 		}
 		if s := h.sessionByName(session); s == nil || s.Gen != gen {
@@ -826,6 +862,9 @@ func (h *Hub) apAgentList() []Msg {
 			"line":      line,
 			"error":     errVal,
 			"log":       logLines,
+		}
+		if state, ok := h.activeSignedIn(a.id); ok {
+			row["signedIn"] = state
 		}
 		if keyName, _, ok := apAgentKeyInfo(a.id); ok {
 			row["key"] = keyName
@@ -1275,7 +1314,11 @@ func (h *Hub) apAgyUsage(force bool) map[string]any {
 	if _, err := os.Stat(bin); err == nil {
 		prog = bin
 	}
-	out, _, _ := apRunOut(25*time.Second, prog, "usage", "--json")
+	args := []string{"usage", "--json"}
+	if acc := h.agentAccountSet("antigravity").Active; acc != "" && acc != "main" {
+		args = append([]string{"--gemini_dir=" + h.accountFolder("antigravity", acc), "--no-server"}, args...)
+	}
+	out, _, _ := apRunOut(25*time.Second, prog, args...)
 	parsed := apParseAgyUsageJSON(out)
 	now = time.Now().UnixMilli()
 
@@ -1315,10 +1358,19 @@ func (h *Hub) apAgyUsage(force bool) map[string]any {
 	return map[string]any{"ok": false, "error": errMsg}
 }
 
-// apAgySignedIn: the login file of agy is there. Nobody reads it.
+// apAgySignedIn: the login file of agy is there, for the account in use. Nobody reads it.
 func (h *Hub) apAgySignedIn() bool {
-	fi, err := os.Stat(filepath.Join(h.home, ".gemini/antigravity-cli/antigravity-oauth-token"))
+	dir := h.accountFolder("antigravity", h.agentAccountSet("antigravity").Active)
+	fi, err := os.Stat(filepath.Join(dir, "antigravity-cli", "antigravity-oauth-token"))
 	return err == nil && fi.Size() > 0
+}
+
+// apAgyForget drops the last usage answer: it was another account's.
+func (h *Hub) apAgyForget() {
+	apAgyMu.Lock()
+	defer apAgyMu.Unlock()
+	apAgyPoll.data, apAgyPoll.raw, apAgyPoll.at, apAgyPoll.next, apAgyPoll.fresh = nil, nil, 0, 0, false
+	_ = os.Remove(h.apAgyCacheFile())
 }
 
 // apAgyPlan is the Antigravity row of the Usage page, from the last answer of agy. nil: no login and no answer.

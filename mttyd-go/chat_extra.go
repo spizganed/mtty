@@ -1721,6 +1721,7 @@ func (h *Hub) usageRows() []Msg {
 		}
 	}
 
+	list = h.accountUsage(list)
 	h.plans.mu.Lock()
 	h.plans.others = map[string]Msg{}
 	for _, row := range list {

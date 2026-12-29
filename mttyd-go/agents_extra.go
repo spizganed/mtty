@@ -401,12 +401,23 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 				last = Msg{"text": jstr(st.get("lastSent", target)), "files": slices.Clone(listOf(st.get("lastFiles", target)))}
 			})
 		}
-		if err := h.switchAccount(target, to); err != nil {
+		// Claude Code has an account for each chat (the window says it), the other agents one in use (accounts.go).
+		s, _ := h.chat.sessionCopy(target)
+		claude := h.isClaude(s.Window)
+		var err error
+		if claude {
+			err = h.switchAccount(target, to)
+		} else {
+			err = h.switchAgentChat(target, m.Str("service"), to)
+		}
+		if err != nil {
 			c.SendError(err.Error())
 			return true
 		}
 		_ = h.chat.keep(func(st *stateMaps) { st.del(target, limitStateNames...) })
-		_ = c.SendJSON(Msg{"t": "interface", "session": target, "to": to})
+		if claude {
+			_ = c.SendJSON(Msg{"t": "interface", "session": target, "to": to})
+		}
 		if last != nil {
 			if why := h.sendMessage(target, last); why != "" {
 				c.SendError(why)

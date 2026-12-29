@@ -64,7 +64,7 @@ fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onHub: () -> Unit, onOpen: (A
 
 /**
  * The page of one agent: its version, an update, its accounts, the models, its tools, and the removal. [onAccounts] is null
- * when the agent has no accounts page (Codex): it signs in here. [onRemoved] runs after a remove starts.
+ * when the agent has no accounts page: its accounts (AgentAccounts.kt) or its one sign-in are here. [onRemoved] runs after a remove starts.
  */
 @Composable
 fun AgentPage(mttyd: Mttyd, a: Agent, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemoved: () -> Unit) {
@@ -197,7 +197,8 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, version: String, onAccounts: (()
         }
     }
     if (!a.installed) return
-    if (a.login || a.key != null || onAccounts != null) {
+    if (onAccounts == null && a.id in FOLDER_ACCOUNT_AGENTS) AgentAccountsGroup(mttyd, a.id, a.name)
+    else if (a.login || a.key != null || onAccounts != null) {
         // The sign-in dialog (SignInDialog.kt), the same for every agent. An agent with no sign-in asks for its API key.
         var signing by remember(a.id) { mutableStateOf(false) }
         UiGroup {

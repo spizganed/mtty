@@ -397,6 +397,8 @@ if [ -n "$MTTY_AGY_TRUST" ]; then
   mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
   jq --arg d "$PWD" '.trustedWorkspaces = (((.trustedWorkspaces // []) + [$d]) | unique)' "$S" > "$S.tmp.$$" && mv -f "$S.tmp.$$" "$S"; rm -f "$S.tmp.$$"
 fi
+# Another account has a folder of its own (accounts.go). A shared server of agy would answer for the main one.
+[ -n "$MTTY_AGY_DIR" ] && set -- "--gemini_dir=$MTTY_AGY_DIR" --no-server "$@"
 exec agy "$@"
 `
 
@@ -406,7 +408,7 @@ const ompScript = `#!/bin/sh
 C="@CONF@"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
-export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/omp-agent"
+export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="${MTTY_PI_AGENT_DIR:-$C/omp-agent}"
 exec "$HOME/.local/bin/omp" "$@"
 `
 
@@ -416,7 +418,7 @@ const pimonoScript = `#!/bin/sh
 C="@CONF@"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
-export PI_CODING_AGENT_DIR="$C/pi-agent"
+export PI_CODING_AGENT_DIR="${MTTY_PI_AGENT_DIR:-$C/pi-agent}"
 exec "$HOME/.local/bin/pi" "$@"
 `
 

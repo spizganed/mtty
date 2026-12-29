@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -48,12 +47,10 @@ private val SERVICES = listOf(
  */
 @Composable
 fun OpenCodeAccounts(mttyd: Mttyd) {
-    val accounts by mttyd.ocAuth.accounts.collectAsState()
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
-    var signOut by rememberSaveable { mutableStateOf(false) }
-    fun start(name: String, out: Boolean = false) { signOut = out; target = name }
-    LaunchedEffect(Unit) { mttyd.ocAuth.listAccounts() }
+    fun start(name: String) { target = name }
+    LaunchedEffect(Unit) { mttyd.accountSetup.refresh("opencode") }
     // The form of an own provider takes the place of the page.
     var form by androidx.compose.runtime.remember { mutableStateOf<Pair<OwnProvider?, Boolean>>(null to false) }
     if (form.second) { ProviderForm(mttyd, form.first) { form = null to false; mttyd.providers.load() }; return }
@@ -61,28 +58,17 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         val current = target
-        // Connect or sign out of one service: the sign-in dialog over this page. "Get a Key" opens the key page of the service.
+        // Connect one service: the sign-in dialog over this page. Each sign-in adds an account. "Get a Key" opens its key page.
         AgentSignInDialog(
             mttyd, current != null, "opencode", current.orEmpty(), title = "Sign In: ${current.orEmpty()}",
-            target = current, action = if (signOut) "logout" else "login",
-            onDone = { mttyd.ocAuth.listAccounts() }, onDismiss = { target = null },
-            extra = SERVICES.firstOrNull { it.name == current }?.keyPage?.takeIf { !signOut }?.let { page -> {
+            target = current, action = "login",
+            onDone = { mttyd.accountSetup.refresh("opencode") }, onDismiss = { target = null },
+            extra = SERVICES.firstOrNull { it.name == current }?.keyPage?.let { page -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 UiButton("Get API Key", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
             } },
         )
-        val list = accounts
-        val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-        UiGroup(header = "Signed In") {
-            when {
-                list == null -> row { UiEnter { UiRow("Loading providers", trailing = { WorkingSpinner() }) } }
-                none -> row { UiRow("Not signed in to any provider", enabled = false) }
-                else -> list.forEach { line ->
-                    val cols = line.split(Regex("\\s{2,}"))
-                    row { UiRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { UiButton("Sign Out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
-                }
-            }
-        }
+        AgentAccountsGroup(mttyd, "opencode", "OpenCode")
         UiGroup(header = "Sign In") {
             SERVICES.forEach { sv -> row { UiRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
         }
@@ -97,17 +83,4 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         }
         OwnProviders(mttyd) { form = it to true }
     }
-}
-
-/**
- * A part that fades and grows in when it first shows (a row with a spinner while a sign-in or an install runs). The caller
- * decides when it shows; it leaves with its group, which animates its size.
- */
-@Composable
-private fun UiEnter(content: @Composable () -> Unit) {
-    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-    androidx.compose.animation.AnimatedVisibility(
-        shown,
-        enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.expandVertically(UiMotion.settle()),
-    ) { content() }
 }

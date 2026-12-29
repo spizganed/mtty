@@ -38,6 +38,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     LaunchedEffect(accounts) { if (accounts.any { it.name == added }) { name = ""; added = null } }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var signing by remember { mutableStateOf<ClaudeAccount?>(null) }
+    var renaming by remember { mutableStateOf<ClaudeAccount?>(null) }
     UiGroup {
         accounts.forEach { a ->
             row {
@@ -45,6 +46,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else null,
                     trailing = {
                         if (!a.signedIn) UiButton("Sign In", small = true) { signing = a }
+                        if (a.id != "main") UiIconButton(UiIcons.Pen, "Rename ${a.name}", { renaming = a })
                         if (a.id != "main") UiIconButton(androidx.compose.material.icons.Icons.Rounded.Delete, "Remove ${a.name}", { removing = a }, tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
                     },
                 )
@@ -62,6 +64,8 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     // The sign-in of one account: the same dialog as the other agents, keyed by the harness of the account.
     AgentSignInDialog(mttyd, signing != null, signing?.harness ?: "claude", "Claude", title = "Sign In: ${signing?.name.orEmpty()}",
         onDone = { mttyd.accountSetup.refreshClaude() }, onDismiss = { signing = null })
+
+    renaming?.let { a -> RenameAccountDialog(a.name, { mttyd.accountSetup.renameClaude(a.id, it) }) { renaming = null } }
 
     removing?.let { a ->
         AlertDialog(

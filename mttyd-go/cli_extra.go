@@ -1294,6 +1294,7 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 	}
 	env["PATH"] = filepath.Join(home, ".local", "bin") + ":" + filepath.Join(home, ".opencode", "bin") + ":" + environ["PATH"]
 	env[pp.AgentEnv] = o.harness
+	delegateAccount(o.harness, env)
 	level := o.effort
 	if level == "default" {
 		level = ""
@@ -1381,7 +1382,7 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 			if o.program == "" {
 				codexWrap := filepath.Join(work, "codex-wrap.sh")
 				acpWrap := filepath.Join(work, "codex-acp-wrap.sh")
-				codexBody := "#!/bin/sh\nBIN=\"$HOME/.local/bin/codex\"\n[ -x \"$BIN\" ] || BIN=codex\nexec \"$BIN\" --disable multi_agent --disable multi_agent_v2 \"$@\"\n"
+				codexBody := "#!/bin/sh\nBIN=\"$HOME/.local/bin/codex\"\n[ -x \"$BIN\" ] || BIN=codex\nexec \"$BIN\" -c agents.enabled=false --disable multi_agent --disable multi_agent_v2 \"$@\"\n"
 				acpBody := "#!/bin/sh\nexport CODEX_PATH=" + shellQuote(codexWrap) + "\nJS=\"$HOME/.local/lib/node_modules/@agentclientprotocol/codex-acp/dist/index.js\"\nif [ -f \"$JS\" ]; then exec node \"$JS\" \"$@\"; fi\nexec codex-acp \"$@\"\n"
 				if err := writeDlgWrapper(codexWrap, codexBody); err != nil {
 					return nil, err

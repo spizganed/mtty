@@ -254,6 +254,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.AgentPicker(mttyd: M
             }
         }
     }
+    AgentAccountPick(mttyd, harness)
     ModelSection(choice, harness, models, hidden, launch)
 }
 
