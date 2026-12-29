@@ -590,11 +590,13 @@ object PhoneBackup {
         mark.createNewFile()
         return Backup.write {
             File(dir, Manifest.OURS).deleteRecursively()
+            val accounts = Accounts(File(linux, "etc"))
             val failed = open().use { s ->
                 TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) }, system = system)
             }
             val root = app.userland.root(d)
             app.userland.fixRootMode(root)
+            accounts.merge()
             Owners.restore(root)
             File(dir, Manifest.PREFS).takeIf { it.isFile }?.let { Backup.jsonToPrefs(JSONObject(it.readText()), prefs(app), all = true); it.delete() }
             // The Dev app must not take the network identity of the release app: its Tailscale stays off until the user turns it on.
@@ -619,6 +621,7 @@ object PhoneBackup {
         val failed = ArrayList<String>()
         app.userland.runIn(d, "bash /$WORK/run.sh", BackupJob::started) { l ->
             if (l.startsWith("failed: ")) failed += l.substring(8)
+            if (l.startsWith("why: ") && failed.size <= 5) Logs.w("Backup", "not installed: " + l.substring(5).take(400)) // often one reason for all
             if (l.startsWith("now: ")) BackupJob.progress("Installing your programs · ${l.substring(5)}")
         }
         val agents = File(app.filesDir, AGENTS).takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
@@ -674,7 +677,7 @@ object PhoneBackup {
           mapfile -t p < "${'$'}1"; shift
           echo "now: ${'$'}{#p[@]}"
           "${'$'}@" "${'$'}{p[@]}" >/dev/null 2>&1 && return 0
-          for x in "${'$'}{p[@]}"; do echo "now: ${'$'}x"; "${'$'}@" "${'$'}x" >/dev/null 2>&1 || echo "failed: ${'$'}x"; done
+          for x in "${'$'}{p[@]}"; do echo "now: ${'$'}x"; "${'$'}@" "${'$'}x" >why.txt 2>&1 || { echo "failed: ${'$'}x"; echo "why: ${'$'}x: ${'$'}(tail -n 3 why.txt | tr '\n' ' ')"; }; done
         }
         if [ -s apt.txt ] && command -v apt-get >/dev/null; then
           echo "now: package lists"; apt-get update >/dev/null 2>&1
