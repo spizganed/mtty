@@ -233,7 +233,11 @@ test("keyboard shortcuts: what each place keeps for itself", async () => {
 })
 
 test("voice: lines, the wait for the end of a turn, what is spoken and what the agent knows", async () => {
-  const { Transcript, turnWait, Speech, Notes, Dictated, TalkOver, SpeechLevel, VoiceGate } = await load("voice/turns.ts")
+  const { Transcript, turnWait, Speech, Notes, Dictated, TalkOver, SpeechLevel, VoiceGate, pauses } = await load("voice/turns.ts")
+  // A pause of the voice longer than 0.42 s is cut to it, and 0.28 s stay at the end.
+  const ms = (n, v) => Array(n * 24).fill(v), cut = pauses(), all = Float32Array.from([...ms(130, 0), ...ms(500, .5), ...ms(900, 0), ...ms(300, .25), ...ms(650, 0)]), kept = []
+  for (let i = 0; i < all.length; i += 1920) kept.push(...cut(all.subarray(i, i + 1920)))
+  assert.deepEqual([0, .5, .25].map(v => kept.filter(x => x === v).length / 24), [130 + 420 + 280, 500, 300])
   const w = s => s.split(" ").map(text => ({ text }))
   const t = new Transcript()
   assert.deepEqual(t.take([{ type: "partial", open: [], tail: w("hello") }]), { started: true, words: "hello" })

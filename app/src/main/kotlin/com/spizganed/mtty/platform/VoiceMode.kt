@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 
@@ -63,6 +64,7 @@ class VoicePlayer(private val context: Context) {
     @Volatile private var engine: Phonon? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var closed = false
+    private var talk: Talk? = null
     private var spokenRawLen = 0
     private var sentAny = false
 
@@ -77,13 +79,12 @@ class VoicePlayer(private val context: Context) {
             return@Thread
         }
         while (!closed) {
-            val item = try { queue.take() } catch (_: InterruptedException) { break }
+            // The next sentence is made while this one still plays: its sound follows in the same track.
+            val item = try { talk?.let { nextWhile(it) } ?: queue.take() } catch (_: InterruptedException) { break }
             if (item.first != gen.get()) continue
-            runCatching { speakChunk(item.first, item.second) }.onFailure { Logs.e("Voice", "speak", it) }
-            if (queue.isEmpty() && item.first == gen.get()) {
-                speaking.value = false
-            }
+            runCatching { speakChunk(item.first, item.second) }.onFailure { Logs.e("Voice", "speak", it); if (talk == null) speaking.value = false }
         }
+        endTalk()
         engine?.close()
         engine = null
     }, "mtty-voice").apply { isDaemon = true; start() }
@@ -106,22 +107,14 @@ class VoicePlayer(private val context: Context) {
         if (!ready.value) return
         // Don't speak inside an unclosed fenced code block
         val cleaned = cleanForSpeech(rawText, allowIncompleteCode = true)
-        if (cleaned.length <= spokenRawLen) return
-        val tail = cleaned.substring(spokenRawLen)
-        val m = SENT_END.find(tail)
-        if (m != null) {
-            val cut = m.range.last + 1
-            val piece = tail.substring(0, cut).trim()
+        while (cleaned.length > spokenRawLen) {
+            val tail = cleaned.substring(spokenRawLen)
+            val cut = SENT_END.find(tail)?.let { it.range.last + 1 }
+                // Front-load first clause on comma/colon so first sound fires fast even on long first sentences
+                ?: tail.takeIf { !sentAny && it.length >= 65 }?.indexOf(", ", startIndex = 30)?.takeIf { it > 0 }?.let { it + 2 } ?: return
             spokenRawLen += cut
+            val piece = tail.substring(0, cut).trim()
             if (piece.any { it.isLetterOrDigit() }) enqueue(piece)
-        } else if (!sentAny && tail.length >= 65) {
-            // Front-load first clause on comma/colon so first sound fires fast even on long first sentences
-            val comma = tail.indexOf(", ", startIndex = 30)
-            if (comma > 0) {
-                val piece = tail.substring(0, comma + 1).trim()
-                spokenRawLen += comma + 2
-                if (piece.any { it.isLetterOrDigit() }) enqueue(piece)
-            }
         }
     }
 
@@ -158,9 +151,17 @@ class VoicePlayer(private val context: Context) {
         }
     }
 
-    private fun speakChunk(myGen: Int, text: String) {
-        val eng = engine ?: return
+    /** The sound of the sentences that follow each other. Only the worker has it. */
+    private class Talk(val gen: Int, val track: AudioTrack) {
+        val loudness = VoiceLoudness(SR)
+        val pauses = VoicePauses(SR)
+        var gain = -1f
+        var samples = 0L
+        /** The samples that still have to play. */
+        val ahead get() = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
+    }
 
+    private fun newTalk(myGen: Int): Talk {
         val attr = AudioAttributes.Builder()
             // With a Bluetooth microphone the headset is in a call: media has no way to it then.
             .setUsage(if (Microphones.picked(context)?.call == true) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
@@ -179,44 +180,57 @@ class VoicePlayer(private val context: Context) {
             .build()
         if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(2 * FRAME - 256)
         activeTrack = track
-        val volume = VoicePrefs.volume(context)
-        val loudness = VoiceLoudness(SR)
-        var gain = -1f
+        return Talk(myGen, track).also { talk = it }
+    }
 
-        var samples = 0L
-        try {
-            eng.speak(text) { pcm, n ->
-                if (myGen != gen.get() || closed) return@speak false
-                // When each slice is heard: what is written before it still has to play.
-                val ahead = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
-                val now = SystemClock.elapsedRealtime()
-                loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
-                val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
-                if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
-                if (gain > 1f) boost(pcm, n, gain)
-                if (track.write(pcm, 0, n) < 0) return@speak false
-                samples += n
-                if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-                myGen == gen.get() && !closed
-            }
-            if (myGen == gen.get() && !closed && samples > 0) {
-                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-                track.stop()
-                val end = SystemClock.elapsedRealtime() + 1200
-                while (myGen == gen.get() && !closed &&
-                    (track.playbackHeadPosition.toLong() and 0xffffffffL) < samples &&
-                    SystemClock.elapsedRealtime() < end
-                ) {
-                    SystemClock.sleep(15)
-                }
-            }
-        } finally {
-            activeTrack = null
-            runCatching {
-                if (myGen != gen.get()) { track.setVolume(0f); SystemClock.sleep(15) }
-                track.pause(); track.flush(); track.release()
-            }
+    /** The next sentence, if it comes before [t] was heard to its end. Null: the voice is silent now. */
+    private fun nextWhile(t: Talk): Pair<Int, String>? {
+        val end = SystemClock.elapsedRealtime() + t.ahead * 1000 / SR + 600
+        while (t.gen == gen.get() && !closed && t.ahead > 0 && SystemClock.elapsedRealtime() < end) {
+            queue.poll(15, TimeUnit.MILLISECONDS)?.let { return it }
         }
+        endTalk()
+        if (t.gen == gen.get() && queue.isEmpty()) speaking.value = false
+        return null
+    }
+
+    private fun endTalk() {
+        val t = talk ?: return
+        talk = null
+        activeTrack = null
+        runCatching {
+            if (t.gen != gen.get()) { t.track.setVolume(0f); SystemClock.sleep(15) }
+            t.track.pause(); t.track.flush(); t.track.release()
+        }
+    }
+
+    private fun speakChunk(myGen: Int, text: String) {
+        val eng = engine ?: return
+        if (talk?.gen != myGen) endTalk()
+        val t = talk ?: newTalk(myGen)
+        val track = t.track
+        val volume = VoicePrefs.volume(context)
+        speaking.value = true
+        t.pauses.next()
+        eng.speak(text) { raw, size ->
+            if (myGen != gen.get() || closed) return@speak false
+            val n = t.pauses.feed(raw, size)
+            val pcm = t.pauses.out
+            // When each slice is heard: what is written before it still has to play.
+            val ahead = t.ahead
+            val now = SystemClock.elapsedRealtime()
+            t.loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
+            val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
+            if (want != t.gain) { t.gain = want; track.setVolume(min(1f, want)) }
+            if (want > 1f) boost(pcm, n, want)
+            if (track.write(pcm, 0, n) < 0) return@speak false
+            t.samples += n
+            if (t.samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+            myGen == gen.get() && !closed
+        }
+        // A barge-in between the check above and here set it to false.
+        if (myGen != gen.get()) { if (queue.isEmpty()) speaking.value = false }
+        else if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
     }
 
     fun close() {

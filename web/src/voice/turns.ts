@@ -157,3 +157,21 @@ export class Dictated {
     return all
   }
 }
+/** Cuts long pauses of the voice, made for each text (VoicePauses.kt): gives what is to be heard of the next samples at 24 kHz. */
+export function pauses() {
+  const STEP = 240, TAIL = 28 * STEP, HEAD = 14 * STEP
+  let held = new Float32Array(0), quiet = 0
+  return (pcm: Float32Array): Float32Array<ArrayBuffer> => {
+    const out = new Float32Array(pcm.length + HEAD)
+    let to = 0
+    for (let at = 0; at < pcm.length; at += STEP) {
+      const x = pcm.subarray(at, at + STEP)
+      let sum = 0
+      for (const v of x) sum += v * v
+      if (sum / x.length >= 0.004 ** 2) { out.set(held, to); to += held.length; held = new Float32Array(0); quiet = 0 } else quiet += x.length
+      if (quiet <= TAIL) { out.set(x, to); to += x.length }
+      else { const all = new Float32Array(held.length + x.length); all.set(held); all.set(x, held.length); held = all.slice(-HEAD) }
+    }
+    return out.slice(0, to)
+  }
+}

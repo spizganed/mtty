@@ -5,6 +5,7 @@ import pieces from "../../../app/src/main/assets/doosha/tokens.txt?url"
 import units from "../../../app/src/main/assets/doosha/units.txt?url"
 import { type ModelFile, PHONON, blob, voiceFile } from "./models"
 import * as text from "./text.js"
+import { pauses } from "./turns"
 
 export class Phonon {
   onmessage: ((e: { data: any }) => void) | null = null
@@ -52,9 +53,9 @@ export class Phonon {
     this.busy = true
     for (let x; (x = this.queue.shift());) {
       if (x.gen !== this.gen) continue
-      const voice = await this.use(), words = text.sentences(x.text).join(" "), { signal } = this.stop
+      const voice = await this.use(), words = text.sentences(x.text).join(" "), { signal } = this.stop, cut = pauses()
       if (!words || x.gen !== this.gen) continue
-      try { for await (const pcm of this.tts!.stream(words, { voice, signal })) { if (x.gen !== this.gen) break; this.tell({ t: "pcm", gen: x.gen, pcm }) } }
+      try { for await (const pcm of this.tts!.stream(words, { voice, signal })) { if (x.gen !== this.gen) break; const heard = cut(pcm); if (heard.length) this.tell({ t: "pcm", gen: x.gen, pcm: heard }) } }
       catch (e) { if (!signal.aborted) throw e }
     }
     this.busy = false
