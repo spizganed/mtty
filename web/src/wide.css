@@ -1,0 +1,8 @@
+/* What only a wide window does. */
+@media (min-width: 900px) and (min-height: 620px) {
+  /* New chat: the greeting and the message box are one group in the middle, a little above it. No thumb has to reach the box. */
+  .chat.home { justify-content: center; padding-bottom: calc(12dvh / var(--zoom, 1)); }
+  .chat.home > .bar { position: absolute; inset: 0 0 auto; }
+  .chat.home > .hello { flex: none; padding-bottom: 28px; }
+  .chat.home > .dock { max-width: 760px; }
+}

@@ -3,6 +3,7 @@ import { For, type JSX, Show, createEffect, createMemo, createRoot, createSignal
 import { createStore } from "solid-js/store"
 import { RowView, blocksOf } from "./chat"
 import { ModelPill, Ring } from "./composer"
+import "./wide.css"
 import { ACCENTS, CHAT_TEXT, GROUNDS, LOOKS, PREVIEW } from "./gen"
 import { Page } from "./page"
 import { type Look, look, own, pick, separate } from "./prefs"

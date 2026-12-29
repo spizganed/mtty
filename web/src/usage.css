@@ -1,4 +1,5 @@
-/* The Usage page: one column, two beside each other from a window of 900 px with room for them. */
+/* The Usage page. Narrow: one column, as the app. Wide: a board that fits on one screen, the limits on the left and the statistics beside them. */
+.sheet-in.wide:has(.us-page) { max-width: 1720px; }
 .us-page { container-type: inline-size; }
 .us-page p { margin: 0; }
 .us-page small { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
@@ -22,9 +23,25 @@
 
 .us-stats-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap); padding: 24px 0 10px; }
 .sheet-in .us-stats-head h2 { padding: 0 4px; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); }
-.us-stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--margin); align-items: start; }
-.us-stats > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-width: 0; }
-@media (min-width: 900px) { @container (min-width: 700px) { .us-stats { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } } }
+.us-stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+.us-right { min-width: 0; } .us-places { display: grid; gap: var(--gap); }
+@container (min-width: 620px) {
+  .us-stats { grid-template: "hero tiles" auto "chart chart" auto "list hours" auto / minmax(240px, 2fr) minmax(0, 3fr); }
+  .us-hero { grid-area: hero; align-content: center; } .us-tiles { grid-area: tiles; } .us-chart { grid-area: chart; } .us-places { grid-area: list; grid-column: 1 / -1; } .us-hours { grid-area: hours; grid-column: 1 / -1; grid-row: 4; }
+}
+@container (min-width: 960px) {
+  .us-board { display: grid; grid-template-columns: clamp(300px, 27%, 400px) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .us-accounts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .us-accounts .set-row { min-height: 0; padding: 8px 14px 6px; gap: 10px; } .us-accounts .set-row > .icon { width: 18px; height: 18px; }
+  .us-accounts .set-row b { font: 500 var(--t-subhead) system-ui, sans-serif; } .us-accounts .set-row small { font: var(--t-caption1) system-ui, sans-serif; }
+  .us-accounts .us-percent { font: 600 var(--t-headline) system-ui, sans-serif; }
+  .us-limit > .us-track { margin: 0 14px 10px; } .us-limit .us-track { height: 4px; } .us-limit .us-track em { top: -3px; height: 10px; width: 2px; }
+  .us-accounts .us-account > small { padding-top: 4px; font: var(--t-caption1) system-ui, sans-serif; }
+  .us-stats-head { padding-top: 0; }
+  .us-stats .us-places { grid-column: 1 / -1; } .us-places .group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .us-places .group > .us-place { border-top: 1px solid var(--separator); margin-top: -1px; } .us-places .group > .b-row { grid-column: 1 / -1; justify-content: center; }
+  .us-places .us-place:nth-child(odd) { border-right: 1px solid var(--separator); }
+  .us-places .set-row { min-height: 48px; padding-block: 6px; }
+}
 .us-hero { display: grid; padding: var(--margin); border-radius: var(--r-box); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 26%, var(--group)), color-mix(in srgb, var(--accent) 2%, var(--group))); }
 .us-hero b { color: var(--accent-text); font: 600 44px/52px system-ui, sans-serif; }
 .us-hero small:first-child { font: var(--t-subhead) system-ui, sans-serif; }
@@ -48,7 +65,7 @@
 @keyframes us-grow { from { transform: scaleY(0); } }
 .us-axis { display: flex; justify-content: space-between; margin-top: 4px !important; }
 .us-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--card-gap); }
-@container (min-width: 520px) { .us-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 480px) { .us-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .us-tile { display: grid; min-width: 0; padding: 12px; border-radius: var(--r-row); background: var(--group); border: 1px solid var(--edge); }
 .us-tile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--t-title2) system-ui, sans-serif; }
 .us-hours > div { display: flex; gap: 2px; margin-top: var(--gap); }

@@ -34,16 +34,18 @@ export default function UsagePage(p: { menu: () => void }) {
   createEffect(on(ended, e => { if (e) ask() }, { defer: true }))
   return (
     <Page title="Usage" menu={p.menu} wide>
-      <div class="us-page">
+      <div class="us-page"><div class="us-board">
         <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Checking accounts</p>}>
           <div class="us-accounts"><For each={data.accounts!} fallback={<p class="note">No limits reported yet.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
         </Show>
+        <div class="us-right">
         <div class="us-stats-head"><h2>Usage Stats</h2><Segments label="Time" list={RANGES.map(r => r[0])} now={range()} onPick={setRange} /></div>
         {/* Until this range has an answer, the one before stays. */}
         <Show when={data.usageHistory} fallback={<p class="note"><span class="spin" /> Counting the tokens</p>}>
           <Show when={data.usageHistory!.days.some(d => Object.values(d.agents).some(t => t.turns > 0))} fallback={<p class="note">No chats in this time.</p>}><Stats /></Show>
         </Show>
-      </div>
+        </div>
+      </div></div>
     </Page>
   )
 }
@@ -160,13 +162,11 @@ function Stats() {
   return (
     <>
       <div class="us-stats">
-        <div>
           <div class="us-hero"><small>At API prices</small><b>{dollars(cost(all()))}</b><small>{dollars(mean())}/day (API rate estimate)</small></div>
-          <DayChart />
           <div class="us-tiles"><Index each={facts()}>{f => <div class="us-tile"><b>{f()[1]}</b><small>{f()[0]}</small></div>}</Index></div>
+          <DayChart />
+          <Places />
           <Show when={Object.keys(h().hours).length}><Hours /></Show>
-        </div>
-        <Places />
       </div>
       <Show when={all().unpriced > 0}><p class="us-foot">{tokens(all().unpriced)} tokens have no public price.</p></Show>
     </>
