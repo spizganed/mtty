@@ -500,6 +500,37 @@ check openat2-beneath python3 'mkdir -p ob/in; echo a > ob/in/f; echo s > obs; l
 L=ctypes.CDLL(None,use_errno=True); d=os.open(\"ob\",0); h=struct.pack(\"QQQ\",0,0,8)
 o=lambda p: L.syscall(437,d,p,h,ctypes.c_size_t(24)) >= 0 or ctypes.get_errno()
 print(o(b\"in/f\"), o(b\"out\"), o(b\"none\"))"' '^True 18 2'
+# stat, lstat, statx and access of absolute paths have a fast way with no walk (quick). FR_TRACE turns it off: both give the same answers.
+cat > sf.py <<'EOF'
+import ctypes, os, struct, sys
+L = ctypes.CDLL(None, use_errno=True); W = os.getcwd(); os.umask(0o22)
+def call(n, *a):
+    r = L.syscall(n, *[x.encode() if isinstance(x, str) else ctypes.c_long(x) if isinstance(x, int) else x for x in a]); return r if r >= 0 else -ctypes.get_errno()
+def look(p):
+    r = []
+    for fl in (0, 0x100, 0x800, 0x4000, 7):
+        b = ctypes.create_string_buffer(256); e = call(79, -100, p, b, fl); s = struct.unpack_from("QQIIIIQQq", b); r.append((e, s[1:7] + s[8:] if e == 0 else 0))
+    for fl, mk in ((0, 0x7ff), (0x100, 0x7ff), (0x2000, 1), (0x6000, 0x7ff), (0, 0x80000000), (0, 0)):
+        b = ctypes.create_string_buffer(256); e = call(291, -100, p, ctypes.c_long(fl), ctypes.c_long(mk), b); s = struct.unpack_from("IIQIIIHHQQ", b); r.append((e, (s[0],) + s[3:10] if e == 0 else 0))
+    for m in (0, 1, 2, 4, 6, 7, 8): r.append(call(48, -100, p, m)); r.append(call(439, -100, p, m, 0x100)); r.append(call(439, -100, p, m, 0x200))
+    r.append(call(79, -100, p, 8, 0)); r.append(call(79, -100, p, 8, 0x100))
+    return r
+if not os.path.isdir("sf"):
+    os.makedirs("sf/d/e"); os.makedirs("sf/no"); os.makedirs("sf/v")
+    for n in ("f", "d/g", "d/e/h", "no/x", "own", "ro", "ex", "v/a.b"): open("sf/" + n, "w").write(n)
+    os.link("sf/f", "sf/d/hard"); os.link("sf/ex", "sf/ex2"); os.chmod("sf/ex", 0o755); os.chmod("sf/ro", 0o400); os.chown("sf/own", 1000, 1000); os.chown("sf/ex", 5, 6)
+    for a, b in (("f", "l"), ("../f", "d/up"), ("../../../sf/d/g", "d/e/up3"), (W + "/sf/d", "ad"), ("d", "rd"), ("l", "ll"), ("gone", "dang"), ("loop", "loop"), ("d/../f", "mid"), ("rd/../f", "midl"), ("./f", "dot"),
+        ("d/", "ds"), ("f/", "fs"), ("/../../etc/passwd", "top"), ("/dev/null", "null"), ("/proc/self/stat", "proc"), ("/dev/shm", "shm"), ("f/x", "nd"), ("../" * 30 + "etc/passwd", "many"), ("/", "root"), ("ad/g", "adg"), ("d/hard", "lhard"), ("/lib", "lib")): os.symlink(a, "sf/" + b)
+    os.link("sf/l", "sf/sl2", follow_symlinks=False); os.mkfifo("sf/ff"); os.chown("sf/ff", 7, 8); os.chown("sf/ll", 9, 9, follow_symlinks=False); os.chmod("sf/no", 0)
+S = W + "/sf"; P = [S + "/" + n for n in "f d d/g d/e/h d/hard ex ex2 own ro no no/x no/y l d/up d/e/up3 ad ad/g rd rd/e/h ll dang dang/x loop loop/x mid midl dot ds fs top null proc shm shm/x nd many root root/etc adg lhard lib lib/x sl2 ff gone gone/x f/x f/.. d/. d/.. d/ f/ l/ rd/ v/a.b v/.".split()]
+P += [S + "//f", S + "/./f", S + "/d/../f", "/" + S + "/f", "/", "/etc", "/etc/", "/etc/mtab", "/etc/passwd", "/bin/sh", "/bin", "/bin/", "/bin/nope", "/lib/nope/x", "/lib/ld-linux-aarch64.so.1", "/sbin/nope", "/usr/bin/env", "/usr/bin/python3", "/dev", "/dev/null", "/dev/shm", "/dev/fd/0", "/dev/nope",
+    "/proc/version", "/proc/self/exe", "/proc/self/root/etc", "/proc/nope", "/sys", "/sdcard", "/storage/x", "/nope", "/nope/x", "/libx/y", "/.l2s/nope", "/usr/..", "/usr/../etc", S + "/" + "n" * 255, S + "/" + "n" * 256, S + "/" + "n/" * 2000 + "n", "/" + "n" * 4095, "/etc/hostname/x", "", "sf/f", "sf/l", "./sf/d/up", "f", "/tmp", "/usr/lib/os-release", "/etc/os-release"]
+def skip(p, r): return [x if isinstance(x, int) else (x[0], 0) for x in r] if p.startswith(("/proc", "/dev", "/sys", "/etc/mtab")) or p.endswith(("/proc", "/shm")) or p.endswith("/null") else r
+for u in (0, 1000):
+    if u: os.setresgid(u, u, u); os.setresuid(u, u, u)
+    for p in P: print(u, p[:90], skip(p, look(p)))
+EOF
+check stat-fast python3 'python3 sf.py > sf1; FR_TRACE=$FR_ROOT$W/sftr python3 sf.py > sf2; wc -l < sf1; cmp sf1 sf2 && echo same; rg -c . sftr >/dev/null 2>&1 || test -s sftr && echo traced; chmod 755 sf/no' '^2[0-9][0-9] same traced'
 # The same for a name that is a hard link (a link to the store on disk), and NO_XDEV. Without it: EXDEV, ENOENT, ELOOP, EXDEV.
 check openat2-hardlink python3 'mkdir -p oh/in; echo a > oh/f; ln -f oh/f oh/in/h; python3 -c "import ctypes,os,struct
 L=ctypes.CDLL(None,use_errno=True); d=os.open(\"oh\",0)
@@ -537,15 +568,25 @@ check make make 'make --version | head -1' 'Make'
 check make-child make 'printf "all:\n\t@printf \"int main(){return 0;}\" > m.c; cc m.c -o m && ./m && echo child-ok\n" > Mk; make -f Mk' 'child-ok'
 # A patched svc changes only x0 and no condition flag, as the real one: Bun (LLVM) keeps values in x16 and x17 across a syscall. Without it: the stub used
 # them, and Claude Code read no file above 256 KB (a chat resume or a picture failed with EINTR).
+# x18: LLVM code (Zig, Rust) holds values in it. Without it: "zig build" died with SIGSEGV or wrote to the wrong end of a pipe.
 check svc-regs gcc 'cat > regs.c <<EOF
 #include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
 int main(void) {
   register long x0 __asm__("x0") = -100; register const char *x1 __asm__("x1") = "/etc/hostname";
   register long x2 __asm__("x2") = 0; register long x8 __asm__("x8") = 56;
-  register long x16 __asm__("x16") = 0x1616; register long x17 __asm__("x17") = 0x1717;
+  register long x16 __asm__("x16") = 0x1616; register long x17 __asm__("x17") = 0x1717; register long x18 __asm__("x18") = 0x1818;
   const char *p = x1; unsigned long fl = 0xf0000000;
-  __asm__ volatile("msr nzcv, %4\n\tsvc #0\n\tmrs %4, nzcv" : "+r"(x0), "+r"(x1), "+r"(x16), "+r"(x17), "+r"(fl) : "r"(x2), "r"(x8) : "memory", "cc");
-  puts(x16 == 0x1616 && x17 == 0x1717 && x1 == p && x0 >= 0 && fl == 0xf0000000 ? "regs-ok" : "regs-bad");
+  __asm__ volatile("msr nzcv, %5\n\tsvc #0\n\tmrs %5, nzcv" : "+r"(x0), "+r"(x1), "+r"(x16), "+r"(x17), "+r"(x18), "+r"(fl) : "r"(x2), "r"(x8) : "memory", "cc");
+  int ok = x16 == 0x1616 && x17 == 0x1717 && x18 == 0x1818 && x1 == p && x0 >= 0 && fl == 0xf0000000;
+  x0 = 17; x1 = 0; x2 = 0; x8 = 220; x16 = 0x1616; x17 = 0x1717; x18 = 0x1818; /* clone as fork: both sides keep the registers */
+  register long x3 __asm__("x3") = 0; register long x4 __asm__("x4") = 0; int st = 1;
+  __asm__ volatile("svc #0" : "+r"(x0), "+r"(x16), "+r"(x17), "+r"(x18) : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8) : "memory", "cc");
+  int same = x16 == 0x1616 && x17 == 0x1717 && x18 == 0x1818;
+  if (!x0) _exit(!same);
+  wait(&st);
+  puts(ok && same && !st ? "regs-ok" : "regs-bad");
   return 0;
 }
 EOF
@@ -1133,6 +1174,37 @@ gcc -o rln rln.c && ./rln' '^-1 14 -1 14$'
 
 # A rename over a hard link in a folder 0555: the fake root lends w, and the count goes down once. Without it: the count stayed, and the old data
 # stayed in /.l2s.
+# A kill between the change of a name and its count (l2s_note): 8 programs link, rename and unlink, and SIGKILL ends them at any time. Then each
+# count is the number of names, and with the names the files go. Without it: files with a count that is too high stayed in the store.
+check hardlink-kill gcc 'cat > hk.c <<EOF
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static char n[4][32]; static void w(char *p) { int f = open(p, O_CREAT | O_WRONLY, 0644); if (write(f, "x", 1)) {} close(f); }
+static void names(int i) { for (int k = 0; k < 4; k++) sprintf(n[k], "hk%d.%d", i, k); }
+int main(void) {
+  setvbuf(stdout, 0, _IONBF, 0); srand(getpid()); int bad = 0, left = 0, *up = mmap(0, 4096, 3, MAP_SHARED | MAP_ANONYMOUS, -1, 0); ino_t ino[600]; int ni = 0;
+  for (int r = 0; r < 60; r++) {
+    pid_t p[8];
+    for (int i = 0; i < 8; i++) if (!(p[i] = fork())) { names(r * 8 + i); w(n[0]); __atomic_fetch_add(up, 1, 5); for (;;) { link(n[0], n[1]); link(n[1], n[2]); w(n[3]); rename(n[3], n[2]); unlink(n[1]); link(n[0], n[3]); rename(n[3], n[1]); unlink(n[2]); unlink(n[1]); } }
+    while (__atomic_load_n(up, 5) < r * 8 + 8) usleep(100); usleep(10000 + rand() % 9000); for (int i = 0; i < 8; i++) kill(p[i], 9); while (wait(0) > 0) {}
+  }
+  link("none", "none2"); w("hkz"); link("hkz", "hkz2"); unlink("hkz2"); unlink("hkz"); /* the note of the last kill */
+  for (int i = 0; i < 480; i++) { struct stat s[4]; int ok[4]; names(i); for (int k = 0; k < 4; k++) ok[k] = !lstat(n[k], s + k);
+    for (int k = 0; k < 4; k++) if (ok[k]) { int c = 0; for (int j = 0; j < 4; j++) c += ok[j] && s[j].st_ino == s[k].st_ino; if (c != s[k].st_nlink) bad++; }
+    if (ok[0]) ino[ni++] = s[0].st_ino; for (int k = 0; k < 4; k++) unlink(n[k]); }
+  for (int i = 0; i < ni; i++) { char b[64]; struct stat s; sprintf(b, "/.l2s/.l2s.i%lx", (long)ino[i]); left += !lstat(b, &s); }
+  printf("%d files, bad %d, left %d\n", ni, bad, left); return 0;
+}
+EOF
+gcc -O1 -w -o hk hk.c && ./hk' '^480 files, bad 0, left 0'
+# A second name on a file whose folder has no x: root removes it, and the count goes down. Without it: the count stayed too high.
+check hardlink-dir-nox - 'mkdir hnx; echo a > hnx/a; ln hnx/a hnb; ln hnb hnc; echo n > hnx/n; chmod 0 hnx; rm hnx/a; stat -c %h hnb; chmod 755 hnx; ln hnb hnx/a; chmod 0 hnx; mv -f hnx/n hnx/a; chmod 755 hnx; stat -c %h hnb; cat hnx/a' '^2 2 n'
 check hardlink-rename-ro - 'mkdir xrd; echo a > xra; ln xra xrc; ln xra xrd/y; echo b > xrd/z; chmod 555 xrd; mv -f xrd/z xrd/y; chmod 755 xrd; stat -c %h xra; cat xrd/y xrc' '^2 b a'
 # Signal handlers inside the locks and the execve of the hook. fake: a netlink socket in both (Without it: no answer, or a wait of 20 ms). map: a map
 # of a library in both (Without it: SIGSEGV with kexec). exec: a vfork child whose execve fails late, with signals (Without it: the handler
@@ -1193,6 +1265,146 @@ check signal-lock-netlink gcc 'gcc -w -o lsg lsg.c && ./lsg fake' '^bad 0'
 check signal-lock-map gcc 'gcc -w -o lsg lsg.c && ./lsg map "$(readlink -f "$(gcc -print-file-name=libc.so.6)")"' '^bad 0'
 check signal-vfork-exec gcc 'gcc -w -o lsg lsg.c && ./lsg exec' '^bad 0'
 check exec-sigmask gcc 'gcc -w -o lsg lsg.c && ./lsg k' '^bad 0'
+
+# A list of library folders of more than 4096 bytes. Without it: the hook was off, and no program started.
+# rx runs a program with no hook in between: its execve is code made at run time.
+cat > rx.c <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+extern char **environ;
+int main(int c, char **v) {
+  if (getenv("LONGLIB")) setenv("FR_LIBPATH", getenv("LONGLIB"), 1); /* execve would put the list of the system there */
+  volatile unsigned svc = 0xd4000000; unsigned code[] = {0xd2801ba8, svc | 1, 0xd65f03c0}; /* mov x8, #221; svc #0; ret */
+  void *m = mmap(0, 4096, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); memcpy(m, code, sizeof code); __builtin___clear_cache(m, (char *)m + 64);
+  printf("%ld\n", ((long (*)(char *, char **, char **))m)(v[1], v + 1, environ)); return 1;
+}
+EOF
+check libpath-long gcc 'gcc -w -o rx rx.c 2>&1; L=$FR_ROOT/usr/lib/aarch64-linux-gnu:$FR_ROOT/usr/lib64:$FR_ROOT/usr/lib; while [ ${#L} -lt 6000 ]; do L=$L:$FR_ROOT/usr/lib/a-long-name-of-a-folder; done
+B=$FR_ROOT$(realpath /bin/bash); D=$FR_ROOT$(realpath /lib/ld-linux-aarch64.so.1); [ "${FR_KEXEC:-}" = 0 ] || V=${FR_VIA:-}
+LONGLIB=$L ./rx $FR_LAUNCH $V ${V:+--exec} $D $([ -n "$V" ] || echo "--library-path $L --preload $FR_SHIM") $B ${V:+bash} -c "cat /etc/passwd | head -c 4; /bin/sh -c \"cd /etc && echo ok\""' 'root *ok'
+# The table of small texts (static.c z0): a second start writes nothing, and a full table takes new keys. 12 first starts at the same time leave one
+# file with keys and no hole. Without it: each start wrote the file again, and the last of the first starts put an empty file over the others.
+[ "${FR_KEXEC:-}" = 0 ] || check small-text-table python3 'export FR_CACHE=$FR_ROOT$W/zc; P="python3 -c \"import ssl, sqlite3, decimal, lzma, bz2, curses\""; eval $P; eval $P; a=$(stat -c "%i %Y %Z" zc/z1); sleep 1.1; eval $P; [ "$a" = "$(stat -c "%i %Y %Z" zc/z1)" ] && echo quiet
+python3 -c "
+open(\"zc/z1\", \"r+b\").write(b\"\\x01\" * 32768)"; for i in 1 2 3 4 5 6; do eval $P; done; a=$(stat -c "%i %Y %Z" zc/z1); sleep 1.1; eval $P; [ "$a" = "$(stat -c "%i %Y %Z" zc/z1)" ] && echo quiet
+rm -rf zc; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do eval $P & done; wait; a=$(stat -c %i zc/z1); eval $P; python3 -c "
+import os, struct, sys; b = open(\"zc/z1\", \"rb\").read(); b += bytes(32768 - len(b)); t = struct.unpack(\"<4096Q\", b)
+print(os.stat(\"zc/z1\").st_ino == int(sys.argv[1]), 5 < sum(map(bool, t)) < 200, all(all(t[j % 4096] for j in range(k % 4096, i + (4096 if i < k % 4096 else 0))) for i, k in enumerate(t) if k))" $a' '^quiet quiet True True True'
+# The address of the phone is asked for each list of interfaces. Without it: once, and a program that started offline never saw the network.
+check netlink-fresh strace 'strace -f -e trace=connect -o nf python3 -c "
+import ctypes
+L = ctypes.CDLL(None); p = ctypes.c_void_p()
+for i in range(3): L.getifaddrs(ctypes.byref(p))"; n=$(grep -c 8.8.8.8 nf); [ $n -ge 3 ] && echo asked' '^asked'
+# The sweep of the store (sweep.c) in a root of its own: a file with no name goes to old, then away; a name that comes back brings its file back; a
+# young file, a file with a name anywhere below the top and one with an error in the walk stay. The names are no hex numbers: they are no real files.
+cat > swp.py <<'EOF'
+import os, subprocess, sys
+W = os.getcwd(); T = os.environ["FR_ROOT"] + W + "/sw"; via = os.environ.get("FR_VIA"); O = []
+def run(mode, age=0):
+    e = dict(os.environ, FR_KEXEC="0"); o = subprocess.run(["./rx", os.environ["FR_LAUNCH"]] + ([via] if via else []) + ["--sweep", T + "/r", T, mode, str(age)], env=e, capture_output=True, text=True); return o.stdout + o.stderr
+S = "sw/r/.l2s/"; f = lambda n: S + ".l2s.iz" + n
+os.makedirs(S); os.makedirs("sw/r/a/b"); os.makedirs("sw/other")
+for n in "1234567": open(f(n), "w").write("x" * 9000)
+os.symlink("../../.l2s/.l2s.iz1", "sw/r/a/b/n1"); os.symlink("../.l2s/.l2s.iz1", "sw/r/a/n1b"); os.symlink("/old/place/.l2s/.l2s.iz2", "sw/other/n2"); os.setxattr(f("2"), "user.fr.nlink", b"7"); os.symlink("a/f", f("s")); os.symlink("../.l2s/.l2s.izs", "sw/r/a/s1")
+here = lambda: "".join(n for n in "1234567s" if os.path.lexists(f(n))); old = lambda: "".join(n for n in "1234567s" if os.path.lexists(S + "old/.l2s.iz" + n)); cnt = lambda n: os.getxattr(f(n), "user.fr.nlink").decode()
+run("list"); O.append(here())                                       # 1234567s: a list changes nothing
+run("now", 1000); O.append(here())                                  # 1234567s: all are young
+O.append(cnt("1") + cnt("2"))                                       # 27: a missing count is set, a high one stays
+os.mkdir("sw/other/" + "d"); os.chmod("sw/other/d", 0); r = run("now"); O.append(old()); os.chmod("sw/other/d", 0o755) # 34567: an empty closed folder is no error
+O.append(here())                                                    # 12s
+os.symlink("../.l2s/.l2s.iz4", "sw/r/a/n4"); O.append(str("not due" in run("due", 1000)))
+run("now", 1000); O.append(here() + "/" + old())                    # 124s/3567: 4 is back, the rest waits
+os.chdir("sw/other"); [(os.mkdir("e" * 250), os.chdir("e" * 250)) for i in range(17)]; os.chdir(W); r = run("now"); O.append(str("stopped" in r) + old()); subprocess.run(["rm", "-rf", "sw/other/" + "e" * 250]) # an error (the path is too long): nothing changes
+run("now"); O.append(here() + "/" + old())                          # 124s/
+print(" ".join(O))
+EOF
+check sweep gcc 'gcc -w -o rx rx.c; python3 swp.py; for i in 1 2 3 4 5 6 7 s; do rm -f sw/r/.l2s/.l2s.iz$i; done' '^1234567s 1234567s 27 34567 12s True 124s/3567 True3567 124s/ *$'
+# Hard links outside of the store (/dev/shm is a bind). A rename between two names of one file does nothing, at any depth, and gives the error of the kernel
+# for its flags; a rename to the same text in another folder replaces a name. Without it: a name that pointed nowhere, 0, and a count of 2.
+check hardlink-bind python3 'python3 -c "
+import ctypes, os, shutil
+L = ctypes.CDLL(None, use_errno=True); D = \"/dev/shm/hb%d\" % os.getpid(); os.makedirs(D + \"/s/t\"); os.mkdir(D + \"/o\"); os.chdir(D)
+def put(n): open(n, \"w\").write(n)
+def r2(a, b, f): return L.renameat2(-100, a, -100, b, f) and ctypes.get_errno()
+put(\"a\"); os.link(D + \"/a\", D + \"/s/t/b\"); os.rename(\"a\", \"s/t/b\"); o = [open(\"a\").read(), open(\"s/t/b\").read()]
+o += [r2(b\"a\", b\"s/t/b\", f) for f in (1, 16)]
+put(\"o/a\"); put(\"s/a\"); os.link(D + \"/s/a\", D + \"/s/z\"); x = os.open(\"o\", 0); y = os.open(\"s\", 0); os.rename(\"a\", \"a\", src_dir_fd=x, dst_dir_fd=y); o += [open(\"s/a\").read(), os.stat(\"s/z\").st_nlink]
+os.chdir(\"/\"); shutil.rmtree(D); print(*o)"' '^a a 17 22 o/a 1'
+# A link with relative names in a folder on a bind: both, one of them, and from the fd of a folder. Without it: EACCES.
+check hardlink-bind-rel python3 'd=/dev/shm/hr$$; mkdir -p $d/s && cd $d && echo a > a && ln a b && ln a $d/s/c && ln $d/b s/d && ln ./s/../a s/e && python3 -c "
+import os; x = os.open(\"s\", 0); os.link(\"c\", \"f\", src_dir_fd=x, dst_dir_fd=x)" && stat -c %h $d/s/f && cat b s/c s/d s/e s/f | tr -d "\n" && rm b s/c s/d s/e s/f && stat -c " %h" $d/a && rm a && find . ! -type d | wc -l; cd /; rm -rf $d' '^6 aaaaa 1 0 $'
+# A stat that fails leaves the struct of the program as it is. Without it: a stat of a link to nothing wrote the values of the link.
+check stat-fail-buf python3 'mkdir -p sb/d; ln -s /nope/x sb/d/l; ln -s ../f sb/d/ok; echo a > sb/f; python3 -c "
+import ctypes, os
+L = ctypes.CDLL(None, use_errno=True); o = []
+for p in (\"sb/d/l\", \"sb/d/ok\"):
+    q = os.path.abspath(p).encode()
+    for c in ((79, -100, q, None, 0), (291, -100, q, 0, 0x7ff, None)):
+        b = ctypes.create_string_buffer(b\"\\xaa\" * 256, 256); r = L.syscall(*[b if x is None else x for x in c]); o += [r, b.raw == b\"\\xaa\" * 256]
+print(*o)"' '^-1 True -1 True 0 False 0 False'
+
+# Wrong arguments stop the sweep, a root has more than one text, and closed folders are read. Without it: root2 was swept with the names of root, "abc"
+# seconds were 0, the store of "r/" was no store, a folder 0400 stopped each sweep, and a file that came back kept a count that was too low.
+cat > swa.py <<'EOF'
+import os, subprocess
+W = os.getcwd(); T = os.environ["FR_ROOT"] + W + "/sa"; via = os.environ.get("FR_VIA"); O = []; S = "sa/r/.l2s/"
+def run(mode, age="0", root="/r", top=""):
+    r = subprocess.run(["./rx", os.environ["FR_LAUNCH"]] + ([via] if via else []) + ["--sweep", T + root, T + top, mode, age], env=dict(os.environ, FR_KEXEC="0"), capture_output=True, text=True); return r.stdout + r.stderr
+def there(*n): return "".join("ny"[os.path.lexists(S + x)] for x in n)
+for d in (S + "old", "sa/r2", "sa/r/a/b", "sa/r/c"): os.makedirs(d)
+for n in "123": open(S + ".l2s.iv" + n, "w").close()
+os.symlink("../../.l2s/.l2s.iv1", "sa/r/a/b/n"); os.symlink("../.l2s/.l2s.iv2", "sa/r/c/n")
+O += [str("stopped" in run(*a)) for a in (("now", "abc"), ("now", "-1"), ("now", ""), ("now", "0", "/r", "/r2"))] + [there(".l2s.iv1", ".l2s.iv2", ".l2s.iv3")] # True 4 times, yyy
+os.mkdir("sa/r/z"); os.symlink("../.l2s/tmp.9", "sa/r/z/x"); os.symlink(".l2s.iv3", S + "tmp.9")
+os.chmod("sa/r/a", 0o400); os.chmod("sa/r/c", 0); c = os.stat("sa/r/c").st_ctime_ns
+run("list"); O.append(str(os.stat("sa/r/c").st_ctime_ns == c))      # True: a list changes no mode
+O.append(str("stopped" in run("due", "1000") and os.stat("sa/r/c").st_ctime_ns == c)) # True: a folder that changed lately is left alone beside programs
+run("now", root="/r/", top="/"); O.append(there(".l2s.iv1", ".l2s.iv2", ".l2s.iv3", "old/.l2s.iv3")) # yyny: tmp.9 is no name
+O.append("%o %o" % (os.stat("sa/r/a").st_mode & 0o777, os.stat("sa/r/c").st_mode & 0o777)) # 400 0
+os.symlink("../.l2s/.l2s.iv3", "sa/r/z/n1"); os.symlink("../.l2s/.l2s.iv3", "sa/r/z/n2"); os.setxattr(S + "old/.l2s.iv3", "user.fr.nlink", b"1")
+if os.path.exists(S + "swept"): os.utime(S + "swept", (0, 0))
+run("due"); O.append(there(".l2s.iv3") + os.getxattr(S + ".l2s.iv3", "user.fr.nlink").decode()) # y2
+os.unlink("sa/r/z/n1"); os.unlink("sa/r/z/n2"); open(S + "old/.l2s.iv3", "w").close(); r = run("now", "0"); O.append(str("no name: 0" in r)) # True: old has the name
+os.chmod("sa/r/a", 0o755); os.chmod("sa/r/c", 0o755); print(" ".join(O))
+EOF
+check sweep-args gcc 'gcc -w -o rx rx.c; python3 swa.py; rm -rf sa' '^True True True True yyy True True yyny 400 0 y2 True *$'
+# A file that the sweep moved to /.l2s/old comes back when a program uses one of its names. Without it: ENOENT; and a new name did not count.
+check sweep-back python3 'echo a > ba; ln ba bb; ln -s none bs; python3 -c "
+import os, subprocess
+def away(p):
+    n = \".l2s.i%x\" % os.lstat(p).st_ino; os.makedirs(\"/.l2s/old\", exist_ok=True)
+    for x in (n, n + \".n\"):
+        if os.path.lexists(\"/.l2s/\" + x): os.rename(\"/.l2s/\" + x, \"/.l2s/old/\" + x)
+    return not os.path.lexists(\"/.l2s/\" + n)
+o = [away(\"ba\"), open(\"ba\").read().strip()]; o += [away(\"ba\"), os.stat(\"bb\").st_nlink]
+o += [away(\"ba\")]; os.link(\"ba\", \"bc\"); o += [os.stat(\"bc\").st_nlink]
+import shutil; shutil.copy(\"/bin/true\", \"bx\"); os.link(\"bx\", \"by\"); o += [away(\"bx\"), subprocess.run([\"./by\"]).returncode]
+os.link(\"bs\", \"bz\", follow_symlinks=False); o += [away(\"bs\"), os.lstat(\"bz\").st_nlink]
+print(*o)"; rm -f ba bb bc bx by bs bz' '^True a True 2 True 3 True 0 True 2'
+
+# "due" beside a program that moves the only name of each file from folder to folder all the time: no file goes to old, and a dead one does.
+cat > swl.py <<'EOF'
+import os, subprocess, threading
+W = os.getcwd(); T = os.environ["FR_ROOT"] + W + "/sv"; via = os.environ.get("FR_VIA"); S = "sv/r/.l2s/"; go = True
+os.makedirs(S)
+for d in range(40): os.makedirs("sv/r/d%d" % d)
+for n in range(60): open(S + ".l2s.iw%d" % n, "w").close(); os.symlink("../.l2s/.l2s.iw%d" % n, "sv/r/d0/n%d" % n)
+open(S + ".l2s.iwdead", "w").close()
+def mover():
+    k = 0
+    while go:
+        for n in range(60): os.rename("sv/r/d%d/n%d" % (k, n), "sv/r/d%d/n%d" % ((k * 7 + 3) % 40 if k != (k * 7 + 3) % 40 else 0, n))
+        k = (k * 7 + 3) % 40 if k != (k * 7 + 3) % 40 else 0
+t = threading.Thread(target=mover); t.start(); lost = ran = 0
+for i in range(15):
+    if os.path.exists(S + "swept"): os.unlink(S + "swept")
+    o = subprocess.run(["./rx", os.environ["FR_LAUNCH"]] + ([via] if via else []) + ["--sweep", T + "/r", T, "due", "0"], env=dict(os.environ, FR_KEXEC="0"), capture_output=True, text=True).stdout
+    ran += "no name" in o; lost += sum(x.startswith(".l2s.iw") and x != ".l2s.iwdead" for x in os.listdir(S + "old"))
+go = False; t.join(); print("ran", ran, "lost", lost, "dead", os.path.exists(S + ".l2s.iwdead"))
+EOF
+check sweep-live gcc 'gcc -w -o rx rx.c; python3 swl.py; rm -rf sv' '^ran 15 lost [0-9]+ dead False'
 
 # No program of this run stays behind.
 for e in /proc/[0-9]*/exe; do case $(readlink "$e" 2>/dev/null) in "$W"/*) p=${e#/proc/}; kill -9 "${p%/exe}" 2>/dev/null ;; esac; done

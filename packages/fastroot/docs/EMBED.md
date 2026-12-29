@@ -75,7 +75,7 @@ All other variables: [ARCHITECTURE.md](ARCHITECTURE.md#environment-variables).
 
 These things go wrong easily:
 
-- **Set `FR_ROOT`, `FR_SHIM` and `FR_LIBPATH`, all three.** When one is missing or too long, fastroot changes no path and says nothing.
+- **Set `FR_ROOT`, `FR_SHIM` and `FR_LIBPATH`, all three.** When one is missing, or one of the first two is too long, fastroot changes no path and says nothing.
 - **Binds have limits:** 48 binds, 127 bytes for the guest path, 255 for the host path. fastroot leaves out a bind over a limit and says nothing. Keep the whole variable under 8000 bytes, or the binds are gone after `env -i`.
 - **Use canonical paths** (`getCanonicalFile()`). `getFilesDir()` can say `/data/user/0/...`, the kernel says `/data/data/...`, and fastroot compares the text.
 - **Remove `LD_PRELOAD` and `LD_LIBRARY_PATH`** from the environment. The Linux programs must not load Android libraries.
@@ -86,7 +86,7 @@ These things go wrong easily:
 
 ### Useful binds
 
-- `/dev/shm=<a folder of the app>`: shared memory (Python, Chromium, PostgreSQL).
+- `/dev/shm=<a folder of the app>`: shared memory (Python, Chromium, PostgreSQL). Empty it when no Linux program runs, as a start of Linux does.
 - `/dev/fd=/proc/self/fd`, `/dev/stdin=/proc/self/fd/0`, `/dev/stdout=/proc/self/fd/1`, `/dev/stderr=/proc/self/fd/2`.
 - `/proc/stat`, `/proc/loadavg`, `/proc/uptime` and `/proc/version` on files with made-up content. Android does not let an app read the real ones, and some programs break: Node sees no CPU, and `npm` then runs no install scripts.
 - `/sdcard=/storage/emulated/0`, only if the user asks for it and the app has the storage permission.
@@ -95,6 +95,7 @@ These things go wrong easily:
 
 - **Use a foreground service** while a program runs. Android freezes an app soon after it leaves the screen, and all its Linux programs stop with it until it comes back.
 - **Android 12 and newer end child processes** when all apps together have more than 32 of them. A big parallel build can reach that. The user can turn the limit off in the developer options ("Disable child process restrictions", Android 14 and newer).
+- **Sweep the hard link store.** Files that your app or `adb` deletes in the Linux system can leave their data in `/.l2s`. Some time after the start of the app, run `libfastroot-launch.so --sweep $ROOT <data folder of the app> due` in the background; Linux can run. After a restore from an archive with no xattrs, run it with `counts` before Linux starts. [How it works](ARCHITECTURE.md#the-sweep).
 - **A terminal needs a pty.** `ProcessBuilder` gives pipes. That is enough for commands, not for `vim` or `top`.
 
 ## Limits

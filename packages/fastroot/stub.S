@@ -5,9 +5,10 @@
 // A patched site changes only x0, as a real svc does: compilers (LLVM: Bun) keep values in x16 and x17 across a syscall.
 // Without it: the stub kept the return address in x16 and used no stack; Claude Code then read no file above 256 KB.
 // clone and clone3 can start the child on a new stack, where the frame is not: fr_common drops the frame before the svc and
-// returns to the second tail of the stub, which takes x30 from x16 (x16 and x17 stay changed for these two calls only).
+// returns to the second tail of the stub, which takes x30 from x16 (x16 and x17 stay changed for these two calls only, and not for a fork).
 //
 // fr_common: x17 = the return address into the stub, the stub frame at [sp].
+//  - x18 is not saved: the hook is built with -ffixed-x18 (Makefile).
 //  - A syscall that takes no path runs at once, with no stack use (clone, rt_sigreturn and futex are such calls).
 //  - mmap and mprotect (fr_tab with FR_KEXEC) go to the hook only when they can make a text: an mmap of a file, or an mprotect with PROT_EXEC.
 //  - fcntl goes to the hook only for F_DUPFD and F_DUPFD_CLOEXEC (a new fd: translate.c fd_note_dup).
@@ -79,7 +80,11 @@ fr_common:
 8:	mov x30, x17                // no path: run the call here and return into the stub (gdb/fastroot-gdb.py matches MOV_X30_X17; SVC; RET)
 	svc #0
 	ret
-9:	ldr x16, [sp, #16]          // clone and clone3: the x30 of the program; x16 and x17 stay changed for these two calls
+9:	cbnz x1, 17f                // 2: a clone with no stack of its own and no shared memory (fork): the frame stays good on both sides
+	tbnz x0, #8, 17f            // CLONE_VM: a vfork child writes over the frame of its parent
+	sub x30, x8, #220
+	cbz x30, 8b
+17:	ldr x16, [sp, #16]          // clone and clone3: the x30 of the program; x16 and x17 stay changed for these two calls
 	add sp, sp, #32
 	add x30, x17, #12           // return to the clone tail of the stub ([6])
 	svc #0

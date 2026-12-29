@@ -4,6 +4,7 @@
 // "ld.so args" and jumps to the entry. No libc. Licence: Apache-2.0.
 // "launch --static <program> <argv0> <args>": a static program (Go, busybox) has no loader. The launcher maps it, patches its
 // syscall sites (static.c) and jumps to its entry.
+// "launch --sweep <root> <top> <mode>": the sweep of the hard link store (sweep.c). It runs no program.
 typedef unsigned long u64;
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -27,6 +28,7 @@ extern char fr_switch, fr_errs, fr_use_tpidr;
 extern unsigned char fr_tab[512];
 extern unsigned long *fr_auxv;
 extern void fr_exec_mark(void);
+extern void fr_sweep(long argc, char **argv);
 
 typedef struct { unsigned char ident[16]; u16 type, machine; u32 version; u64 entry, phoff, shoff; u32 flags; u16 ehsize, phentsize, phnum, shentsize, shnum, shstrndx; } Ehdr;
 typedef struct { u32 type, flags; u64 offset, vaddr, paddr, filesz, memsz, align; } Phdr;
@@ -181,6 +183,7 @@ void __attribute__((used)) start_c(u64 *sp) {
   for (u64 *a = aux; a[0]; a += 2) if (a[0] == 6 /* AT_PAGESZ */ && a[1] >= 4096) fr_pg = a[1];
   if (argc < 2) die("usage: launch <ld.so> <args>\n");
   fr_log_init(e_log);
+  if (streq(argv[1], "--sweep")) fr_sweep(argc, argv); /* sweep.c */
   { u64 act[4] = {(u64)on_sys, 4 | 0x40000000, 0, 0}; sc(134, 31, (long)act, 0, 8, 0, 0); } /* rt_sigaction(SIGSYS) */
   if (dbg_on) { u64 ss[3] = {(u64)altstack, 0, sizeof altstack}; sc(132, (long)ss, 0, 0, 0, 0, 0); /* sigaltstack: a stack overflow can still be reported */
     u64 act[4] = {(u64)on_crash, 4 | 0x40000000 | 0x08000000, 0, 0}; sc(134, 4, (long)act, 0, 8, 0, 0); sc(134, 11, (long)act, 0, 8, 0, 0); sc(134, 7, (long)act, 0, 8, 0, 0); }

@@ -16,8 +16,11 @@ Noise in a log: `set_robust_list` ENOSYS, `/proc/sys/vm/overcommit_memory` and t
 
 - **16 KB pages** are not tested on such a phone. The code takes the page size from the kernel; the programs of the Linux system must be 16 KB aligned too.
 - **musl**: a system like Alpine does not run. Static musl programs do.
-- **Orphans in `/.l2s`**: nothing deletes a hidden file that no name links to any more. `ls /` does not list the store, and `lstat` hides the links, so a sweep needs a raw view of the file system.
-- **A hard link on a bind** (its hidden file is not in the store): a move of a name into a folder of another depth, with the folder, breaks it.
+- **Orphans in `/.l2s`**: a delete that the hook does not see leaves the hidden file. The host must run the [sweep](ARCHITECTURE.md#the-sweep). A process that cannot open the store (too many open files) does not lower the count, and a file on a bind has no note: a kill there can leave it.
+- **A file whose other names are gone** stays in the store, and its last name stays a link: `open` and `stat` of it cost more (20 against 5 us). A move back needs the last name, and the hook does not know it at the `unlink`. At a later use of the name the move would change the time of its folder during a read, and another program can have the old link text in its hand.
+- **A `svc #0` in the data of an executable segment**: a program linked with its constants in the text segment (the default of `ld` on arm64) and a table that holds the word 0xd4000001 gets a branch in that place. Seen in a test program that writes machine code.
+- **A hard link on a bind** (its hidden file is not in the store): a move of a name into a folder of another depth, with the folder, breaks it. `stat` with a relative name shows 1 link when the working folder is on a bind.
+- **An fd for a moment**: `open`, `stat` and `access` of a path use an fd that the program does not know (`openat2`, then `close`). When another thread closes all fds or puts a file on that number (`close_range`, `dup2`) between the two calls, the hook closes the file of that thread.
 - **`chroot`**: the new root lists the top folders of the binds, which Linux does not.
 - **`/proc`**: `status` of another process shows the real ids. `/proc/self/root` works in an absolute path only (`cd /proc/self; ls root/` is the root of the phone: EACCES), and not for another process. `ld.so /usr/bin/prog` gives AT_EXECFN as the launcher.
 - **Rights of fake users**: a `stat` of a user sees a change of rights by another process only at the next folder (the walk cache). The root override reaches a name in a folder with mode 0, not deeper.
@@ -73,6 +76,7 @@ Each line closed a gap that a real program showed. The names are checks of `comp
 
 **Paths**
 
+- `stat`, `statx` and `access` give the same answers with and without the fast way (`stat-fast`).
 - The walk: `..` and links at `/proc`, `/dev`, `/sys` and binds go to the real folder or back into the root ([how](ARCHITECTURE.md#path-walk-and-pass-through-folders)).
 - Slashes: `stat link/` of a link to a file gives ENOTDIR (`stat-slash`). `open("name/", O_CREAT)` gives EISDIR and makes no file, O_TRUNC of `file/` keeps the data (`trailing-slash-open`). "link/" in `rmdir`, `rename` and `mkdir` is the link (`link-slash`).
 - `open` with O_CREAT and O_EXCL does not follow a last link: EEXIST (`open-excl-link`; git `apply --reject`).
@@ -83,9 +87,9 @@ Each line closed a gap that a real program showed. The names are checks of `comp
 
 **Hard links** ([how](ARCHITECTURE.md#hard-links))
 
-- Data loss when wrong: the count goes up again after a name is gone (`hardlink-relink`), a third name does not run through the folder of the second (`hardlink-move-rmdir`; git `receive-pack`), a folder moves to another depth (`hardlink-move-deeper`, `hardlink-exec-moved`), the count changes only under the lock (`hardlink-lock-signal`, `hardlink-handler`, `hardlink-flock`, `hardlink-parallel`).
+- Data loss when wrong: the count goes up again after a name is gone (`hardlink-relink`), a third name does not run through the folder of the second (`hardlink-move-rmdir`; git `receive-pack`), a folder moves to another depth (`hardlink-move-deeper`, `hardlink-exec-moved`), the count is right after a kill (`hardlink-kill`), it changes only under the lock (`hardlink-lock-signal`, `hardlink-handler`, `hardlink-flock`, `hardlink-parallel`).
 - A reader always finds the name (`hardlink-first-reader`, `hardlink-rename-reader`), also after the first name is gone (`hardlink-first-gone`).
-- The count is right for a read-only file (`hardlink-ro`; git objects), a rename over a name, a rename of one name over another (`hardlink-rename-same`), and a copy of the xattr by `cp -a` (`hardlink-copy-count`). `d_ino` is that of `lstat` (`hardlink-dino`).
+- The count is right for a read-only file (`hardlink-ro`; git objects), a name in a folder with no x (`hardlink-dir-nox`), a rename over a name, a rename of one name over another (`hardlink-rename-same`), and a copy of the xattr by `cp -a` (`hardlink-copy-count`). `d_ino` is that of `lstat` (`hardlink-dino`).
 - A symbolic link can have a second name (`hardlink-symlink`, `hardlink-symlink-rel`, `hardlink-symlink-fstat`).
 - A fake user can use a file of the store, whose folder has mode 0700 (`fake-user-hardlink`). `link` of a folder gives EPERM.
 
@@ -103,11 +107,12 @@ Each line closed a gap that a real program showed. The names are checks of `comp
 
 - `execve` of a file with no x bit gives EACCES (`exec-no-x`), a bare name works on the old path (`exec-bare-name`), the program headers can be anywhere in the file (`phdr-far`, `phdr-far-static`).
 - Sites: a number that a branch, `ldrsw` or `ldp` brings gets a stub (`svc-shapes`). Every site of a very large program gets one (`agy-sites`, `far-sites`).
-- Registers: a hooked call changes only x0 and keeps the condition flags (`svc-regs`). The hook never uses x28, where Go keeps its goroutine (`svc-x28`).
-- The patch cache is swept (`cache-sweep`).
+- Registers: a hooked call changes only x0 and keeps the condition flags; a fork keeps x16 and x17 (`svc-regs`). x18 too: `zig build` read a wrong fd out of it and died with SIGSEGV or `WriteFailed`. The hook never uses x28, where Go keeps its goroutine (`svc-x28`).
+- The patch cache is swept (`cache-sweep`), and a start with known libraries writes nothing (`small-text-table`). A long library list does not stop the hook (`libpath-long`).
 
 **Signals, threads and stacks**
 
+- Each list of interfaces has the address of that moment (`netlink-fresh`).
 - The locks of the netlink table and of the patcher are held with the signals blocked (`signal-lock-netlink`, `signal-lock-map`), and a closed netlink socket leaves no trace (`netlink-threads`).
 - `pthread_cancel` wakes a thread that waits in `read` or `recv` (`cancel-blocked`).
 - The SIGSYS handler of the program gets the traps of its own filter (`sigsys-chain`).

@@ -27,20 +27,22 @@ extern unsigned long fr_pg; extern uint8_t fr_tab[512]; extern char fr_switch, f
 static int patched, main_sites;
 extern char fr_trace_file[300]; extern unsigned long fr_libc_lo; extern const char *(*fr_where)(unsigned long, char *, int); extern char fr_env_trace[320], fr_launch[300], fr_env_launch[320], fr_env_binds[8192], fr_bind_v[48][128], fr_bind_h[48][256]; extern int fr_nbind; extern long fr_uid;
 extern char fr_errs, fr_errs_file[300], fr_env_errs[320]; void fr_errlog(long nr, long res, long a0, const char *path);
+extern void fr_put_lib(char *d, size_t size, const char *list); /* translate.c */
 extern char fr_trace, fr_exe[512], fr_root[256], fr_env_root[300], fr_env_shim[600], fr_env_lib[4200], fr_shim[600], fr_libpath[4096];
 extern size_t fr_rootlen; void fr_exec_mark(void);
 
 // A site is patched when its number is a path call, or unknown (a generic wrapper; fr_common checks x8).
-static int is_path(long nr) {
-  if (nr < 0) return !getenv("FR_NOUNK");
-  if (nr == 64) return 1; /* write: the stub passes it on until fr_tab[64] is set (a fake netlink socket exists) */
-  if (getenv("FR_ALL") || getenv("FR_ERRS")) return 1; /* debug: hook every site, FR_TRACE then shows the call before a crash */
-  { const char *ad = getenv("FR_ADD"); if (ad) { long a = atol(ad); const char *m = strchr(ad, '-'); long b = m ? atol(m + 1) : a; if (nr >= a && nr <= b) return 1; } } /* debug: also hook the numbers a-b */
-  const char *only = getenv("FR_ONLY");
-  if (only && atoi(only) != nr) return 0;
-  for (size_t i = 0; i < NPATH; i++) if (PATHNR[i] == nr) return 1;
-  return 0;
+static char want[512], want_unk;
+static void want_init(void) {
+  const char *ad = getenv("FR_ADD"), *only = getenv("FR_ONLY"), *m = ad ? strchr(ad, '-') : 0; /* debug: also hook the numbers a-b; only one number */
+  const long a = ad ? atol(ad) : 1, b = m ? atol(m + 1) : ad ? a : 0;
+  const int all = getenv("FR_ALL") || getenv("FR_ERRS"); /* debug: hook every site, FR_TRACE then shows the call before a crash */
+  want_unk = !getenv("FR_NOUNK");
+  for (size_t i = 0; i < NPATH; i++) if (!only || atoi(only) == PATHNR[i]) want[PATHNR[i]] = 1;
+  for (long nr = 0; nr < 512; nr++) if (all || (nr >= a && nr <= b)) want[nr] = 1;
+  want[64] = 1; /* write: the stub passes it on until fr_tab[64] is set (a fake netlink socket exists) */
 }
+static int is_path(long nr) { return nr < 0 ? want_unk : nr < 512 && want[nr]; }
 
 // A page range near lo..hi that the "b" of every site reaches.
 // k = 0 first: the gap of page alignment next to the text. Without it: k = 1. Bun (a text of 112 MB, data above it) then got its
@@ -424,11 +426,12 @@ __attribute__((visibility("default"))) int dlclose(void *handle) {
 __attribute__((constructor)) static void fr_init(void) {
   const char *root = getenv("FR_ROOT"), *shim = getenv("FR_SHIM"), *lib = getenv("FR_LIBPATH");
   if (!root || !shim || !lib) return; /* no root: the shim does nothing */
+  want_init();
   fr_rootlen = strlen(root);
   while (fr_rootlen > 1 && root[fr_rootlen - 1] == '/') fr_rootlen--;
-  if (fr_rootlen >= sizeof fr_root || strlen(shim) >= sizeof fr_shim || strlen(lib) >= sizeof fr_libpath) return;
+  if (fr_rootlen >= sizeof fr_root || strlen(shim) >= sizeof fr_shim) return;
   memcpy(fr_root, root, fr_rootlen);
-  strcpy(fr_shim, shim); strcpy(fr_libpath, lib);
+  strcpy(fr_shim, shim); fr_put_lib(fr_libpath, sizeof fr_libpath, lib);
   fr_trace = getenv("FR_TRACE") != NULL;
   if (fr_trace) { const char *tv = getenv("FR_TRACE"); snprintf(fr_env_trace, sizeof fr_env_trace, "FR_TRACE=%s", tv); if (tv[0] == '/' && strlen(tv) < sizeof fr_trace_file) strcpy(fr_trace_file, tv); }
   sys_debug = getenv("FR_DEBUG") != NULL;
@@ -474,7 +477,7 @@ __attribute__((constructor)) static void fr_init(void) {
     if (fn[0]) for (unsigned long *a = fr_auxv; a[0]; a += 2) if (a[0] == 31) a[1] = (unsigned long)fn; }
   snprintf(fr_env_root, sizeof fr_env_root, "FR_ROOT=%s", fr_root);
   snprintf(fr_env_shim, sizeof fr_env_shim, "FR_SHIM=%s", shim);
-  snprintf(fr_env_lib, sizeof fr_env_lib, "FR_LIBPATH=%s", lib);
+  snprintf(fr_env_lib, sizeof fr_env_lib, "FR_LIBPATH=%s", fr_libpath);
   for (size_t i = 0; i < NPATH; i++) fr_tab[PATHNR[i]] = 1;
   fr_tab[220] = fr_tab[435] = 2; /* clone, clone3 */
   if (!fr_trace && !fr_errs) fr_tab[174] = fr_tab[175] = fr_tab[176] = fr_tab[177] = 6; /* getuid..getegid inline */

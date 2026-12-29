@@ -31,6 +31,8 @@ static void cat(char *dst, size_t size, const char *a, const char *b) {
 }
 static void put(char *dst, size_t size, const char *v) { size_t i = 0; while (v[i] && i + 1 < size) { dst[i] = v[i]; i++; } dst[i] = 0; }
 
+void fr_put_lib(char *d, size_t size, const char *list); /* translate.c */
+
 int dbg; /* FR_DEBUG */
 static uint8_t want[512];
 static char want_all;
@@ -69,12 +71,12 @@ void fr_static_setup(char **envp, int kexec) {
   if (!root || !shim || !lib) return;
   fr_rootlen = sl(root);
   while (fr_rootlen > 1 && root[fr_rootlen - 1] == '/') fr_rootlen--;
-  if (fr_rootlen >= sizeof fr_root || sl(shim) >= sizeof fr_shim || sl(lib) >= sizeof fr_libpath) return;
+  if (fr_rootlen >= sizeof fr_root || sl(shim) >= sizeof fr_shim) return;
   for (size_t i = 0; i < fr_rootlen; i++) fr_root[i] = root[i];
-  put(fr_shim, sizeof fr_shim, shim); put(fr_libpath, sizeof fr_libpath, lib);
+  put(fr_shim, sizeof fr_shim, shim); fr_put_lib(fr_libpath, sizeof fr_libpath, lib);
   cat(fr_env_root, sizeof fr_env_root, "FR_ROOT=", fr_root);
   cat(fr_env_shim, sizeof fr_env_shim, "FR_SHIM=", shim);
-  cat(fr_env_lib, sizeof fr_env_lib, "FR_LIBPATH=", lib);
+  cat(fr_env_lib, sizeof fr_env_lib, "FR_LIBPATH=", fr_libpath);
   if (tv) { fr_trace = 1; cat(fr_env_trace, sizeof fr_env_trace, "FR_TRACE=", tv); if (tv[0] == '/' && sl(tv) < sizeof fr_trace_file) put(fr_trace_file, sizeof fr_trace_file, tv); }
   if (ev) { fr_errs = 1; cat(fr_env_errs, sizeof fr_env_errs, "FR_ERRS=", ev); if (ev[0] == '/' && sl(ev) < sizeof fr_errs_file) put(fr_errs_file, sizeof fr_errs_file, ev); }
   if (bi && sl(bi) < 8000) cat(fr_env_binds, sizeof fr_env_binds, "FR_BINDS=", bi);
@@ -399,13 +401,16 @@ static int cache_load(const char *path, u64 base, const u64 *rlo, const u64 *rhi
   }
   return (int)cbuf[1];
 }
-/* A new cache file: tmp gets its name. cache_done gives it the real name: the file appears whole or not. */
-static long cache_new(const char *path, char *tmp) {
+static void cache_dir(void) {
   char dir[420];
   if (fr_cache[0]) put(dir, sizeof dir, fr_cache);
   else { cat(dir, sizeof dir, fr_root, "/var/cache"); sc(34, -100, (long)dir, 0755, 0, 0, 0); cat(dir, sizeof dir, fr_root, "/var/cache/fastroot"); }
   sc(34, -100, (long)dir, 0755, 0, 0, 0);
   cache_sweep(dir);
+}
+/* A new cache file: tmp gets its name. cache_done gives it the real name: the file appears whole or not. */
+static long cache_new(const char *path, char *tmp) {
+  cache_dir();
   u64 pl = sl(path);
   for (u64 i = 0; i < pl; i++) tmp[i] = path[i];
   long tid = sc(178, 0, 0, 0, 0, 0, 0); tmp[pl++] = '.';
@@ -504,12 +509,16 @@ static uint64_t map_lock(void) {
 }
 static void map_unlock(uint64_t m) { __atomic_store_n(&map_lk, 0, __ATOMIC_RELEASE); restore(m); }
 
-/* Compact index of < 128 KB texts with 0 syscall sites: one 4 KB read per process avoids scanning small .so files. */
-#define Z0_CAP 512
+/* The keys of the texts under 128 KB with no syscall site: one small read for each process, and no scan of small .so files. A new key goes into
+   its place in the file with one write of 8 bytes, so the file is good at any moment. Two starts can take the same place: the key that is lost
+   comes again with the next start. A key with no free place takes the place of another one: the keys of files that are gone leave only this way.
+   Without it: the file was emptied, and a start at the same time wrote its key behind a hole, where no lookup finds it. */
+#define Z0_CAP 4096
+#define Z0_RUN 16
 static u64 z0_tab[Z0_CAP];
 static int z0_loaded;
 static int z0_path(char *p) {
-  if (fr_cache[0]) cat(p, 380, fr_cache, "/z0"); else cat(p, 380, fr_root, "/var/cache/fastroot/z0");
+  if (fr_cache[0]) cat(p, 380, fr_cache, "/z1"); else cat(p, 380, fr_root, "/var/cache/fastroot/z1");
   return p[0] != 0;
 }
 static int z0_has(u64 key) {
@@ -523,12 +532,12 @@ static int z0_has(u64 key) {
         long got = sc(63, fd, (long)z0_tab, sizeof z0_tab, 0, 0, 0);
         cache_used(fd);
         sc(57, fd, 0, 0, 0, 0, 0);
-        if (got != (long)sizeof z0_tab) for (int i = 0; i < Z0_CAP; i++) z0_tab[i] = 0;
+        if (got < 0 || got % 8) for (int i = 0; i < Z0_CAP; i++) z0_tab[i] = 0;
       }
     }
   }
   u64 idx = key & (Z0_CAP - 1);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < Z0_RUN; i++) {
     u64 v = z0_tab[(idx + i) & (Z0_CAP - 1)];
     if (v == key) return 1;
     if (!v) return 0;
@@ -537,18 +546,22 @@ static int z0_has(u64 key) {
 }
 static void __attribute__((cold, noinline)) z0_add(u64 key) {
   if (!key) return;
-  u64 idx = key & (Z0_CAP - 1);
-  int slot = (int)idx;
-  for (int i = 0; i < 8; i++) {
-    int s = (int)((idx + i) & (Z0_CAP - 1));
-    if (z0_tab[s] == key) return;
-    if (!z0_tab[s]) { slot = s; break; }
-  }
-  z0_tab[slot] = key;
-  char p[400], tmp[440];
+  char p[400];
   if (!z0_path(p)) return;
-  long fd = cache_new(p, tmp);
-  if (fd >= 0) cache_done(fd, tmp, p, sc(64, fd, (long)z0_tab, sizeof z0_tab, 0, 0, 0) == (long)sizeof z0_tab);
+  long fd = sc(56, -100, (long)p, 02 | 0100 | 0x80000 /* O_RDWR|O_CREAT|O_CLOEXEC */, 0644, 0, 0);
+  if (fd == -2) { cache_dir(); fd = sc(56, -100, (long)p, 02 | 0100 | 0x80000, 0644, 0, 0); }
+  if (fd < 0) return;
+  u64 run[Z0_RUN], idx = key & (Z0_CAP - 1), slot = Z0_CAP;
+  for (int i = 0; i < Z0_RUN; i++) run[i] = 0;
+  /* The file as it is now: another start can have added keys. The part of the run after the end of the table is at its start. */
+  u64 n1 = Z0_CAP - idx < Z0_RUN ? Z0_CAP - idx : Z0_RUN;
+  if (sc(67, fd, (long)run, (long)(n1 * 8), (long)(idx * 8), 0, 0) >= 0 && (n1 == Z0_RUN || sc(67, fd, (long)(run + n1), (long)((Z0_RUN - n1) * 8), 0, 0, 0) >= 0)) {
+    for (int i = 0; i < Z0_RUN && slot == Z0_CAP; i++) if (!run[i] || run[i] == key) slot = (idx + (u64)i) & (Z0_CAP - 1);
+    if (slot == Z0_CAP) { u64 any; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(any)); slot = (idx + (any ^ any >> 7) % Z0_RUN) & (Z0_CAP - 1); }
+    z0_tab[slot] = key;
+    sc(68, fd, (long)&key, 8, (long)(slot * 8), 0, 0); /* pwrite64 */
+  }
+  sc(57, fd, 0, 0, 0, 0, 0);
 }
 
 static unsigned char hb[64 + 64 * 56];
@@ -637,37 +650,5 @@ int fr_patch_map(u64 addr, u64 len, long fd, u64 off) {
   uint64_t m = map_lock();
   int d = map_patch(addr, len, fd, off);
   map_unlock(m);
-  return d;
-}
-
-// The compiler can call these for a copy or a clear of a larger object. The launcher has no libc.
-void *__attribute__((used)) memset(void *d, int c, size_t n) {
-  unsigned char *p = d; unsigned char b = (unsigned char)c;
-  if (n >= 16) {
-    while ((uintptr_t)p & 7) { *p++ = b; n--; }
-    u64 w = (u64)b * 0x0101010101010101ULL;
-    while (n >= 8) { *(u64 *)p = w; p += 8; n -= 8; }
-  }
-  while (n--) *p++ = b;
-  return d;
-}
-void *__attribute__((used)) memcpy(void *d, const void *s, size_t n) {
-  unsigned char *a = d; const unsigned char *b = s;
-  if (n >= 16) {
-    while (n >= 8) { *(u64 *)a = *(const u64 *)b; a += 8; b += 8; n -= 8; }
-  }
-  while (n--) *a++ = *b++;
-  return d;
-}
-void *__attribute__((used)) memmove(void *d, const void *s, size_t n) {
-  unsigned char *a = d; const unsigned char *b = s;
-  if (a <= b) {
-    while (n >= 8) { *(u64 *)a = *(const u64 *)b; a += 8; b += 8; n -= 8; }
-    while (n--) *a++ = *b++;
-  } else {
-    a += n; b += n;
-    while (n >= 8) { a -= 8; b -= 8; *(u64 *)a = *(const u64 *)b; n -= 8; }
-    while (n--) *--a = *--b;
-  }
   return d;
 }

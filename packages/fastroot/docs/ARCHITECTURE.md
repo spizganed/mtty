@@ -15,6 +15,7 @@ Two words that this document uses:
 | --- | --- |
 | `launch.c` | The launcher, with no libc: `fastroot-launch` (`libfastroot-launch.so` in an app). Maps the program and its loader, builds the stack and the auxv, jumps to the entry. |
 | `static.c` | The patcher of the launcher (kexec and static programs): stub areas, the caches in `/var/cache/fastroot`, the patch at each `mmap`. |
+| `sweep.c` | The sweep of the hard link store ([below](#the-sweep)): `fastroot-launch --sweep`. |
 | `patch.c` | The patcher of the old path: the start of the shim `libfastroot.so`. |
 | `scan.h` | Finds the `svc #0` sites and the `mov x8, #nr` before each. `debug/scan.c` prints them for any program. |
 | `pathnr.h` | The numbers of the calls that the hook handles (`FR_PATHNR`). |
@@ -47,7 +48,7 @@ The host sets the first group. `execve` gives them to each child, also after `en
 
 | Variable | Meaning |
 | --- | --- |
-| `FR_ROOT`, `FR_SHIM`, `FR_LIBPATH` | The folder of the Linux system, the path of `libfastroot.so`, the library folders. All three must be set, else the hook does nothing. Kexec does not use the last two for more than that. |
+| `FR_ROOT`, `FR_SHIM`, `FR_LIBPATH` | The folder of the Linux system, the path of `libfastroot.so`, the library folders. All three must be set, else the hook does nothing. Kexec does not use the last two for more than that. Of a library list over 4095 bytes the hook keeps the folders at the start. |
 | `FR_LAUNCH` | The launcher that `execve` starts. With none, the kernel starts the loader file itself (an app may not do that), and static programs get no patch. |
 | `FR_EXE` | The program as a guest path, after its links: `/proc/self/exe` and the process name. `execve` sets it for each child. |
 | `FR_FN` | The path as the program gave it to `execve`: `AT_EXECFN`. For a script it is the script, for `execveat` and `fexecve` `/dev/fd/N`. `execve` sets it for each child. |
@@ -81,8 +82,8 @@ Between fastroot processes only: `FR_COMM` (the process name), `FR_IDS` (6 fake 
 - **Which sites.** A site gets a stub when its call number is in `FR_PATHNR`, when the scan cannot know the number (a generic wrapper), or when two numbers can reach it. Kexec adds `write`, `mmap` and `mprotect`. At most 16384 sites for each text (`MAXSITES`).
 - **Patch at `mmap`** (kexec, `fr_patch_map`). `stub.S` sends to the hook only an `mmap` of a file and an `mprotect` with `PROT_EXEC`. The hook makes the call, then patches the text. A file mapping with no `PROT_EXEC` is noted (a ring of 128), so a later `mprotect` that makes it a text finds the file in `/proc/self/maps`. An `mprotect` of anonymous memory (a JIT) costs nothing more.
 - **One patch for a BTI library** (`fr_patched`). glibc maps the text of a library a second time with `PROT_BTI`. When it is the text that was just patched, the hook does an `mprotect` instead.
-- **Stub** (`stub.S`): keeps x16, x17 and x30 in a 32-byte frame on the stack. A patched site changes only x0 and no condition flag, as a real svc does (LLVM code keeps values in x16 and x17 across a syscall). A path call gets a 288-byte frame (the condition flags, registers for the hook, and the program's registers, which come back after the call; x29 at +144 for gdb). No FP register is saved (`-mgeneral-regs-only`).
- `clone` and `clone3` can start the child on a new stack: `fr_common` drops the stub frame before the svc and returns to a second stub tail that uses no stack. With the return address in x16 and no stack, Claude Code reads no file above 256 KB.
+- **Stub** (`stub.S`): keeps x16, x17 and x30 in a 32-byte frame on the stack. A patched site changes only x0 and no condition flag, as a real svc does (LLVM code keeps values in x16 and x17 across a syscall). A path call gets a 288-byte frame (the condition flags, registers for the hook, and the program's registers, which come back after the call; x29 at +144 for gdb). No FP register is saved (`-mgeneral-regs-only`), and x18 is not either: the hook is built with `-ffixed-x18`, because LLVM code (Zig, Rust) keeps values in it across a syscall.
+ `clone` and `clone3` can start the child on a new stack: `fr_common` drops the stub frame before the svc and returns to a second stub tail that uses no stack. A fork (no new stack, no `CLONE_VM`) keeps the frame, and with it x16 and x17. With the return address in x16 and no stack, Claude Code reads no file above 256 KB.
 - **Up to 3 stub areas for one text** (kexec, `patch_sites`). A `b` reaches 128 MB. One area goes above the text and one below it; the sites that neither reaches get a third area in a free gap in range of all of them (`area_gap`). The launcher unmaps the gaps between the segments of a program, as the kernel does, so an area can go right after the text (`agy`: 182 MB of text with 117 MB of data above it). The shim has at most 2 areas.
 - **Hops for a text over 256 MB** (kexec, `hop_sites`). A site in the middle of such a text has no free place in its reach. Its `b` goes to a hop: a padding `nop` behind another `nop` after a `b`, `br` or `ret`, which no code runs. The hop is a second `b` to the stub area, and one more brings the way back (Codex: 305 MB of text).
 - **Stub areas and text copies are mapped R|W|X, then made R|X.** A new R|W mapping can merge with the stack mapping of the thread. SELinux then checks execstack for an `mprotect` to R|X and refuses it, and the text stays unpatched. The removal of W adds no exec right, so SELinux checks nothing.
@@ -95,12 +96,16 @@ The folder is `<root>/var/cache/fastroot`. A new file gets its name by a rename,
 | --- | --- |
 | `t<key>` | **The image** of a text of 64 KB to 8 MB with 6 or more patched pages (libc, `ld.so`, bash): the patched text with its stubs. A start maps the file over the text and the stubs 1 MB below it: two `mmap` calls, no copy, and all processes share the pages. |
 | `m<key>` | The list of sites of a text of 128 KB or more. A load checks that each one is still a `svc #0`, else it scans. |
-| `z0` | The keys of up to 512 texts under 128 KB with no site at all: no scan. |
+| `z1` | The keys of up to 4096 texts under 128 KB with no site at all: no scan. A new key is one write of 8 bytes into the file, so old and new engines can use it at the same time. When the 16 places of a key are taken, it takes the place of another one: only so do the keys of files that are gone leave. A process reads the file and does not map it: an engine that empties the file would kill the process (SIGBUS), and a map saves only 2 us and 32 KB. |
 | `<key>` | The list of sites of a main program over 1 MB, old path. |
 
 - The key of the first three is the file (device, inode, size, times), the mapped range, the table of call numbers and a magic number; for an image also the stub code and the address of `fr_common`. The old path does not know the real file: its key hashes the segments, the build id and 64 words of the text. **A change of `scan.h` needs a new `CACHE_MAGIC` in `static.c` and `patch.c`.**
 - An image holds a pointer to `fr_common`, so it needs the fixed address of the launcher. `fastroot-launch-pie` uses images only under `setarch -R`. `img_save` calls `fsync` before the rename: a phone that dies must not leave a libc full of zeros. When the place of the stubs is taken, the normal patch runs. `/proc/<pid>/maps` shows the path of the original (`maps_img`), but the inode of the image.
 - Once a day, a start that makes a new file deletes the files with no use for 7 days (`cache_sweep`). About one use in 64 looks at the time of the file and renews it after 2 days. The old path does not sweep.
+
+## The path walk
+
+`resolve` turns a guest path into a phone path: it asks for each part if it is a link (`readlinkat`). The hot calls skip that for a path with no link in it: `open` and `quick` (stat, statx, access) give the whole path to `openat2` with `RESOLVE_NO_SYMLINKS`. `quick` also follows a link at the end of the path, a hard link, and `/bin`, `/lib`, `/lib64` and `/sbin`. `..`, binds, `/proc`, `/dev`, `/sys`, a relative path, a link in the middle, a folder with no x and a fake user with `FR_DAC` go to the walk. `FR_TRACE` turns `quick` off, so the check `stat-fast` compares the two. CPU time of `stat` at 4, 8 and 16 parts: 4.1, 4.5 and 5.4 us (the walk: 7.0, 14.3 and 32.9 us).
 
 ## The fake root
 
@@ -122,9 +127,24 @@ Android forbids `link` to an app. fastroot emulates it (proot calls this `--link
 - The first `ln` of a file moves it to the store as `/.l2s/.l2s.i<inode>`, and each name becomes a relative symbolic link to it. `stat`, `readlink` and `getdents64` show a normal file. `ls /` hides the store.
 - **The name always exists.** `l2s_swap` makes the link in the store and swaps it with the file (RENAME_EXCHANGE). A rename into another folder writes the new text to `/.l2s/tmp.<tid>` and renames it over the name (`l2s_moved`). An `open`, `stat` or `access` that gets ENOENT on a file of the store walks again (`hook_again`): another process may have replaced the name.
 - **The count** is in the xattr `user.fr.nlink` of the hidden file; the last `unlink` deletes the file. Each change runs under one lock, a `flock` of `/.l2s` with the signals blocked (`l2s_lock`), so parallel `ln` and a handler that links are safe, and a `flock` of the program on its own file does not matter. With no lock the hook never lowers the count. A file with no w bit gets it for a moment (`lend`).
+- **A kill between a name and its count.** The count goes up before the new name is made, and down after the old one is gone, so a kill leaves it too high, never too low. Before each change the plan goes into the file `/.l2s/op` (`l2s_note`): the count, the hidden file, the name and its folder. The next process that takes the lock finds the plan and puts the count right (`l2s_settle`). It lowers the count only when the name is gone and its folder did not change later than 50 ms after the plan; in doubt the file stays. Cost: about 13 us of CPU for each change of a hard link.
 - **The link text** that ends in `.l2s/.l2s.i<inode>` always means `<root>/.l2s/<name>` (`l2s_store`), so a folder can move to any depth. The text stays relative, so a move of the whole root keeps it right for a reader with no hook. `execve` keeps the name of the link (`FR_EXE`, `$ORIGIN`).
 - **A symbolic link with a second name** moves to the store as it is. Its count is in `<hidden>.n`, because it can hold no user xattr. A walk follows its text from the folder of the name.
 - A file on a bind cannot move to the store. Its hidden file is next to the first name (`.l2s.<name>.0001`), as with proot. Links that proot made work too, with the count of their name.
+
+### The sweep
+
+A hidden file with no name is dead, but the hook deletes it only with its last name. A delete that the hook does not see (`adb`, the app), a restore of files with no xattrs or an old version leaves it in the store. `fastroot-launch --sweep <root> <top> <mode> [seconds]` finds these files. The hook has no part in it, so it sees the links as they are on disk.
+
+- It reads the text of every symbolic link below `<top>` (the whole data folder of the app) and compares the last part with the names in the store. mtty dev: 41 600 files, 69 500 links and 31 900 folders in 0.5 s for one walk, 9 to 15 s with cold caches.
+- **In doubt a file stays.** An error in the walk ends the sweep before it changes anything. So does a store that the walk did not come by: `<root>` must be in `<top>`.
+- A folder with no `r` or no `x` lends them to the sweep until the folders in it are read. Beside programs only one that did not change for `[seconds]` does, and a mode that a program set in between stays. `list` changes no mode: such a folder ends it.
+- `now` and `counts` need the root for themselves: a program of the root that runs, or a process of the app that they cannot look at, stops them (exit code 3). They hold the lock of the store.
+- `due` and `list` run beside programs. A name can then move from a folder that is not read yet to one that is read already, so they walk two times, and a name in one of the walks keeps the file. The second walk runs only when the first one found a file to move or to delete. `due` has the lowest priority for the CPU and the disk. It takes the lock after the walks, only for its changes, with the normal priority. It raises a count that is too low, and gives none to a file without one.
+- A name can still move past both walks. When a program uses it, the hook finds no file in the store and brings it back from `/.l2s/old` (`l2s_back`): `open`, `stat`, `access`, `execve` and `link`.
+- A file with no name goes to `/.l2s/old`. A later sweep deletes it there when `[seconds]` passed (3 days), or moves it back when a name turned up. A file that changed in the last `[seconds]` stays.
+- Counts: `counts` and the first `now` give each file with no count, or with one below its number of names, that number. A higher one stays.
+- Modes: `due` (does nothing when the last one was less than 14 days ago, or 3 days while files wait in `old`), `now`, `counts`, and `list`, which prints the files and changes nothing.
 
 ## `/proc` and `/dev`
 
@@ -139,7 +159,7 @@ Each object is a file in `/dev/shm/.fr-sysv` that each process maps with `MAP_SH
 
 ## Sockets
 
-- **Netlink.** SELinux refuses netlink to an app. A NETLINK_ROUTE socket is a socket pair that answers link and address dumps (`getifaddrs`, node, Go) with `lo` and one `wlan0` with the address of the phone, and the route to one IPv4 address. A route dump is empty, and there are no notifications. A process can have 32 of them. Other netlink protocols give EPROTONOSUPPORT, so libaudit (`useradd`, `su`) goes on.
+- **Netlink.** SELinux refuses netlink to an app. A NETLINK_ROUTE socket is a socket pair that answers link and address dumps (`getifaddrs`, node, Go) with `lo` and one `wlan0` with the address that the phone has at that moment, and the route to one IPv4 address. A route dump is empty, and there are no notifications. A process can have 32 of them. Other netlink protocols give EPROTONOSUPPORT, so libaudit (`useradd`, `su`) goes on.
 - **Credentials.** The kernel refuses `SCM_CREDENTIALS` with the fake uid 0. On `sendmsg` the hook puts the real ids in, on `recvmsg` and `SO_PEERCRED` it shows the fake ids (`cred_fix`, `fake_owner`). D-Bus needs both.
 - **Unix socket paths** over 108 bytes with the root: the hook names the folder by an `O_PATH` fd (`/proc/self/fd/N/name`), and `getsockname` still shows the path of the program (the last 32 such sockets).
 - **`accept`** is blocked by the app filter; the hook calls `accept4`.

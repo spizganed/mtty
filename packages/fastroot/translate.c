@@ -415,10 +415,17 @@ static void mcopy(char *d, const char *s, size_t n) {
   while (n--) *d++ = *s++;
 }
 static int pre(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return 1; }
+/* The folders of the ':' list that fit. The main ones come first. Without it: a list of 4096 bytes (about 47 folders in /usr/lib) turned the
+   hook off, and no program started any more. */
+void fr_put_lib(char *d, size_t size, const char *list) {
+  size_t n = slen(list);
+  if (n >= size) { n = size - 1; while (n && list[n] != ':') n--; while (n && list[n - 1] == ':') n--; /* an empty folder is the working folder */ }
+  mcopy(d, list, n); d[n] = 0;
+}
 
 static int passthru(const char *p) {
   static const char *const l[] = {"/proc", "/dev", "/sys", 0};
-  for (int i = 0; l[i]; i++) { size_t n = slen(l[i]); if (pre(p, l[i]) && (!p[n] || p[n] == '/')) return 1; }
+  for (int i = 0; l[i]; i++) if (pre(p, l[i])) { size_t n = slen(l[i]); if (!p[n] || p[n] == '/') return 1; }
   return 0;
 }
 /* The exe link of this process: /proc/self/exe, /proc/thread-self/exe, /proc/<pid>/exe, /proc/<pid>/task/<tid>/exe.
@@ -579,8 +586,9 @@ static size_t scan_path(const char *p, int *has_dd, int *has_spec) {
 /* 0: [p] (absolute, virtual, no "..") is inside a bind: out holds the host path. 1: no bind. < 0: -errno. */
 static long bind_map(const char *p, char *out, char *lnk, int keep_l2s) {
   for (int i = 0; i < fr_nbind; i++) {
+    if (!pre(p, fr_bind_v[i])) continue;
     size_t vl = slen(fr_bind_v[i]);
-    if (pre(p, fr_bind_v[i]) && (!p[vl] || p[vl] == '/')) {
+    if (!p[vl] || p[vl] == '/') {
       size_t hl = slen(fr_bind_h[i]), tl = slen(p + vl);
       if (hl + tl >= PATHMAX) return -ENAMETOOLONG_;
       mcopy(out, fr_bind_h[i], hl); mcopy(out + hl, p + vl, tl + 1);
@@ -934,6 +942,7 @@ static int is_l2s(const char *p);
 static volatile int interp_lk;
 static struct { char root[256], interp[256], loader[512]; } interp_cache;
 /* [fn], [dfd]: the path of the call for AT_EXECFN. dfd >= 0 (execveat): "/dev/fd/<dfd>/<fn>", or "/dev/fd/<dfd>" with an empty path, as the kernel. */
+static int l2s_back(const char *hid);
 static long do_execve(long *r, long dfd, const char *fn, char *out, char *out2, char *rest, char *lnk) {
   const char *cur = (const char *)r[0];
   if (!cur) return -14; /* EFAULT */
@@ -1007,7 +1016,7 @@ static long do_execve(long *r, long dfd, const char *fn, char *out, char *out2, 
                        Without it: "required file not found". */
       long n = sc(78, AT_FDCWD, (long)real, (long)lnk, PATHMAX - 1, 0, 0), m = n;
       if (n > 0) { lnk[n] = 0; m = l2s_store(lnk, n); }
-      if (n > 0 && lnk[0] == '/' && is_l2s(lnk) && m < (long)sizeof hid) { mcopy(hid, lnk, (size_t)m + 1); real = hid; fd = sc(56, AT_FDCWD, (long)real, O_RDONLY_CLOEXEC, 0, 0, 0); }
+      if (n > 0 && lnk[0] == '/' && is_l2s(lnk) && m < (long)sizeof hid) { mcopy(hid, lnk, (size_t)m + 1); real = hid; l2s_back(hid); fd = sc(56, AT_FDCWD, (long)real, O_RDONLY_CLOEXEC, 0, 0, 0); }
     }
     if (fd < 0) { ret = fd; break; }
     { kst st; uint32_t ou = 0, og = 0;
@@ -1231,24 +1240,24 @@ static long l2s_get(const char *p) {
   return c;
 }
 static int lend(long dfd, const char *p, int follow, uint32_t bits, uint32_t *old);
-static void l2s_set(const char *p, long c) {
+static long l2s_set(const char *p, long c) {
   char v[16]; int k = 0; char d[12]; int dn = 0; do { d[dn++] = '0' + c % 10; c /= 10; } while (c); while (dn) v[k++] = d[--dn];
   long e = sc(6, (long)p, (long)"user.fr.nlink", (long)v, k, 0, 0); /* lsetxattr; EPERM: a symbolic link */
   if (e == -13) { /* EACCES: a user xattr needs w on the file. Without it: no count on a file of mode 0444 (git objects), so st_nlink 1 */
-    uint32_t md; if (lend(AT_FDCWD, p, 0, 0200, &md)) { sc(6, (long)p, (long)"user.fr.nlink", (long)v, k, 0, 0); sc(53, AT_FDCWD, (long)p, md, 0, 0, 0); }
-    return;
+    uint32_t md; if (lend(AT_FDCWD, p, 0, 0200, &md)) { e = sc(6, (long)p, (long)"user.fr.nlink", (long)v, k, 0, 0); sc(53, AT_FDCWD, (long)p, md, 0, 0, 0); }
+    return e;
   }
-  if (e != -1) return;
+  if (e != -1) return e;
   char t, cb[512];
-  if (sc(78, AT_FDCWD, (long)p, (long)&t, 1, 0, 0) <= 0 || !l2s_cpath(p, cb, sizeof cb)) return;
+  if (sc(78, AT_FDCWD, (long)p, (long)&t, 1, 0, 0) <= 0 || !l2s_cpath(p, cb, sizeof cb)) return e;
   long fd = sc(56, AT_FDCWD, (long)cb, 0x80000 | 0100 | 1 /* O_CLOEXEC|O_CREAT|O_WRONLY */, 0600, 0, 0);
-  if (fd >= 0) sc(57, fd, 0, 0, 0, 0, 0);
-  sc(5, (long)cb, (long)"user.fr.nlink", (long)v, k, 0, 0); /* setxattr */
+  if (fd < 0) return fd;
+  sc(57, fd, 0, 0, 0, 0, 0);
+  return sc(5, (long)cb, (long)"user.fr.nlink", (long)v, k, 0, 0); /* setxattr */
 }
 /* A signal ends the wait with EINTR: wait again. Without it: the count was read and written with no lock, a count that was too low deleted the
    hidden file while names were left, and the data was gone. */
 static int lock_ex(long fd) { long e; do e = sc(32, fd, 2 /* LOCK_EX */, 0, 0, 0, 0); while (e == -4); return e == 0; }
-static int same_path(const char *a, const char *b) { size_t i = 0; while (a[i] && a[i] == b[i]) i++; return !a[i] && !b[i]; }
 static void l2s_nlink(const char *p, uint32_t *nl);
 /* fstat of an open file has no name: ask the file itself. Only a regular file or a symbolic link (an O_PATH fd) with one link can be a
    hidden file of --link2symlink. A symbolic link holds no xattr: its real path (/proc/self/fd/N) names the hidden file and its count. */
@@ -1293,46 +1302,140 @@ static void relpath(const char *linkp, const char *target, char *out) {
 /* The store lock: flock of the folder /.l2s. Each change of a hard link runs under it: the move of a file to the store, and each count. The
    signals wait until it is free: a handler that calls link or unlink while its thread holds the lock would wait for itself. LOCK_UN: a fork child
    of another thread can hold a copy of the fd. fd -1: no lock. */
-typedef struct { long fd; uint64_t mask; } l2slk;
+typedef struct { long fd, op; uint64_t mask; } l2slk; /* op: the note (l2s_note) */
+static size_t absdir(long dfd, const char *p, char *b);
+static size_t l2s_in(char *b, const char *name) { /* "<root>/.l2s/<name>" in b */
+  size_t n = fr_rootlen, k = slen(name); mcopy(b, fr_root, n); mcopy(b + n, "/.l2s/", 6); mcopy(b + n + 6, name, k + 1); return n + 6 + k;
+}
+/* The note: a change of a name and of its count are two steps, and a kill can come between them. So the file /.l2s/op gets the plan before the
+   first step, and a NUL as its first byte after the last one: "<count while the name is there> <time in ns> <device and inode of the folder of
+   the name> <length of the hidden name> <hidden name><path of the name>", numbers in hex. The next one that takes the lock finds the plan of a
+   killed process and puts the count right (l2s_settle). Without it: the kill left a count that was too high, and the file stayed in the store
+   for ever. A file, not an xattr of the store: a write of that xattr took 25 us, half as long as the unlink. */
+static void put_hex(char *b, size_t *k, uint64_t v) { char d[20]; int dn = 0; do { d[dn++] = "0123456789abcdef"[v & 15]; v >>= 4; } while (v); while (dn) b[(*k)++] = d[--dn]; b[(*k)++] = ' '; }
+static uint64_t get_hex(const char **p) { uint64_t v = 0; for (;; (*p)++) { char c = **p; if (c >= '0' && c <= '9') v = v * 16 + (uint64_t)(c - '0'); else if (c >= 'a' && c <= 'f') v = v * 16 + (uint64_t)(c - 'a' + 10); else break; } if (**p == ' ') (*p)++; return v; }
+/* Before a step on the name (dfd, p) of the hidden file [hid]: [hi] is its count while the name is there, one less without it. Only for a file of
+   the store. t, d: PATHMAX bytes each. With no room for the note the change goes on without one. */
+static void l2s_note(l2slk k, const char *hid, long hi, long dfd, const char *p, char *t, char *d) {
+  if (k.fd < 0 || k.op < 0 || hi < 1 || !underroot(hid) || !pre(hid + fr_rootlen, "/.l2s/.l2s.i")) return;
+  size_t dl = absdir(dfd, p, d), b = slen(p), n = 0, hl = slen(hid + fr_rootlen + 6), tl;
+  while (b && p[b - 1] != '/') b--;
+  tl = slen(p + b);
+  uint64_t st[16]; long ts[2] = {0, 0};
+  if (!dl || dl + tl + hl + 100 >= PATHMAX || sc(79, AT_FDCWD, (long)d, (long)st, 0, 0, 0)) return;
+  sc(113, 5 /* CLOCK_REALTIME_COARSE: the clock of the file times */, (long)ts, 0, 0, 0, 0);
+  put_hex(t, &n, (uint64_t)hi); put_hex(t, &n, (uint64_t)(ts[0] * 1000000000L + ts[1])); put_hex(t, &n, st[0]); put_hex(t, &n, st[1]); put_hex(t, &n, hl);
+  mcopy(t + n, hid + fr_rootlen + 6, hl); n += hl;
+  mcopy(t + n, d, dl); n += dl; mcopy(t + n, p + b, tl + 1); n += tl + 1;
+  sc(68, k.op, (long)t, (long)n, 0, 0, 0); /* pwrite64 */
+}
+static void l2s_noted(l2slk k) { if (k.op >= 0) sc(68, k.op, (long)"", 1, 0, 0, 0); }
+/* A hidden name that is a symbolic link to itself: a kill came before the file took its place (l2s_swap). */
+static int l2s_empty(const char *hid) {
+  char t[512]; long n = sc(78, AT_FDCWD, (long)hid, (long)t, sizeof t - 1, 0, 0);
+  if (n <= 0) return 0;
+  t[n] = 0; size_t h = slen(hid), b = (size_t)n; while (h && hid[h - 1] != '/') h--; while (b && t[b - 1] != '/') b--;
+  return eqs(hid + h, t + b);
+}
+/* The sweep (sweep.c) ran beside programs, saw no name of the hidden file [hid] and moved it to /.l2s/old: a name leads to it, so it comes back.
+   1: it is there again. Without it: ENOENT for a file with a name until the next sweep. */
+static int COLD l2s_back(const char *hid) {
+  char o[512], c[512]; size_t n = l2s_in(o, "old/");
+  if (!underroot(hid) || !pre(hid + fr_rootlen, "/.l2s/.l2s.i") || slen(hid + fr_rootlen + 6) > 100) return 0;
+  mcopy(o + n, hid + fr_rootlen + 6, slen(hid + fr_rootlen + 6) + 1);
+  if (sc(276, AT_FDCWD, (long)o, AT_FDCWD, (long)hid, 1 /* RENAME_NOREPLACE */, 0)) return 0;
+  mcopy(o + slen(o), ".n", 3); if (l2s_cpath(hid, c, sizeof c)) sc(276, AT_FDCWD, (long)o, AT_FDCWD, (long)c, 1, 0);
+  return 1;
+}
+static void l2s_drop(const char *hid) { char cb[512]; sc(35, AT_FDCWD, (long)hid, 0, 0, 0, 0); if (l2s_cpath(hid, cb, sizeof cb)) sc(35, AT_FDCWD, (long)cb, 0, 0, 0, 0); }
+/* Under the lock, with a note of a killed process. The count goes down only when the name is gone for sure: its folder is still the same one, and
+   it did not change later than a moment after the note (else a program can have moved the name away). In doubt the higher count stays: that only
+   leaves a file. */
+static void COLD l2s_settle(l2slk k) {
+  char t[PATHMAX], hid[512], ln[PATHMAX]; const char *p = t;
+  long n = sc(67, k.op, (long)t, PATHMAX - 1, 0, 0, 0);
+  if (n > 0) {
+    t[n] = 0;
+    long hi = (long)get_hex(&p), at = (long)get_hex(&p); uint64_t dev = get_hex(&p), ino = get_hex(&p); size_t hl = get_hex(&p);
+    if (hi >= 1 && hl >= 7 && hl < 64 && pre(p, ".l2s.i") && slen(p) > hl && p[hl] == '/') {
+      const char *name = p + hl; char st[128]; int there = 1;
+      size_t rl = l2s_in(hid, ""); mcopy(hid + rl, p, hl); hid[rl + hl] = 0;
+      if (l2s_empty(hid) || sc(79, AT_FDCWD, (long)hid, (long)st, 0x100, 0, 0) == -2) l2s_drop(hid);
+      else {
+        long m = sc(78, AT_FDCWD, (long)name, (long)ln, PATHMAX - 1, 0, 0), c = l2s_get(hid);
+        if (m > 0) { ln[m] = 0; l2s_store(ln, m); }
+        if (m == -2 || m == -22 || (m > 0 && !eqs(ln, hid))) { /* no name, a file, or another link */
+          size_t b = slen(name); while (b > 1 && name[b - 1] != '/') b--;
+          mcopy(ln, name, b); ln[b] = 0;
+          there = !(sc(79, AT_FDCWD, (long)ln, (long)st, 0, 0, 0) == 0 && ((uint64_t *)st)[0] == dev && ((uint64_t *)st)[1] == ino && ((long *)st)[13] * 1000000000L + ((long *)st)[14] /* st_ctime */ <= at + 50000000L);
+        }
+        if (c == hi || (c >= 1 && c == hi - 1)) { long w = there ? hi : hi - 1; if (!w) l2s_drop(hid); else if (w != c) l2s_set(hid, w); }
+      }
+    }
+  }
+  l2s_noted(k);
+}
 static l2slk l2s_lock(void) {
-  l2slk k = {-1, block()};
+  l2slk k = {-1, -1, block()};
   char p[sizeof fr_root + 8]; mcopy(p, fr_root, fr_rootlen); mcopy(p + fr_rootlen, "/.l2s", 6);
   if (!fr_rootlen) return k;
   k.fd = sc(56, AT_FDCWD, (long)p, 040000 | 0x80000 /* O_DIRECTORY|O_CLOEXEC */, 0, 0, 0);
   if (k.fd == -2) { sc(34, AT_FDCWD, (long)p, 0700, 0, 0, 0); k.fd = sc(56, AT_FDCWD, (long)p, 040000 | 0x80000, 0, 0, 0); }
   if (k.fd >= 0 && !lock_ex(k.fd)) { sc(57, k.fd, 0, 0, 0, 0, 0); k.fd = -1; }
+  if (k.fd >= 0) {
+    char c = 0; k.op = sc(56, k.fd, (long)"op", 02 | 0100 | 0100000 | 0x80000 /* O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC */, 0600, 0, 0);
+    if (k.op >= 0 && sc(67, k.op, (long)&c, 1, 0, 0, 0) == 1 && unlikely(c)) l2s_settle(k);
+  }
   return k;
 }
 static void l2s_unlock(l2slk k) {
+  if (k.op >= 0) sc(57, k.op, 0, 0, 0, 0, 0);
   if (k.fd >= 0) { sc(32, k.fd, 8 /* LOCK_UN */, 0, 0, 0, 0); sc(57, k.fd, 0, 0, 0, 0, 0); }
   restore(k.mask);
 }
-/* Change the link count of the hidden file [p] by [d] under the store lock ([locked]: the caller has it): parallel ln and rm (npm, uv, dpkg) lose no
-   update. d > 0: add, only when a count is kept. d < 0: subtract; the last name removes the file. Without it: flock of the hidden file itself; it is
-   the file of the program, so rm of a name waited for ever when the program held its own flock. */
-static void l2s_count(const char *p, long d, int locked) {
-  l2slk lk = {0, 0}; if (!locked) lk = l2s_lock();
-  if (lk.fd >= 0 || d > 0) { /* no lock: never delete. A count that is too high only leaves a file in the store */
-    char t, v[2], cb[512]; const char *cp = p; /* a hidden symbolic link: the file "<p>.n" holds the count */
-    if (sc(78, AT_FDCWD, (long)p, (long)&t, 1, 0, 0) > 0 && l2s_cpath(p, cb, sizeof cb)) cp = cb;
-    long c = l2s_get(p);
-    if (c >= 1 && sc(8, (long)cp, (long)"user.fr.nlink", (long)v, 0, 0, 0) > 0) { /* only a count that fastroot keeps (the xattr) */
-      if (d > 0) l2s_set(p, c + d); /* also from 1: ln a b; rm b; ln a c. Without it: the count stayed 1, and rm c deleted the file (LTP linkat01) */
-      else if (c <= 1) { sc(35, AT_FDCWD, (long)p, 0, 0, 0, 0); if (cp != p) sc(35, AT_FDCWD, (long)cp, 0, 0, 0, 0); }
-      else l2s_set(p, c - 1);
-    }
+/* Change the link count of the hidden file [p] by [d] under the store lock [k]: parallel ln and rm (npm, uv, dpkg) lose no update. d > 0: add, only
+   when a count is kept. d < 0: subtract; the last name removes the file. Without it: flock of the hidden file itself; it is the file of the program,
+   so rm of a name waited for ever when the program held its own flock. Returns 0 or the error of the write. */
+static long l2s_count(l2slk k, const char *p, long d) {
+  if (k.fd < 0 && d < 0) return 0; /* no lock: never delete. A count that is too high only leaves a file in the store */
+  char t, v[2], cb[512]; const char *cp = p; /* a hidden symbolic link: the file "<p>.n" holds the count */
+  if (sc(78, AT_FDCWD, (long)p, (long)&t, 1, 0, 0) > 0 && l2s_cpath(p, cb, sizeof cb)) cp = cb;
+  long c = l2s_get(p);
+  if (c < 1 || sc(8, (long)cp, (long)"user.fr.nlink", (long)v, 0, 0, 0) <= 0) return 0; /* only a count that fastroot keeps (the xattr) */
+  if (d > 0) return l2s_set(p, c + d); /* also from 1: ln a b; rm b; ln a c. Without it: the count stayed 1, and rm c deleted the file (LTP linkat01) */
+  if (c > 1) return l2s_set(p, c - 1);
+  sc(35, AT_FDCWD, (long)p, 0, 0, 0, 0); if (cp != p) sc(35, AT_FDCWD, (long)cp, 0, 0, 0, 0);
+  return 0;
+}
+/* The text of the name (dfd, p) in [lnk], when it is a link of --link2symlink: 1, and [lnk] is the path of its hidden file. 0: another file.
+   b1, b2: PATHMAX bytes each. The root override reads a name in a folder with no x. Without it: such a name went away and the count stayed. */
+static long run_root(long nr, long *r, char *b1, char *b2);
+static int l2s_target(long dfd, const char *p, char *lnk, char *b1, char *b2) {
+  long a[6] = {dfd, (long)p, (long)lnk, PATHMAX - 1, 0, 0}, m = run_root(78, a, b1, b2);
+  if (m <= 0) return 0;
+  lnk[m] = 0;
+  if (!is_l2s(lnk)) return 0;
+  m = l2s_store(lnk, m);
+  if (lnk[0] != '/') { /* a relative path (see relpath): from the folder of the name */
+    size_t d = absdir(dfd, p, b1), t = (size_t)m;
+    if (d && d + t + 1 < PATHMAX) { mcopy(b1 + d, lnk, t + 1); mcopy(lnk, b1, d + t + 1); fold(lnk); }
   }
-  if (!locked) l2s_unlock(lk);
+  return 1;
 }
 /* The file [oldp] goes to [hid], and its name becomes the link to it, in one step: the link is made at [hid], then the two change places. Without
-   it: a rename and then a symlink; an open between the two got ENOENT, and a kill left the file with no name. */
-static long l2s_swap(const char *oldp, const char *hid, char *lnk) {
+   it: a rename and then a symlink; an open between the two got ENOENT, and a kill left the file with no name. The count 2 is there before the
+   file is. Without it: a kill left a file with no count in the store, which no unlink deletes. sym: [oldp] is a symbolic link. */
+static long l2s_swap(const char *oldp, const char *hid, char *lnk, int sym) {
   relpath(oldp, hid, lnk);
   long r = sc(36, (long)lnk, AT_FDCWD, (long)hid, 0, 0, 0);
-  if (r == 0 && (r = sc(276, AT_FDCWD, (long)oldp, AT_FDCWD, (long)hid, 2 /* RENAME_EXCHANGE */, 0)) < 0) sc(35, AT_FDCWD, (long)hid, 0, 0, 0, 0);
+  if (r) return r;
+  if (sym && ((r = l2s_set(hid, 2)) == -95 || r == -13)) r = 0; /* hid is a link now too: the count goes to "<hid>.n". No xattrs here: no count, as for a file */
+  if (r == 0) r = sc(276, AT_FDCWD, (long)oldp, AT_FDCWD, (long)hid, 2 /* RENAME_EXCHANGE */, 0);
+  if (r < 0) l2s_drop(hid);
   return r;
 }
-static long emulate_link(const char *oldp, const char *newp, char *rest, char *lnk) {
+static long emulate_link(l2slk lk, const char *oldp, const char *newp, char *rest, char *lnk, char *t) {
+  char d1[PATHMAX];
   long n = sc(78, AT_FDCWD, (long)oldp, (long)lnk, PATHMAX - 1, 0, 0);
   if (n > 0) { /* old is a symlink */
     lnk[n] = 0;
@@ -1344,8 +1447,13 @@ static long emulate_link(const char *oldp, const char *newp, char *rest, char *l
       fold(rest); /* one plain path. Without it: "q/../../.l2s/x" kept the folder of the old name in the new text, and rmdir of that folder
                      cut the new name from its file (git receive-pack: the move of the objects from the quarantine folder). */
       relpath(newp, rest, lnk);
-      long r = sc(36, (long)lnk, AT_FDCWD, (long)newp, 0, 0, 0);
-      if (r == 0) l2s_count(rest, 1, 1);
+      /* The count goes up first: a kill before the new name leaves it too high, never too low. */
+      long c = l2s_get(rest);
+      if (c < 0 && l2s_back(rest)) c = l2s_get(rest); /* else the new name has no part in the count, and the rm of one deletes the data of both */
+      l2s_note(lk, rest, c < 1 ? 0 : c + 1, AT_FDCWD, newp, t, d1);
+      long r = l2s_count(lk, rest, 1);
+      if (r == 0 && (r = sc(36, (long)lnk, AT_FDCWD, (long)newp, 0, 0, 0)) < 0) l2s_count(lk, rest, -1);
+      l2s_noted(lk);
       return r;
     }
     /* An ordinary symbolic link (link and linkat with no AT_SYMLINK_FOLLOW): as on Linux, a second name of the same inode. The link
@@ -1355,21 +1463,29 @@ static long emulate_link(const char *oldp, const char *newp, char *rest, char *l
   size_t ol = slen(oldp), b = ol;
   while (b > 0 && oldp[b - 1] != '/') b--;
   if (ol + 16 >= PATHMAX) return -ENAMETOOLONG_;
-  { uint64_t sd[16]; if (sc(79, AT_FDCWD, (long)oldp, (long)sd, 0x100, 0, 0) == 0 && (((uint32_t *)sd)[4] & 0170000) == 0040000) return -1; } /* link of a folder: EPERM, as Linux */
-  long r = -18;
+  uint64_t st[16]; long r = sc(79, AT_FDCWD, (long)oldp, (long)st, 0x100, 0, 0);
+  if (r < 0) return r;
+  const uint32_t ty = ((uint32_t *)st)[4] & 0170000; const int sym = ty == 0120000;
+  if (ty == 0040000) return -1; /* link of a folder: EPERM, as Linux */
+  if (ty == 0100000 && (r = l2s_set(oldp, 2)) < 0 && r != -95 && r != -13) return r; /* the count, see l2s_swap. A full disk: no link */
+  r = -18;
   /* The hidden file goes to the store /.l2s of the Linux system, named by its inode. Without it: next to the old name; an rm -rf of
      that folder deleted the hidden file, and every other name pointed nowhere (Hermes prunes its uv cache: the venv lost its
      METADATA files). A file on another file system (a bind) keeps the old place: a rename cannot cross to the store. */
-  uint64_t st[16];
-  if (underroot(oldp) && fr_rootlen + 32 < PATHMAX && sc(79, AT_FDCWD, (long)oldp, (long)st, 0x100, 0, 0) == 0) {
+  if (underroot(oldp) && fr_rootlen + 32 < PATHMAX) {
     mcopy(rest, fr_root, fr_rootlen); mcopy(rest + fr_rootlen, "/.l2s", 6);
     sc(34, AT_FDCWD, (long)rest, 0700, 0, 0, 0); /* mkdirat: EEXIST after the first link */
     size_t k = fr_rootlen + 5; mcopy(rest + k, "/.l2s.i", 7); k += 7;
     uint64_t v = st[1]; char d[20]; int dn = 0; do { d[dn++] = "0123456789abcdef"[v & 15]; v >>= 4; } while (v);
     while (dn) rest[k++] = d[--dn];
     rest[k] = 0;
-    r = l2s_swap(oldp, rest, lnk);
-    if (r == -17) { rest[k] = '_'; for (int c = 1; c < 100 && r == -17; c++) { rest[k + 1] = '0' + c / 10; rest[k + 2] = '0' + c % 10; rest[k + 3] = 0; r = l2s_swap(oldp, rest, lnk); } }
+    for (int c = 0; c < 100; c++) { /* a name that is taken (a restore keeps the names, and the inodes are new): the next one */
+      if (c) { rest[k] = '_'; rest[k + 1] = '0' + c / 10; rest[k + 2] = '0' + c % 10; rest[k + 3] = 0; }
+      if (l2s_empty(rest)) l2s_drop(rest);
+      char x[128]; if (sc(79, AT_FDCWD, (long)rest, (long)x, 0x100, 0, 0) == 0) continue;
+      l2s_note(lk, rest, 2, AT_FDCWD, newp, t, d1);
+      if ((r = l2s_swap(oldp, rest, lnk, sym)) != -17) break;
+    }
   }
   if (r < 0) { /* EXDEV, or no store: next to the old name, as proot does */
     mcopy(rest, oldp, b); mcopy(rest + b, ".l2s.", 5); mcopy(rest + b + 5, oldp + b, ol - b);
@@ -1377,17 +1493,17 @@ static long emulate_link(const char *oldp, const char *newp, char *rest, char *l
     rest[k] = '.';
     for (int c = 1; c < 10000; c++) {
       rest[k + 1] = '0' + c / 1000; rest[k + 2] = '0' + c / 100 % 10; rest[k + 3] = '0' + c / 10 % 10; rest[k + 4] = '0' + c % 10; rest[k + 5] = 0;
-      r = l2s_swap(oldp, rest, lnk);
+      r = l2s_swap(oldp, rest, lnk, sym);
       if (r != -17) break; /* EEXIST: try the next number */
     }
   }
-  if (r < 0) return r;
+  if (r < 0) { l2s_noted(lk); return r; }
   tnum("swap", r);
   relpath(newp, rest, lnk);
   r = sc(36, (long)lnk, AT_FDCWD, (long)newp, 0, 0, 0);
   tnum("symlink new", r);
-  if (r == 0) l2s_set(rest, 2);
-  else if (sc(276, AT_FDCWD, (long)rest, AT_FDCWD, (long)oldp, 2, 0) == 0) sc(35, AT_FDCWD, (long)rest, 0, 0, 0, 0); /* the file back to its name */
+  if (r < 0 && sc(276, AT_FDCWD, (long)rest, AT_FDCWD, (long)oldp, 2, 0) == 0) l2s_drop(rest); /* the file back to its name */
+  l2s_noted(lk);
   return r;
 }
 /* The folder of [p] (from [dfd]), absolute and with its last slash, in [b]: its length, or 0. "." and ".." go away. */
@@ -1414,6 +1530,13 @@ static size_t absdir(long dfd, const char *p, char *b) {
   size_t w = fold(b);
   b[w++] = '/'; b[w] = 0;
   return w;
+}
+/* [p] from [dfd] as a full path: [p] itself, or in [b]. */
+static const char *abspath(long dfd, const char *p, char *b) {
+  if (!p || !p[0] || p[0] == '/') return p;
+  size_t d = absdir(dfd, p, b), n = slen(p), k = n; while (k && p[k - 1] != '/') k--;
+  if (!d || d + n - k >= PATHMAX) return p;
+  mcopy(b + d, p + k, n - k + 1); return b;
 }
 /* A rename moves a link of --link2symlink with a relative path (see relpath) into another folder: give it the new path to the
    hidden file. Without it: the text stayed and the link pointed nowhere (esbuild links its binary to bin-esbuild and renames that to
@@ -1648,7 +1771,6 @@ static inline int maybe_fake(long fd) {
   unsigned long f = (unsigned long)(fd & 0xffffffff);
   return (m & (f < 63 ? (1ULL << f) : (1ULL << 63))) != 0;
 }
-static unsigned wl_ip; /* the address of the phone (network order), 0 when not known */
 
 static unsigned long ino_of(int fd) { /* st_ino of an fd, 0 when closed */
   unsigned long st[24]; /* struct stat is 128 bytes on aarch64; st_ino is the second field */
@@ -1738,16 +1860,15 @@ static long fake_request(const fakent *i, const unsigned char *req, long n, unsi
   unsigned pid = (unsigned)sc(172, 0, 0, 0, 0, 0, 0);
   unsigned char *w = out;
   static const unsigned char zero[6] = {0}, wmac[6] = {2, 0, 0, 0, 0, 1};
-  if (!wl_ip) { /* the address that a UDP socket to 8.8.8.8 would use */
-    long u = sc(198, 2, 2 | 0x80000, 0, 0, 0, 0);
-    if (u >= 0) {
-      unsigned char sa[16] = {2, 0, 0, 53, 8, 8, 8, 8, 0}; unsigned char me[16]; int ml = 16;
-      if (sc(203, u, (long)sa, 16, 0, 0, 0) == 0 && sc(204, u, (long)me, (long)&ml, 0, 0, 0) == 0) wl_ip = *(unsigned *)(me + 4);
-      sc(57, u, 0, 0, 0, 0, 0);
-    }
-    if (!wl_ip) wl_ip = 1; /* marks "tried" */
+  /* The address that a UDP socket to 8.8.8.8 would use; 0: offline. Asked for each request (no packet goes out). Without it: once for each
+     process, so a program kept the address of the first Wi-Fi, or none when it started offline (Node os.networkInterfaces, Go, tailscaled). */
+  unsigned wl_ip = 0; long u = type == 18 || type == 22 || type == 26 ? sc(198, 2, 2 | 0x80000, 0, 0, 0, 0) : -1;
+  if (u >= 0) {
+    unsigned char sa[16] = {2, 0, 0, 53, 8, 8, 8, 8, 0}; unsigned char me[16] = {0}; int ml = 16;
+    if (sc(203, u, (long)sa, 16, 0, 0, 0) == 0 && sc(204, u, (long)me, (long)&ml, 0, 0, 0) == 0) wl_ip = *(unsigned *)(me + 4);
+    sc(57, u, 0, 0, 0, 0, 0);
   }
-  int has_if = wl_ip != 1;
+  int has_if = wl_ip != 0;
   if (type == 18) { /* RTM_GETLINK */
     w = add_link(w, seq, pid, 1, "lo", 0x10049, 65536, zero);
     if (has_if) w = add_link(w, seq, pid, 2, "wlan0", 0x11043, 1500, wmac);
@@ -2849,6 +2970,7 @@ static int hook_again(long *r, char *scr) {
   for (int i = 0;; i++) {
     int done = hook(r, scr);
     if (i == 9 || !done || r[0] != -2 || r[1] != (long)scr || !underroot(scr) || !pre(scr + fr_rootlen, "/.l2s/.l2s.i")) return done;
+    if (!i) l2s_back(scr);
     for (int j = 0; j < 8; j++) r[j] = r[18 + j];
   }
 }
@@ -3061,10 +3183,68 @@ static long guard(long nr, const long *r, char *o, char *b, char *rest, char *ln
 }
 static int is_bind_match(const char *p) {
   for (int i = 0; i < fr_nbind; i++) {
+    if (!pre(p, fr_bind_v[i])) continue;
     size_t vl = slen(fr_bind_v[i]);
-    if (pre(p, fr_bind_v[i]) && (!p[vl] || p[vl] == '/')) return 1;
+    if (!p[vl] || p[vl] == '/') return 1;
   }
   return 0;
+}
+/* The fast way of stat, statx and access [nr, r] of an absolute path: one openat2 finds the file, while the walk needs a readlinkat for each
+   folder. It also follows a link at the end of the path, and /bin, /lib, /sbin and /lib64 when they are links. 0: the answer of fstat or statx is
+   in [st], md is the mode, and out is the real path. ENOENT or ENOTDIR from the kernel. WALK: the walk must do it (a link in the middle, a
+   bind, /proc, "..", a folder with no x, a path of one part: there the walk is faster). nofollow: a link at the end is the answer. */
+#define WALK (-4096)
+static long quick(long nr, const long *r, void *st, int nofollow, uint32_t *md, char *out, char *rest, char *lnk) {
+  const char *rt = fr_root, *p = (const char *)r[1]; const size_t rtl = fr_rootlen;
+  if (p[0] != '/' || no_openat2()) return WALK;
+  for (int hop = 0; hop < 8; hop++) {
+    int dd = 0, sp = 0; size_t pl = scan_path(p, &dd, &sp), f = 1, n;
+    while (p[f] && p[f] != '/') f++;
+    if (dd || sp || f == 1 || !p[f] || p[pl - 1] == '/' || rtl + pl >= PATHMAX || passthru(p) || (pre(p, rt) && (!p[rtl] || p[rtl] == '/')) || (p[1] == '.' && pre(p, "/.l2s")) || is_bind_match(p)) return WALK;
+    mcopy(out, rt, rtl); mcopy(out + rtl, p, pl + 1);
+    if ((f == 4 && (pre(p, "/lib") || pre(p, "/bin"))) || (f == 5 && pre(p, "/sbin")) || (f == 6 && pre(p, "/lib64"))) {
+      out[rtl + f] = 0; long m = sc(78, AT_FDCWD, (long)out, (long)lnk, 256, 0, 0); out[rtl + f] = '/';
+      if (m > 0 && m < 256) {
+        if (lnk[0] == '/' || lnk[0] == '.' || (size_t)m + pl + 2 >= PATHMAX) return WALK;
+        mcopy(lnk + m, p + f, pl - f + 1); rest[0] = '/'; mcopy(rest + 1, lnk, (size_t)m + pl - f + 1); p = rest;
+        continue;
+      }
+    }
+    uint64_t how[3] = {012100000 /* O_PATH|O_CLOEXEC|O_NOFOLLOW */, 0, 0x04 /* RESOLVE_NO_SYMLINKS */}, own[16];
+    long fd = sc(437, AT_FDCWD, (long)out, (long)how, 24, 0, 0), e = 0, m = 0;
+    if (fd < 0) return fd == -2 || fd == -20 ? fd : WALK;
+    /* To follow links, [own] says first what the file is: [st] only gets the values of the end of the path. Without it: a stat of a link to nothing
+       gave ENOENT and wrote the values of the link. Cost: 0.2 us of 3.2. */
+    if (!nofollow && (e = sc(80, fd, (long)own, 0, 0, 0, 0)) == 0) *md = ((uint32_t *)own)[4];
+    if (nofollow || (e == 0 && (*md & 0170000) != 0120000)) {
+      e = nr == 291 ? sc(291, fd, (long)"", r[2] | 0x1100, r[3] | 1, (long)st, 0) : sc(80, fd, (long)st, 0, 0, 0, 0);
+      if (e == 0) *md = nr == 291 ? *(uint16_t *)((char *)st + 28) : *(uint32_t *)((char *)st + 16);
+      if (e == 0 && nr == 291 && !(*(uint32_t *)st & 1)) e = 1;
+    }
+    if (e == 0 && (*md & 0170000) == 0120000) m = sc(78, fd, (long)"", (long)lnk, PATHMAX - 1, 0, 0);
+    sc(57, fd, 0, 0, 0, 0, 0);
+    if (e || m < 0) return WALK;
+    if (!m) return 0;
+    lnk[m] = 0;
+    if (is_l2s(lnk)) { /* a hard link: the file of the store. The hard link of a symbolic link goes to the walk, and a name that changes too */
+      l2s_store(lnk, m);
+      if (!underroot(lnk) || !pre(lnk + rtl, "/.l2s/.l2s.i")) return WALK;
+      mcopy(out, lnk, slen(lnk) + 1);
+      e = nr == 291 ? sc(291, AT_FDCWD, (long)out, (r[2] & ~0x1000L) | 0x100, r[3] | 1, (long)st, 0) : sc(79, AT_FDCWD, (long)out, (long)st, 0x100, 0, 0);
+      if (e) return WALK;
+      *md = nr == 291 ? *(uint16_t *)((char *)st + 28) : *(uint32_t *)((char *)st + 16);
+      return (*md & 0170000) == 0120000 ? WALK : 0;
+    }
+    if (nofollow) return 0;
+    const char *t = lnk;
+    if (*t == '/') { if (m == PATHMAX - 1) return WALK; mcopy(rest, lnk, (size_t)m + 1); p = rest; continue; }
+    for (n = pl; n && p[n - 1] != '/'; n--) { } /* the folder of the link: no link in it, so a ".." at the start of the text goes to its parent */
+    while (t[0] == '.' && t[1] == '.' && t[2] == '/') { t += 3; while (*t == '/') t++; if (n > 1) { n--; while (n && p[n - 1] != '/') n--; } }
+    if (n + (size_t)m >= PATHMAX) return WALK;
+    if (p != rest) mcopy(rest, p, n);
+    mcopy(rest + n, t, slen(t) + 1); p = rest;
+  }
+  return WALK;
 }
 static int is_bind_parent_comp(const char *name) {
   size_t nl = slen(name);
@@ -3104,6 +3284,21 @@ static void fd_note_open(long fd, long dfd, const char *p, int is_dir, const cha
     }
   }
   FD_SET(fd_known, fd);
+}
+/* An unlink or a rename [nr] that takes the name (dfd, p) of the hidden file [lnk] away, with its count, under the lock. 1: nothing to do. */
+static long l2s_gone(long nr, long *r, long dfd, const char *p, char *lnk, char *rest, char *b2) {
+  l2slk lk = l2s_lock();
+  /* Another process can have replaced the name while this one waited for the lock. Without it: the count of the old file went down two times. */
+  int l2s = l2s_target(dfd, p, lnk, rest, b2);
+  if (l2s && nr != 35 && !(nr == 276 && (int)r[4]) && l2s_target(r[0], (const char *)r[1], b2, rest, 0) && eqs(b2, lnk)) {
+    l2s_unlock(lk); return 1; /* two names of one file: Linux does nothing. Without it: the old name was gone. With flags: the error of the kernel */
+  }
+  if (l2s) l2s_note(lk, lnk, l2s_get(lnk), dfd, p, rest, b2);
+  long n = run_root(nr, r, rest, b2);
+  if (n == 0 && l2s) l2s_count(lk, lnk, -1); /* only a count that fastroot keeps (the xattr): the last name deletes the file */
+  if (l2s) l2s_noted(lk);
+  l2s_unlock(lk);
+  return n;
 }
 static int hook(long *r, char *scr) {
   char *out = scr, *out2 = scr + PATHMAX, *rest = scr + 2 * PATHMAX, *lnk = scr + 3 * PATHMAX;
@@ -3517,6 +3712,9 @@ static int hook(long *r, char *scr) {
     int ts = p79 && tslash(p79);
     /* AT_SYMLINK_NOFOLLOW-first fast path: skip readlinkat on last component; if result is not a symlink (or ENOENT/ENOTDIR), done! */
     if (likely(!fr_trace && (!fid[0][1] || !fr_dac) && !ts && p79 && p79[0])) {
+      uint32_t qm; long q = r[3] & ~0x1900L ? WALK : quick(79, r, (void *)r[2], !!(r[3] & 0x100), &qm, out, rest, lnk); /* a bad flag: EINVAL from the kernel */
+      if (q == 0) { stat_owner(AT_FDCWD, out, 0, qm, (uint32_t *)((char *)r[2] + 24), out2); if ((qm & 0170000) != 0120000) l2s_nlink(out, (uint32_t *)((char *)r[2] + 20)); }
+      if (q != WALK) { r[0] = q; return 1; }
       long e79 = resolve(r[0], p79, (!(r[3] & 0x100)) | NO_LAST_LNK, out, rest, lnk);
       if (e79 < 0) { r[0] = e79; return 1; }
       const char *tp = e79 == 0 ? out : p79;
@@ -3548,6 +3746,9 @@ static int hook(long *r, char *scr) {
     const char *p291 = (const char *)r[1];
     int ts = p291 && tslash(p291);
     if (likely(!fr_trace && (!fid[0][1] || !fr_dac) && !ts && p291 && p291[0])) {
+      uint32_t qm; long q = (r[2] & ~0x7900L) || (r[2] & 0x6000) == 0x6000 || (r[3] & 0x80000000L) ? WALK : quick(291, r, (void *)r[4], !!(r[2] & 0x100), &qm, out, rest, lnk);
+      if (q == 0) { stat_owner(AT_FDCWD, out, 0, qm, (uint32_t *)((char *)r[4] + 20), out2); if ((qm & 0170000) != 0120000) l2s_nlink(out, (uint32_t *)((char *)r[4] + 16)); }
+      if (q != WALK) { r[0] = q; return 1; }
       long e291 = resolve(r[0], p291, (!(r[2] & 0x100)) | NO_LAST_LNK, out, rest, lnk);
       if (e291 < 0) { r[0] = e291; return 1; }
       const char *tp = e291 == 0 ? out : p291;
@@ -3578,6 +3779,11 @@ static int hook(long *r, char *scr) {
   access_: {                                                    /* faccessat faccessat2: for the fake ids (fake_access) */
     /* A bad mode or flag gives EINVAL before the path, as the kernel does (do_faccessat). Without it: EACCES or 0 (LTP access04, faccessat202). */
     if (((int)r[2] & ~7) || (nr == 439 && ((int)r[3] & ~(0x100 | 0x200 | 0x1000)))) { r[0] = -22; return 1; }
+    if (r[1] && !fr_trace && !fid[0][0] && !fid[0][1]) { /* root needs only the mode of the file */
+      kst st; uint32_t qm; long q = quick(48, r, &st, nr == 439 && (r[3] & 0x100), &qm, out, rest, lnk);
+      if (q < 0 && q != WALK) { r[0] = q; return 1; }
+      if (q == 0 && st.uid == (uint32_t)fr_uid && (qm & 0170000) != 0120000) { r[0] = may_as(0, 0, 0, 0, qm, r[2] & 7) ? 0 : -13; return 1; }
+    }
     TR(1, r[0], nr == 48 || !(r[3] & 0x100), out);
     if (!r[1]) return 0;
     long n = fake_access(r[0], (const char *)r[1], r[2], nr == 439 ? r[3] : 0);
@@ -3591,17 +3797,8 @@ static int hook(long *r, char *scr) {
     }
     TR(1, r[0], KEEP_L2S | KEEP_SLASH | NO_LAST_LNK, out);
     if (fid[0][1] && (e = dac(nr, r)) < 0) { r[0] = e; return 1; }
-    long m = (r[2] & 0x200) ? 0 : sc(78, r[0], r[1], (long)lnk, PATHMAX - 1, 0, 0); /* not for AT_REMOVEDIR */
-    if (m > 0) lnk[m] = 0;
-    if (m <= 0 || !is_l2s(lnk)) { r[0] = run_root(35, r, rest, out2); return 1; }
-    m = l2s_store(lnk, m);
-    if (lnk[0] != '/') { /* a relative path (see relpath): make it the path of the hidden file, from the folder of the name that goes */
-      size_t d = absdir(r[0], (const char *)r[1], out2), t = (size_t)m;
-      if (d && d + t + 1 < PATHMAX) { mcopy(out2 + d, lnk, t + 1); mcopy(lnk, out2, d + t + 1); }
-    }
-    long n = run_root(35, r, rest, out2);
-    if (n == 0 && lnk[0] == '/') l2s_count(lnk, -1, 0); /* only a count that fastroot keeps (the xattr): the last name deletes the file */
-    r[0] = n; return 1;
+    if ((r[2] & 0x200) /* AT_REMOVEDIR */ || !r[1] || !l2s_target(r[0], (const char *)r[1], lnk, rest, out2)) { r[0] = run_root(35, r, rest, out2); return 1; }
+    r[0] = l2s_gone(35, r, r[0], (const char *)r[1], lnk, rest, out2); return 1;
   }
   case 34: {                                                    /* mkdirat */
     TR(1, r[0], KEEP_SLASH | NO_LAST_LNK, out);
@@ -3634,16 +3831,17 @@ static int hook(long *r, char *scr) {
     TR(1, r[0], (!!(r[4] & 0x400)) | FORCE_ABS | KEEP_L2S, out);
     TR(3, r[2], FORCE_ABS, out2);
     if (fid[0][1] && (e = dac(nr, r)) < 0) { r[0] = e; return 1; }
-    long n = sc(37, r[0], r[1], r[2], r[3], r[4], 0);
+    long n = sc(37, r[0], r[1], r[2], r[3], r[4], 0); char fb[PATHMAX];
     /* Another process that links the same file moves it to the store: for a moment the old name does not exist (ENOENT), and its
        count is not set yet. The move holds the store lock, so ENOENT asks again under that lock. uv and pnpm link one cache file
        from many workers. Without it: 5 waits of 0.1 ms; 8 parallel ln lost 1 link in 40 rounds (ENOENT). */
     if (n == -2 || n == -13 || n == -1) {
       l2slk lk = l2s_lock();
-      if (n == -2) n = sc(37, r[0], r[1], r[2], r[3], r[4], 0);
+      if (n == -2) { if (r[1] && l2s_target(r[0], (const char *)r[1], lnk, rest, fb)) l2s_back(lnk); n = sc(37, r[0], r[1], r[2], r[3], r[4], 0); }
       tnum("linkat", n);
-      if ((n == -13 || n == -1) && r[1] && r[3] && ((const char *)r[1])[0] == '/' && ((const char *)r[3])[0] == '/')
-        n = emulate_link((const char *)r[1], (const char *)r[3], rest, lnk);
+      /* A relative name stays relative in a folder on a bind; [out] and [out2] are free then. Without it: EACCES for "ln a b" there. */
+      const char *op = abspath(r[0], (const char *)r[1], out), *np = abspath(r[2], (const char *)r[3], out2);
+      if ((n == -13 || n == -1) && op && np && op[0] == '/' && np[0] == '/') n = emulate_link(lk, op, np, rest, lnk, fb);
       l2s_unlock(lk);
     }
     r[0] = n; return 1;
@@ -3654,29 +3852,11 @@ static int hook(long *r, char *scr) {
     /* A name that this rename replaces can be a link of --link2symlink: its hidden file loses one name. Linux lowers the count of the
        replaced inode. Without it: the count stayed, and the old data stayed in /.l2s with no name (dpkg replaces each file this way). The
        path of the hidden file waits in [lnk]: nothing between here and l2s_count writes to it. */
-    int hid = 0;
-    if (r[1] && r[3] && !(nr == 276 && (r[4] & 2))) { /* not RENAME_EXCHANGE */
-      long m = sc(78, r[2], r[3], (long)lnk, PATHMAX - 1, 0, 0);
-      if (m > 0) lnk[m] = 0;
-      hid = m > 0 && is_l2s(lnk) && !same_path((const char *)r[1], (const char *)r[3]);
-      if (hid) m = l2s_store(lnk, m);
-      if (hid && lnk[0] != '/') { /* a relative text (see relpath): from the folder of the name */
-        const char *nm = (const char *)r[3]; size_t d = slen(nm), t = (size_t)m; while (d && nm[d - 1] != '/') d--;
-        if (nm[0] == '/' && d + t + 1 < PATHMAX) { mcopy(rest, nm, d); mcopy(rest + d, lnk, t + 1); mcopy(lnk, rest, d + t + 1); } else hid = 0;
-      }
-    }
-    if (hid && !(nr == 276 && (r[4] & 1))) { /* two names of one file: Linux does nothing. Without it: the old name was gone. NOREPLACE: EEXIST from the kernel */
-      long m = sc(78, r[0], r[1], (long)rest, PATHMAX - 1, 0, 0); uint64_t a[16], b[16];
-      if (m > 0) rest[m] = 0;
-      if (m > 0 && is_l2s(rest) && sc(79, AT_FDCWD, (long)lnk, (long)a, 0x100, 0, 0) == 0) {
-        m = l2s_store(rest, m); int sym = (((uint32_t *)a)[4] & 0170000) == 0120000; /* a hidden symbolic link: by its name in the store */
-        if (sym ? streq(rest, lnk) : sc(79, r[0], r[1], (long)b, 0, 0, 0) == 0 && a[0] == b[0] && a[1] == b[1]) { r[0] = 0; return 1; }
-      }
-    }
     char b2[PATHMAX]; /* run_root writes into its buffers, and [lnk] has the path. Without it: a rename in a folder 0555 left the count and the old data */
-    long n = run_root(nr, r, rest, b2);
-    if (n == 0 && hid) l2s_count(lnk, -1, 0);
-    if (n == 0 && r[1] && r[3] && !(nr == 276 && (r[4] & 2))) l2s_moved(r[0], (const char *)r[1], r[2], (const char *)r[3], out, rest, lnk); /* not RENAME_EXCHANGE */
+    int hid = r[1] && r[3] && !(nr == 276 && (r[4] & 2)) /* not RENAME_EXCHANGE */ && l2s_target(r[2], (const char *)r[3], lnk, rest, b2);
+    long n = hid ? l2s_gone(nr, r, r[2], (const char *)r[3], lnk, rest, b2) : run_root(nr, r, rest, b2);
+    if (n == 1) n = 0; /* no name moved. Without it: l2s_moved gave the new name a wrong text (a bind, names in folders of another depth) */
+    else if (n == 0 && r[1] && r[3] && !(nr == 276 && (r[4] & 2))) l2s_moved(r[0], (const char *)r[1], r[2], (const char *)r[3], out, rest, lnk); /* not RENAME_EXCHANGE */
     r[0] = n; return 1;
   }
   case 5: case 6: case 7: {                                     /* setxattr lsetxattr fsetxattr */
@@ -3960,4 +4140,37 @@ static int hook(long *r, char *scr) {
     long x = sc(nr, r[0], r[1], r[2], r[3], r[4], r[5]); tnum("  =", x); r[0] = x; return 1;
   }
   return 0;
+}
+
+/* The compiler calls these for a copy or a clear of a larger object, also with -fno-builtin. Without them the launcher has none (no libc), and the
+   hook of the shim called the memset of glibc, which changes the FP registers that the stub does not save. The Makefile looks for such a call. */
+void *__attribute__((used)) memset(void *d, int c, size_t n) {
+  unsigned char *p = d; unsigned char b = (unsigned char)c;
+  if (n >= 16) {
+    while ((uintptr_t)p & 7) { *p++ = b; n--; }
+    uint64_t w = (uint64_t)b * 0x0101010101010101ULL;
+    while (n >= 8) { *(uint64_t *)p = w; p += 8; n -= 8; }
+  }
+  while (n--) *p++ = b;
+  return d;
+}
+void *__attribute__((used)) memcpy(void *d, const void *s, size_t n) {
+  unsigned char *a = d; const unsigned char *b = s;
+  if (n >= 16) {
+    while (n >= 8) { *(uint64_t *)a = *(const uint64_t *)b; a += 8; b += 8; n -= 8; }
+  }
+  while (n--) *a++ = *b++;
+  return d;
+}
+void *__attribute__((used)) memmove(void *d, const void *s, size_t n) {
+  unsigned char *a = d; const unsigned char *b = s;
+  if (a <= b) {
+    while (n >= 8) { *(uint64_t *)a = *(const uint64_t *)b; a += 8; b += 8; n -= 8; }
+    while (n--) *a++ = *b++;
+  } else {
+    a += n; b += n;
+    while (n >= 8) { a -= 8; b -= 8; *(uint64_t *)a = *(const uint64_t *)b; n -= 8; }
+    while (n--) *--a = *--b;
+  }
+  return d;
 }
