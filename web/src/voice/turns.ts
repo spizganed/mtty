@@ -71,17 +71,17 @@ export class VoiceGate {
     return this.run >= 3
   }
 }
-/** Decides, while the voice speaks, if the user talks over it (TalkOver, on a loudspeaker: a page does not know of headphones). */
+/** Decides, while the voice speaks, if the user talks over it (TalkOver). easy: the user has headphones, the microphone hears nothing of the voice. */
 export class TalkOver {
   private echo = 0.05
   private run = 0
   private hold = 0
   constructor(private level: SpeechLevel) {}
   reset() { this.echo = 0.05; this.run = this.hold = 0 }
-  feed(rms: number) {
-    const limit = Math.min(0.11, Math.max(Math.min(this.level.usual, 0.03), this.echo * 2.4))
+  feed(rms: number, easy = false) {
+    const limit = easy ? this.level.usual * 0.43 : Math.min(0.11, Math.max(Math.min(this.level.usual, 0.03), this.echo * 2.4))
     this.run = rms >= limit ? this.run + 1 : 0
-    if (this.run >= 5 || (this.hold && rms >= limit / 2)) this.hold = 19
+    if (this.run >= (easy ? 3 : 5) || (this.hold && rms >= limit / 2)) this.hold = 19
     else if (this.hold) this.hold--
     if (!this.hold && !this.run) this.echo = Math.max(rms, this.echo * 0.965)
     return this.hold > 0

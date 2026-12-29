@@ -3,8 +3,10 @@ import "./voice.css"
 import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { current, data, say, setTalking, setToast } from "../state"
 import { Button, Dialog, Icon, Popup, Swap, reduced } from "../ui"
+import { PATIENCE, prefs } from "./prefs"
+import { Listening, Speaking } from "./rows"
 import { DOOSHA, type ModelFile, download, missing } from "./models"
-import { Ears, LANGUAGES, Player, earFiles, lang, language, setLang, setVolume, volume } from "./sound"
+import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang } from "./sound"
 import { Dictated, Speech, turnWait } from "./turns"
 
 export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
@@ -21,7 +23,7 @@ const [setup, setSetup] = createSignal<{ voice: boolean; then: () => void } | nu
 export { setup }
 const needs = (voice: boolean): ModelFile[] => [...earFiles(), ...(voice ? [DOOSHA] : [])]
 /** Runs `then` when the models are here: the first time it asks for the download. */
-async function withModels(voice: boolean, then: () => void) {
+export async function withModels(voice: boolean, then: () => void) {
   try { if ((await missing(needs(voice))).length) setSetup({ voice, then }); else then() }
   catch { setToast({ text: "This browser keeps no files for the page (a private window?).", error: true }) }
 }
@@ -57,7 +59,7 @@ const [state, setState] = createSignal<VoiceState>("loading")
 const [words, setWords] = createSignal("")
 const [error, setError] = createSignal<string | null>(null)
 const [micOff, setMicOff] = createSignal(false)
-let end: (() => void) | undefined, ears: Ears | undefined, voice: Player | undefined
+let end: (() => void) | undefined, again: (() => void) | undefined, ears: Ears | undefined, voice: Player | undefined
 
 export function startVoice(session: string) { void withModels(true, () => { if (current() === session) begin(session) }) }
 export const stopVoice = () => end?.()
@@ -89,18 +91,30 @@ function begin(session: string) {
     }
     look()
   }
-  const mic = (ears = new Ears({
-    onOpen: () => { open = true; show() },
+  const heard: Heard = {
+    onOpen: () => { open = true; mic.guarded = player.speaking; show() },
     onStart: () => { clearTimeout(timer); hearing = cut = true; setWords(held); setError(null); player.stop(); show() },
     onWords: w => setWords(`${held} ${w}`.trim()),
     onTurn: w => {
       if (/[\p{L}\p{N}]/u.test(w)) held = `${held} ${w}`.trim()
       setWords(held)
-      endTurn(held ? turnWait(held) : 0)
+      endTurn(held ? turnWait(held) * PATIENCE[prefs.patience] : 0)
     },
     onOver: over => player.duck(over),
     onError: why => { stopVoice(); setToast({ text: why, error: true }) },
-  }))
+  }
+  let mic = (ears = new Ears(heard))
+  /** Another microphone, filter or language: it opens again and voice mode goes on. */
+  again = () => withModels(true, () => {
+    if (!end) return
+    mic.close()
+    open = false
+    if (hearing) endTurn(0)
+    mic = ears = new Ears(heard)
+    mic.muted = micOff()
+    show()
+    void mic.start()
+  })
   const off = createRoot(done => {
     // Each reply from now on is spoken while it comes, also those between the steps (follow in VoiceMode.kt).
     const replies = () => (data.rows[session] ?? []).filter(r => r.kind === "reply")
@@ -124,7 +138,7 @@ function begin(session: string) {
           silent = false
         }
         // The agent went to its tools without a word. The voice speaks English.
-        if (silent && !hearing && tool && !sent) { silent = false; speech.next(); speech.end(FILLERS[Math.floor(Math.random() * FILLERS.length)]) }
+        if (silent && !hearing && tool && !sent && prefs.filler) { silent = false; speech.next(); speech.end(FILLERS[Math.floor(Math.random() * FILLERS.length)]) }
         show()
       })
     })
@@ -133,7 +147,7 @@ function begin(session: string) {
     createEffect(on(current, name => { if (name !== session) stopVoice() }))
     return done
   })
-  end = () => { end = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
+  end = () => { end = again = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
   setTalking(session)
   void mic.start()
   void player.start()
@@ -142,7 +156,7 @@ function begin(session: string) {
 const WORDS: Record<VoiceState, string> = { loading: "Getting ready", listening: "Listening", hearing: "Listening", thinking: "Thinking", speaking: "Talk to interrupt" }
 /** It stands in the place of the message box (VoicePanel.kt). */
 export function Panel() {
-  const [loud, setLoud] = createSignal(false)
+  const [tune, setTune] = createSignal(false)
   let at!: HTMLButtonElement, canvas!: HTMLCanvasElement, end_!: HTMLButtonElement
   onMount(() => {
     end_.focus({ preventScroll: true })
@@ -176,11 +190,10 @@ export function Panel() {
       <canvas ref={canvas} class="vo-wave" aria-hidden="true" />
       <Show when={error()}><p class="bad" role="alert">{error()}</p></Show>
       <div class="composer-row">
-        <Button class="vo-in" label="Your language" onClick={() => { stopVoice(); const name = current()!; setSetup({ voice: true, then: () => startVoice(name) }) }}>{language().name}</Button>
         <span class="grow vo-state" role="status"><Swap text={micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]} /></span>
         <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
-        <Button ref={at} kind="bar" class="round" label="Volume" onClick={() => setLoud(true)}><Icon name={volume() ? "Volume" : "VolumeOff"} size={20} /></Button>
-        <Popup at={() => at} open={loud()} onClose={() => setLoud(false)} label="Volume" width={220}><input class="vo-volume" type="range" min="0" max="100" value={volume()} aria-label="Volume of the voice" onInput={e => setVolume(+e.currentTarget.value)} /></Popup>
+        <Button ref={at} kind="bar" class="round" label="Voice settings" onClick={() => setTune(true)}><Icon name="Settings" size={20} /></Button>
+        <Popup at={() => at} open={tune()} onClose={() => setTune(false)} label="Voice settings" width={420}><div class="vo-tune"><Speaking /><Listening onChange={() => again?.()} /></div></Popup>
         <Button ref={end_} kind="stop" class="round" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
       </div>
     </div>

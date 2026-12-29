@@ -27,6 +27,9 @@ export async function read(f: ModelFile): Promise<ArrayBuffer> {
   if (!b) throw new Error("A speech model is missing.")
   return (f.gz ? new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))) : b).arrayBuffer()
 }
+/** What the models take on the disk of this PC. */
+export async function stored(): Promise<number> { return (await wait<Blob[]>((await store("readonly")).getAll())).reduce((n, b) => n + b.size, 0) }
+export async function removeAll() { await wait((await store("readwrite")).clear()) }
 /** onPart: 0 to 1 over all files. */
 export async function download(files: ModelFile[], onPart: (part: number) => void, signal: AbortSignal) {
   const all = files.reduce((n, f) => n + f.bytes, 0)

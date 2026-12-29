@@ -5,6 +5,7 @@ import { FolderPill, keep, newAgent, newAgents, newCwd, newEffort, newMode, newM
 import { look } from "./prefs"
 import { back, current, data, image, needModels, say, send, session, setBack, start, talking, safeUrl, upload, type Mode, type Usage } from "./state"
 import { MOTION, SPRING } from "./gen"
+import { prefs as voicePrefs } from "./voice/prefs"
 import { fluidField, hide, show } from "./motion"
 import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, Turn, flow, focusSelf, glides, leaving, move, reduced } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE, tokens } from "./words"
@@ -501,10 +502,10 @@ export function Composer() {
           <Show when={s() && mode()}><ModePill mode={s()!.mode!} modes={s()!.modes!} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
         </Show>
         <Show when={!name() || ready()}>
-          <Button kind="bar" class={`round${dictates() ? " vo-on" : ""}`} label={dictates() ? "Stop listening" : "Dictate"} aria-pressed={!!dictates()} onClick={() => { const k = key(); void speak(v => v.dictate(() => drafts[k] ?? "", t => setDraft(k, t))) }}>
+          <Show when={voicePrefs.micButton}><Button kind="bar" class={`round${dictates() ? " vo-on" : ""}`} label={dictates() ? "Stop listening" : "Dictate"} aria-pressed={!!dictates()} onClick={() => { const k = key(); void speak(v => v.dictate(() => drafts[k] ?? "", t => setDraft(k, t))) }}>
             <Turn on={dictates() === "loading"} other={<span class="spin" />}><Icon name="Mic" size={20} /></Turn>
-          </Button>
-          <Show when={name() && !(drafts[key()] ?? "").trim() && !files[key()]?.length}>
+          </Button></Show>
+          <Show when={voicePrefs.modeButton && name() && !(drafts[key()] ?? "").trim() && !files[key()]?.length}>
             <Button kind="bar" class="round" label="Voice mode" onClick={() => { const n = name()!; void speak(v => v.startVoice(n)) }}><Icon name="Voice" size={20} /></Button>
           </Show>
         </Show>

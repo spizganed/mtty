@@ -1,28 +1,23 @@
 // The microphone with its recognizer, and the voice. Both engines run in workers of their own and stay loaded for a while after the last use.
-import { createSignal } from "solid-js"
 import { VOICE_PACKS } from "../gen"
 import micUrl from "./mic.worklet.js?url"
 import playUrl from "./play.worklet.js?url"
 import { DOOSHA, VAD, packFile, read } from "./models"
+import { keep, prefs } from "./prefs"
 import { SpeechLevel, TalkOver, Transcript, VoiceGate } from "./turns"
 
 /** The app keeps its models as long (KEEP_MS). */
 const KEEP_MS = 10 * 60_000
 const HINTS = "Claude, Claude Code, OpenCode, Codex, Gemini, Antigravity, GitHub, Kotlin, Gradle, APK, CLI, Tailscale, mtty, Doosha"
 
-const LANG = "mtty.voice.lang", VOLUME = "mtty.voice.volume"
 export const LANGUAGES = VOICE_PACKS.flatMap(p => p.languages.map(([code, name]) => ({ code, name, pack: p }))).sort((a, b) => (a.code === "en" ? -1 : b.code === "en" ? 1 : a.name.localeCompare(b.name)))
-const stored = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
-const keep = (key: string, v: string) => { try { localStorage.setItem(key, v) } catch { /* it holds until the page closes */ } }
-const [lang, setLangNow] = createSignal(LANGUAGES.find(l => l.code === stored(LANG))?.code ?? LANGUAGES.find(l => l.code === navigator.language.split("-")[0])?.code ?? "en")
-export { lang }
-export const setLang = (code: string) => { setLangNow(code); keep(LANG, code) }
-export const language = () => LANGUAGES.find(l => l.code === lang())!
+const known = (code?: string | null) => LANGUAGES.find(l => l.code === code)
+export const language = () => known(prefs.lang) ?? known(navigator.language.split("-")[0]) ?? known("en")!
+export const lang = () => language().code
+export const setLang = (code: string) => keep({ lang: code })
 export const earFiles = () => [VAD, packFile(language().pack)]
-/** 0 to 100, 100 plays the voice as it is. */
-const [volume, setVolumeNow] = createSignal(Math.min(100, Math.max(0, Number(stored(VOLUME) ?? 100) || 0)))
-export { volume }
-export function setVolume(v: number) { setVolumeNow(v); keep(VOLUME, String(v)); player?.loud() }
+/** 100 plays the voice as it is. */
+export function setVolume(v: number) { keep({ volume: v }); player?.loud() }
 
 /** A worker with a model in it. `use` and `leave` count who needs it. */
 class Engine {
@@ -50,7 +45,7 @@ class Engine {
     return this.ready
   }
   leave() { this.users = Math.max(0, this.users - 1); clearTimeout(this.timer); if (!this.users) this.timer = setTimeout(() => this.drop(), KEEP_MS) }
-  private drop() { this.worker?.terminate(); this.worker = this.ready = undefined }
+  drop() { this.worker?.terminate(); this.worker = this.ready = undefined }
 }
 const asr = new Engine(() => new Worker(new URL("./asr.worker.ts", import.meta.url), { type: "module" }), async () => {
   const code = lang(), [vad, pack] = await Promise.all(earFiles().map(read))
@@ -60,6 +55,9 @@ const tts = new Engine(() => new Worker(new URL("./tts.worker.ts", import.meta.u
   const model = await read(DOOSHA)
   return { message: { t: "load", model }, move: [model] }
 })
+
+/** Both engines go: their models were deleted. */
+export const dropEngines = () => { asr.drop(); tts.drop() }
 
 export interface Heard { onOpen(): void; onStart(): void; onWords(words: string): void; onTurn(words: string): void; onError(why: string): void; onOver?(over: boolean): void }
 const FRAMES_BEFORE = 16
@@ -89,7 +87,7 @@ export class Ears {
 
   async start() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 } })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: prefs.filter, autoGainControl: true, channelCount: 1, ...(prefs.mic ? { deviceId: { ideal: prefs.mic } } : {}) } })
       this.stop_.push(() => stream.getTracks().forEach(t => t.stop()))
       if (!this.live) return this.close()
       stream.getAudioTracks()[0].onended = () => this.fail("The microphone went away.")
@@ -110,7 +108,7 @@ export class Ears {
         this.loud = Math.min(1, Math.max(0, rms / level.usual - 0.12) ** 0.55)
         const talks = gate.feed(rms)
         if (this.text.inLine) level.frame(rms)
-        const pass = !this.muted && (!this.spoke || this.text.inLine || this.over.feed(rms))
+        const pass = !this.muted && (!this.spoke || this.text.inLine || this.over.feed(rms, prefs.headphones))
         if (this.spoke) this.to.onOver?.(pass)
         if (talks && pass) this.voiceAt = now
         if (talks && pass && !this.feeding) { this.feeding = true; for (const f of before.splice(0)) this.pcm(f) }
@@ -166,7 +164,7 @@ export class Player {
   say(text: string) { if (this.worker) { this.set(true); this.worker.postMessage({ t: "say", gen: this.gen, text }) } }
   /** Quieter while it is not clear yet if the user talks over it. */
   duck(on: boolean) { if (on !== this.low) { this.low = on; this.loud() } }
-  loud() { this.gain.gain.setTargetAtTime((volume() / 100) ** 1.6 * (this.low ? 0.2 : 1), this.ctx.currentTime, 0.02) }
+  loud() { this.gain.gain.setTargetAtTime((prefs.volume / 100) ** 1.6 * (this.low ? 0.2 : 1), this.ctx.currentTime, 0.02) }
   stop() { this.gen++; this.worker?.postMessage({ t: "stop", gen: this.gen }); this.node?.port.postMessage({ t: "stop", gen: this.gen }); this.set(false) }
   close() { this.stop(); this.live = false; tts.onMessage = undefined; tts.leave(); void this.ctx.close(); if (player === this) player = undefined }
 }

@@ -6,7 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
-- mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 117 MB for one language and the voice). The microphone needs the https address.
+- mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 117 MB for one language and the voice). The microphone needs the https address. Settings, Voice on the page has the language, the microphone, the noise filter, the volume, how long it waits and a test; the gear in voice mode has them too.
 - The speech models stay loaded for 10 minutes after the last use: the next start is fast.
 - Dictation goes on after a pause, in every language: it stops when you tap the microphone or send, or after a minute with no words. What you type meanwhile stays, and a long message scrolls with the words (#8).
 - mtty Remote: a chat closed on the phone or in another tab also closes on the PC, and a page whose link died connects again by itself.
