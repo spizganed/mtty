@@ -4,10 +4,11 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.0.1
 
 - Hermes installs also right after the setup, while mtty still adds packages to Ubuntu. It failed before.
 - The shield shows the permission modes that each agent really has, with its own names: Codex, OpenCode, Antigravity, Cursor, Grok, Hermes, Oh My Pi and Claude Code. Also the hidden ones, such as YOLO or Run Everything. An agent without modes has no shield. mtty remembers your pick for each agent.
+- The new modes were tried in chats of OpenCode. For the other agents they come from the agents' own lists, not from a signed-in chat.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.
 - Dialogs, alerts and the cards for approvals, questions and keys are one box with plain rows, with no boxes inside.
 - Usage says how you compare to an even rate only when you are ahead of it.
