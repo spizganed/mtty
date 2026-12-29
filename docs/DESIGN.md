@@ -26,6 +26,7 @@ Look
 - A color, size, corner or duration of its own in a screen (lint: corners, fills, lines, font sizes).
 - A Material part where the kit has one (lint), or a Material icon where `UiIcons` has one.
 - A bottom sheet (lint).
+- An outline inside an outline. A dialog is the box: its groups are bare rows with lines between them.
 - Blur, or anything that shines through a floating control. A gradient, except the fade at the edge of what scrolls. A tint or rim on a button.
 - Colored icons in Settings and menus. Only a destructive row is red.
 - Color as the only sign: a mark or a word goes with it.

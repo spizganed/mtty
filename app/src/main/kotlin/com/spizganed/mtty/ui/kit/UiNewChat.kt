@@ -298,7 +298,6 @@ internal fun newChat(
             sheet = null
         }
         UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }, at = folderAt) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = Space.xs)) {
             // Folder first: where the chat works is the pick that changes most.
             FolderList(
                 projects, lastChat, project, other, allFolders,
@@ -310,7 +309,7 @@ internal fun newChat(
             // The ways to get a new folder: one line of buttons, not three rows in the list.
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(bottom = Space.xs),
+                Modifier.fillMaxWidth().padding(vertical = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 UiButton("New Project", icon = Icons.Rounded.CreateNewFolder, small = true) { creating = !creating }
@@ -323,15 +322,12 @@ internal fun newChat(
                     UiButton("Create", prominent = true, enabled = newName.isNotEmpty()) { mttyd.send("project-new", "name" to newName); newName = ""; creating = false }
                 }
             }
-            }
         }
         UiCover(sheet == "folder" && browse, "Choose Folder", onDismiss = { browse = false }) {
             FolderBrowser(cwd, ::take, onSave = { take(it); mttyd.send("workspace-add", "path" to it); mttyd.send("projects") })
         }
         UiDialog(sheet == "model", onDismiss = { sheet = null }, at = DialogAt.Box) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = Space.xs)) {
-                AgentPicker(mttyd, choice, chips, launch)
-            }
+            AgentPicker(mttyd, choice, chips, launch)
         }
     if (branchOpen && branches != null) {
         UiAlert(

@@ -314,10 +314,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                             Spacer(Modifier.height(8.dp))
                             UiBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
                             // The pace: the used part against the part of the window that is over.
-                            b.pace?.let { pace ->
-                                val ahead = b.percent - pace
-                                Text(paceWords(b, tick).orEmpty(), Modifier.fillMaxWidth().padding(top = 4.dp), style = UiTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true)
-                            }
+                            paceWords(b, tick)?.let { Text(it, Modifier.fillMaxWidth().padding(top = 4.dp), style = UiTokens.footnote, color = p.label, softWrap = true) }
                         }
                     }
                 }
@@ -354,11 +351,13 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
     }
 }
 
-/** The pace of a limit in words, with the forecast: null when its window is not known. */
-internal fun paceWords(b: UsageBar, now: Long): String? = b.pace?.let { pace ->
-    val ahead = b.percent - pace
-    val rate = when { ahead > 5 -> "${ahead.toInt()}% ahead of an even rate"; ahead < -5 -> "${(-ahead).toInt()}% under an even rate"; else -> "On an even rate" }
-    rate + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: "")
+/** The pace of a limit in words, with the forecast: null when the use is not ahead of an even rate, or its window is not known. */
+internal fun paceWords(b: UsageBar, now: Long): String? {
+    val ahead = b.percent - (b.pace ?: return null)
+    return listOfNotNull(
+        "${ahead.toInt()}% ahead of an even rate".takeIf { ahead > 5 },
+        b.runsOut?.let { "runs out ${forecastClock(it, now)}" },
+    ).joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { null }
 }
 
 /** The eye of a row in Customize: it shows or hides the row on the Usage screen. */
@@ -377,7 +376,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
         val fill by androidx.compose.animation.core.animateFloatAsState(b.percent / 100f, UiMotion.settle(), label = "ring")
         UsageRing(fill, ink(b), size, width, mark = b.pace?.let { it / 100f }) { Text(b.value ?: "${b.percent.toInt()}%", style = style, color = ink(b), maxLines = 1) }
     }
-    val shape = Corners.box
+    val bare = LocalInDialog.current
     bars.firstOrNull()?.let { first ->
         UsageLive(first, usage.takeIf { first !in waiting }, memory) { b, tick ->
             Column(
@@ -394,7 +393,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
     bars.drop(1).chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.cardGap).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.cardGap)) {
             pair.forEach { bar ->
-                Box(Modifier.weight(1f).fillMaxHeight().glass(shape).padding(12.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight().then(if (bare) Modifier.padding(vertical = Space.sm) else Modifier.glass(Corners.box).padding(12.dp))) {
                     UsageLive(bar, usage.takeIf { bar !in waiting }, memory) { b, tick ->
                         Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.gap)) {
                             ring(b, 48.dp, 4.dp, UiTokens.caption1)
@@ -416,7 +415,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
 @Composable
 private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     if (!sheet) { UiPage(title, onBack = onBack, content = content); return }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = Space.xs), content = content)
+    Column(Modifier.fillMaxWidth(), content = content)
 }
 
 /** One Usage row body: the clock ticks here, so only the countdown, the pace and the bar recompose each second. */

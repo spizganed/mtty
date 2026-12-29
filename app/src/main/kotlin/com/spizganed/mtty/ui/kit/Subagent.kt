@@ -281,8 +281,8 @@ fun SubagentsDialog(visible: Boolean, subagents: List<SubagentEntry>, onPick: (C
         else -> if (subagents.size == 1) "1 subagent" else "${subagents.size} subagents"
     }
     UiDialog(visible, onClose, at = DialogAt.Bar) {
-        Text(title, Modifier.padding(start = UiTokens.margin * 2, bottom = UiTokens.gap), style = UiTokens.footnote, color = p.secondary)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.xs)) { UiGroup {
+        Text(title, Modifier.padding(bottom = UiTokens.gap), style = UiTokens.footnote, color = p.secondary)
+        UiGroup {
                 subagents.forEach { entry ->
                     val t = entry.tool
                     row { UiRow(
@@ -294,7 +294,7 @@ fun SubagentsDialog(visible: Boolean, subagents: List<SubagentEntry>, onPick: (C
                         onClick = if (entry.gone) null else ({ onClose(); onPick(t) }),
                     ) }
                 }
-        } }
+        }
     }
 }
 

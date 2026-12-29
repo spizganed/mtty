@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The cache bar stays in 0 to 100 %, also with an old clock (finding T-17 of the wipe test). */
@@ -33,6 +34,14 @@ class UsageBarsTest {
         // Too early to tell, and nothing used.
         assertEquals(null, runsOutAt(50f, 1_000L + 5 * 3600 - 60, 5 * 3600L, 1_000L))
         assertEquals(null, runsOutAt(0f, 1_000L + 4 * 3600, 5 * 3600L, 1_000L + 3600))
+    }
+
+    /** The even rate has words only when the use is ahead of it. */
+    @Test fun paceHasWordsOnlyWhenAhead() {
+        fun words(used: Float) = paceWords(usageBars(Usage.EMPTY.copy(model = "m", fiveHour = Limit(used, resetsAt = 1_000 + 4 * 3600)), now = 1_000).first { it.key == "5h" }, 1_000)
+        assertEquals(null, words(10f))
+        assertEquals(null, words(20f))
+        assertTrue(words(30f)!!.startsWith("10% ahead of an even rate · runs out "))
     }
 
     @Test fun untouchedLimitWithNoResetIsNotUsedYet() {

@@ -112,7 +112,7 @@ internal fun LimitDialog(limit: UsageLimit, session: Session, mttyd: Mttyd, onDi
         }
         else -> "No reset time reported"
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
         Text("Usage Limit", style = UiTokens.headline, color = p.label)
         Text(
             resetText,
@@ -195,7 +195,7 @@ internal fun LimitDialog(limit: UsageLimit, session: Session, mttyd: Mttyd, onDi
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             UiButton("Try Now", Modifier.weight(1f), prominent = true) {
                 mttyd.send("limit-wait", "session" to session.name, "retryNow" to true)
                 onDismiss()
@@ -464,7 +464,7 @@ internal fun UiModels(
     LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.xs).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth()) {
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[if (window.startsWith("claude_")) "claude" else window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
@@ -480,7 +480,7 @@ internal fun UiModels(
                 window,
                 Modifier.padding(bottom = 6.dp),
             ) { onMove(it) }
-            Text("Another agent goes on in a new chat.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
+            Text("Another agent goes on in a new chat.", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
         }
         if (models == null) {
             UiNote("Loading")

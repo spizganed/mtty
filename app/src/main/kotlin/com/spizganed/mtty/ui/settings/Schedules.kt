@@ -305,18 +305,15 @@ private fun ScheduleEditor(
                     }
                 }
             }
-            val sheetBody = Modifier.fillMaxWidth().padding(horizontal = Space.sm).padding(bottom = UiTokens.margin)
             fun take(cwd: String) { s = s.copy(cwd = cwd); sheet = null; reposOf = null }
             UiCover(sheet == "folder" && browse, "Choose Folder", onDismiss = { browse = false }) { FolderBrowser(s.cwd, ::take) }
             UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }) {
-                Column(Modifier.verticalScroll(rememberScrollState()).then(sheetBody)) {
-                    val other = s.cwd != "/" && s.cwd != "/sdcard" && projects.none { pr -> pr.path == s.cwd || pr.repos.any { it.path == s.cwd } }
-                    FolderList(projects, lastChat, s.cwd, other, allFolders, onPick = ::take, onOther = { browse = true }, onRepos = { reposOf = it })
-                    reposOf?.let { pr -> ReposAlert(pr, s.cwd, ::take) { reposOf = null } }
-                }
+                val other = s.cwd != "/" && s.cwd != "/sdcard" && projects.none { pr -> pr.path == s.cwd || pr.repos.any { it.path == s.cwd } }
+                FolderList(projects, lastChat, s.cwd, other, allFolders, onPick = ::take, onOther = { browse = true }, onRepos = { reposOf = it })
+                reposOf?.let { pr -> ReposAlert(pr, s.cwd, ::take) { reposOf = null } }
             }
             UiDialog(sheet == "agent", onDismiss = ::takePick) {
-                Column(Modifier.verticalScroll(rememberScrollState()).then(sheetBody)) { AgentPicker(mttyd, choice, chips, launch) }
+                AgentPicker(mttyd, choice, chips, launch)
             }
         }
     }

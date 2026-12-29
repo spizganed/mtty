@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.draw.drawBehind
 import com.spizganed.mtty.ui.settings.fadeEdges
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.imePadding
@@ -198,7 +201,7 @@ fun UiFrame(
             ) { Row(Modifier.height(UiTokens.hit), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
         }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(connection)) {
-            Column(Modifier.fillMaxSize()) { androidx.compose.runtime.CompositionLocalProvider(LocalPageMenu provides null) { content() } }
+            Column(Modifier.fillMaxSize()) { androidx.compose.runtime.CompositionLocalProvider(LocalPageMenu provides null, LocalInDialog provides false) { content() } }
             // The scroll edge effect: content fades under the bar once it scrolls.
             Box(Modifier.fillMaxWidth().height(UiTokens.margin).alpha(edge).background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))))
         }
@@ -233,14 +236,21 @@ class UiGroupScope {
 /**
  * A grouped list: an optional [header] (title-style capitals) over it, the rows on one rounded block, an optional [footer].
  * [separate] gives each row its own rounded card, [UiTokens.cardGap] apart, with no separators (lists of chats and sessions).
+ * In a [UiDialog] every group is bare rows from edge to edge, with a full line over a group that has something above it.
  */
 @Composable
 fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: UiGroupScope.() -> Unit) {
     val p = uiPaletteOf()
     val list = UiGroupScope().apply(rows).rows
+    val bare = LocalInDialog.current
+    var below by remember { androidx.compose.runtime.mutableStateOf(false) }
     // One Column: a group inside a Crossfade, a UiReveal or a Box (they stack their children) keeps its header, rows and
     // footer in order. Without it the footer drew over the first row.
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        if (!bare) Modifier.fillMaxWidth()
+        else Modifier.onPlaced { below = it.positionInParent().y > 0f }.edgeToEdge()
+            .drawBehind { if (below) drawRect(p.separator, size = size.copy(height = UiTokens.hairline.toPx())) }.padding(top = Space.xs),
+    ) {
     header?.let { Text(uiTitle(it), Modifier.padding(start = UiTokens.margin, top = 4.dp, bottom = 6.dp), style = UiTokens.footnote, color = p.secondary) }
     // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
     // [flat]: a list that people scan (files, changes, processes) has flat rows on the ground, as Chats and History. Settings
@@ -248,18 +258,25 @@ fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = 
     if (list.isNotEmpty() && flat) Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle())) {
         list.forEach { r -> Box(Modifier.fillMaxWidth().clip(Corners.row)) { r() } }
     }
-    else if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
+    else if (list.isNotEmpty() && separate && !bare) Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         list.forEach { r -> Box(Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().glass(Corners.row)) { r() } }
     }
-    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().glass().animateContentSize(UiMotion.settle())) {
+    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().then(if (bare) Modifier else Modifier.glass()).animateContentSize(UiMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = UiTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
         }
     }
     footer?.let { Text(it, Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, top = 8.dp), style = UiTokens.footnote, color = p.secondary) }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(if (bare) Space.xs else 12.dp))
     }
+}
+
+/** Takes back the side padding of a [UiDialog]. */
+private fun Modifier.edgeToEdge() = layout { m, c ->
+    val pad = UiTokens.margin.roundToPx()
+    val wide = m.measure(c.copy(minWidth = c.maxWidth + pad * 2, maxWidth = c.maxWidth + pad * 2))
+    layout(c.maxWidth, wide.height) { wide.place(-pad, 0) }
 }
 
 /**

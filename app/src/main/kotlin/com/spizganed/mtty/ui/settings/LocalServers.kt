@@ -192,16 +192,16 @@ fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep
     var editing by remember { mutableStateOf<SvcEntry?>(null) }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
     UiDialog(visible, onClose, at = DialogAt.Bar) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            UiGroup {
                 servers.sortedByDescending { it.running }.forEach { s ->
-                    // The key keeps a card with its server when the order changes.
-                    key(s.port) {
+                    // The key keeps a row with its server when the order changes.
+                    row { key(s.port) {
                         val id = s.serviceId
                         val entry = entries.firstOrNull { it.id == id }
                         // The port answers: it runs. A service that runs with a silent port still starts.
                         val state = if (s.running) SvcState.Running else when (val x = states[id] ?: SvcState.Stopped) { SvcState.Running -> SvcState.Starting; else -> x }
                         val on = state == SvcState.Running || state == SvcState.Starting
-                        Column(Modifier.fillMaxWidth().glass(Corners.row)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin - UiTokens.gap)) {
                             ServerRow(s.label, entry?.let(::svcKind) ?: SvcKind.Web, state, "Port ${s.port}", null)
                             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 if (on) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label} in the browser", ButtonKind.Main) { openLink(context, s.url) }
@@ -217,10 +217,10 @@ fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep
                                 if (entry != null) CircleButton(Icons.Rounded.Edit, "Edit ${s.label}") { editing = entry }
                             }
                         }
-                    }
+                    } }
                 }
-                if (stoppable.size >= 2) UiButton("Stop All", Modifier.fillMaxWidth(), destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } }
             }
+            if (stoppable.size >= 2) UiButton("Stop All", Modifier.fillMaxWidth().padding(vertical = Space.sm), destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } }
     }
     editing?.let { s ->
         FadeDialog({ editing = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->

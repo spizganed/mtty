@@ -904,9 +904,9 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
     val p = uiPalette()
     val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     val now by rememberNow(shells.isNotEmpty())
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth()) {
         if (shells.isEmpty()) UiNote("No background tasks.")
-        else UiGroup(separate = true) {
+        else UiGroup {
             shells.forEach { t ->
                 row {
                     var open by remember(t.id) { mutableStateOf(false) }

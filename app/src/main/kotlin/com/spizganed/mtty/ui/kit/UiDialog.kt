@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -57,14 +58,17 @@ internal class DialogSpots {
 }
 internal val LocalDialogSpots = staticCompositionLocalOf<DialogSpots?> { null }
 
+/** Inside a [UiDialog], which draws the only box: a [UiGroup] draws bare rows there. A page over the dialog ([UiFrame]) has its boxes again. */
+internal val LocalInDialog = staticCompositionLocalOf { false }
+
 /**
  * A quick look or a pick over the current screen: a box as wide as the message box and as tall as its content, over a dark scrim. It grows out of
  * the place that opened it ([at]). A tap beside it or Back closes it. It lies in the window of its screen, so the screen keeps its state.
- * [content] scrolls by itself. What is too long for a dialog is a page of its own ([UiCover]). A question with buttons is a [UiAlert], a list of
+ * The dialog scrolls [content] and pads it; the rows of a [UiGroup] go from edge to edge. What is too long for a dialog is a page of its own ([UiCover]). A question with buttons is a [UiAlert], a list of
  * actions a [UiDropdownMenu].
  */
 @Composable
-fun UiDialog(visible: Boolean, onDismiss: () -> Unit, at: DialogAt = DialogAt.Middle, content: @Composable () -> Unit) = Cover(visible, onDismiss) { part ->
+fun UiDialog(visible: Boolean, onDismiss: () -> Unit, at: DialogAt = DialogAt.Middle, content: @Composable ColumnScope.() -> Unit) = Cover(visible, onDismiss) { part ->
     val spots = LocalDialogSpots.current
     @Suppress("NAME_SHADOWING") val at = when {
         // Not laid out yet, or voice mode in the place of the message box.
@@ -107,8 +111,8 @@ fun UiDialog(visible: Boolean, onDismiss: () -> Unit, at: DialogAt = DialogAt.Mi
                 .glass()
                 // Its own taps: one on the side padding must not close it.
                 .then(if (visible) Modifier.pointerInput(Unit) {} else Modifier)
-                .padding(top = UiTokens.margin),
-        ) { content() }
+                .verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(top = UiTokens.gap, bottom = Space.sm),
+        ) { CompositionLocalProvider(LocalInDialog provides true) { content() } }
     }
 }
 

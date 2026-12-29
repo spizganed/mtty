@@ -104,7 +104,7 @@ internal fun SignInDialog(
     (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
     UiDialog(open, onDismiss = onDismiss) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin),
+            Modifier.padding(top = Space.xs, bottom = Space.sm),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             // The header: the mark of the agent, the title, and one line that says what happens now.

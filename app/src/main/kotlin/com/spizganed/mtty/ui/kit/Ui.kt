@@ -1058,7 +1058,7 @@ internal fun UiBottomBar(mttyd: Mttyd, layout: NavLayout, sets: PagerState, slid
 @Composable
 private fun UiFailedRun(e: HistoryEntry) {
     val p = uiPaletteOf()
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.xs)) {
         Text("Failed", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = MaterialTheme.colorScheme.error)
         UiGroup(footer = "Stopped before its first turn. Start a new chat.") {
             row { UiRow(e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd} · ${ago(e.modified)}", copy = false) }

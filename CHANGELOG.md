@@ -7,6 +7,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 - Hermes installs also right after the setup, while mtty still adds packages to Ubuntu. It failed before.
+- Dialogs are one box with plain rows, with no boxes inside.
+- Usage says how you compare to an even rate only when you are ahead of it.
 
 ## 4.0.0
 
