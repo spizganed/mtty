@@ -21,6 +21,7 @@ object VoicePrefs {
     const val MIC = "voice_mic"
     const val FILTER = "voice_filter"
     private const val VOLUME = "voice_volume"
+    private const val VOICE = "voice_id"
     /** The volume of the voice at which it plays as it is. Over it the voice is made louder, up to twice. */
     const val VOLUME_NORMAL = 50
     private val volumeNow = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
@@ -37,6 +38,10 @@ object VoicePrefs {
         return volumeNow
     }
     fun setVolume(context: Context, to: Int) { volumeNow.value = to; prefs(context).edit().putInt(VOLUME, to).apply() }
+    /** The id of the picked voice ([Phonon.voices]). The next sentence has it. */
+    fun voice(context: Context): kotlinx.coroutines.flow.StateFlow<String> = voiceNow ?: kotlinx.coroutines.flow.MutableStateFlow(prefs(context).getString(VOICE, null) ?: Phonon.DEFAULT).also { voiceNow = it }
+    @Volatile private var voiceNow: kotlinx.coroutines.flow.MutableStateFlow<String>? = null
+    fun setVoice(context: Context, id: String) { voice(context); voiceNow!!.value = id; prefs(context).edit().putString(VOICE, id).apply() }
     /** The key of the picked microphone ([Microphones]). Null: Android decides. */
     fun mic(context: Context) = prefs(context).getString(MIC, null)
     /** Live key of the picked microphone so voice mode and Settings stay in sync. */

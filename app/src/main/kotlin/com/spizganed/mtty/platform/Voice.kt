@@ -68,12 +68,12 @@ class Dictation(private val context: Context) {
     /** The user tapped Stop: the next line is the last one. */
     private var stopping = false
 
-    val available get() = SpeechModel.look(context) || SpeechRecognizer.isRecognitionAvailable(context)
+    val available get() = SpeechModel.hears(context) || SpeechRecognizer.isRecognitionAvailable(context)
 
     /** [onText] gets the words of a line so far ([done] false) and then the whole line ([done] true). With the speech model more lines follow until [stop]. */
     fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
         destroy()
-        if (SpeechModel.look(context)) {
+        if (SpeechModel.hears(context)) {
             val e = Ears(context); ears = e
             var quiet: kotlinx.coroutines.Job? = null
             val scope = kotlinx.coroutines.MainScope().also { loud = it }

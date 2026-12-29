@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  * Dev builds only: a sound file (16 kHz, mono, 16 bit) from the external files folder of the app takes the place of the microphone.
  * `am broadcast -n com.spizganed.mtty.dev/com.spizganed.mtty.DebugVoice --es pcm <name>`: reads it with the recognizer at the pace of
  * real sound (`--ef speed 4`: faster) and writes `<name>.json`. `--es tape <name>`: the next voice chat hears it, then silence. `--ez off
- * true`: the microphone is back.
+ * true`: the microphone is back. `--es say <text>`: writes what the voice says to `say.wav`, and its times to `say.json`.
  */
 class DebugVoice : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,9 +27,28 @@ class DebugVoice : BroadcastReceiver() {
         fun sound(name: String) = File(dir, name).readBytes().let { b -> ShortArray(b.size / 2) { ((b[2 * it + 1].toInt() shl 8) or (b[2 * it].toInt() and 255)).toShort() } }
         if (intent.getBooleanExtra("off", false)) { Ears.tape = null; return }
         intent.getStringExtra("tape")?.let { Ears.tape = play(sound(it)); return }
+        intent.getStringExtra("say")?.let { text -> Thread { runCatching { say(context.applicationContext, text, dir) }.fold({ Log.i(TAG, "Said") }, { Log.e(TAG, "FAILED", it) }) }.start(); return }
         val name = intent.getStringExtra("pcm") ?: return
         val speed = intent.getFloatExtra("speed", 1f)
         Thread { runCatching { bench(context.applicationContext, sound(name), speed) }.fold({ File(dir, "$name.json").writeText(it.toString()); Log.i(TAG, "Done") }, { Log.e(TAG, "FAILED", it) }) }.start()
+    }
+
+    private fun say(context: Context, text: String, dir: File) {
+        val t0 = SystemClock.elapsedRealtime()
+        val voice = com.spizganed.mtty.platform.Phonon(context)
+        val loaded = SystemClock.elapsedRealtime()
+        voice.speak("Warm up.") { _, _ -> true }
+        val sound = java.io.ByteArrayOutputStream()
+        val began = SystemClock.elapsedRealtime()
+        var first = 0L
+        voice.speak(text) { pcm, n -> if (first == 0L) first = SystemClock.elapsedRealtime() - began; for (i in 0 until n) { sound.write(pcm[i].toInt()); sound.write(pcm[i].toInt() shr 8) }; true }
+        val took = SystemClock.elapsedRealtime() - began
+        val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss / 1024
+        voice.close()
+        val rate = com.spizganed.mtty.platform.Phonon.RATE
+        val head = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN).put("RIFF".toByteArray()).putInt(36 + sound.size()).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(sound.size())
+        File(dir, "say.wav").writeBytes(head.array() + sound.toByteArray())
+        File(dir, "say.json").writeText(JSONObject().put("loadMs", loaded - t0).put("firstMs", first).put("tookMs", took).put("soundMs", sound.size() / 2 * 1000L / rate).put("appMb", memory).toString())
     }
 
     private fun play(pcm: ShortArray): (ShortArray) -> Int {

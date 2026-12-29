@@ -39,7 +39,7 @@ internal class VoiceLoudness(rate: Int, private val user: SpeechLevel? = null) {
     }
 }
 
-/** The loudness of a voice with the time at which each part is heard. The sound of Doosha is ready up to 0.6 s before it plays. */
+/** The loudness of a voice with the time at which each part is heard. The sound of the voice is ready up to 0.6 s before it plays. */
 class VoiceMeter {
     private class Slice(val at: Long, val loud: Float)
     private val line = ArrayDeque<Slice>()
@@ -58,7 +58,7 @@ class VoiceMeter {
 }
 
 /** The loudness of both voices at one frame, 0..1. Reused across frames so drawing allocates nothing. */
-class VoiceLevels(var user: Float = 0f, var doosha: Float = 0f)
+class VoiceLevels(var user: Float = 0f, var voice: Float = 0f)
 
 /** Reads both voice meters once per frame into [out] without boxing. */
 fun interface VoiceHear {

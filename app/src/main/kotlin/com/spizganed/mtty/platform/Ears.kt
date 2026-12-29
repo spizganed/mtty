@@ -287,9 +287,9 @@ class Ears(private val context: Context) {
                         recognizer.cut()
                         continue
                     }
-                    // While Doosha speaks, only a user who talks over it gets through, with the start of the first word.
+                    // While the voice speaks, only a user who talks over it gets through, with the start of the first word.
                     val pass = !guarded || inLine || talkOver.feed(rms, guard)
-                    // The frame shows over the next 32 ms, slice by slice; echo of Doosha stays out of the user meter.
+                    // The frame shows over the next 32 ms, slice by slice; echo of the voice stays out of the user meter.
                     if (!muted && pass) loudness.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     if (pass && !open) while (before.isNotEmpty()) recognizer.feed(before.removeFirst())
                     open = pass

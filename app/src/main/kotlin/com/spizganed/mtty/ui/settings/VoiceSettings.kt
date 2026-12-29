@@ -1,9 +1,21 @@
 package com.spizganed.mtty.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.spizganed.mtty.platform.Phonon
+import com.spizganed.mtty.platform.Logs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -34,13 +45,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.spizganed.mtty.App
-import com.spizganed.mtty.R
-import com.spizganed.mtty.platform.DooshaSpeaker
+import com.spizganed.mtty.platform.ReadAloud
 import com.spizganed.mtty.platform.Ears
 import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.Patience
@@ -58,7 +67,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Settings, Voice: the voice (Doosha) with its download, its volume, how long it waits for you, and the models on the phone. */
+/** Settings, Voice: the voice with its download, its volume, how long it waits for you, and the models on the phone. */
 @Composable
 internal fun VoiceSettings() {
     val p = uiPaletteOf()
@@ -66,16 +75,14 @@ internal fun VoiceSettings() {
     val app = context.applicationContext as App
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val model by SpeechModel.state.collectAsState()
-    val version by SpeechModel.voiceVersion.collectAsState()
-    LaunchedEffect(Unit) { SpeechModel.look(context); SpeechModel.checkVoiceUpdate(app) }
+    LaunchedEffect(Unit) { SpeechModel.look(context) }
 
     val ready = model is SpeechModel.State.Ready
     val loading = model as? SpeechModel.State.Loading
     UiDownloadHead(
-        "Doosha",
-        if (ready) version?.let { "Version $it" } ?: "On-device" else "English, stays on phone.",
+        "Phonon", "English voices by Gradium, on this phone.",
         if (ready || loading != null) null else "Download · ${SpeechModel.missing(app)} MB", loading?.part, (model as? SpeechModel.State.Failed)?.why, { SpeechModel.download(app) },
-    ) { Image(painterResource(R.drawable.logo_doosha), null, Modifier.size(UiTokens.voiceLogo)) }
+    ) { Icon(UiIcons.Voice, null, Modifier.size(UiTokens.voiceLogo), tint = p.accent) }
     UiGroup {
         row {
             var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
@@ -91,16 +98,68 @@ internal fun VoiceSettings() {
     UiEnabled(ready) { VoiceRows(app, prefs) }
     if (ready) ModelRows(app)
     UiGroup(header = "About") {
-        row { UiRow("GitHub", "spizganed/doosha", icon = Icons.Rounded.Code, chevron = true, copy = false) { openLink(context, "https://github.com/spizganed/doosha") } }
-        row { UiRow("Hugging Face", "spizganed/doosha", icon = Icons.Rounded.Public, chevron = true, copy = false) { openLink(context, "https://huggingface.co/spizganed/doosha") } }
+        row { UiRow("Phonon", "The voices, by Gradium", icon = UiIcons.Voice, chevron = true, copy = false) { openLink(context, "https://github.com/gradium-ai/xn-ptts") } }
+        row { UiRow("TinyASR", "Speech to text in 70 languages, from Telegram", icon = UiIcons.Mic, chevron = true, copy = false) { openLink(context, "https://github.com/dkaraush/tinyasr") } }
+        row { UiRow("Parakeet", "Speech to text in English, by NVIDIA", icon = UiIcons.Mic, chevron = true, copy = false) { openLink(context, "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m") } }
     }
 }
 
-/** How Doosha speaks and listens. */
+/** The voices of Phonon. A tap brings the voice (0.3 MB), takes it and lets it say a sentence. */
+@Composable
+private fun VoicePage(onDismiss: () -> Unit) {
+    val p = uiPaletteOf()
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    val now by VoicePrefs.voice(context).collectAsState()
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val voices = remember { Phonon.voices(context) }
+    DisposableEffect(Unit) { onDispose { if (ReadAloud.speakingId.value == TRY_SAMPLE_ID) ReadAloud.stop() } }
+    fun pick(v: Phonon.Voice) {
+        if (loading != null) return
+        loading = v.id; error = null
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { Phonon.fetchVoice(app, v.id) }.onFailure { Logs.w("Speech", "voice", it) }.isSuccess }
+            loading = null
+            if (!ok) { error = "The voice did not download. Check the internet and try again."; return@launch }
+            VoicePrefs.setVoice(context, v.id)
+            ReadAloud.stop()
+            if (!VoiceMode.active.value) ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE)
+        }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(p.content)) {
+            CompositionLocalProvider(LocalPageMenu provides null) {
+                UiFrame("Voice", onBack = onDismiss) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).navigationBarsPadding().padding(bottom = UiTokens.margin)) {
+                        UiReveal(error != null) { UiNote(error.orEmpty(), error = true) }
+                        listOf("Female" to "female", "Male" to "male", "Characters" to null).forEach { (title, gender) ->
+                            UiGroup(header = title) {
+                                voices.filter { it.gender == gender }.forEach { v ->
+                                    row {
+                                        UiRow(v.name, copy = false, trailing = {
+                                            if (loading == v.id) UiSpinner() else if (now == v.id) Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent)
+                                        }) { pick(v) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How the voice speaks and listens. */
 @Composable
 private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
     val context = LocalContext.current
+    var openVoices by remember { mutableStateOf(false) }
+    val voice by VoicePrefs.voice(context).collectAsState()
     UiGroup(header = "Speaking") {
+        row { UiRow("Voice", icon = UiIcons.Voice, value = remember(voice) { Phonon.voices(context).firstOrNull { it.id == voice }?.name }, chevron = true, copy = false) { openVoices = true } }
         row {
             val volume by VoicePrefs.volume(context).collectAsState()
             UiVolume(volume ?: VoicePrefs.VOLUME_NORMAL, { VoicePrefs.setVolume(context, it) }, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad))
@@ -141,19 +200,14 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
         }
     }
     if (openLanguage) SpeechLanguagePage(app) { openLanguage = false }
+    if (openVoices) VoicePage { openVoices = false }
 }
 
-/** The models on the phone: a newer voice, and the way to get the space back. */
+/** The way to get the space of the models back. */
 @Composable
 private fun ModelRows(app: App) {
-    val update by SpeechModel.voiceUpdate.collectAsState()
-    val updating by SpeechModel.voiceUpdating.collectAsState()
     var confirmDelete by remember { mutableStateOf(false) }
     UiGroup(header = "Models") {
-        val part = updating
-        val next = update
-        if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
-        else if (next != null) row { UiRow("Update to ${next.version}", listOfNotNull(next.notes.ifBlank { null }, "${next.bytes / 1_000_000} MB").joinToString(" · "), icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
         row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { confirmDelete = true } }
     }
     if (confirmDelete) UiAlert(
@@ -187,14 +241,14 @@ private fun MicrophoneRow() {
     }
 }
 
-/** Play a Doosha sample at the set volume or test the set microphone locally without sending anything. */
+/** Play a the voice sample at the set volume or test the set microphone locally without sending anything. */
 @Composable
 private fun TryItGroup() {
     val p = uiPaletteOf()
     val context = LocalContext.current
     val enabled = LocalUiEnabled.current
     val voiceActive by VoiceMode.active.collectAsState()
-    val speakingId by DooshaSpeaker.speakingId.collectAsState()
+    val speakingId by ReadAloud.speakingId.collectAsState()
     val playing = speakingId == TRY_SAMPLE_ID
     val micKey by VoicePrefs.micFlow(context).collectAsState()
     val ears = remember { Ears(context.applicationContext) }
@@ -215,7 +269,7 @@ private fun TryItGroup() {
 
     fun stopAll() {
         stopTest()
-        if (DooshaSpeaker.speakingId.value == TRY_SAMPLE_ID) DooshaSpeaker.stop()
+        if (ReadAloud.speakingId.value == TRY_SAMPLE_ID) ReadAloud.stop()
     }
 
     val listener = remember {
@@ -232,7 +286,7 @@ private fun TryItGroup() {
     }
 
     fun startTest() {
-        if (playing) DooshaSpeaker.stop()
+        if (playing) ReadAloud.stop()
         done = ""; heard = ""; testError = null; hearing = false; testing = true
         ears.muted = false; ears.guarded = false
         ears.start(listener)
@@ -262,14 +316,14 @@ private fun TryItGroup() {
         onDispose { lifecycle.removeObserver(observer); stopAll() }
     }
 
-    val hear = remember(ears) { VoiceHear { now, out -> out.user = ears.meter.read(now); out.doosha = 0f } }
+    val hear = remember(ears) { VoiceHear { now, out -> out.user = ears.meter.read(now); out.voice = 0f } }
     val canRun = enabled && !voiceActive
     UiGroup(header = "Try it") {
         row {
             Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     UiButton(if (playing) "Stop" else "Play Voice", Modifier.weight(1f), icon = UiIcons.Volume, enabled = canRun) {
-                        if (playing) DooshaSpeaker.stop() else { stopTest(); DooshaSpeaker.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
+                        if (playing) ReadAloud.stop() else { stopTest(); ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
                     }
                     UiButton(if (testing) "Stop" else "Test Mic", Modifier.weight(1f), icon = UiIcons.Mic, prominent = testing, enabled = canRun) {
                         if (testing) stopTest()
@@ -296,4 +350,4 @@ private fun TryItGroup() {
 }
 
 private const val TRY_SAMPLE_ID = "voice_settings_sample"
-private const val TRY_SAMPLE_LINE = "This is how Doosha sounds at this volume."
+private const val TRY_SAMPLE_LINE = "I changed three files and all the tests pass. Do you want me to push it now?"

@@ -1,4 +1,4 @@
-// The voices of Phonon (Gradium, npm `phonon-tts`) behind the messages of tts.worker.ts, so the player does not know the difference. The package runs in a worker of its own.
+// The voices of Phonon (Gradium, npm `phonon-tts`) as something like a Worker: `load`, `say` and `stop` go in, `pcm` and `idle` come out. The package runs in a worker of its own.
 import { PhononTTS } from "phonon-tts"
 import wasm from "phonon-tts/wasm/phonon_tts_simd_bg.wasm?url"
 import pieces from "../../../app/src/main/assets/doosha/tokens.txt?url"

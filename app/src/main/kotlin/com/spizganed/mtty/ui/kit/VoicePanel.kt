@@ -101,7 +101,7 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Voice mode in the place of the message box: the words of the user as they come, a two-way visualizer showing Doosha above
+ * Voice mode in the place of the message box: the words of the user as they come, a two-way visualizer showing the voice above
  * and the user below a living horizon, and three 48 dp controls. The chat over it stays readable. On the first use it asks for
  * the speech model.
  */
@@ -124,7 +124,6 @@ internal fun VoicePanel(voice: VoiceMode) {
         val unwatch = Microphones.watch(app) { mics = Microphones.list(app) }
         onDispose { unwatch() }
     }
-    LaunchedEffect(Unit) { SpeechModel.checkVoiceUpdate(app) }
     // A short tap in the hand: it hears you from now on.
     val view = LocalView.current
     var waited by remember { mutableStateOf(false) }
@@ -255,7 +254,6 @@ internal fun VoiceCard(
             }
         }
         VoiceWave(state, micOff, volume == 0, hear)
-        VoiceUpdate()
         UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = Space.md).padding(top = Space.sm), onMute) }
         // One row, as the foot of the message box: what happens at the start, 48 dp buttons in the corner.
         Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = Space.xs, top = Space.xs, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -306,21 +304,6 @@ private fun VoiceActionButton(icon: ImageVector, label: String, tint: Color, pil
             Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = tint)
         }
     }
-}
-
-/** A newer voice, or its download. */
-@Composable
-private fun VoiceUpdate() {
-    val p = uiPaletteOf()
-    val app = LocalContext.current.applicationContext as App
-    val next = SpeechModel.voiceUpdate.collectAsState().value
-    val part = SpeechModel.voiceUpdating.collectAsState().value
-    if (part != null) Text("Updating voice ${(part * 100).toInt()}%", Modifier.padding(top = Space.xs), style = UiTokens.caption1, color = p.accentText)
-    else if (next != null) Text(
-        "Update Voice",
-        Modifier.padding(top = Space.sm).clip(Corners.pill).background(p.control).clickable(role = Role.Button) { SpeechModel.updateVoice(app) }.padding(horizontal = Space.md, vertical = Space.xs),
-        style = UiTokens.caption1, color = p.accentText,
-    )
 }
 
 private fun volumeIcon(volume: Int) = when {
@@ -455,7 +438,7 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * The voices as one shape of pixels that grows out of a faint line in the middle: Doosha in a dim text colour with a core in the accent, the
+ * The voices as one shape of pixels that grows out of a faint line in the middle: the voice in a dim text colour with a core in the accent, the
  * user in a dim accent with a bright core. Nothing is behind it. A crest travels through it while the agent
  * thinks. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame allocations, stops when hidden.
  */
@@ -484,7 +467,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
                     val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                     last = now
                     latestHear.hear(android.os.SystemClock.elapsedRealtime(), levels)
-                    engine.step(dt, latestState, levels.user, levels.doosha, latestMicOff)
+                    engine.step(dt, latestState, levels.user, levels.voice, latestMicOff)
                     tick.longValue = now
                 }
             }
@@ -514,7 +497,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         for (i in -half..half) {
             val far = abs(i) / half.toFloat()
             val taper = 1f - far * far * far
-            val dh = engine.dooshaBar(i, half) * taper
+            val dh = engine.voiceBar(i, half) * taper
             val uh = engine.userBar(i, half) * taper
             val mine = uh > dh
             val h = if (mine) uh else dh
@@ -525,7 +508,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
             }
         }
         val muted = engine.muteBlend
-        val talks = !(quiet && engine.dooshaLevel < ACTIVE_FLOOR)
+        val talks = !(quiet && engine.voiceLevel < ACTIVE_FLOOR)
         val inks = pixels.inks
         inks[0] = p.label.copy(alpha = 0.16f - 0.08f * muted).toArgb()
         inks[1] = p.label.copy(alpha = 0.18f).toArgb()
@@ -538,7 +521,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     }
 }
 
-/** The pixels of one frame, by ink: 0 the line at rest, 1 to 3 the rim, the body and the core of Doosha, 4 to 6 those of the user. */
+/** The pixels of one frame, by ink: 0 the line at rest, 1 to 3 the rim, the body and the core of the voice, 4 to 6 those of the user. */
 private class PixelField {
     val inks = IntArray(7)
     private var points = Array(7) { FloatArray(0) }
@@ -571,17 +554,17 @@ internal fun pixelHash(x: Int, y: Int, t: Int): Float {
 }
 
 /** Who holds the conversational floor in the two-way visualizer. */
-internal enum class VoiceFloor { QUIET, USER, DOOSHA, BOTH, THINKING, LOADING }
+internal enum class VoiceFloor { QUIET, USER, VOICE, BOTH, THINKING, LOADING }
 
 /** Pure floor classification from the current state and smoothed levels. */
-internal fun voiceFloorOf(state: VoiceState, user: Float, doosha: Float, micOff: Boolean): VoiceFloor {
+internal fun voiceFloorOf(state: VoiceState, user: Float, voice: Float, micOff: Boolean): VoiceFloor {
     val userLive = !micOff && user >= ACTIVE_FLOOR
-    val dooshaLive = doosha >= ACTIVE_FLOOR
+    val voiceLive = voice >= ACTIVE_FLOOR
     return when {
-        userLive && dooshaLive -> VoiceFloor.BOTH
+        userLive && voiceLive -> VoiceFloor.BOTH
         state == VoiceState.LOADING -> VoiceFloor.LOADING
         userLive || (state == VoiceState.HEARING && !micOff) -> VoiceFloor.USER
-        dooshaLive || state == VoiceState.SPEAKING -> VoiceFloor.DOOSHA
+        voiceLive || state == VoiceState.SPEAKING -> VoiceFloor.VOICE
         state == VoiceState.THINKING -> VoiceFloor.THINKING
         else -> VoiceFloor.QUIET
     }
@@ -595,7 +578,7 @@ internal fun voiceBarHalf(widthPx: Float, stepPx: Float): Int =
 internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boolean): String = when (state) {
     VoiceState.LOADING -> "Getting ready"
     VoiceState.THINKING -> "Thinking"
-    VoiceState.SPEAKING -> if (micOff) "Doosha speaking, microphone muted" else "Doosha speaking, talk to interrupt"
+    VoiceState.SPEAKING -> if (micOff) "Speaking, microphone muted" else "Speaking, talk to interrupt"
     VoiceState.HEARING -> "Listening to you"
     else -> when {
         micOff -> "Microphone muted"
@@ -610,34 +593,34 @@ internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boo
  */
 internal class VoiceVisualEngine {
     private val userTrail = FloatArray(TRAIL)
-    private val dooshaTrail = FloatArray(TRAIL)
+    private val voiceTrail = FloatArray(TRAIL)
     private var shift = 0f
 
     var userLevel = 0f; private set
-    var dooshaLevel = 0f; private set
+    var voiceLevel = 0f; private set
     var thinkBlend = 0f; private set
     var loadBlend = 0f; private set
     var muteBlend = 0f; private set
     var clock = 0f; private set
     var floor = VoiceFloor.QUIET; private set
 
-    fun step(dt: Float, state: VoiceState, rawUser: Float, rawDoosha: Float, micOff: Boolean) {
+    fun step(dt: Float, state: VoiceState, rawUser: Float, rawVoice: Float, micOff: Boolean) {
         val stepDt = dt.coerceIn(0f, 0.05f)
         val uTarget = if (micOff) 0f else rawUser.coerceIn(0f, 1f)
-        val dTarget = rawDoosha.coerceIn(0f, 1f)
+        val dTarget = rawVoice.coerceIn(0f, 1f)
         userLevel += (uTarget - userLevel) * (1f - exp(-stepDt * if (uTarget > userLevel) UiMotion.VOICE_USER_ATTACK else UiMotion.VOICE_DECAY))
-        dooshaLevel += (dTarget - dooshaLevel) * (1f - exp(-stepDt * if (dTarget > dooshaLevel) UiMotion.VOICE_ATTACK else UiMotion.VOICE_DECAY))
+        voiceLevel += (dTarget - voiceLevel) * (1f - exp(-stepDt * if (dTarget > voiceLevel) UiMotion.VOICE_ATTACK else UiMotion.VOICE_DECAY))
 
         shift += stepDt
         while (shift >= TRAIL_STEP) {
             shift -= TRAIL_STEP
             userTrail.copyInto(userTrail, 1, 0, TRAIL - 1)
             userTrail[0] = userLevel
-            dooshaTrail.copyInto(dooshaTrail, 1, 0, TRAIL - 1)
-            dooshaTrail[0] = dooshaLevel
+            voiceTrail.copyInto(voiceTrail, 1, 0, TRAIL - 1)
+            voiceTrail[0] = voiceLevel
         }
 
-        floor = voiceFloorOf(state, userLevel, dooshaLevel, micOff)
+        floor = voiceFloorOf(state, userLevel, voiceLevel, micOff)
 
         val blendRate = 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE)
         thinkBlend += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - thinkBlend) * blendRate
@@ -651,9 +634,9 @@ internal class VoiceVisualEngine {
         val u = if (state == VoiceState.HEARING && !micOff) REDUCED_LEVEL else 0f
         val d = if (state == VoiceState.SPEAKING) REDUCED_LEVEL else 0f
         userLevel = u
-        dooshaLevel = d
+        voiceLevel = d
         userTrail.fill(u)
-        dooshaTrail.fill(d)
+        voiceTrail.fill(d)
         floor = voiceFloorOf(state, u, d, micOff)
         thinkBlend = if (floor == VoiceFloor.THINKING) 1f else 0f
         loadBlend = if (floor == VoiceFloor.LOADING) 1f else 0f
@@ -661,12 +644,12 @@ internal class VoiceVisualEngine {
         clock = REDUCED_CLOCK
     }
 
-    /** Normalized height (0..1) of Doosha at column [i] in -[half]..[half]. */
-    fun dooshaBar(i: Int, half: Int): Float {
+    /** Normalized height (0..1) of the voice at column [i] in -[half]..[half]. */
+    fun voiceBar(i: Int, half: Int): Float {
         val safeHalf = half.coerceAtLeast(1)
         val far = abs(i) / safeHalf.toFloat()
-        val older = sampleTrail(dooshaTrail, far)
-        val energy = (0.52f * dooshaLevel + 0.48f * older).coerceIn(0f, 1f)
+        val older = sampleTrail(voiceTrail, far)
+        val energy = (0.52f * voiceLevel + 0.48f * older).coerceIn(0f, 1f)
         val ripple = 0.68f + 0.32f * sin(clock * 14f - far * 7f + i * 0.35f)
         val envelope = (1f - 0.68f * far * far) * (0.84f + 0.16f * sin(i * 2.3f))
         // tanh: a loud voice comes near the edge and keeps its peaks.

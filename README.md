@@ -117,14 +117,15 @@ Ask an agent to keep something running, or add it yourself: a folder as a websit
 Put the phone down and talk to your agent. Your words show while you speak, and the answer comes aloud.
 
 <p align="center">
-  <img src="docs/img/voice.png" width="30%" alt="Voice settings: Doosha, the volume, and how long mtty waits before it sends">
+  <img src="docs/img/voice.png" width="30%" alt="Voice settings: the volume, and how long mtty waits before it sends">
   <img src="docs/img/appearance.png" width="30%" alt="Look settings with a live chat preview">
 </p>
 
-*   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (221 MB, Settings → Voice), no audio leaves the phone.
+*   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Phonon](https://github.com/gradium-ai/xn-ptts) by Gradium speaks, with 42 English voices to pick from. With both models downloaded (204 MB, Settings → Voice), no audio leaves the phone.
+*   **More than 70 languages.** It understands them offline with [TinyASR](https://github.com/dkaraush/tinyasr) from Telegram, about 35 MB for each. The voice speaks English.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
 *   **Talk over it.** Start to speak and the voice stops.
-*   **On your PC too.** In mtty Remote the browser of the PC listens and speaks, with 42 English voices of [Phonon](https://gradium.ai/phonon) by Gradium. The phone gets only text.
+*   **On your PC too.** In mtty Remote the browser of the PC listens and speaks. The phone gets only text.
 *   **It says when it works.** A short "Let me check" when the agent starts a longer job without a word.
 *   **Dictation** is the microphone in the message box: the same speech model, with no spoken answer.
 

@@ -1,9 +1,8 @@
 // The speech models on the PC: each file comes once from Hugging Face, is checked against its hash and stays in this browser (IndexedDB).
-import catalog from "./voices.json"
+import catalog from "../../../app/src/main/assets/speech/voices.json"
 
 const HF = "https://huggingface.co/"
 export interface ModelFile { url: string; bytes: number; sha: string; gz?: boolean }
-export const DOOSHA: ModelFile = { url: `${HF}spizganed/doosha/resolve/faf62ce76c52ef97680da201f5035eb9b28fb1ab/model_v45.bin`, bytes: 82_475_768, sha: "4597da356251efa9bfaa7bb920609116689254f654a5f1e2d5adc72a4b7d4f3c" }
 const P31 = `${HF}gradium/phonon-31m-en/resolve/a924866d9e6e2ad91fc3c797d3ef28587f021026/`
 /** Phonon 31m by Gradium: English, Apache-2.0. Their other models are not for commercial use and need a login, so the page cannot fetch them. */
 export const PHONON = {

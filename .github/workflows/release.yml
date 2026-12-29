@@ -113,6 +113,7 @@ jobs:
           sh tools/fetch-xvfb.sh
           sh tools/fetch-speech.sh
           bash packages/tinyasr/build.sh
+          bash packages/phonon/build.sh
           make -C packages/sidepod install-app
           MTTYD_BIN="$PWD/_native/_native/mttyd" sh setup/pack-mttyd.sh
 

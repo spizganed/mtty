@@ -12,6 +12,10 @@ ASR=app/src/main/jniLibs/arm64-v8a/libmtty-tinyasr.so
 if [ ! -s "$ASR" ] || [ -n "$(find packages/tinyasr -newer "$ASR")" ]; then
   echo "check: $ASR is missing or older than packages/tinyasr: run bash packages/tinyasr/build.sh" >&2; exit 1
 fi
+TTS=app/src/main/jniLibs/arm64-v8a/libmtty-phonon.so
+if [ ! -s "$TTS" ] || [ -n "$(find packages/phonon -newer "$TTS")" ]; then
+  echo "check: $TTS is missing or older than packages/phonon: run bash packages/phonon/build.sh" >&2; exit 1
+fi
 DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
 # Quiet while it works; a failure shows its whole output, with the name of the test.
 quiet() { L=$(mktemp); if "$@" > "$L" 2>&1; then rm -f "$L"; else cat "$L"; rm -f "$L"; echo "check: failed: $*" >&2; exit 1; fi; }

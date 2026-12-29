@@ -24,28 +24,28 @@ class Voice {
 }
 export class Pixels {
   private user = new Voice(USER_ATTACK)
-  private doosha = new Voice(ATTACK)
+  private voice = new Voice(ATTACK)
   private shift = 0
   private think = 0
   private load = 0
   private mute = 0
   private clock = 0
-  step(dt: number, shows: Shows, user: number, doosha: number, muted: boolean) {
+  step(dt: number, shows: Shows, user: number, voice: number, muted: boolean) {
     this.user.step(dt, muted ? 0 : user)
-    this.doosha.step(dt, doosha)
-    for (this.shift += dt; this.shift >= TRAIL_STEP; this.shift -= TRAIL_STEP) { this.user.push(); this.doosha.push() }
-    const quiet = this.user.level < 0.06 && this.doosha.level < 0.06, blend = 1 - Math.exp(-dt * BLEND)
+    this.voice.step(dt, voice)
+    for (this.shift += dt; this.shift >= TRAIL_STEP; this.shift -= TRAIL_STEP) { this.user.push(); this.voice.push() }
+    const quiet = this.user.level < 0.06 && this.voice.level < 0.06, blend = 1 - Math.exp(-dt * BLEND)
     this.think += ((quiet && shows === "thinking" ? 1 : 0) - this.think) * blend
     this.load += ((quiet && shows === "loading" ? 1 : 0) - this.load) * blend
     this.mute += ((muted ? 1 : 0) - this.mute) * blend
     this.clock = (this.clock + dt) % 60
   }
-  dooshaBar(i: number, half: number) {
-    const far = Math.abs(i) / half, t = this.clock, energy = 0.52 * this.doosha.level + 0.48 * this.doosha.at(far)
-    const voice = Math.tanh(energy * (1 - 0.68 * far * far) * (0.84 + 0.16 * Math.sin(i * 2.3)) * (0.68 + 0.32 * Math.sin(t * 14 - far * 7 + i * 0.35)) * 1.95)
+  voiceBar(i: number, half: number) {
+    const far = Math.abs(i) / half, t = this.clock, energy = 0.52 * this.voice.level + 0.48 * this.voice.at(far)
+    const spoken = Math.tanh(energy * (1 - 0.68 * far * far) * (0.84 + 0.16 * Math.sin(i * 2.3)) * (0.68 + 0.32 * Math.sin(t * 14 - far * 7 + i * 0.35)) * 1.95)
     const u = 1 - Math.min(1, Math.abs((i + half) / (2 * half) - (0.14 + 0.72 * (0.5 - 0.5 * Math.cos(t * 3.4)))) / 0.22)
     const thinks = this.think * (0.06 + 0.56 * u * u * (3 - 2 * u)), loads = this.load * (0.04 + 0.28 * (1 - 0.7 * far * far) * (0.5 + 0.5 * Math.sin(t * 3 - far * 2.4)))
-    return Math.max(voice, thinks, loads)
+    return Math.max(spoken, thinks, loads)
   }
   userBar(i: number, half: number) {
     const far = Math.abs(i) / half, energy = 0.58 * this.user.level + 0.42 * this.user.at(far)
@@ -58,7 +58,7 @@ export class Pixels {
     const inks: [string, number][] = [[ink.label, 0.16 - 0.08 * this.mute], [ink.label, 0.18], [ink.label, 0.5], [ink.accent, 1], [ink.accent, 0.22], [ink.accent, 0.55], [ink.accent, 1]]
     const paths = inks.map(() => new Path2D())
     for (let i = -half; i <= half; i++) {
-      const far = Math.abs(i) / half, taper = 1 - far * far * far, d = this.dooshaBar(i, half) * taper, u = this.userBar(i, half) * taper
+      const far = Math.abs(i) / half, taper = 1 - far * far * far, d = this.voiceBar(i, half) * taper, u = this.userBar(i, half) * taper
       for (let row = 0; row < rows; row++) {
         const tone = pixelTone(Math.max(d, u), row, mid, pixelHash(i, row, grain))
         if (!tone && row !== mid) continue

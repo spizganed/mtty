@@ -6,7 +6,6 @@ import android.media.*
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
-import com.spizganed.doosha.Engine
 import com.spizganed.mtty.daemon.ChatItem
 import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.ui.kit.VOICE_NOTE
@@ -25,13 +24,13 @@ import kotlin.math.min
 enum class VoiceState { OFF, MODEL, LOADING, LISTENING, HEARING, THINKING, SPEAKING }
 
 /**
- * In-process 48 kHz Doosha streaming TTS player with sentence queue and ~15 ms barge-in.
- * Its loudness is its own ([VoicePrefs.volume]), on top of the media volume of the phone. The echo canceler of the mic and the guard in [Ears] keep Doosha out of the words.
+ * Speaks with [Phonon] while the reply comes: a queue of sentences, and a stop within 15 ms.
+ * Its loudness is its own ([VoicePrefs.volume]), on top of the media volume of the phone. The echo canceler of the mic and the guard in [Ears] keep the voice out of the words.
  */
-class DooshaStreamPlayer(private val context: Context) {
+class VoicePlayer(private val context: Context) {
     companion object {
-        private const val SR = 48000
-        private const val FRAME = 3840
+        private const val SR = Phonon.RATE
+        private const val FRAME = Phonon.FRAME
         private const val BUFFER = 8 * FRAME
         /** Ours: a boosted sample over this part of full scale is bent, not cut, so a loud voice does not crackle. */
         private const val KNEE = 0.8f
@@ -61,7 +60,7 @@ class DooshaStreamPlayer(private val context: Context) {
 
     private val queue = LinkedBlockingQueue<Pair<Int, String>>()
     private val gen = AtomicInteger(0)
-    @Volatile private var engine: Engine? = null
+    @Volatile private var engine: Phonon? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var closed = false
     private var spokenRawLen = 0
@@ -70,28 +69,24 @@ class DooshaStreamPlayer(private val context: Context) {
     private val worker = Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         try {
-            android.util.Log.i("doosha-voice", "Loading Doosha 48 kHz engine...")
-            engine = Engine(context.assets, SpeechModel.voiceFile(context))
+            engine = Phonon(context)
             ready.value = true
-            android.util.Log.i("doosha-voice", "Doosha 48 kHz engine loaded OK")
         } catch (e: Throwable) {
-            android.util.Log.e("doosha-voice", "Failed to load Doosha", e)
-            loadError.value = "${e.javaClass.simpleName}: ${e.message ?: "Failed to load Doosha"}"
+            Logs.e("Voice", "the voice did not load", e)
+            loadError.value = "${e.javaClass.simpleName}: ${e.message ?: "the voice did not load"}"
             return@Thread
         }
-        val pcm = ShortArray(FRAME)
-        val gap = ShortArray(3 * FRAME) // 240 ms inter-sentence pause
         while (!closed) {
             val item = try { queue.take() } catch (_: InterruptedException) { break }
             if (item.first != gen.get()) continue
-            speakChunk(item.first, item.second, pcm, gap)
+            runCatching { speakChunk(item.first, item.second) }.onFailure { Logs.e("Voice", "speak", it) }
             if (queue.isEmpty() && item.first == gen.get()) {
                 speaking.value = false
             }
         }
         engine?.close()
         engine = null
-    }, "doosha-voice").apply { isDaemon = true; start() }
+    }, "mtty-voice").apply { isDaemon = true; start() }
 
     /** The next text is a new reply. What waits to be spoken stays. */
     fun nextReply() { spokenRawLen = 0; sentAny = false }
@@ -163,10 +158,8 @@ class DooshaStreamPlayer(private val context: Context) {
         }
     }
 
-    private fun speakChunk(myGen: Int, text: String, pcm: ShortArray, gap: ShortArray) {
+    private fun speakChunk(myGen: Int, text: String) {
         val eng = engine ?: return
-        val parts = runCatching { eng.sentences(text) }.getOrNull().orEmpty()
-        if (parts.isEmpty()) return
 
         val attr = AudioAttributes.Builder()
             // With a Bluetooth microphone the headset is in a call: media has no way to it then.
@@ -192,32 +185,19 @@ class DooshaStreamPlayer(private val context: Context) {
 
         var samples = 0L
         try {
-            Engine.reset(eng.handle)
-            for (i in parts.indices) {
-                if (myGen != gen.get() || closed) break
-                if (i > 0) {
-                    track.write(gap, 0, gap.size)
-                    samples += gap.size
-                }
-                val s = parts[i]
-                val ids = eng.encode(s)
-                if (ids.isEmpty()) continue
-                val tail = if (s.split(' ').size <= 4) 3 else 2
-                if (!Engine.start(eng.handle, ids, tail, SystemClock.elapsedRealtimeNanos())) break
-                while (myGen == gen.get() && !closed) {
-                    val n = Engine.next(eng.handle, pcm)
-                    if (n <= 0) break
-                    // When each slice is heard: what is written before it still has to play.
-                    val ahead = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
-                    val now = SystemClock.elapsedRealtime()
-                    loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
-                    val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
-                    if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
-                    if (gain > 1f) boost(pcm, n, gain)
-                    if (track.write(pcm, 0, n) < 0) break
-                    samples += n
-                    if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-                }
+            eng.speak(text) { pcm, n ->
+                if (myGen != gen.get() || closed) return@speak false
+                // When each slice is heard: what is written before it still has to play.
+                val ahead = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
+                val now = SystemClock.elapsedRealtime()
+                loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
+                val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
+                if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
+                if (gain > 1f) boost(pcm, n, gain)
+                if (track.write(pcm, 0, n) < 0) return@speak false
+                samples += n
+                if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                myGen == gen.get() && !closed
             }
             if (myGen == gen.get() && !closed && samples > 0) {
                 if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
@@ -248,7 +228,7 @@ class DooshaStreamPlayer(private val context: Context) {
 
 /**
  * Voice mode of one chat: the user talks ([Ears], on the phone), the words go to the agent as a message, and the reply is spoken
- * while it streams (Doosha). The microphone stays open the whole time: talking over the voice stops it. [state] follows from what the
+ * while it streams. The microphone stays open the whole time: talking over the voice stops it. [state] follows from what the
  * ears, the agent and the voice do. Works for every agent: it only sends messages and reads the chat.
  */
 class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
@@ -262,15 +242,13 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     val ears = Ears(context)
     /** Called when a spoken turn is sent so the chat can scroll to the new message. */
     var onSent: (() -> Unit)? = null
-    private var player: DooshaStreamPlayer? = null
-    /** A new voice model came while voice mode ran: [stop] drops the player, which the running turn still holds. */
-    private var stale = false
+    private var player: VoicePlayer? = null
     /** Reads both voices once for this frame into [out]. Each meter is a queue, so call once per frame. */
     fun hear(now: Long, out: VoiceLevels) {
         val u = ears.meter.read(now)
         val d = player?.meter?.read(now) ?: 0f
         out.user = if (micOff.value) 0f else u
-        out.doosha = if (quiet.value) 0f else d
+        out.voice = if (quiet.value) 0f else d
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -294,7 +272,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     fun start(session: String) {
         if (state.value != VoiceState.OFF) return
-        DooshaSpeaker.reload() // voice mode has an engine of its own
+        ReadAloud.reload() // voice mode has an engine of its own
         _active.value = true
         this.session = session
         error.value = null
@@ -307,10 +285,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private fun begin(session: String) {
         releaseJob?.cancel(); releaseJob = null
         state.value = VoiceState.LOADING
-        val voice = player ?: DooshaStreamPlayer(context).also { player = it }
+        val voice = player ?: VoicePlayer(context).also { player = it }
         idleRelease = { releasePlayerIfIdle() }
-        // The download calls it from its own thread.
-        voiceReload = { scope.launch { if (state.value == VoiceState.OFF) releasePlayerIfIdle() else stale = true } }
         hearing = false; sent = false; silent = false; words.value = ""; held = ""
         ears.muted = micOff.value
         val app = context.applicationContext as App
@@ -341,7 +317,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     }
 
     /** Speaks each reply of the agent that comes from now on, also those between its steps. */
-    private suspend fun follow(voice: DooshaStreamPlayer) {
+    private suspend fun follow(voice: VoicePlayer) {
         fun replies(items: List<ChatItem>) = items.filterIsInstance<ChatItem.Reply>()
         val old = replies(mttyd.chat.value).filter { it.id != LIVE }.mapTo(HashSet()) { it.id }
         var streaming = false
@@ -455,7 +431,6 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         words.value = ""; error.value = null
         state.value = VoiceState.OFF
         _active.value = false
-        if (stale) { stale = false; releasePlayerIfIdle(); return }
         releaseJob?.cancel()
         releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
     }
@@ -466,7 +441,6 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         scope.cancel()
         player?.close(); player = null
         idleRelease = null
-        voiceReload = null
     }
 
     companion object {
@@ -479,15 +453,12 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         /** True while any voice mode session is active. */
         val active: StateFlow<Boolean> = _active
         @Volatile private var idleRelease: (() -> Unit)? = null
-        @Volatile private var voiceReload: (() -> Unit)? = null
 
-        /** Releases the native Doosha TTS engine immediately if voice mode is off. */
-        fun releaseIfIdle() { releaseVoice(); DooshaSpeaker.releaseIfIdle() }
+        /** Releases the voice at once if voice mode is off. */
+        fun releaseIfIdle() { releaseVoice(); ReadAloud.releaseIfIdle() }
         /** Only the engine of voice mode: the speaker button loads one of its own. */
         internal fun releaseVoice() { idleRelease?.invoke() }
 
-        /** Reloads the Doosha engine after a voice model update. */
-        fun reloadVoice() { voiceReload?.invoke(); DooshaSpeaker.reload() }
     }
 }
 
@@ -538,11 +509,11 @@ internal object VoiceNotes {
     private const val COMPACTED = 0.75f
 }
 
-/** Standalone on-demand Doosha reader for per-message speaker buttons in chat. */
-object DooshaSpeaker {
+/** The speaker button of a message. */
+object ReadAloud {
     val speakingId = MutableStateFlow<String?>(null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var player: DooshaStreamPlayer? = null
+    private var player: VoicePlayer? = null
     private var watchJob: Job? = null
     private var idleJob: Job? = null
 
@@ -553,7 +524,7 @@ object DooshaSpeaker {
             return
         }
         idleJob?.cancel(); idleJob = null
-        val p = player ?: DooshaStreamPlayer(context.applicationContext).also { VoiceMode.releaseVoice(); player = it }
+        val p = player ?: VoicePlayer(context.applicationContext).also { VoiceMode.releaseVoice(); player = it }
         p.bargeIn()
         speakingId.value = id
         watchJob?.cancel()

@@ -183,7 +183,7 @@ internal fun UiChatRows(
         if (liveAtTail == null) closeRows(rows, collapseThinking)
         else closeRowsWithTail(settledClose, settledRows.lastOrNull(), liveAtTail, collapseThinking)
     }
-    val speakingId = com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
+    val speakingId = com.spizganed.mtty.platform.ReadAloud.speakingId.collectAsState()
     // The chat follows the end while it is pinned. A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
     var pinned by state.uiScroll::pinned
@@ -496,12 +496,12 @@ internal fun UiChatItem(
             // Copy, the speaker, More and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 MessageActions(body, md = true, "Copy", item.id, afterCopy = {
-                    val speakingId = (LocalSpeakingId.current ?: com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()).value
+                    val speakingId = (LocalSpeakingId.current ?: com.spizganed.mtty.platform.ReadAloud.speakingId.collectAsState()).value
                     val speakingThis = speakingId == item.id
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     Box(
                         Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (speakingThis) "Stop reading" else "Read aloud") {
-                            com.spizganed.mtty.platform.DooshaSpeaker.toggle(ctx, item.id, body)
+                            com.spizganed.mtty.platform.ReadAloud.toggle(ctx, item.id, body)
                         }.semantics { contentDescription = if (speakingThis) "Stop reading" else "Read aloud" },
                         contentAlignment = Alignment.Center,
                     ) {

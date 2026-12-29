@@ -15,8 +15,8 @@ class Play extends AudioWorkletProcessor {
     if (!this.on && this.size && (this.size >= START || this.last)) this.on = true
     let i = 0
     while (this.on && i < a.length && this.queue.length) {
-      const x = this.queue[0], by = x instanceof Float32Array ? 1 : 1 / 32768
-      while (i < a.length && this.off < x.length) { const v = x[this.off++] * by; a[i++] = v; this.sum += v * v }
+      const x = this.queue[0]
+      while (i < a.length && this.off < x.length) { const v = x[this.off++]; a[i++] = v; this.sum += v * v }
       if (this.off === x.length) { this.size -= x.length; this.queue.shift(); this.off = 0 }
     }
     for (let c = 1; c < out.length; c++) out[c].set(a)

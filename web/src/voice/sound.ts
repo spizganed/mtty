@@ -2,9 +2,9 @@
 import { VOICE_PACKS } from "../gen"
 import micUrl from "./mic.worklet.js?url"
 import playUrl from "./play.worklet.js?url"
-import { DOOSHA, PHONON, VAD, VOICES, packFile, read, voiceFile } from "./models"
+import { PHONON, VAD, VOICES, packFile, read, voiceFile } from "./models"
 import { Phonon } from "./phonon"
-import { DOOSHA_ID, keep, prefs } from "./prefs"
+import { keep, prefs } from "./prefs"
 import { SpeechLevel, TalkOver, Transcript, VoiceGate } from "./turns"
 
 /** The app keeps its models as long (KEEP_MS). */
@@ -17,10 +17,9 @@ export const language = () => known(prefs.lang) ?? known(navigator.language.spli
 export const lang = () => language().code
 export const setLang = (code: string) => keep({ lang: code })
 export const earFiles = () => [VAD, packFile(language().pack)]
-export const isDoosha = () => prefs.voice === DOOSHA_ID
-export const voiceFiles = () => (isDoosha() ? [DOOSHA] : [PHONON.config, PHONON.tokenizer, PHONON.weights, voiceFile(prefs.voice)])
+export const voiceFiles = () => [PHONON.config, PHONON.tokenizer, PHONON.weights, voiceFile(prefs.voice)]
 /** The voices to pick from: [id, name]. */
-export const voiceNames = (): [string, string][] => [[DOOSHA_ID, "Doosha, male, 48 kHz"], ...VOICES.map((v): [string, string] => [v.id, v.gender ? `${v.name}, ${v.gender}` : v.name])]
+export const voiceNames = (): [string, string][] => VOICES.map(v => [v.id, v.gender ? `${v.name}, ${v.gender}` : v.name])
 /** 100 plays the voice as it is. */
 export function setVolume(v: number) { keep({ volume: v }); player?.loud() }
 
@@ -58,11 +57,7 @@ const asr = new Engine(() => new Worker(new URL("./asr.worker.ts", import.meta.u
   const code = lang(), [vad, pack] = await Promise.all(earFiles().map(read))
   return { message: { t: "load", asr: pack, vad, lang: code, hints: HINTS }, move: [pack, vad] }
 })
-const tts = new Engine(() => (isDoosha() ? new Worker(new URL("./tts.worker.ts", import.meta.url), { type: "module" }) : new Phonon(() => prefs.voice)), async () => {
-  if (!isDoosha()) return { message: { t: "load" }, move: [] }
-  const model = await read(DOOSHA)
-  return { message: { t: "load", model }, move: [model] }
-})
+const tts = new Engine(() => new Phonon(() => prefs.voice), async () => ({ message: { t: "load" }, move: [] }))
 
 /** Both engines go: their models were deleted. */
 export const dropEngines = () => { asr.drop(); tts.drop() }
@@ -143,14 +138,14 @@ export class Ears {
 }
 
 let player: Player | undefined
-/** The voice (DooshaStreamPlayer). */
+/** The voice (VoicePlayer). */
 export class Player {
   speaking = false
   loudness = 0
   private gen = 0
   private live = true
-  /** The rate of the voice: Doosha has 48 kHz, Phonon 24. */
-  private ctx = new AudioContext({ sampleRate: isDoosha() ? 48_000 : 24_000, latencyHint: "interactive" })
+  /** Phonon has 24 kHz. */
+  private ctx = new AudioContext({ sampleRate: 24_000, latencyHint: "interactive" })
   private gain = this.ctx.createGain()
   private node?: AudioWorkletNode
   private worker?: Works
@@ -159,7 +154,7 @@ export class Player {
   async start() {
     try {
       tts.onMessage = m => { if (!this.live) return; if (m.t === "error") this.onError(m.error); else if (m.t === "pcm") this.node?.port.postMessage(m, [m.pcm.buffer]); else this.node?.port.postMessage(m) }
-      const [worker] = await Promise.all([tts.use(isDoosha() ? "doosha" : "phonon"), this.ctx.audioWorklet.addModule(playUrl), this.ctx.resume()])
+      const [worker] = await Promise.all([tts.use(), this.ctx.audioWorklet.addModule(playUrl), this.ctx.resume()])
       if (!this.live) return
       this.node = new AudioWorkletNode(this.ctx, "mtty-play", { numberOfInputs: 0, outputChannelCount: [1] })
       this.node.port.onmessage = ({ data: m }) => { if (m.t === "loud") this.loudness = Math.min(1, (m.rms * 9.5) ** 0.58); else if (m.t === "end" && m.gen === this.gen) this.set(false) }

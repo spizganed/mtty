@@ -88,7 +88,7 @@ export class TalkOver {
   }
 }
 
-/** Cuts a reply that still grows into what can be spoken now (DooshaStreamPlayer). */
+/** Cuts a reply that still grows into what can be spoken now (VoicePlayer). */
 export class Speech {
   private at = 0
   private any = false
