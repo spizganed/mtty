@@ -209,7 +209,7 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 			}
 			p.mu.Lock()
 			news = data != nil && sigOf(data) != sigOf(s.data) || (status == http.StatusUnauthorized) != (s.was == http.StatusUnauthorized)
-			if status != s.was && status != http.StatusOK && status != 0 { // once, not at each try
+			if status != s.was && status != http.StatusOK && status != http.StatusTooManyRequests && status != 0 { // once, not at each try; step waits out a 429
 				h.logError("usage of "+a.Harness, http.StatusText(status))
 			}
 			s.was = status
