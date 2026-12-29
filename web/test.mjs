@@ -76,6 +76,7 @@ test("wake: of two idle chats the last pick opens", async () => {
     addEventListener() {},
     location: { protocol: "http:", host: "h", hash: "", pathname: "/", search: "" },
     history: { pushState() {}, replaceState() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
     localStorage: { getItem: () => null, setItem() {} },
     document: { hidden: false, addEventListener() {} },
     fetch: async () => ({ ok: true, status: 200 }),
