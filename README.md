@@ -4,9 +4,9 @@
   <img src="docs/img/icon.png" width="96" alt="mtty logo">
 </p>
 
-**A Linux computer in your pocket, with a native Android interface for AI coding agents.**
+**Run Claude Code, Codex, OpenCode and 7 more AI coding agents on Android, in a real Ubuntu Linux system, no root.**
 
-`mtty` runs a real Linux userland on Android (no root required) paired with a fast Go daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
+`mtty` is an open-source Android app that puts Ubuntu on your phone, with a native chat, a terminal, a KDE Plasma desktop and voice mode on top. Start, watch and hand over work between Claude Code, Codex, Antigravity, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes and DeepSeek from one place. No PC needed.
 
 <p align="center">
   <img src="docs/img/chat.png" width="24%" alt="Claude Code builds a coffee timer and hands work to Codex and Antigravity">
@@ -32,7 +32,7 @@
 *   **Agents that hand work to each other:** Claude Code can let Codex review and Antigravity write the docs, side by side. You watch their steps live, message them, or stop them.
 *   **Keys (the keyring):** Tokens, logins and SSH keys live encrypted in mtty, and agents use them without seeing them. See [below](#keys-agents-use-them-without-seeing-them).
 *   **agentADB:** Your agent opens an Android app on a **hidden second screen**, taps through it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
-*   **You stay in charge:** Five permission modes behind one button, questions with answers to tap, a step limit, a guard for your other projects, and file checkpoints to rewind what a turn changed.
+*   **You stay in charge:** Each agent's own permission modes behind one button, questions with answers to tap, a step limit, a guard for your other projects, and file checkpoints to rewind what a turn changed.
 *   **Limits in sight:** 5-hour and weekly limits, context, cost and a year of usage. mtty warns before a big chat with a cold cache costs you.
 
 **Phone**

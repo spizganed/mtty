@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mtty: a real Linux computer for AI coding agents, on your Android phone</title>
-<meta name="description" content="mtty puts a full Linux system on your Android phone and a chat on top. Use Claude Code, Codex, OpenCode and other AI coding agents with no PC, no root and no unlocked phone. Free and open source.">
+<title>mtty: Run Claude Code, Codex and Ubuntu on Android, no root</title>
+<meta name="description" content="Open-source Android app with Ubuntu Linux (no root) and a native chat for Claude Code, Codex, OpenCode and 7 more AI coding agents, terminal and voice.">
 <link rel="canonical" href="https://spizganed.github.io/mtty/">
 <meta property="og:title" content="mtty: AI coding agents on your Android phone">
 <meta property="og:description" content="A real Linux system on your phone, a chat for Claude Code, Codex, OpenCode and more. No root. Free and open source.">
@@ -28,31 +28,58 @@
   @media (max-width: 600px) { .side { flex-direction: column; } .side img { width: 100%; max-width: 300px; } }
   ul { padding-left: 1.2rem; }
   a { color: var(--accent); }
+  .hero video { display: block; height: 420px; width: auto; border-radius: 16px; background: #000; }
+  /* A PC or a tablet on its side: the text beside the phone, the lists as cards. */
+  @media (max-width: 959px) { .cards:not(.three) > li > strong::after { content: ':'; } }
+  @media (min-width: 960px) {
+    main { max-width: 1120px; padding: 56px 40px 96px; }
+    h1 { font-size: 3.4rem; letter-spacing: -.02em; }
+    h2 { font-size: 2rem; margin: 5rem 0 1.5rem; }
+    p.lead { font-size: 1.3rem; }
+    .hero { display: grid; grid-template-columns: 1fr auto; gap: 72px; align-items: center; min-height: calc(100vh - 160px); }
+    .hero video { height: min(660px, calc(100vh - 160px)); border-radius: 28px; }
+    .shots { justify-content: space-between; gap: 24px; overflow: visible; padding: 48px 0 0; }
+    .shots img { width: calc((100% - 72px) / 4); height: auto; border-radius: 24px; }
+    .cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .cards.three { grid-template-columns: repeat(3, 1fr); }
+    .cards > li { background: var(--card); border-radius: 24px; padding: 24px; }
+    .cards > li > strong:first-child { display: block; font-size: 1.15rem; margin-bottom: 4px; }
+    .side { gap: 72px; align-items: center; } .side img { width: 300px; border-radius: 28px; }
+    .side:nth-of-type(even) { flex-direction: row-reverse; justify-content: space-between; }
+    .side li { margin-bottom: 12px; }
+    .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 72px; } .ends h2 { margin-top: 4rem; }
+  }
+  .btn.quiet { background: var(--card); color: var(--fg); }
   footer { color: var(--muted); font-size: .9rem; margin-top: 3rem; }
 </style>
 </head>
 <body>
 <main>
-  <img src="img/icon.svg" width="96" height="96" alt="The mtty icon: a terminal window with cat ears and an orange prompt">
-  <h1>A real Linux computer for AI coding agents, on your phone.</h1>
-  <p class="lead">Ask in a chat or talk hands-free. The agent reads files, runs commands, installs tools and builds apps in a full Linux system on your Android phone. No PC. No root.</p>
-  <p><a class="btn" href="https://github.com/spizganed/mtty/releases/latest">Download for Android</a></p>
-  <div class="shots">
+  <div class="hero">
+    <div>
+      <img src="img/icon.svg" width="96" height="96" alt="The mtty icon: a terminal window with cat ears and an orange prompt">
+      <h1>A real Linux computer for AI coding agents, on your phone.</h1>
+      <p class="lead">Ask in a chat or talk hands-free. The agent reads files, runs commands, installs tools and builds apps in a full Linux system on your Android phone. No PC. No root.</p>
+      <p><a class="btn" href="https://github.com/spizganed/mtty/releases/latest">Download for Android</a> <a class="btn quiet" href="https://github.com/spizganed/mtty">Source on GitHub</a></p>
+    </div>
     <video src="img/demo.mp4" poster="img/newchat.png" autoplay loop muted playsinline controls aria-label="Walkthrough demo of mtty running OpenCode, connected side menu, and Look customization"></video>
+  </div>
+  <div class="shots">
     <img src="img/chat.png" alt="Claude Code builds a coffee timer and hands work to Codex and Antigravity">
     <img src="img/agentadb-chat.png" alt="Codex tests the calculator app on a hidden screen, with a table and a picture">
+    <img src="img/question.png" alt="Claude Code asks two questions with answers to tap">
     <img src="img/appearance.png" alt="Highly customizable Look settings with live chat preview, themes, accents, corners, and thinking animations">
   </div>
   <h2>What you get</h2>
-  <ul>
-    <li><strong>10+ coding agents:</strong> Claude Code, Antigravity, Codex, OpenCode, pi, Hermes, Cursor, Grok, DeepSeek and more, each with its own sign-in. Message or stop running subagents live.</li>
-    <li><strong>Highly customizable UI:</strong> OLED, Dark, Light or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, and 3 chat-switching gestures.</li>
-    <li><strong>Agents that work together:</strong> Claude Code can let Codex review and Antigravity write the docs. You watch each of them live.</li>
-    <li><strong>Keys:</strong> Tokens and SSH keys stay encrypted in mtty. Agents use them without seeing them. <a href="#keys">How it works</a>.</li>
-    <li><strong>agentADB:</strong> Your agent opens the Android app it builds on a hidden screen and tests it, while you keep using the phone. <a href="#agentadb">How it works</a>.</li>
-    <li><strong>Voice mode:</strong> Talk with your agent hands-free. Speech and voice run on the phone. <a href="#voice">How it works</a>.</li>
-    <li><strong>Real Linux &amp; desktop:</strong> Ubuntu via <code>sidepod</code> with <code>apt</code>, <code>git</code>, <code>node</code>, compilers, background servers, Linux sound with built-in loudness limiter, PC browser companion, and a one-tap KDE Plasma desktop.</li>
-    <li><strong>Works in the background:</strong> Several chats at once keep working with the screen off, with notifications and Android Chat Bubbles when one finishes.</li>
+  <ul class="cards">
+    <li><strong>Ten coding agents</strong> Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, Grok and DeepSeek, each with its own sign-in and its own permission modes. Message or stop running subagents live.</li>
+    <li><strong>Highly customizable UI</strong> OLED, Dark, Light or System themes, Soft Black, accent swatches + full color wheel, UI scale (85–115%), three Motion levels, and 3 chat-switching gestures.</li>
+    <li><strong>Agents that work together</strong> Claude Code can let Codex review and Antigravity write the docs. You watch each of them live.</li>
+    <li><strong>Keys</strong> Tokens and SSH keys stay encrypted in mtty. Agents use them without seeing them. <a href="#keys">How it works</a>.</li>
+    <li><strong>agentADB</strong> Your agent opens the Android app it builds on a hidden screen and tests it, while you keep using the phone. <a href="#agentadb">How it works</a>.</li>
+    <li><strong>Voice mode</strong> Talk with your agent hands-free. Speech and voice run on the phone. <a href="#voice">How it works</a>.</li>
+    <li><strong>Real Linux &amp; desktop</strong> Ubuntu via <code>sidepod</code> with <code>apt</code>, <code>git</code>, <code>node</code>, compilers, background servers, Linux sound with built-in loudness limiter, PC browser companion, and a one-tap KDE Plasma desktop.</li>
+    <li><strong>Works in the background</strong> Several chats at once keep working with the screen off, with notifications and Android Chat Bubbles when one finishes.</li>
   </ul>
   <h2 id="agentadb">agentADB: your agent tests its own app</h2>
   <div class="side">
@@ -91,19 +118,25 @@
         <li><strong>It lets you finish.</strong> mtty waits longer when your sentence is not over. You pick faster, normal or more patient.</li>
         <li><strong>Talk over it.</strong> Start to speak and the voice stops.</li>
       </ul>
-      <p>English, with one voice for now.</p>
+      <p>It understands more than 70 languages, offline (about 35 MB for each beside English). The voice speaks English.</p>
     </div>
   </div>
   <h2>Under the hood</h2>
-  <ul>
+  <ul class="cards three">
     <li><strong>The app</strong> is native Android: Kotlin and Jetpack Compose.</li>
-    <li><strong>mttyd</strong>, the daemon that runs your agents, is one static Go program. The terminals live in a small C program beside it, so they go on when the daemon restarts.</li>
+    <li><strong>mttyd</strong> runs your agents. It is one static Go program. The terminals live in a small C program beside it, so they go on when the daemon restarts.</li>
     <li><strong><a href="https://github.com/spizganed/sidepod">sidepod</a></strong> runs the Linux system with no root, many times faster than proot on file work.</li>
   </ul>
+  <div class="ends">
+  <div>
   <h2>Private by design</h2>
   <p>No account and no telemetry. Your chats and files stay on the phone. <a href="https://github.com/spizganed/mtty/blob/main/docs/PRIVACY.md">What leaves the phone</a>.</p>
+  </div>
+  <div>
   <h2>Install</h2>
   <p>Download the APK from the <a href="https://github.com/spizganed/mtty/releases/latest">latest release</a>, open it, allow the install when Android asks, and follow the setup guide. You need an arm64 phone with Android 9 or newer.</p>
+  </div>
+  </div>
   <footer>
     mtty is free and open source (AGPL-3.0). <a href="https://github.com/spizganed/mtty">Source on GitHub</a> · <a href="https://ko-fi.com/spizganed">Support on Ko-fi</a>
   </footer>
