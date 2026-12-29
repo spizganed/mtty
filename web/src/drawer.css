@@ -1,0 +1,4 @@
+/* The list of chats. The rest of it is in style.css. */
+.dr-words { display: grid; }
+.dr-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.past small.bad { color: var(--error); }

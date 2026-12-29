@@ -3,28 +3,44 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import { createStore } from "solid-js/store"
 import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
 import { look } from "./prefs"
-import { back, current, data, needModels, say, send, session, setBack, upload, type Mode } from "./state"
+import { back, current, data, image, needModels, say, send, session, setBack, upload, type Mode } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE } from "./words"
+import "./composer.css"
 
 const MODE_ICON: Record<string, string> = { ask: "Ask", read: "Ask", edits: "Pen", plan: "Plan", full: "Free" }
 export interface Attached { id: number; name: string; path?: string }
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
+/** The agents that can help with a message after "@" (HELPER_AGENTS in UiComposer.kt). */
+const HELPERS = ["claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"]
+/** MODELS_SHORT in UiNewChat.kt. */
+const MODELS_SHORT = 30
+/** A model of the list is the one in use also under a longer id (`selected` in Picker.kt). */
+const selected = (id: string, now: string | null) => !!now && (now === id || now.startsWith(`claude-${id}-`) || id.endsWith(`/${now}`))
 let attached = 0
 
-/** The field, the files and Send. `left` and `right`: the pills of the caller. It takes files that are dropped anywhere on the page or pasted. */
-export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[], chat?: string) => void; chat?: string; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
+/** The field, the files and Send. `left` and `right`: the pills of the caller. `agent`: the one that gets the message, for "@". It takes files that are dropped anywhere on the page or pasted. */
+export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[], chat?: string) => void; chat?: string; agent?: string; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
   let field!: HTMLTextAreaElement, pick!: HTMLInputElement
   const [over, setOver] = createSignal(false)
   const [at, setAt] = createSignal(0)
   const [hidden, setHidden] = createSignal(false)
   const sending = () => p.files.some(f => !f.path)
   const ready = () => !sending() && (!!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty)
+  const [menu, setMenu] = createSignal(false)
+  let plus!: HTMLButtonElement, list: HTMLDivElement | undefined
+  /** The / commands of the chat, or the agents after "@": what the field shows, and what a pick makes of the draft. */
   const hints = createMemo(() => {
+    if (hidden()) return []
     const q = p.draft.match(/^\/(\S*)$/)?.[1]?.toLowerCase()
-    return q === undefined || hidden() ? [] : (p.commands ?? []).filter(c => c.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q))).slice(0, 8)
+    if (q !== undefined) return (p.commands ?? []).filter(c => c.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q))).map(c => ({ name: `/${c.name}`, about: c.description, text: `/${c.name} ` }))
+    const at = p.draft.match(/(?:^|\s)@(\S*)$/)?.[1]
+    return at === undefined ? [] : HELPERS.filter(a => a !== p.agent && data.installed[a] && agentName(a).replaceAll(" ", "").toLowerCase().startsWith(at.toLowerCase()))
+      .map(a => ({ name: `@${agentName(a)}`, about: "", text: `${p.draft.slice(0, p.draft.length - at.length)}${agentName(a).replaceAll(" ", "")} ` }))
   })
+  createEffect(on(at, i => list?.children[i]?.scrollIntoView({ block: "nearest" })))
   onMount(() => focusSelf(field))
-  createEffect(on(() => p.draft, d => { setAt(0); if (!d.startsWith("/")) setHidden(false); field.style.height = "0"; field.style.height = `${Math.min(field.scrollHeight, 220)}px` }))
+  createEffect(on(() => p.draft, d => { setAt(0); if (!d.startsWith("/") && !d.includes("@")) setHidden(false); field.style.height = "0"; field.style.height = `${Math.min(field.scrollHeight, 220)}px` }))
   const add = (list: Iterable<File>) => {
     // The chat of the upload: another one can be on screen when it ends.
     const chat = p.chat
@@ -36,12 +52,15 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
     }
   }
   const go = () => { if (ready()) { p.onSend(); focusSelf(field) } }
-  const use = (name: string) => { p.onDraft(`/${name} `); focusSelf(field) }
+  const use = (text: string) => { p.onDraft(text); focusSelf(field) }
+  const stops = () => !!p.stop && !p.draft.trim() && !p.files.length
+  /** Send shows when there is something to send or to stop (sendShown in UiComposer.kt). */
+  const shown = () => stops() || !!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty
   const key = (e: KeyboardEvent) => {
     if (hints().length) {
       const n = hints().length
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return void setAt((at() + (e.key === "ArrowDown" ? 1 : n - 1)) % n) }
-      if (e.key === "Tab" || (e.key === "Enter" && p.draft !== `/${hints()[at()].name}`)) { e.preventDefault(); return use(hints()[at()].name) }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && p.draft !== hints()[at()].text.trim())) { e.preventDefault(); return use(hints()[at()].text) }
       if (e.key === "Escape") return void setHidden(true)
     }
     // Enter sends, Shift+Enter is a new line. Not while an input method builds a character.
@@ -52,23 +71,27 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
   return (
     <div class="composer" classList={{ over: over() }}>
       <Show when={hints().length}>
-        <div class="hints" role="listbox" aria-label="Commands"><For each={hints()}>{(c, i) => <button type="button" role="option" aria-selected={i() === at()} onPointerDown={e => { e.preventDefault(); use(c.name) }}><b>/{c.name}</b><span>{c.description}</span></button>}</For></div>
+        <div ref={list} class="hints co-hints" role="listbox" aria-label={p.draft.startsWith("/") ? "Commands" : "Agents"}><For each={hints()}>{(c, i) => <button type="button" role="option" aria-selected={i() === at()} onPointerDown={e => { e.preventDefault(); use(c.text) }}><b>{c.name}</b><span>{c.about}</span></button>}</For></div>
       </Show>
       <Show when={p.files.length}>
-        <div class="files"><For each={p.files}>{f => <span class="chip" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Icon name="File" size={16} /></Show>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
+        <div class="files"><For each={p.files}>{f => <span class="chip" classList={{ "co-image": !!f.path && IMAGE.test(f.path) }} title={f.name} ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Show when={IMAGE.test(f.path!)} fallback={<><Icon name="File" size={16} />{f.name}</>}><img src={image(f.path!)} alt={f.name} /></Show></Show><Show when={!f.path}>{f.name}</Show><button type="button" aria-label={IMAGE.test(f.path ?? "") ? "Remove image" : `Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
       </Show>
       <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop files here" : p.placeholder} aria-label="Message" onInput={e => p.onDraft(e.currentTarget.value)} onKeyDown={key}
         onPaste={e => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); add(f) } }} />
       <div class="composer-row">
         <input ref={pick} type="file" multiple hidden onChange={e => { add([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
-        <Button kind="bar" class="round" label="Attach" onClick={() => pick.click()}><Icon name="Plus" size={22} /></Button>
+        <Button ref={plus} kind="bar" class="round dim" label={sending() ? "Attaching files" : "Attach"} onClick={() => (p.commands?.length ? setMenu(true) : pick.click())}><Icon name="Plus" size={22} /></Button>
+        <Popup at={() => plus} open={menu()} onClose={() => setMenu(false)} label="Attach" width={200}>
+          <MenuItem icon="File" text="Files" onPick={() => { setMenu(false); pick.click() }} />
+          <MenuItem icon="Tools" text="Commands" onPick={() => { setMenu(false); setHidden(false); use("/") }} />
+        </Popup>
         {p.left}
         <span class="grow" />
         {p.right}
         {/* The tap leaves the focus where it is: the keyboard of a phone stays up. */}
-        <Button onPointerDown={e => e.preventDefault()} kind={p.stop && !p.draft.trim() && !p.files.length ? "stop" : "main"} class="round send" label={p.stop && !p.draft.trim() && !p.files.length ? "Stop" : "Send"} disabled={!(p.stop && !p.draft.trim() && !p.files.length) && !ready()}
-          onClick={() => (p.stop && !p.draft.trim() && !p.files.length ? p.onStop?.() : go())}>
-          <Show when={p.stop && !p.draft.trim() && !p.files.length} fallback={<Icon name="Send" size={20} />}><span class="stop-mark" /></Show>
+        <Button onPointerDown={e => e.preventDefault()} kind={stops() ? "stop" : "main"} class={`round send co-send${shown() ? "" : " co-off"}`} label={stops() ? "Stop" : "Send"} disabled={!stops() && !ready()}
+          onClick={() => (stops() ? p.onStop?.() : go())}>
+          <Show when={stops()} fallback={<Icon name="Send" size={20} />}><span class="stop-mark" /></Show>
         </Button>
       </div>
     </div>
@@ -91,7 +114,7 @@ export function Composer() {
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>
     <Box
-      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} chat={key()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
+      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} chat={key()} agent={name() ? s()?.window : newAgent()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
       placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? OUTSIDE : s()!.login ? "Sign in on the phone first" : data.commands[name()!]?.length ? "Type / for commands" : "Message…"}
       commands={name() ? data.commands[name()!] : undefined}
       canSendEmpty={!name()}
@@ -134,9 +157,9 @@ export function ModePill(p: { mode: string; modes: Mode[]; onPick: (id: string) 
   const label = () => now()?.name ?? p.mode
   return (
     <>
-      <Button ref={at} kind="bar" class={`round ${now()?.kind === "full" ? "warm" : "dim"}`} label={`Permission mode: ${label()}`} onClick={() => setOpen(true)}><Icon name={MODE_ICON[now()?.kind ?? ""] ?? "Guard"} size={20} /></Button>
+      <Button ref={at} kind="bar" class={`round co-mode co-${now()?.kind}`} label={`Permission mode: ${label()}`} onClick={() => setOpen(true)}><Icon name={MODE_ICON[now()?.kind ?? ""] ?? "Guard"} size={20} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Permission mode">
-        <For each={p.modes}>{m => <MenuItem icon={MODE_ICON[m.kind] ?? "Guard"} text={m.name} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} />}</For>
+        <For each={p.modes}>{m => <div class={`co-mode co-${m.kind}`}><MenuItem icon={MODE_ICON[m.kind] ?? "Guard"} text={m.name} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} /></div>}</For>
       </Popup>
     </>
   )
@@ -173,6 +196,7 @@ export function Ring(p: { full: number; parts: number; label: string }) {
 export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; levels?: string[]; own?: string; onModel: (id?: string) => void; onEffort: (level?: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {
   const [open, setOpen] = createSignal(false)
   const [q, setQ] = createSignal("")
+  const [all, setAll] = createSignal(false)
   let at!: HTMLButtonElement
   const list = () => data.models[p.agent]
   /** What the session itself says, else the list of its agent. */
@@ -184,11 +208,17 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
   const changed = () => !p.agents && now() !== (p.effort ?? "default")
   const title = () => (p.agent === "pi" || p.agent === "pimono" ? "Thinking" : p.agent === "opencode" || p.agent === "codex" ? "Reasoning" : "Effort")
   const pickLevel = (l: string) => (p.agents ? p.onEffort(l === "Default" || l === p.own ? undefined : l) : setWant(l))
-  createEffect(() => { if (open()) { setQ(""); setWant(null) } })
+  createEffect(() => { if (open()) { setQ(""); setWant(null); setAll(false) } })
   createEffect(on(() => (open() || p.effort ? p.agent : null), agent => { if (agent) needModels(agent) }))
+  const hits = createMemo(() => {
+    const words = q().toLowerCase().split(/\s+/).filter(Boolean)
+    return (list()?.list ?? []).filter(m => m.usable !== false && words.every(w => `${m.name} ${m.id} ${m.group}`.toLowerCase().includes(w)))
+  })
+  /** Hundreds of models open slowly: the first ones and the picked one, all on a click or a search. */
+  const cut = () => !all() && !q() && hits().length > MODELS_SHORT + 1
   const groups = createMemo(() => {
-    const words = q().toLowerCase().split(/\s+/).filter(Boolean), out = new Map<string, NonNullable<ReturnType<typeof list>>["list"]>()
-    for (const m of list()?.list ?? []) if (m.usable !== false && words.every(w => `${m.name} ${m.id} ${m.group}`.toLowerCase().includes(w))) out.set(m.group ?? "", [...(out.get(m.group ?? "") ?? []), m])
+    const out = new Map<string, NonNullable<ReturnType<typeof list>>["list"]>()
+    for (const m of cut() ? hits().filter((m, i) => i < MODELS_SHORT || selected(m.id, p.model)) : hits()) out.set(m.group ?? "", [...(out.get(m.group ?? "") ?? []), m])
     return [...out]
   })
   return (
@@ -196,14 +226,15 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
       <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} levels={levels()} /></Show></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Model and agent" width={340}>
         <Show when={p.agents}><h3>Agent</h3><div class="agents"><For each={p.agents}>{h => <button type="button" class="agent" aria-pressed={h === p.agent} onClick={() => p.onAgent!(h)}><Mark agent={h} size={16} />{agentName(h)}</button>}</For></div></Show>
-        <Show when={(list()?.list.length ?? 0) > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search models" autofocus={!TOUCH} /></label></Show>
+        <Show when={(list()?.list.length ?? 0) > 10}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search models" autofocus={!TOUCH} /></label></Show>
         <h3>Model</h3>
         <div class="models">
           <Show when={list()} fallback={<p class="note"><span class="spin" /> Loading</p>}>
             <Show when={p.agents && list()!.list.length && !q()}><MenuItem text="Default" detail="The model the agent picks" on={!p.model} onPick={() => { setOpen(false); p.onModel(undefined) }} /></Show>
             <For each={groups()} fallback={<Show when={!list()!.list.length}><p class="note">No model yet. Add a provider key in Settings.</p></Show>}>{([group, models]) => (
-              <><Show when={group}><h3>{group}</h3></Show><For each={models}>{m => <MenuItem text={modelName(m.name)} detail={m.note} on={m.id === p.model} onPick={() => { setOpen(false); if (m.id !== p.model) p.onModel(m.id) }} />}</For></>
+              <><Show when={group}><h3>{group}</h3></Show><For each={models}>{m => <MenuItem text={modelName(m.name)} detail={m.note} on={selected(m.id, p.model)} onPick={() => { setOpen(false); if (!selected(m.id, p.model)) p.onModel(m.id) }} />}</For></>
             )}</For>
+            <Show when={cut()}><Button kind="row" onClick={() => setAll(true)}><Icon name="Down" size={20} />Show All {hits().length} Models</Button></Show>
           </Show>
         </div>
         <Show when={levels().length}>

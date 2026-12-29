@@ -1,0 +1,19 @@
+/* The message box and the new chat screen. The mode hues are the Hue colors that gen.css has as effort colors (modeHue in UiComposer.kt). */
+.co-mode { color: var(--effort0); }
+.co-full { color: var(--effort4); }
+.co-edits { color: var(--effort3); }
+.co-plan { color: var(--effort6); }
+.co-auto { color: var(--effort2); }
+.co-mode .b-row, .co-mode .b-row[aria-pressed], .co-mode .b-row .on { color: inherit; }
+/* Send comes and goes with what there is to send. */
+.send.co-send { transition: scale var(--press), background var(--settle), color var(--fade), opacity var(--fade), display var(--fade) allow-discrete; }
+.send.co-off { display: none; opacity: 0; scale: 0.6; }
+@starting-style { .send.co-send { opacity: 0; scale: 0.6; } }
+.co-hints b { flex: none; font: 600 var(--t-subhead) ui-monospace, Consolas, monospace; color: var(--accent-text); }
+.chip.co-image { position: relative; padding: 0; border-radius: var(--r-row); overflow: visible; }
+.co-image img { display: block; width: 56px; height: 56px; border-radius: var(--r-row); object-fit: cover; }
+.co-image button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--content); color: var(--label); }
+.co-folder { display: flex; align-items: center; gap: var(--gap); }
+.co-folder > .b-row { flex: 1; min-width: 0; }
+.co-repos { padding-left: var(--margin); }
+.co-news { display: flex; flex-direction: column; gap: var(--card-gap); width: min(440px, 100% - 2 * var(--margin)); margin-bottom: var(--margin); }

@@ -1,16 +1,17 @@
 // New-chat state, greeting, and folder picker (UiNewChat.kt).
-import { For, Show, createSignal } from "solid-js"
+import { For, Show, createMemo, createRoot, createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
+import { OpenRow, activeOrder } from "./drawer"
 import { FOLDERS, GREETINGS } from "./gen"
 import { look } from "./prefs"
-import { data, start } from "./state"
-import { Button, Icon, Mark, MenuItem, Popup, TOUCH } from "./ui"
-import { agentName, effortsFor } from "./words"
+import { type Project, data, go, start } from "./state"
+import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH } from "./ui"
+import { agentName, ago, chatStatus, effortsFor } from "./words"
 
 export interface Pick { cwd: string; agent: string; modes: Record<string, string | undefined>; models: Record<string, string | undefined>; efforts: Record<string, string | undefined> }
 /** The last choices stay in the browser: a new chat starts as the last one did. */
 const savedPick = (): Partial<Pick> => { try { const v = JSON.parse(localStorage.getItem("mtty.new") ?? "{}"); return v && typeof v === "object" ? v : {} } catch { return {} } }
-export const [pick, setPick] = createStore<Pick>({ cwd: "/root", agent: "claude", modes: {}, models: {}, efforts: {}, ...savedPick() })
+export const [pick, setPick] = createStore<Pick>({ cwd: "", agent: "claude", modes: {}, models: {}, efforts: {}, ...savedPick() })
 export const keep = (f: Partial<Pick>) => { setPick(f); localStorage.setItem("mtty.new", JSON.stringify(pick)) }
 export const pickFolder = (cwd: string) => keep({ cwd })
 
@@ -28,7 +29,7 @@ export const newMode = () => { const m = pick.modes[newAgent()]; return newModes
 
 export function startNew(text: string, files: string[]) {
   const agent = newAgent(), mode = newMode()
-  start({ cwd: pick.cwd, harness: agent, text, files, model: newModel(), effort: newEffort(), mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
+  start({ cwd: newCwd(), harness: agent, text, files, model: newModel(), effort: newEffort(), mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
 }
 
 function greeting() {
@@ -39,22 +40,61 @@ function greeting() {
 
 export function Hello() {
   const hello = greeting()
-  return <div class="hello"><Mark agent={newAgent()} size={44} /><h1>{hello}</h1><Show when={Object.keys(data.installed).length && !newAgents().length}><p class="note">Install an agent to start.</p></Show></div>
+  // What waits for you or just happened comes first, three at most. Every other open chat is in the list.
+  const news = () => activeOrder(data.sessions.filter(s => chatStatus(s, !!data.unread[s.name]) !== "idle")).slice(0, 3)
+  return (
+    <div class="hello">
+      <Show when={news().length}><div class="co-news"><For each={news()}>{s => <OpenRow s={s} onPick={() => go(s.name)} />}</For></div></Show>
+      <Mark agent={newAgent()} size={44} /><h1>{hello}</h1><Show when={Object.keys(data.installed).length && !newAgents().length}><p class="note">Install an agent to start.</p></Show>
+    </div>
+  )
 }
+
+/** A project as mttyd sends it (pgProjects): more than the name and the path that the other parts need. */
+type Folder = Project & { branch?: string; changed?: number; repos?: Folder[] }
+/** FOLDERS_SHORT in Picker.kt. */
+const SHORT = 5
+/** The projects with the ones of the newest chat first (sortByLastChat in UiNewChat.kt). */
+const folders = createRoot(() => createMemo(() => {
+  const at = new Map<string, number>()
+  for (const h of data.history) if (h.modified > (at.get(h.cwd) ?? 0)) at.set(h.cwd, h.modified)
+  return (data.projects as Folder[]).map(x => ({ x, last: Math.max(0, ...[x, ...(x.repos ?? [])].map(r => at.get(r.path) ?? 0)) })).sort((a, b) => b.last - a.last)
+}))
+/** The folder of the new chat: the last pick, else the project of the newest chat. */
+export const newCwd = () => pick.cwd || folders()[0]?.x.path || "/root"
 
 export function FolderPill() {
   const [open, setOpen] = createSignal(false)
   const [q, setQ] = createSignal("")
+  const [all, setAll] = createSignal(false)
+  const [repos, setRepos] = createSignal("")
   let at!: HTMLButtonElement
   const name = (cwd: string) => FOLDERS[cwd] ?? cwd.split("/").pop()!
-  const list = () => data.projects.filter(x => x.name.toLowerCase().includes(q().toLowerCase()))
+  const icon = (cwd: string) => (cwd === "/" ? "Terminal" : cwd === "/sdcard" ? "Phone" : "Folder")
+  const inside = (x: Folder) => x.path === newCwd() || !!x.repos?.some(r => r.path === newCwd())
+  const list = () => {
+    const words = q().toLowerCase()
+    if (words) return folders().filter(f => f.x.name.toLowerCase().includes(words))
+    return all() || folders().length <= SHORT + 1 ? folders() : folders().filter((f, i) => i < SHORT || inside(f.x))
+  }
+  const take = (cwd: string) => { setOpen(false); keep({ cwd }) }
+  const detail = (x: Folder, last = 0) => [x.branch, x.changed ? `${x.changed} changed` : "", last ? ago(last) : ""].filter(Boolean).join(" · ")
   return (
     <>
-      <Button ref={at} kind="pill" onClick={() => { setQ(""); setOpen(true) }} aria-label={`Folder: ${name(pick.cwd)}`}><Icon name="Folder" size={16} /><span>{name(pick.cwd)}</span></Button>
+      <Button ref={at} kind="pill" onClick={() => { setQ(""); setAll(false); setRepos(""); setOpen(true) }} aria-label={`Folder: ${name(newCwd())}`}><Icon name={icon(newCwd())} size={16} /><Swap text={name(newCwd())} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Folder">
         <Show when={data.projects.length > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search" autofocus={!TOUCH} /></label></Show>
-        <div class="models"><MenuItem icon="Folder" text="Home Folder" on={pick.cwd === "/root"} onPick={() => { setOpen(false); keep({ cwd: "/root" }) }} />
-          <For each={list()}>{x => <MenuItem icon="Folder" text={x.name} on={pick.cwd === x.path} onPick={() => { setOpen(false); keep({ cwd: x.path }) }} />}</For></div>
+        <div class="models">
+          <For each={list()}>{f => (<>
+            <div class="co-folder">
+              <MenuItem icon="Folder" text={f.x.name} detail={detail(f.x, f.last)} on={newCwd() === f.x.path} onPick={() => take(f.x.path)} />
+              <Show when={f.x.repos?.length}><Button kind="pill" aria-label={`Other repos in ${f.x.name}`} aria-expanded={repos() === f.x.path || inside(f.x) && newCwd() !== f.x.path} onClick={() => setRepos(repos() === f.x.path ? "" : f.x.path)}><Icon name="Folder" size={14} />{f.x.repos!.length}</Button></Show>
+            </div>
+            <Show when={repos() === f.x.path || (inside(f.x) && newCwd() !== f.x.path)}><div class="co-repos"><For each={f.x.repos}>{r => <MenuItem icon="Folder" text={r.name} detail={detail(r)} on={newCwd() === r.path} onPick={() => take(r.path)} />}</For></div></Show>
+          </>)}</For>
+          <Show when={!q() && folders().length > SHORT + 1}><Button kind="row" aria-expanded={all()} onClick={() => setAll(!all())}><Icon name="Down" size={20} class="turn" />{all() ? "Show Less" : `Show All ${folders().length} Folders`}</Button></Show>
+          <For each={["/root", "/sdcard", "/"]}>{cwd => <MenuItem icon={icon(cwd)} text={name(cwd)} on={newCwd() === cwd} onPick={() => take(cwd)} />}</For>
+        </div>
       </Popup>
     </>
   )
