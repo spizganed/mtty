@@ -46,6 +46,7 @@ func TestStatusWatcherOnlyForClaude(t *testing.T) {
 		h.chat.StartStatusWatcher(&SessionInfo{Name: w, Window: w, Gen: 1, StatusFile: filepath.Join(h.cacheDir, "status", w+".json")})
 		defer h.chat.OnSessionKilled(w)
 	}
+	coreWait(t, "the file", func() bool { return pathExists(filepath.Join(h.cacheDir, "status", "claude.json.events")) })
 	h.chat.mu.Lock()
 	defer h.chat.mu.Unlock()
 	same(t, "watchers", []bool{h.chat.watchers["shell"] != nil, h.chat.watchers["codex"] != nil, h.chat.watchers["claude"] != nil}, []bool{false, false, true})
@@ -129,9 +130,10 @@ func TestSweepKeepsAStoreThatDoesNotRead(t *testing.T) {
 func TestUnitEnvironmentQuotes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for line, want := range map[string]string{
-		`OPTS="-a -b" NAME='x y'`:      `export OPTS='-a -b' NAME='x y'; `,
-		`"OPTS=-a -b" 'NAME=x' E=`:     `export OPTS='-a -b' NAME='x' E=''; `,
-		`A=pre"mid dle"end B=it"s C=1`: `export A='premid dleend' B='it"s' C='1'; `,
+		`OPTS="-a -b" NAME='x y'`:         `export OPTS='-a -b' NAME='x y'; `,
+		`"OPTS=-a -b" 'NAME=x' E=`:        `export OPTS='-a -b' NAME='x' E=''; `,
+		`"A=\"b c\"" B=\'d E=\x F='g\sh'`: `export A='"b c"' B=''\''d' E='\x' F='g h'; `,
+		`A=pre"mid dle"end B=it"s C=1`:    `export A='premid dleend' B='it"s' C='1'; `,
 	} {
 		e := entryOfUnit(parseUnit("[Service]\nEnvironment="+line+"\nExecStart=/usr/bin/env\n"), "x.service", "")
 		if got := fmt.Sprintf("%+v", *e); !strings.Contains(got, shellQuote(want+"exec /usr/bin/env")) && !strings.Contains(got, want) {
@@ -153,7 +155,7 @@ func TestPictureStoreHasASizeLimit(t *testing.T) {
 		}
 		return out
 	}
-	same(t, "entries", []string{ids(newestPics(list, 9, 40)), ids(newestPics(list, 9, 25)), ids(newestPics(list, 3, 40))}, []string{"0123", "23", "123"})
+	same(t, "entries", []string{ids(newestPics(list, 9, 40, map[string]int64{})), ids(newestPics(list, 9, 25, map[string]int64{})), ids(newestPics(list, 3, 40, map[string]int64{}))}, []string{"0123", "23", "123"})
 }
 
 func TestSearchFoldsEachAlphabet(t *testing.T) {
@@ -164,6 +166,7 @@ func TestSearchFoldsEachAlphabet(t *testing.T) {
 		{"сборка", `{"text":"Новая СБОРКА готова"}`, true}, {"Сборка", `сборк сборка`, true}, {"сборка", `сборк`, false}, {"сборка", `ссссборк`, false},
 		{"größe", `die GRÖßE`, true}, {"straße", `STRAẞE`, true}, {"éa", `xÉA`, true}, {"ab é", `AB É`, true}, {"日本", `x日本`, true}, {"日本", `日 本`, false},
 		{"error", `An ERROR`, true}, {"error", `erro`, false},
+		{"İs", `İSTANBUL`, true}, {"ǆa", `ǅA`, true}, {"kelvin", "\u212aelvin", true}, {"3K", "3\u212a", true}, {"12k", `x12`, false}, {"/usr/BIN", `cd /USR/bin`, true},
 	} {
 		same(t, tc.q+" in "+tc.line, lineMatcher(tc.q)([]byte(tc.line)), tc.want)
 	}

@@ -62,10 +62,11 @@ type picStore struct {
 	work      sync.Mutex // one writer at a time: a copy must not go while another entry takes it
 	mu        sync.Mutex // guards list. No file work runs under it, and a list never changes: a change makes a new one
 	list      []picEntry
+	sizes     map[string]int64 // of the copies: a copy never changes. work guards it
 }
 
 func loadPicStore(dir, file string, max int) *picStore {
-	p := &picStore{dir: dir, file: filepath.Join(dir, file), max: max}
+	p := &picStore{dir: dir, file: filepath.Join(dir, file), max: max, sizes: map[string]int64{}}
 	if b, err := os.ReadFile(p.file); err == nil {
 		_ = json.Unmarshal(b, &p.list)
 	}
@@ -78,29 +79,41 @@ func (p *picStore) all() []picEntry {
 	return p.list
 }
 
+func (e *picEntry) eachCopy(fn func(c string)) {
+	for _, c := range e.Images {
+		fn(c)
+	}
+	for _, c := range e.Pics {
+		fn(c)
+	}
+}
+
 func picCopies(list []picEntry) map[string]bool {
 	out := map[string]bool{}
-	for _, e := range list {
-		for _, c := range e.Images {
-			out[c] = true
-		}
-		for _, c := range e.Pics {
-			out[c] = true
-		}
+	for i := range list {
+		list[i].eachCopy(func(c string) { out[c] = true })
 	}
 	return out
 }
 
-// newestPics cuts the oldest entries: at most n stay, with at most size bytes of copies.
-func newestPics(list []picEntry, n int, size int64) []picEntry {
+// newestPics cuts the oldest entries: at most n stay, with at most size bytes of copies. sizes keeps what it learned of the copies.
+func newestPics(list []picEntry, n int, size int64, sizes map[string]int64) []picEntry {
 	seen := map[string]bool{}
 	for i := len(list) - 1; i >= 0; i-- {
-		for c := range picCopies(list[i : i+1]) {
-			if fi, err := os.Stat(c); err == nil && !seen[c] {
-				seen[c] = true
-				size -= fi.Size()
+		list[i].eachCopy(func(c string) {
+			if seen[c] {
+				return
 			}
-		}
+			seen[c] = true
+			if _, ok := sizes[c]; !ok {
+				fi, err := os.Stat(c)
+				if err != nil {
+					return
+				}
+				sizes[c] = fi.Size()
+			}
+			size -= sizes[c]
+		})
 		if len(list)-i > n || size < 0 {
 			return list[i+1:]
 		}
@@ -111,8 +124,8 @@ func newestPics(list []picEntry, n int, size int64) []picEntry {
 // editLocked changes the list and its file. The copies that no entry names any more go. p.work is held.
 func (p *picStore) editLocked(fn func([]picEntry) []picEntry) {
 	old := p.all()
-	list := fn(slices.Clone(old))
-	list = newestPics(list, p.max, picsMax)
+	all := fn(slices.Clone(old))
+	list := newestPics(all, p.max, picsMax, p.sizes)
 	p.mu.Lock()
 	p.list = list
 	p.mu.Unlock()
@@ -121,8 +134,9 @@ func (p *picStore) editLocked(fn func([]picEntry) []picEntry) {
 		return // the file still names the old copies
 	}
 	named := picCopies(list)
-	for c := range picCopies(old) {
+	for c := range picCopies(slices.Concat(old, all)) { // a new entry can be over the limit itself
 		if !named[c] && filepath.Dir(c) == filepath.Join(p.dir, "images") {
+			delete(p.sizes, c)
 			_ = os.Remove(c)
 		}
 	}

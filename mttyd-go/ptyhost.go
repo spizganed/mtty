@@ -899,6 +899,12 @@ func (t *fileTail) Read(p []byte) (int, error) {
 		if ended {
 			return 0, io.EOF
 		}
+		if at, err := t.f.Seek(0, io.SeekCurrent); err == nil { // it was cut: what comes now starts at 0
+			if fi, err := t.f.Stat(); err == nil && fi.Size() < at {
+				_, _ = t.f.Seek(0, io.SeekStart)
+				continue
+			}
+		}
 		wait := 200 * time.Millisecond
 		if t.notify != nil {
 			var b [4096]byte

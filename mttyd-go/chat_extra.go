@@ -1787,10 +1787,9 @@ func (h *Hub) usageRows() []Msg {
 	}
 	// A new chat has no limits before its first reply: the chats before it have them.
 	tries := 5
-	for _, f := range h.chatFiles() {
-		if f.kind != kindCodex {
-			continue
-		}
+	rollouts := h.codexFiles()
+	newestFirst(rollouts)
+	for _, f := range rollouts {
 		if u, ok := ceCodexUsage(f.path); ok {
 			u["harness"], u["agent"], u["name"], u["signedIn"], u["stale"], u["at"] = "codex", "codex", "Codex", true, true, int64(f.modMs)
 			list = append(list, u)

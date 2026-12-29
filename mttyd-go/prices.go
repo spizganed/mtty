@@ -79,7 +79,7 @@ var loadPrices = func() map[string]apiPrice {
 }
 
 // freshPrices makes the list ready. Only the first download makes the caller wait: later an old list serves until the new one is
-// there.
+// there. The caller holds scanMu.
 func (h *Hub) freshPrices() {
 	pricesMu.Lock()
 	file := filepath.Join(h.cacheDir, "prices.json")
@@ -98,8 +98,8 @@ func (h *Hub) freshPrices() {
 		pricesTry = time.Now()
 	}
 	pricesMu.Unlock()
-	load := func() {
-		if list := loadPrices(); len(list) > 0 {
+	keep := func(list map[string]apiPrice) {
+		if len(list) > 0 {
 			now := time.Now()
 			pricesMu.Lock()
 			prices, pricesAt = list, now
@@ -108,9 +108,15 @@ func (h *Hub) freshPrices() {
 		}
 	}
 	if due && first {
-		load()
+		keep(loadPrices())
 	} else if due {
-		h.spawn("prices", load)
+		h.spawn("prices", func() {
+			list := loadPrices()
+			// Not in the middle of a count: it would save old costs under the new prices.
+			scanMu.Lock()
+			defer scanMu.Unlock()
+			keep(list)
+		})
 	}
 }
 

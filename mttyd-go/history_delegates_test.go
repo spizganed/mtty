@@ -466,8 +466,8 @@ func TestDelegateLimitReplyFails(t *testing.T) {
 
 // A turn that ends while a command still runs in the background does not end the run (2026-12-29: agy lost a test run, "ok").
 func TestDelegateWaitsForBackground(t *testing.T) {
-	was := dlgLeftWait
-	t.Cleanup(func() { dlgLeftWait = was })
+	left, said, quit := dlgLeftWait, dlgSaidWait, dlgQuitWait
+	t.Cleanup(func() { dlgLeftWait, dlgSaidWait, dlgQuitWait = left, said, quit })
 	const start = `{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","task_type":"local_bash","is_backgrounded":true}`
 	const end = `{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"t1","status":"completed"}`
 	const result = `{"type":"result","is_error":false,"result":""}`
@@ -501,19 +501,48 @@ func TestDelegateWaitsForBackground(t *testing.T) {
 		t.Errorf("after the next turn: ended=%v err=%q", ended, err)
 	}
 
-	r, _ = run("claude") // it goes on by itself
+	// Claude Code goes on by itself: init comes at once, its first answer when the API has it.
+	dlgSaidWait = 300 * time.Millisecond
+	const changed = `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`
+	open := func(r *dlgRun) bool { return r.write("x") }
+	r, _ = run("claude")
+	for _, l := range []string{start, result, end, changed, `{"type":"system","subtype":"init"}`} {
+		r.onLine(l)
+	}
+	time.Sleep(time.Second)
+	if !open(r) {
+		t.Error("its input closed while the API was slow")
+	}
+	r.onLine(result)
+	if open(r) {
+		t.Error("its input is open after the last turn")
+	}
+
+	// It starts no turn: a line that is no turn does not hold the run.
+	r, _ = run("claude")
 	r.onLine(start)
 	r.onLine(result)
 	r.onLine(end)
-	time.Sleep(500 * time.Millisecond)
-	r.onLine(`{"type":"system","subtype":"init"}`)
-	time.Sleep(500 * time.Millisecond)
-	if _, err := r.stdin.WriteString("x"); err != nil {
-		t.Errorf("its input closed before the last turn: %v", err)
+	time.Sleep(300 * time.Millisecond)
+	r.onLine(changed)
+	if !waitUntil(3000, func() bool { return !open(r) }) {
+		t.Error("a line between the turns holds the run for ever")
+	}
+
+	// A bridge gets the message in a turn of the user: the result of that turn is not the end.
+	r, in = run("acp")
+	r.onLine(start)
+	r.onLine(result)
+	r.onLine(`{"type":"stream_event","event":{"type":"message_start"}}`)
+	r.onLine(end)
+	if line, _ := in.ReadString('\n'); !strings.Contains(line, "has ended") {
+		t.Errorf("message = %q", line)
 	}
 	r.onLine(result)
-	if _, err := r.stdin.WriteString("x"); err == nil {
-		t.Error("its input is open after the last turn")
+	r.onLine(`{"type":"stream_event","event":{"type":"message_start"}}`)
+	time.Sleep(time.Second)
+	if ended, _ := state(r); ended {
+		t.Error("ended before the answer to the message")
 	}
 
 	dlgLeftWait = 300 * time.Millisecond
@@ -522,5 +551,33 @@ func TestDelegateWaitsForBackground(t *testing.T) {
 	r.onLine(result)
 	if !waitUntil(3000, func() bool { ended, err := state(r); return ended && strings.Contains(err, "did not end") }) {
 		t.Error("a command that never ends holds the run for ever")
+	}
+}
+
+// Claude Code that does not end after the end of its input is stopped: with its answer after a turn, with the error at the limit.
+func TestDelegateStopsClaudeThatStays(t *testing.T) {
+	left, quit := dlgLeftWait, dlgQuitWait
+	t.Cleanup(func() { dlgLeftWait, dlgQuitWait = left, quit })
+	dlgLeftWait, dlgQuitWait = 300*time.Millisecond, 300*time.Millisecond
+	home := cliHome(t)
+	for _, tc := range []struct{ name, lines, err string }{
+		{"done", `echo '{"type":"result","result":"answer"}'`, ""},
+		{"limit", `echo '{"type":"system","subtype":"task_started","task_id":"b1","task_type":"local_bash","is_backgrounded":true}'
+echo '{"type":"result","result":"answer"}'`, "did not end"},
+	} {
+		fakeClaude(t, home, "read -r x\n"+tc.lines+"\nexec sleep 60")
+		r, err := startDelegate(dlgOpts{session: "s1", id: "del-" + tc.name, harness: "claude", prompt: "x", cwd: home, root: delegatesDir(), grace: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case out := <-r.done:
+			if out.reply != "answer" || (out.err == "") != (tc.err == "") || !strings.Contains(out.err, tc.err) {
+				t.Errorf("%s: %+v", tc.name, out)
+			}
+		case <-time.After(10 * time.Second):
+			r.stop()
+			t.Errorf("%s: it still runs", tc.name)
+		}
 	}
 }

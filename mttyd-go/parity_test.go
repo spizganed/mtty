@@ -200,6 +200,7 @@ func TestParityProcs(t *testing.T) {
 	r, ok := parseProcStat("42 (my (odd) prog) S 7 42 42 0 -1 0 0 0 0 0 150 50 0 0 20 5 3 0 12345 0 2560 0")
 	same(t, "stat", []any{ok, r.comm, r.state, r.ticks, r.start, r.rss}, []any{true, "my (odd) prog", "S", uint64(200), uint64(12345), uint64(2560 * 4096)})
 	same(t, "a language server is no daemon", buildDaemon("java", "java -cp /x/kotlin-daemon-embeddable.jar org.LspMain"), "")
+	same(t, "the daemon of the build tools", buildDaemon("java", "java\x00-cp\x00/x/kotlin-build-tools-compat-2.4.0.jar\x00--daemon-runFilesPath\x00/root/.local/share/kotlin/daemon"), "Kotlin daemon")
 	same(t, "a prompt is no daemon", buildDaemon("claude", "why does the GradleDaemon die"), "")
 	row := func(pid int, rss uint64, idle time.Duration) procRow {
 		return procRow{pid: pid, rss: rss, idle: idle, build: buildDaemon("java", "x.GradleDaemon 8")}

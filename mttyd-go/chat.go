@@ -58,6 +58,7 @@ type txImages struct {
 	byID  map[string]txImage
 	bytes int
 	line  fileLine // the line that is read now. None: keep holds the pictures themselves
+	only  string   // the one picture to keep; "": all
 }
 
 // txImage is a picture, or the line of a file that has it: a chat with many screenshots would hold them all in memory.
@@ -93,6 +94,9 @@ func (t *txImages) keep(id string, block map[string]any) string {
 }
 
 func (t *txImages) put(id string, img txImage) {
+	if t.only != "" && id != t.only {
+		return
+	}
 	if t.byID == nil {
 		t.byID = make(map[string]txImage)
 	}
@@ -119,7 +123,7 @@ func (img txImage) load(id string) (txImage, bool) {
 	if err != nil {
 		return img, false
 	}
-	var found txImages
+	found := txImages{only: id}
 	parseChatLine(b, &found, true)
 	img, ok := found.byID[id]
 	return img, ok
@@ -598,11 +602,12 @@ func (st *sessionTail) followed() bool {
 	return len(st.followers) > 0
 }
 
-// wake makes the reader of a chat look now.
+// wake makes the reader of a chat look now. With no link there is nothing to read for: each line of the output calls this.
 func (cm *ChatManager) wake(name string) {
 	cm.mu.Lock()
-	defer cm.mu.Unlock()
-	if st := cm.tails[name]; st != nil {
+	st := cm.tails[name]
+	cm.mu.Unlock()
+	if st != nil && st.followed() {
 		st.wake()
 	}
 }
@@ -794,6 +799,7 @@ func (cm *ChatManager) StartStatusWatcher(s *SessionInfo) {
 
 // runStatusWatcher waits for the lines of the file. It makes the file, so that it can wait for a write.
 func (cm *ChatManager) runStatusWatcher(sw *statusWatcher) {
+	_ = os.MkdirAll(filepath.Dir(sw.file), 0o700)
 	f, err := os.OpenFile(sw.file, os.O_RDONLY|os.O_CREATE, 0o600)
 	if err == nil {
 		defer f.Close()
@@ -843,8 +849,12 @@ func readRange(path string, from, to int64) ([]byte, error) {
 	return buf[:n], err
 }
 
-// eachCompleteLine calls fn for each line that ends in b, and returns a copy of the open line at the end.
+// eachCompleteLine calls fn for each line that ends in b, and returns the open line at the end: a copy, or b itself when no line
+// ends in it (a long line comes in many parts).
 func eachCompleteLine(b []byte, fn func([]byte)) []byte {
+	if bytes.IndexByte(b, '\n') < 0 {
+		return b
+	}
 	for {
 		i := bytes.IndexByte(b, '\n')
 		if i < 0 {

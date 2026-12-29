@@ -833,6 +833,8 @@ var (
 	dlgSaidWait = 6 * time.Second
 	// How long a run waits for what the agent left running when it ended its turn. A server never ends.
 	dlgLeftWait = 15 * time.Minute
+	// How long Claude Code has to end after the end of its input.
+	dlgQuitWait = 30 * time.Second
 )
 
 const dlgLeftDone = "What you left running in the background has ended. Read its output and go on with the task. If all is done, give your final answer."
@@ -1592,6 +1594,7 @@ type dlgRun struct {
 	stdin        *os.File
 	stdinMu      sync.Mutex
 	stopOnce     sync.Once
+	quitOnce     sync.Once
 	finished     chan struct{}
 	done         chan dlgOutcome
 
@@ -1602,7 +1605,7 @@ type dlgRun struct {
 	endErr                        string
 	said                          bool     // the user wrote to it after its last result: the next result is the end
 	earlier                       []string // the answers before the last one: a message in between must not cost the first
-	seq                           int      // the lines of the agent so far
+	working                       bool     // a turn runs
 	turns                         int      // the turns that ended
 	jobs                          streamJobs
 	promptSeen                    bool
@@ -1731,8 +1734,13 @@ func (r *dlgRun) spawn(c *dlgCmd) (cmd *exec.Cmd, out, errOut *os.File, err erro
 	return cmd, pipes[2], pipes[4], err
 }
 
-// stop ends the agent with its group, once.
+// stop ends the agent with its group, once. After its end the group id can belong to another process.
 func (r *dlgRun) stop() {
+	select {
+	case <-r.finished:
+		return
+	default:
+	}
 	r.stopOnce.Do(func() {
 		if r.pid > 0 {
 			go killGroup(r.pid, r.o.grace)
@@ -1954,9 +1962,9 @@ func resultError(o Msg) string {
 func (r *dlgRun) onLine(line string) {
 	o := dlgParse(line)
 	r.mu.Lock()
-	r.seq++
 	if o != nil {
 		r.jobs.feed(o, time.Now())
+		r.working = r.working || dlgTurnBegan(o)
 	}
 	r.mu.Unlock()
 	if o == nil {
@@ -2045,6 +2053,20 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 	}
 }
 
+// dlgTurnBegan: Claude Code starts each turn with an init, before it asks its API; a bridge with message_start. An answer of
+// the main agent counts too. All other lines can come between two turns.
+func dlgTurnBegan(o Msg) bool {
+	switch o.Str("type") {
+	case "system":
+		return o.Str("subtype") == "init"
+	case "stream_event":
+		return mapOf(o["event"])["type"] == "message_start" && o.Str("parent_tool_use_id") == ""
+	case "assistant":
+		return o.Str("parent_tool_use_id") == ""
+	}
+	return false
+}
+
 // turnEnded: the agent sent the result of a turn. The run ends, unless something of the agent still works in the background,
 // or the user wrote to it in that turn: then the answer can still come.
 func (r *dlgRun) turnEnded(err string) {
@@ -2054,42 +2076,28 @@ func (r *dlgRun) turnEnded(err string) {
 		err = last
 	}
 	r.turns++
-	if err == "" && r.jobs.open() {
-		go r.waitLeft(r.turns)
-		r.mu.Unlock()
-		return
-	}
-	said, seq := r.said, r.seq
+	r.working = false
+	turn, said, open := r.turns, r.said, err == "" && r.jobs.open()
 	if r.said = false; said {
-		answer := r.reply
-		if answer == "" {
-			answer = strings.TrimSpace(r.live)
-		}
-		if answer != "" {
+		if answer := cmp.Or(r.reply, strings.TrimSpace(r.live)); answer != "" {
 			r.earlier = append(r.earlier, answer)
 		}
 	}
 	r.mu.Unlock()
-	if !said {
+	if said || open {
+		go r.waitMore(turn, open, err)
+	} else {
 		r.end(err)
-		return
 	}
-	time.AfterFunc(dlgSaidWait, func() {
-		r.mu.Lock()
-		quiet := r.seq == seq && !r.said
-		r.mu.Unlock()
-		if quiet {
-			r.end(err)
-		}
-	})
 }
 
-// waitLeft waits for what the agent left running after its turn. Claude Code then goes on by itself. A bridge starts no turn
-// for it, so the agent gets a message.
-func (r *dlgRun) waitLeft(turn int) {
+// waitMore waits after a turn for what the agent left running (left), and for the turn that follows it or a message of the user. The
+// result of that turn decides again. Claude Code goes on by itself when its work in the background ends. A bridge starts no
+// turn for it, so the agent gets a message.
+func (r *dlgRun) waitMore(turn int, left bool, err string) {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
-	limit, over, seq := time.Now().Add(dlgLeftWait), time.Time{}, 0
+	limit, over := time.Now().Add(dlgLeftWait), time.Time{}
 	for {
 		select {
 		case <-r.finished:
@@ -2097,25 +2105,29 @@ func (r *dlgRun) waitLeft(turn int) {
 		case <-tick.C:
 		}
 		r.mu.Lock()
-		open, now, next := r.jobs.open(), r.seq, r.turns != turn || r.ended
+		next, open, working, said := r.turns != turn || r.ended, err == "" && r.jobs.open(), r.working, r.said
+		tell := !next && left && !open && r.kind != "claude"
+		r.said = said || tell && working // the turn that runs is not the answer to the message
 		r.mu.Unlock()
+		late := time.Now().After(limit)
 		switch {
-		case next: // the result of the next turn decides
+		case next:
 			return
-		case open:
-			if over = (time.Time{}); time.Now().After(limit) {
-				r.end(fmt.Sprintf("Stopped: something it left running in the background did not end in %d minutes", int(dlgLeftWait.Minutes())))
-				return
-			}
-		case r.kind != "claude":
+		case tell:
 			r.write(dlgUserLine(dlgLeftDone))
 			return
+		case working:
+			over = time.Time{}
+		case open:
+			if over = (time.Time{}); late {
+				r.end(fmt.Sprintf("Stopped: something it left running in the background did not end in %d minutes", int(dlgLeftWait.Minutes())))
+				r.stop()
+				return
+			}
 		case over.IsZero():
-			over, seq = time.Now(), now
-		case now != seq: // it woke
-			return
-		case time.Since(over) > dlgSaidWait:
-			r.end("")
+			over = time.Now()
+		case time.Since(over) > dlgSaidWait && (!said || late):
+			r.end(err)
 			return
 		}
 	}
@@ -2134,10 +2146,33 @@ func (r *dlgRun) end(err string) {
 	r.mu.Unlock()
 	if r.kind == "claude" {
 		_ = r.stdin.Close() // the end of its input ends it
+		r.quitOnce.Do(func() { go r.quit() })
 		return
 	}
 	r.pull()
 	r.stop() // the bridge and the agent end with their group
+}
+
+// quit stops a Claude Code that does not end after the end of its input. A turn that began just before may still finish.
+func (r *dlgRun) quit() {
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for quiet := time.Now(); time.Since(quiet) < dlgQuitWait; {
+		select {
+		case <-r.finished:
+			return
+		case <-tick.C:
+		}
+		r.mu.Lock()
+		if !r.ended && (r.working || r.jobs.open()) {
+			quiet = time.Now()
+		}
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	r.ended = true // it has given its answer: the signal is no error of it
+	r.mu.Unlock()
+	r.stop()
 }
 
 func signalName(s syscall.Signal) string {

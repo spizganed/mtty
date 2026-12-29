@@ -19,6 +19,7 @@ const (
 	keyMaskLine = 20 // a line of a key file, long enough to be secret
 	keyMaskPeek = 3  // so much of a possible value may show while the stream waits (the end of a question, for example)
 	keyMaskWait = 100 * time.Millisecond
+	keyMaskGap  = 4 // line end bytes in a row inside a base64 text; more are not of its line breaks
 )
 
 type maskPattern struct {
@@ -114,12 +115,12 @@ func (k *keyMask) match(b []byte) (n int, label string, partial bool) {
 }
 
 func (p *maskPattern) match(b []byte) (n int, partial bool) {
-	i, j := 0, 0
+	i, j, gap := 0, 0, 0
 	for i < len(b) && j < len(p.text) {
 		if b[i] == p.text[j] {
-			i, j = i+1, j+1
-		} else if p.b64 && (b[i] == '\n' || b[i] == '\r') {
-			i++
+			i, j, gap = i+1, j+1, 0
+		} else if p.b64 && gap < keyMaskGap && (b[i] == '\n' || b[i] == '\r') {
+			i, gap = i+1, gap+1
 		} else {
 			break
 		}

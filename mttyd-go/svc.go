@@ -41,8 +41,6 @@ type systemdUnit map[string]map[string][]string
 var (
 	unitSecRe    = regexp.MustCompile(`^\[(.+)\]$`)
 	unitKVRe     = regexp.MustCompile(`^([0-9A-Za-z_-]+)\s*=\s*(.*)$`)
-	envWordRe    = regexp.MustCompile(`(?:"[^"]*"|'[^']*'|\S)+`)
-	envQuoteRe   = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	unitSuffixRe = regexp.MustCompile(`\.(service|socket|timer|target|mount|path)$`)
 	unitTmplRe   = regexp.MustCompile(`^([^@]+)@([^.]*)\.([0-9A-Za-z_]+)$`)
 	nonIDRe      = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
@@ -74,6 +72,50 @@ func parseUnit(text string) systemdUnit {
 		}
 	}
 	return out
+}
+
+// unitWords splits a value as systemd does: quotes hold a word together, and a backslash keeps the next character.
+func unitWords(s string) (words []string) {
+	var w strings.Builder
+	in, quote := false, rune(0)
+	esc := false
+	for i, c := range s {
+		switch {
+		case esc:
+			esc = false
+			switch c {
+			case 'n':
+				c = '\n'
+			case 't':
+				c = '\t'
+			case 's':
+				c = ' '
+			case '\\', '"', '\'', ' ':
+			default:
+				w.WriteByte('\\')
+			}
+			w.WriteRune(c)
+		case c == '\\':
+			in, esc = true, true
+		case c == quote:
+			quote = 0
+		case quote == 0 && (c == '"' || c == '\'') && strings.ContainsRune(s[i+1:], c): // alone it is a letter
+			in, quote = true, c
+		case quote == 0 && (c == ' ' || c == '\t'):
+			if in {
+				words = append(words, w.String())
+			}
+			w.Reset()
+			in = false
+		default:
+			in = true
+			w.WriteRune(c)
+		}
+	}
+	if in {
+		words = append(words, w.String())
+	}
+	return words
 }
 
 func shellQuote(s string) string {
@@ -158,8 +200,7 @@ func entryOfUnit(unit systemdUnit, name, instance string) *ServiceEntry {
 	}
 	var envItems []string
 	for _, v := range svc["Environment"] {
-		for _, w := range envWordRe.FindAllString(spec(v), -1) {
-			w = envQuoteRe.ReplaceAllString(w, "$1$2")
+		for _, w := range unitWords(spec(v)) {
 			if envNameRe.MatchString(w) {
 				if idx := strings.IndexByte(w, '='); idx >= 0 {
 					envItems = append(envItems, w[:idx]+"="+shellQuote(w[idx+1:]))

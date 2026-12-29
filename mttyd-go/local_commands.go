@@ -243,7 +243,8 @@ func frontmatter(path, key string) string {
 			continue
 		}
 		v = strings.TrimSpace(v)
-		if reBlockText.MatchString(v) {
+		block := reBlockText.MatchString(v)
+		if block {
 			v = ""
 		}
 		for _, more := range lines[i+1:] { // the value goes on in indented lines
@@ -252,7 +253,11 @@ func frontmatter(path, key string) string {
 			}
 			v += " " + strings.TrimSpace(more)
 		}
-		return strings.Trim(oneLine(v, len(v)), `"'`)
+		v = oneLine(v, len(v))
+		if n := len(v); !block && n > 1 && v[0] == v[n-1] && (v[0] == '"' || v[0] == '\'') { // the quotes of YAML, not those of the text
+			v = v[1 : n-1]
+		}
+		return v
 	}
 	return ""
 }

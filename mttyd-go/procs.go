@@ -87,7 +87,7 @@ func buildDaemon(comm, args string) string {
 		return ""
 	case strings.Contains(args, "GradleDaemon"):
 		return "Gradle daemon"
-	case strings.Contains(args, "KotlinCompileDaemon"): // the class: a language server has kotlin-daemon.jar on its class path
+	case strings.Contains(args, "KotlinCompileDaemon"), strings.Contains(args, "--daemon-runFilesPath"): // the class, or the flag of the one that Gradle starts: a language server has kotlin-daemon.jar on its class path
 		return "Kotlin daemon"
 	}
 	return ""

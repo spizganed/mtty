@@ -1945,7 +1945,7 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 	t := acpToolOf(call)
 	changed := prev == nil || !reflect.DeepEqual(t, acpToolOf(prev))
 	if changed || call[acpUnsaved] != nil {
-		b.saveCallLocked(id, t, call, call["status"] != prev["status"])
+		b.saveCallLocked(id, t, call, call["status"] != prev["status"] || acpDone(call))
 	}
 	emitStart := func() {
 		m := map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": id, "name": t.name}
@@ -1982,6 +1982,7 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 			b.agyLeftLocked(id, call, !acpDone(prev))
 		}
 		b.toolResultLocked(id, text, failed)
+		delete(call, acpReleased) // up to 16 MB, and the transcript has it now
 	}
 	if !ended && isOpenCodeSub(call) {
 		b.kidCallLocked(id, call, false, "")
@@ -1995,17 +1996,39 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 const acpSaved, acpUnsaved = "mttySaved", "mttyUnsaved"
 
 // saveCallLocked writes the card of a call. An input that still grows (a file that the agent writes) goes out when it doubled, and
-// at the next status: each update has all of it. now: write it in any case.
+// at the next status: each update has all of it. now: write it in any case. After the end of the call no status comes any more.
 func (b *acpBridge) saveCallLocked(id string, t acpTool, call map[string]any, now bool) {
-	data, _ := encodeJSON(t.input)
+	size := textSize(t.input)
 	saved, _ := call[acpSaved].(int)
-	if !now && len(data) > maxChatField && len(data) >= saved && len(data) < 2*saved {
+	if !now && size > maxChatField && size >= saved && size < 2*saved {
 		call[acpUnsaved] = true
 		return
 	}
-	call[acpSaved] = len(data)
+	call[acpSaved] = size
 	delete(call, acpUnsaved)
 	b.assistantLocked(map[string]any{"type": "tool_use", "id": id, "name": t.name, "input": t.input})
+}
+
+// textSize is about how long v is as JSON. It makes no JSON of it.
+func textSize(v any) (n int) {
+	switch v := v.(type) {
+	case string:
+		return len(v)
+	case map[string]any:
+		for k, x := range v {
+			n += len(k) + textSize(x)
+		}
+	case []any:
+		for _, x := range v {
+			n += textSize(x)
+		}
+	case nil, bool, float64, int:
+		return 4
+	default:
+		b, _ := encodeJSON(v)
+		return len(b)
+	}
+	return n
 }
 
 // closeToolsLocked ends the open cards: a call with no result spins for ever.

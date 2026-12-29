@@ -317,11 +317,7 @@ func (h *Hub) chatFiles() []chatFile {
 			all = append(all, newChatFile(p, harness, strings.TrimSuffix(filepath.Base(p), ".jsonl"), kindClaude, fi))
 		})
 	})
-	eachJSONL(filepath.Join(h.home, ".codex", "sessions"), 3, func(p string, fi os.FileInfo) {
-		if m := reRollout.FindStringSubmatch(filepath.Base(p)); m != nil {
-			all = append(all, newChatFile(p, "codex", m[1], kindCodex, fi))
-		}
-	})
+	all = append(all, h.codexFiles()...)
 	for harness, dir := range bridgeChatDirs {
 		eachJSONL(filepath.Join(h.home, ".local", "share", "mtty", dir), 0, func(p string, fi os.FileInfo) {
 			all = append(all, newChatFile(p, harness, strings.TrimSuffix(filepath.Base(p), ".jsonl"), kindClaude, fi))
@@ -330,7 +326,7 @@ func (h *Hub) chatFiles() []chatFile {
 	for _, f := range h.piFiles() {
 		all = append(all, f)
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].modMs > all[j].modMs })
+	newestFirst(all)
 	seen := map[[2]string]bool{}
 	return slices.DeleteFunc(all, func(f chatFile) bool {
 		family := f.harness
@@ -342,6 +338,19 @@ func (h *Hub) chatFiles() []chatFile {
 		seen[k] = true
 		return dup
 	})
+}
+
+func (h *Hub) codexFiles() (all []chatFile) {
+	eachJSONL(filepath.Join(h.home, ".codex", "sessions"), 3, func(p string, fi os.FileInfo) {
+		if m := reRollout.FindStringSubmatch(filepath.Base(p)); m != nil {
+			all = append(all, newChatFile(p, "codex", m[1], kindCodex, fi))
+		}
+	})
+	return all
+}
+
+func newestFirst(all []chatFile) {
+	slices.SortStableFunc(all, func(a, b chatFile) int { return cmp.Compare(b.modMs, a.modMs) })
 }
 
 func isClaudeHarness(harness string) bool {
@@ -849,18 +858,26 @@ func jsonInner(q string) string {
 	return s[1 : len(s)-1]
 }
 
-// lineMatcher gives a cheap test for the raw JSON lines, before their parse. It makes no lowercase copy of a line (it can be
-// megabytes of tool output).
+// lineMatcher gives a cheap test for the raw JSON lines, before their parse: true for each line that has q in lowercase. It makes
+// a lowercase copy (a line can be megabytes of tool output) only of a line with a letter that containsFold does not find.
 func lineMatcher(q string) func([]byte) bool {
 	low := []byte(strings.ToLower(jsonInner(q)))
-	for _, r := range string(low) {
-		for f := unicode.SimpleFold(r); r >= utf8.RuneSelf && f != r; f = unicode.SimpleFold(f) {
-			if unicode.ToLower(f) == r && utf8.RuneLen(f) != utf8.RuneLen(r) { // ẞ and ß have another size
-				return func(line []byte) bool { return bytes.Contains(bytes.ToLower(line), low) }
+	var odd [][]byte
+	for _, r := range slices.Compact(slices.Sorted(slices.Values([]rune(string(low))))) {
+		others := []rune{'İ'} // no fold of "i", but its lowercase is one
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			others = append(others, f)
+		}
+		for _, f := range others { // K and k have another size, ǅ is not the uppercase of ǆ
+			if unicode.ToLower(f) == r && (utf8.RuneLen(f) != utf8.RuneLen(r) || f != unicode.ToUpper(r)) {
+				odd = append(odd, []byte(string(f)))
 			}
 		}
 	}
-	return func(line []byte) bool { return containsFold(line, low) }
+	return func(line []byte) bool {
+		return containsFold(line, low) ||
+			slices.ContainsFunc(odd, func(c []byte) bool { return bytes.Contains(line, c) }) && bytes.Contains(bytes.ToLower(line), low)
+	}
 }
 
 // containsFold: s holds low (lowercase, not empty, each letter as long as its other case) in any case.
@@ -874,7 +891,10 @@ func containsFold(s, low []byte) bool {
 	_, n := utf8.DecodeRune(low)
 	a := low[:n]
 	up := bytes.ToUpper(a)
-	i, j := next(a, 0), next(up, 0)
+	i, j := next(a, 0), len(s)
+	if !bytes.Equal(a, up) { // a digit or a sign has one case
+		j = next(up, 0)
+	}
 	for {
 		at := min(i, j)
 		if at+len(low) > len(s) {
@@ -885,8 +905,7 @@ func containsFold(s, low []byte) bool {
 		}
 		if i == at {
 			i = next(a, at+1)
-		}
-		if j == at {
+		} else {
 			j = next(up, at+1)
 		}
 	}

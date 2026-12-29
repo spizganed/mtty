@@ -791,24 +791,17 @@ func workingSig(w any) string {
 	return sig
 }
 
-// streamMsgs is all that a link must know of the stream of a chat now. items: the chat as the transcript has it.
-func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg) []streamMsg {
+// streamMsgs is all that a link must know of the stream of a chat now. items: the chat as the transcript has it. later: a live
+// text of this size does not go out now, so it comes with no message.
+func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg, later func(key string, size int) bool) []streamMsg {
 	claude := cm.h.isClaude(sess.Window)
 	retries := claude || sess.Window == "pi" || sess.Window == "pimono"
 	chat := func(item Msg) Msg { return Msg{"t": "chat", "session": ps.name, "items": []Msg{item}} }
 	// The transcript can have the text before the stream ends it.
-	stored := func(kind string, live []byte) bool {
-		var text string
-		trimmed := false
+	stored := func(kind, live string) bool {
+		live = strings.TrimSpace(live)
 		for i := len(items) - 1; i >= 0 && items[i]["kind"] != "user"; i-- {
-			if items[i]["kind"] != kind {
-				continue
-			}
-			if !trimmed {
-				text = strings.TrimSpace(string(live))
-				trimmed = true
-			}
-			if s, _ := items[i]["text"].(string); strings.Contains(s, text) {
+			if s, _ := items[i]["text"].(string); items[i]["kind"] == kind && strings.Contains(s, live) {
 				return true
 			}
 		}
@@ -825,19 +818,26 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 		{key: "working", sig: workingSig(w), m: Msg{"t": "working", "session": ps.name, "working": w}},
 	}
 	add := func(key, sig string, item Msg) { out = append(out, streamMsg{key: key, sig: sig, m: chat(item)}) }
-	grows := func(key string, text []byte, item Msg) {
-		out = append(out, streamMsg{key: key, sig: itoa(len(text)), m: chat(item), live: len(text)})
+	grows := func(key, id, kind string, live []byte) {
+		x := streamMsg{key: key, sig: itoa(len(live)), live: len(live)}
+		if x.live == 0 {
+			return
+		}
+		if !later(key, x.live) {
+			text := string(live)
+			if stored(kind, text) {
+				return
+			}
+			x.m = chat(Msg{"id": id, "kind": kind, "text": text})
+		}
+		out = append(out, x)
 	}
 	// Claude Code and Codex write a failed turn into their transcript.
 	if s.err != "" && !s.errShown && (len(items) == 0 || (!claude && sess.Window != "codex")) {
 		add("error", itoa(s.errs), Msg{"id": "turn-error-" + itoa(s.errs), "kind": "error", "text": plainError(s.err), "ts": s.errAt})
 	}
-	if len(s.think) > 0 && !stored("thinking", s.think) {
-		grows("think", s.think, Msg{"id": "live-think", "kind": "thinking", "text": string(s.think)})
-	}
-	if len(s.live) > 0 && !stored("text", s.live) {
-		grows("live", s.live, Msg{"id": "live", "kind": "text", "text": string(s.live)})
-	}
+	grows("think", "live-think", "thinking", s.think)
+	grows("live", "live", "text", s.live)
 	if s.toolID != "" {
 		add("tool", s.toolID+itoa(len(s.toolText)), Msg{"id": s.toolID + ".live", "kind": "result", "tool": s.toolID, "text": s.toolText, "running": true, "images": []string{}})
 	}
@@ -850,13 +850,16 @@ func (cm *ChatManager) sendStream(st *sessionTail, sess SessionInfo, joiner *Cli
 	if ps == nil || ps.gen != st.gen || !ps.headless || ps.window == "shell" {
 		return false
 	}
-	list := cm.streamMsgs(ps, sess, items)
+	was, now := st.sent, time.Now()
+	later := func(key string, size int) bool {
+		return !reset && was[key] != "" && now.Sub(st.liveAt) < livePace(size)
+	}
+	list := cm.streamMsgs(ps, sess, items, func(key string, size int) bool { return joiner == nil && later(key, size) })
 	if m, ok := cm.checkpointMarks(st, sess, items); ok {
 		list = append(list, m)
 	}
-	was := st.sent
 	st.sent = make(map[string]string, len(list))
-	news, now := false, time.Now()
+	news := false
 	for _, x := range list {
 		st.sent[x.key] = x.sig
 		if joiner != nil {
@@ -867,7 +870,7 @@ func (cm *ChatManager) sendStream(st *sessionTail, sess SessionInfo, joiner *Cli
 		}
 		news = true
 		if x.live > 0 {
-			if !reset && was[x.key] != "" && now.Sub(st.liveAt) < livePace(x.live) {
+			if x.m == nil || later(x.key, x.live) {
 				st.sent[x.key] = was[x.key]
 				continue
 			}
@@ -1063,9 +1066,10 @@ func readChatStart(path string) (out []Msg) {
 	defer f.Close()
 	left := 256 * 1024
 	eachLine(f, func(line []byte) bool {
-		out = append(out, parseChatLine(line, nil, false)...)
+		items := parseChatLine(line, nil, false)
+		out = append(out, items...)
 		left -= len(line)
-		return left > 0 && (len(out) == 0 || out[len(out)-1]["kind"] != "user")
+		return left > 0 && !slices.ContainsFunc(items, func(it Msg) bool { return it["kind"] == "user" })
 	})
 	return out
 }

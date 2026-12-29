@@ -385,7 +385,7 @@ func (b *acpBridge) onTerminalLocked(id any, method string, p map[string]any) {
 	case "terminal/release":
 		t.kill()
 		call := b.tools[t.tool]
-		if slices.ContainsFunc(listOf(call["content"]), func(x any) bool { return mapOf(x)["terminalId"] == t.id }) { // its card gets the output when the call ends
+		if !acpDone(call) && slices.ContainsFunc(listOf(call["content"]), func(x any) bool { return mapOf(x)["terminalId"] == t.id }) { // its card gets the output when the call ends
 			text, _ := t.out.text(termOutputMax)
 			kept := maps.Clone(mapOf(call[acpReleased]))
 			if kept == nil {
