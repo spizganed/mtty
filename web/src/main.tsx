@@ -2,6 +2,7 @@ import { For, Match, Show, Suspense, Switch, createComputed, createEffect, creat
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
+import { Grip, widthOf } from "./grip"
 import LookPage from "./look"
 import { qr } from "./qr"
 import "./notice"
@@ -122,14 +123,16 @@ function turns(root: () => HTMLElement, calm: () => boolean) {
   }, { defer: true }))
 }
 
-const WIDE = matchMedia("(min-width: 900px)"), DRAWER = 332
+const WIDE = matchMedia("(min-width: 900px)")
 function App() {
   const [wide, setWide] = createSignal(WIDE.matches)
   const [shown, setShown] = createSignal(WIDE.matches && localStorage.getItem("mtty.drawer") !== "0")
   WIDE.addEventListener("change", e => { setWide(e.matches); setShown(e.matches) })
   // The chat takes its new width once, then it slides to its place: a width that moves would lay out the whole chat for each frame.
-  const show = (on: boolean) => { if (wide() && on !== shown()) move(page_, [{ transform: `translateX(${on ? -DRAWER / 2 : DRAWER / 2}px)` }, { transform: "none" }], on ? "push" : "drawerClose"); setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
+  const show = (on: boolean) => { const by = (page_.parentElement!.querySelector(".drawer")?.clientWidth ?? 0) / 2; if (wide() && on !== shown()) move(page_, [{ transform: `translateX(${on ? -by : by}px)` }, { transform: "none" }], on ? "push" : "drawerClose"); setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
   let page_!: HTMLDivElement
+  /** Each panel beside the chat has a width of its own. */
+  const panel = () => (review() ? "review" : side() ?? "")
   /** Review, subagents or a terminal stand beside the chat. The chat takes its new width once and slides, as with the drawer. */
   const split = createMemo(() => roomy() && !page() && !!current() && !terminal() && (!!review() || !!side()))
   createEffect(on(split, on => {
@@ -149,10 +152,10 @@ function App() {
     b.scroll.forEach(([e, y]) => { e.scrollTop = y })
   }, { defer: true }))
   return (
-    <div class="app" classList={{ open: shown() }}>
+    <div class="app" classList={{ open: shown() }} style={{ "--drawer-want": widthOf("drawer") }}>
       <Show when={!wide() && shown()}><div class="scrim behind" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], "drawerClose"); leaving(el, x => move(x, [{ opacity: 1 }, { opacity: 0 }], "drawerClose", "forwards")) }} onPointerDown={() => show(false)} /></Show>
-      <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
-      <main ref={page_} class="page" classList={{ split: split() }}>
+      <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /><Show when={wide() && shown()}><Grip part="drawer" label="Width of the chat list" side="left" of={() => page_.parentElement!.querySelector(".drawer")} /></Show></aside>
+      <main ref={page_} class="page" classList={{ split: split() }} style={{ "--side-want": widthOf(panel()) }}>
         <Show when={!page()} fallback={<Suspense><Dynamic component={PAGES[page()!]} menu={() => show(!shown())} /></Suspense>}>
           <Show when={listed() && terminal()?.name} keyed fallback={<Show when={!current() || listed()}><Chat menu={() => show(!shown())} /></Show>}>
             {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
@@ -160,6 +163,7 @@ function App() {
         </Show>
         <Show when={split() && side()}><Side /></Show>
         <Show when={review()}><Suspense><Review /></Suspense></Show>
+        <Show when={split()}><Grip part={panel()} label="Width of the panel" side="right" of={() => page_.querySelector(":scope > :is(.review, .side)")} /></Show>
         <Show when={link() !== "open"}><div class="offline" role="status" ref={el => { enter(el, [{ opacity: 0, transform: "translateY(-12px)" }, { opacity: 1, transform: "none" }], "settle"); leaving(el, fadeOut) }}><span class="spin" />Looking for your phone…</div></Show>
       </main>
       <Show when={starting()}><div class="starting" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade); leaving(el, fadeOut) }} role="status"><Wave size={48} /><p><Shimmer text={starting()!} /></p></div></Show>

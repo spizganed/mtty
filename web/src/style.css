@@ -1,6 +1,6 @@
 /* The look of the app. Colors, sizes, corners and motion come from gen.css: write none of them here. */
 /* A line of text stays readable: the column grows with the window up to a point, and what is left is for the panel beside it. */
-:root { --chat-width: clamp(800px, 54vw / var(--zoom, 1), 1080px); --side: clamp(440px, 44%, 900px); --chat-scale: 1; --chat-font: system-ui, "Segoe UI", Roboto, sans-serif; }
+:root { --chat-width: clamp(800px, 54vw / var(--zoom, 1), 1080px); --chat-scale: 1; --chat-font: system-ui, "Segoe UI", Roboto, sans-serif; }
 * { box-sizing: border-box; margin: 0; }
 html { -webkit-tap-highlight-color: transparent; }
 body { background: var(--content); color: var(--label); font: var(--t-body) system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; transition: background var(--fade); }
@@ -70,13 +70,15 @@ pre, code, .mono { font-family: ui-monospace, Consolas, monospace; font-variant-
 /* the frame */
 .app { display: flex; height: calc(100dvh / var(--zoom, 1)); overflow: hidden; }
 aside { position: relative; z-index: 2; flex: none; width: 0; }
-.open > aside { width: 332px; }
-.drawer { width: 332px; max-width: calc(86vw / var(--zoom, 1)); height: calc(100dvh / var(--zoom, 1)); margin: 0; display: flex; flex-direction: column; background: var(--content); border-right: 1px solid var(--edge); border-radius: 0; transform: translateX(-100%); transition: transform var(--drawer-close); overflow: hidden; }
+.app { --drawer: clamp(240px, var(--drawer-want, 332px), 40vw / var(--zoom, 1)); }
+.open > aside { width: var(--drawer); }
+.drawer { width: var(--drawer); max-width: calc(86vw / var(--zoom, 1)); height: calc(100dvh / var(--zoom, 1)); margin: 0; display: flex; flex-direction: column; background: var(--content); border-right: 1px solid var(--edge); border-radius: 0; transform: translateX(-100%); transition: transform var(--drawer-close); overflow: hidden; }
 .open > aside .drawer { transform: none; }
 .page { position: relative; flex: 1; min-width: 0; height: calc(100dvh / var(--zoom, 1)); }
 .chat, .home { height: 100%; display: flex; flex-direction: column; }
 @media (min-width: 900px) { .open .bar > .b-bar:first-child { display: none; } }
 @media (max-width: 899px) {
+  .app { --drawer: 332px; }
   aside, .open > aside { position: fixed; inset: 0 auto 0 0; width: 0; z-index: 20; }
   /* The menu comes over the page, which sinks back a little (SideMenuHost). */
   .page { transition: transform var(--drawer-close); }
@@ -279,7 +281,13 @@ a.b { text-decoration: none; color: inherit; }
 .review-bulk, .hunk-actions { display: flex; align-items: center; gap: var(--gap); }
 .review-hunks { display: flex; flex-direction: column; gap: 10px; }
 /* Beside the chat, on a wide window */
+.page { --side: clamp(300px, var(--side-want, clamp(440px, 44%, 900px)), 100% - 420px); }
 .split > .chat { margin-right: var(--side); }
+/* The edge that changes a width: a line that shows under the mouse, wider to hit than to see. */
+.grip { position: absolute; inset-block: 0; width: 9px; z-index: 7; cursor: col-resize; touch-action: none; outline: none; }
+.grip-left { right: -5px; } .grip-right { right: calc(var(--side) - 5px); }
+.grip::after { content: ""; position: absolute; inset: 0 3px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity var(--fade); }
+.grip:is(:hover, :active, :focus-visible)::after { opacity: 1; }
 .split > .side, .split > .review { position: absolute; inset: 0 0 0 auto; width: var(--side); margin: 0; border-left: 1px solid var(--edge); animation: beside var(--push); }
 .side { background: var(--content); z-index: 3; } .side > .term { height: 100%; }
 .review { animation: beside var(--push); }
