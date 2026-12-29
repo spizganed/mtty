@@ -622,6 +622,48 @@ EOF
 check hook-stack-spin gcc 'gcc -w -pthread -o hst hst.c && ./hst spin' '^bad 0'
 check hook-stack-jump gcc 'gcc -w -pthread -o hst hst.c && timeout 5 ./hst jump' '^eintr 1'
 check hook-stack-dead gcc 'gcc -w -pthread -o hst hst.c && timeout 60 ./hst dead' '^hung 0'
+# An entry of the hook stacks keeps the tid of its thread. Without it: a search for the stacks of dead threads took those of live ones (SIGSEGV or
+# SIGBUS). threads: new threads with the TLS blocks of dead ones (about 7 runs of 10). daemon: a fork child whose parent is gone (4 of 10).
+# spawn: 8 threads that spawn (2 of 10).
+cat > hsl.c <<'EOF'
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+static volatile int stop; static volatile long bad; static ino_t want; static time_t end; extern char **environ;
+static void chk(void) { struct stat s; if (stat("/usr/lib/../../etc/passwd", &s) || s.st_ino != want) bad++; }
+static void *one(void *a) { chk(); return a; }
+static void *many(void *a) { while (!stop) chk(); return a; }
+static void *spawn(void *a) { char *v[] = {"x", 0}; pid_t p; for (int i = 0; i < 20; i++) { if (!posix_spawn(&p, "/nope/x", 0, 0, v, environ)) bad++; chk(); } return a; }
+static void *run(void *a) { /* threads that get the TLS blocks of dead ones, and new threads with other blocks that look for the stacks of dead ones */
+  pthread_t t[4], n; pthread_attr_t at; pthread_attr_init(&at); long sz = 128 << 10, cnt = 1500;
+  char *m = mmap(0, sz * cnt, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  for (int i = 0; i < 4; i++) pthread_create(t + i, 0, one, 0);
+  for (int i = 0; i < 4; i++) pthread_join(t[i], 0);
+  for (int i = 0; i < 4; i++) pthread_create(t + i, 0, many, 0);
+  for (long k = 0; time(0) < end && k < cnt; k++) { pthread_attr_setstack(&at, m + k * sz, sz); pthread_create(&n, &at, one, 0); pthread_join(n, 0); }
+  stop = 1; for (int i = 0; i < 4; i++) pthread_join(t[i], 0);
+  return a;
+}
+int main(int c, char **v) {
+  struct stat s; stat("/etc/passwd", &s); want = s.st_ino; end = time(0) + 4; int q[2]; char b; pthread_t t[8];
+  if (v[1][0] == 't') run(0);
+  else if (v[1][0] == 'd') { /* the main thread of a daemon: a fork child whose parent is gone */
+    pipe(q); if (fork()) { close(q[1]); read(q[0], &b, 1); _exit(0); }
+    if (fork()) { chk(); _exit(0); }
+    usleep(100000); pthread_create(t, 0, run, 0); while (!stop) chk(); pthread_join(t[0], 0);
+  } else while (time(0) < end) { for (int i = 0; i < 8; i++) pthread_create(t + i, 0, spawn, 0); for (int i = 0; i < 8; i++) pthread_join(t[i], 0); }
+  printf("bad %ld\n", bad); return 0;
+}
+EOF
+check hook-stack-threads gcc 'gcc -w -pthread -o hsl hsl.c && ./hsl t' '^bad 0'
+check hook-stack-daemon gcc 'gcc -w -pthread -o hsl hsl.c && ./hsl d' '^bad 0'
+check hook-stack-spawn gcc 'gcc -w -pthread -o hsl hsl.c && ./hsl s' '^bad 0'
 # How far below its sp a path call of a new thread writes before the hook has a stack of its own. A goroutine stack can have 600 bytes left at a
 # syscall (a static program uses more here than this one). Without it: 464, and a Go program died with "unexpected return pc", about 1 run in 50.
 cat > use.c <<'EOF'
@@ -738,6 +780,28 @@ ts=[threading.Thread(target=f) for _ in range(2100)]; [t.start() for t in ts]; b
 check posix-spawn python3 'python3 -c "import os; print(\"rc\", os.waitpid(os.posix_spawn(\"/bin/true\", [\"true\"], os.environ), 0)[1])"' 'rc 0'
 # uutils takes the tool name from AT_EXECFN in /proc/self/auxv (01509fc)
 check uutils-name - 'ls --version | head -1' '^ls \('
+# AT_EXECFN is the path of the execve, as on Linux: a link, a relative path, the script (not its interpreter), /dev/fd/N for execveat and fexecve; the
+# exe link is the file. Without it: the file after its links ("missing argument" from a program with many names).
+check execfn gcc 'mkdir -p efb; cat > efn.c <<EOF
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/auxv.h>
+#include <sys/syscall.h>
+extern char **environ;
+int main(int c, char **v) {
+  char b[512] = {0}, *a[] = {"x", 0}; int o = c > 1 ? v[1][0] : 0;
+  if (o == 65) { dup2(open("efb", O_PATH | O_DIRECTORY), 20); syscall(281, 20, "ex", a, environ, 0); return 1; }
+  if (o == 66) { dup2(open("efn", O_RDONLY), 21); fexecve(21, a, environ); return 1; }
+  readlink("/proc/self/exe", b, 511); printf("%s%s ", (char *)getauxval(AT_EXECFN), strcmp(strrchr(b, 47), "/efn") ? "?" : ""); return 0;
+}
+EOF
+gcc -w -o efn efn.c; mkdir -p efs; gcc -w -static -o efs/efn efn.c; ln -s ../efn efb/ex; ln -s ../efs/efn efb/sx; printf "#!./efb/ex -o\n" > efc; chmod +x efc; ln -s efc efl
+./efb/ex; efb/ex; "$PWD/efb/ex" | sed "s,$PWD,W,"; ./efl; ./efn A; ./efn B' '^\./efb/ex efb/ex W/efb/ex \./efl /dev/fd/20/ex /dev/fd/21 $'
+# The launcher of the app starts a static program (with FR_VIA: the new one), so this needs an app with this fix on the old path.
+check execfn-static gcc './efb/sx' '^\./efb/sx $'
 # sudo: setuid root at the start, its libraries by RUNPATH (67ce526)
 check sudo sudo 'sudo -n id -u' '^0'
 # A new pty pair: openpty, then the chown to root:tty and the chmod 0620 that sudo (use_pty) and sshd make. Android gives no user xattr

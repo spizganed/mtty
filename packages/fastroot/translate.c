@@ -106,11 +106,15 @@ char fr_use_tpidr; /* 1 for glibc dynamic binaries with no raw svc in main: tpid
 static struct { unsigned long key, tid, top[NLVL], sp[NLVL]; int depth, xtid; } fr_stk[NSTK]; /* sp[NLVL] MUST stay immediately before depth (stub.S) */
 typedef struct { unsigned long sp; int *depth; } stkres;
 static int tid_alive(unsigned long tid);
+/* The top 16 bits of the key of an entry hold the low bits of the tid of its thread (KEY_OF); a user address has 48 bits. IS_KEY leaves them out. */
+#define KEY_TP(tp) (((tp) | 1UL) & 0xffffffffffffUL)
+#define KEY_OF(k, i) (is_tp ? (k) | fr_stk[i].tid << 48 : (k))
+#define IS_KEY(cur, k) (!(((cur) ^ (k)) << 16))
 static inline unsigned long stk_key(int *is_tp) {
   if (likely(fr_use_tpidr)) {
     unsigned long tp;
     __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp));
-    if (likely(tp)) { *is_tp = 1; return tp | 1UL; }
+    if (likely(tp)) { *is_tp = 1; return KEY_TP(tp); }
   }
   *is_tp = 0;
   return (unsigned long)sc(178, 0, 0, 0, 0, 0, 0) + 1;
@@ -119,17 +123,20 @@ static inline unsigned long stk_key(int *is_tp) {
    finished spawn) instead of mapping new ones: 64 KB of address space for each spawn stayed in the parent until the table was full
    (Bun and Go spawn with a vfork child that has an id of its own). A thread is gone when tkill does not find it. */
 #define RESERVED (~0UL)
+/* Take the entry [i] of a thread that is gone: its key becomes RESERVED. Between the test of the tid and the exchange a new thread with the same
+   tpidr_el0 can claim the entry. Its key has another tid in the top bits, so the exchange fails. */
+static int take_dead(int i) {
+  unsigned long old = __atomic_load_n(&fr_stk[i].key, __ATOMIC_ACQUIRE);
+  if (!old || old == RESERVED || (fr_use_tpidr && __atomic_load_n(&fr_stk[i].depth, __ATOMIC_ACQUIRE) != 0) || tid_alive(fr_stk[i].tid)) return 0;
+  return __atomic_compare_exchange_n(&fr_stk[i].key, &old, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
 static int fr_alloc[NSTK]; static int fr_nalloc;
 static void COLD stacks_from_dead(int dst) {
   int n = __atomic_load_n(&fr_nalloc, __ATOMIC_ACQUIRE);
   for (int a = 0; a < n && a < NSTK; a++) {
     int src = fr_alloc[a];
     if (src == dst) continue;
-    unsigned long old = __atomic_load_n(&fr_stk[src].key, __ATOMIC_ACQUIRE);
-    if (!old || old == RESERVED || !fr_stk[src].top[0]) continue;
-    if (fr_use_tpidr && __atomic_load_n(&fr_stk[src].depth, __ATOMIC_ACQUIRE) != 0) continue;
-    if (tid_alive(fr_stk[src].tid)) continue;
-    if (!__atomic_compare_exchange_n(&fr_stk[src].key, &old, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) continue;
+    if (!fr_stk[src].top[0] || !take_dead(src)) continue;
     for (int l = 0; l < NLVL; l++) { fr_stk[dst].top[l] = fr_stk[src].top[l]; fr_stk[src].top[l] = fr_stk[src].sp[l] = 0; }
     fr_alloc[a] = dst;                      /* the entry list follows the stacks */
     /* The dead thread can have left inside the hook (the execve of a vfork child). Without it: the next owner of the entry started at that
@@ -160,30 +167,47 @@ static void COLD drop_dead(int slot, unsigned long sp) {
   }
   __atomic_store_n(&fr_stk[slot].depth, d, __ATOMIC_RELEASE);
 }
+/* The tid of an entry must be the tid of its thread, else take_dead gives the stacks of a live thread away (SIGSEGV or SIGBUS when 8 threads
+   spawn). But a new thread can get the TLS block of a dead one, so its key and its entry, and a fork child has the entry of its parent. glibc
+   calls set_robust_list first in both: there the thread puts its tid in. When a thief was faster, the thread takes another entry. */
+static void COLD stk_adopt(unsigned long k, unsigned long h) {
+  const int is_tp = 1;
+  unsigned long me = (unsigned long)sc(178, 0, 0, 0, 0, 0, 0);
+  for (int n = 0; n < 64; n++) {
+    unsigned long i = (h + n) % NSTK, old = __atomic_load_n(&fr_stk[i].key, __ATOMIC_ACQUIRE);
+    if (!IS_KEY(old, k) || fr_stk[i].tid == me || !__atomic_compare_exchange_n(&fr_stk[i].key, &old, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) continue;
+    fr_stk[i].tid = me;
+    __atomic_store_n(&fr_stk[i].key, KEY_OF(k, i), __ATOMIC_RELEASE);
+  }
+}
 stkres __attribute__((used)) fr_stack_for(unsigned long sp) {
   int is_tp = 0;
   unsigned long k = stk_key(&is_tp), h = k * 2654435761UL;
   int slot = -1, fresh = 0;
+  if (unlikely(*(long *)(sp + 80) == 99) && is_tp) stk_adopt(k, h); /* the x8 of the frame of the stub */
   for (int pass = 0; pass < 2 && slot < 0; pass++) {
+    /* The own key first, in the whole run, then a free entry. Without it: an entry before the own one became free, a vfork child took it with its
+       own tid, and its parent used it after the child was gone: take_dead reset the depth inside a call of the parent (SIGSEGV in the stub). */
     for (int n = 0; n < 64; n++) {
-      unsigned long i = (h + n) % NSTK, *kp = &fr_stk[i].key, cur = __atomic_load_n(kp, __ATOMIC_ACQUIRE);
-      if (likely(cur == k)) { slot = (int)i; break; }
-      if (cur) continue;
-      if (!__atomic_compare_exchange_n(kp, &cur, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) { if (cur == k) { slot = (int)i; break; } continue; }
+      unsigned long i = (h + n) % NSTK;
+      if (likely(IS_KEY(__atomic_load_n(&fr_stk[i].key, __ATOMIC_ACQUIRE), k))) { slot = (int)i; break; }
+    }
+    for (int n = 0; n < 64 && slot < 0; n++) {
+      unsigned long i = (h + n) % NSTK, *kp = &fr_stk[i].key, cur = 0;
+      if (__atomic_load_n(kp, __ATOMIC_ACQUIRE) || !__atomic_compare_exchange_n(kp, &cur, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) continue;
       fr_stk[i].tid = is_tp ? (unsigned long)sc(178, 0, 0, 0, 0, 0, 0) : (k - 1);
       __atomic_store_n(&fr_stk[i].depth, 0, __ATOMIC_RELEASE);
-      __atomic_store_n(kp, k, __ATOMIC_RELEASE);
+      __atomic_store_n(kp, KEY_OF(k, i), __ATOMIC_RELEASE);
       slot = (int)i; fresh = 1; break;
     }
     if (likely(slot >= 0) || pass) break;
     /* no free entry in the probe run: reuse one whose thread is gone */
     for (int n = 0; n < 64; n++) {
-      unsigned long i = (h + n) % NSTK, old = __atomic_load_n(&fr_stk[i].key, __ATOMIC_ACQUIRE);
-      if (old && old != RESERVED && (!fr_use_tpidr || __atomic_load_n(&fr_stk[i].depth, __ATOMIC_ACQUIRE) == 0) && !tid_alive(fr_stk[i].tid)
-          && __atomic_compare_exchange_n(&fr_stk[i].key, &old, RESERVED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      unsigned long i = (h + n) % NSTK;
+      if (take_dead((int)i)) {
         fr_stk[i].tid = is_tp ? (unsigned long)sc(178, 0, 0, 0, 0, 0, 0) : (k - 1);
         __atomic_store_n(&fr_stk[i].depth, 0, __ATOMIC_RELEASE); /* the stacks stay: their owner is gone */
-        __atomic_store_n(&fr_stk[i].key, k, __ATOMIC_RELEASE);
+        __atomic_store_n(&fr_stk[i].key, KEY_OF(k, i), __ATOMIC_RELEASE);
         slot = (int)i; break;
       }
     }
@@ -224,7 +248,7 @@ static void stack_reset(int is_exit) {
   unsigned long k = stk_key(&is_tp), h = k * 2654435761UL;
   for (int n = 0; n < 64; n++) {
     unsigned long i = (h + n) % NSTK;
-    if (fr_stk[i].key == k) {
+    if (IS_KEY(fr_stk[i].key, k)) {
       if (is_tp) {
         unsigned long me = (unsigned long)sc(178, 0, 0, 0, 0, 0, 0);
         if (me != fr_stk[i].tid) { int d = __atomic_load_n(&fr_stk[i].depth, __ATOMIC_ACQUIRE); if (d > 0) __atomic_fetch_sub(&fr_stk[i].depth, 1, __ATOMIC_ACQ_REL); return; }
@@ -235,7 +259,6 @@ static void stack_reset(int is_exit) {
       __atomic_store_n(&fr_stk[i].depth, 0, __ATOMIC_RELEASE);
       return;
     }
-    if (!fr_stk[i].key) return;
   }
 }
 uint32_t fr_gfid[2][3] __attribute__((used)); /* the fake ids of the process that owns this memory: [uid, gid][real, effective, saved] */
@@ -375,7 +398,7 @@ void fr_tw(const char *m, size_t n) {
   if (fr_trace_file[0]) sc(57, fd, 0, 0, 0, 0, 0);
 } /* FR_TRACE=1: print the path calls to stderr */
 char fr_exe[512]; /* the virtual path of the running program: /proc/self/exe shows the loader otherwise */
-unsigned long *fr_auxv; /* the auxv on the stack of this program (patch.c): AT_EXECFN is fr_exe there */
+unsigned long *fr_auxv; /* the auxv on the stack of this program (patch.c): AT_EXECFN is the path of the execve there (FR_FN) */
 
 static size_t slen(const char *s) {
   const char *p = s;
@@ -905,18 +928,20 @@ static char *ld_list(const char *list, int spaces, char **pool, char *end, char 
   res[w] = 0; *pool = res + w + 1;
   return res;
 }
+static void put_dec(char *m, long *k, uint32_t v);
 static int is_l2s(const char *p);
 /* Cache of last resolved PT_INTERP: (fr_root, interp) -> resolved loader path. */
 static volatile int interp_lk;
 static struct { char root[256], interp[256], loader[512]; } interp_cache;
-static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
+/* [fn], [dfd]: the path of the call for AT_EXECFN. dfd >= 0 (execveat): "/dev/fd/<dfd>/<fn>", or "/dev/fd/<dfd>" with an empty path, as the kernel. */
+static long do_execve(long *r, long dfd, const char *fn, char *out, char *out2, char *rest, char *lnk) {
   const char *cur = (const char *)r[0];
   if (!cur) return -14; /* EFAULT */
   char **argv = (char **)r[1], **envp = (char **)r[2];
   size_t argc = 0, envc = 0;
   while (argv && argv[argc]) argc++;
   while (envp && envp[envc]) envc++;
-  size_t len = ((argc + envc + 80) * 8 + 24576 + 4095) & ~4095UL, wlen = 8192; /* wlen: buffers that would not fit on the stack */
+  size_t fnl = slen(fn), len = ((argc + envc + 80) * 8 + 24576 + fnl + 4095) & ~4095UL, wlen = 8192; /* wlen: buffers that would not fit on the stack */
   len += wlen;
   int ea = -1;
   long m = exec_area_get(len, &ea);
@@ -924,7 +949,7 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
   char *area = (char *)m, *end = area + len - wlen, *work = end; /* work: PATHMAX + 1024 + 2560 bytes */
   char **a = (char **)area;               /* the new argv is the window a[s .. s+na): room in front for 40 words */
   char **e = a + argc + 48;               /* the new env */
-  char *pool = (char *)(e + envc + 20);
+  char *pool = (char *)(e + envc + 24);
   size_t s = 40, na = argc;
   a[s] = 0;
   for (size_t i = 0; i < argc; i++) a[s + i] = argv[i];
@@ -932,7 +957,7 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
   /* FR_VIA (tests only) under a launcher of the app that has kexec: that launcher reads "<via> --exec ..." as the loader form. With
      FR_KEXEC=0v it maps the via launcher as a plain program; the new hook (static.c, patch.c) reads 0v as kexec on. */
   int via0v = fr_kexec && fr_via[0];
-  for (size_t i = 0; i < envc; i++) if (!pre(envp[i], "FR_EXE=") && !pre(envp[i], "FR_COMM=") && !pre(envp[i], "FR_IDS=") && !pre(envp[i], "FR_ROOT=") && !pre(envp[i], "FR_LIBPATH=") && !pre(envp[i], "FR_TRAP=") && !(via0v && pre(envp[i], "FR_KEXEC=")) && !(fr_env_guard[0] && pre(envp[i], "FR_GUARD"))) e[ne++] = envp[i];
+  for (size_t i = 0; i < envc; i++) if (!pre(envp[i], "FR_EXE=") && !pre(envp[i], "FR_FN=") && !pre(envp[i], "FR_COMM=") && !pre(envp[i], "FR_IDS=") && !pre(envp[i], "FR_ROOT=") && !pre(envp[i], "FR_LIBPATH=") && !pre(envp[i], "FR_TRAP=") && !(via0v && pre(envp[i], "FR_KEXEC=")) && !(fr_env_guard[0] && pre(envp[i], "FR_GUARD"))) e[ne++] = envp[i];
   if (via0v) e[ne++] = (char *)"FR_KEXEC=0v";
   /* The ids of the new program. A set-user-ID or set-group-ID file gives its owner as the effective and saved id, as the kernel
      does (sudo, su, passwd): the owner from the xattr, else root. Without it: no setuid exec, so sudo said "must be owned by uid 0". */
@@ -944,6 +969,12 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
     const char *b = cur; for (const char *q = cur; *q; q++) if (*q == '/' && q[1]) b = q + 1;
     char *ev = pool; mcopy(ev, "FR_COMM=", 8); size_t k = 8; while (b[k - 8] && b[k - 8] != '/' && k < 8 + 15) { ev[k] = b[k - 8]; k++; }
     ev[k] = 0; pool += k + 1; e[ne++] = ev;
+  }
+  { /* FR_FN: AT_EXECFN is the path of the call (also for a script), FR_EXE the file after its links. Without it: a program with many names (coreutils)
+       that takes its name from AT_EXECFN saw the file, not the link ("coreutils: missing argument"). */
+    char *ev = pool; mcopy(ev, "FR_FN=", 6); long k = 6;
+    if (dfd >= 0) { mcopy(ev + k, "/dev/fd/", 8); k += 8; put_dec(ev, &k, (uint32_t)dfd); if (fnl) ev[k++] = '/'; }
+    mcopy(ev + k, fn, fnl + 1); pool += k + fnl + 1; e[ne++] = ev;
   }
   const char *want[14] = {fr_env_root, fr_env_shim, fr_env_lib, fr_env_binds, fr_env_launch, fr_env_trace, fr_env_errs, fr_dac ? "FR_DAC=1" : "", fr_kexec ? "" : "FR_KEXEC=0", fr_env_via, fr_env_log, fr_env_cache,
                           fr_env_guard, fr_env_guard_root}; /* always ours too: a program cannot take the guard away from its children */
@@ -1166,11 +1197,10 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
         unsigned long me = (unsigned long)sc(178, 0, 0, 0, 0, 0, 0);
         for (int i = 0; i < 64; i++) {
           unsigned long idx = (h + i) % NSTK;
-          if (fr_stk[idx].key == k) {
+          if (IS_KEY(fr_stk[idx].key, k)) {
             if (me != fr_stk[idx].tid) { xt = &fr_stk[idx].xtid; __atomic_store_n(xt, (int)me, __ATOMIC_RELEASE); }
             break;
           }
-          if (!fr_stk[idx].key) break;
         }
       }
     }
@@ -1385,7 +1415,6 @@ static size_t absdir(long dfd, const char *p, char *b) {
   b[w++] = '/'; b[w] = 0;
   return w;
 }
-static void put_dec(char *m, long *k, uint32_t v);
 /* A rename moves a link of --link2symlink with a relative path (see relpath) into another folder: give it the new path to the
    hidden file. Without it: the text stayed and the link pointed nowhere (esbuild links its binary to bin-esbuild and renames that to
    bin/esbuild: "spawnSync bin/esbuild ENOENT", so the Hermes install failed). [op] is not read after [out] is written. */
@@ -3861,14 +3890,14 @@ static int hook(long *r, char *scr) {
     else if (p[0] == '/' || r[0] == AT_FDCWD) v = (char *)p;
     else { size_t k = fd_vpath(r[0], v), pl = slen(p); if (!k) { r[0] = -9; return 1; } if (k + pl + 2 > PATHMAX) { r[0] = -ENAMETOOLONG_; return 1; } v[k++] = '/'; mcopy(v + k, p, pl + 1); }
     long x[9] = {(long)v, r[2], r[3]};
-    r[0] = do_execve(x, out, out2, rest, lnk); tnum("execveat failed", r[0]); return 1;
+    r[0] = do_execve(x, v == p ? -1 : (int)r[0], p, out, out2, rest, lnk); tnum("execveat failed", r[0]); return 1;
   }
   case 221:
     if (fid[0][1] && fr_dac && r[0]) { /* x for a fake user other than root */
       long e2 = resolve(AT_FDCWD, (const char *)r[0], 1, out, rest, lnk);
       if (e2 >= 0 && (e = path_ok(AT_FDCWD, e2 == 1 ? (const char *)r[0] : out, 1, 1, out2, rest, lnk)) < 0) { r[0] = e; return 1; }
     }
-    r[0] = do_execve(r, out, out2, rest, lnk); tnum("execve failed", r[0]); return 1;
+    r[0] = do_execve(r, -1, r[0] ? (const char *)r[0] : "", out, out2, rest, lnk); tnum("execve failed", r[0]); return 1;
   /* FR_KEXEC: a text that the loader (or the program) maps from a file gets its sites patched after the call (static.c). stub.S sends only an
      mmap of a file and an mprotect with PROT_EXEC. A file mapping with no PROT_EXEC is noted: a later mprotect can make it
      a text. An execute-only or shared text is not patched (the patch reads the text, and a copy of a shared page would lose the writes). */

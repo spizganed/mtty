@@ -34,7 +34,7 @@ typedef struct { u32 type, flags; u64 offset, vaddr, paddr, filesz, memsz, align
 // The seccomp filter of an app kills a program with SIGSYS when it makes a call that is not allowed. proot answers ENOSYS. So do we,
 // from the first instruction. The handler stays installed when the loader runs. launch prints the number when FR_DEBUG is set.
 static int dbg_on, novdso;
-static const char *execfn; /* FR_EXE: AT_EXECFN */
+static const char *execfn; /* AT_EXECFN: FR_FN, the path of the execve; else FR_EXE */
 void fr_errlog(long nr, long res, long a0, const char *path); /* translate.c */
 int fr_sys_chain(int sig, char *si, char *uc); /* translate.c: the SIGSYS of a filter of the program goes to its handler */
 static void on_sys(int sig, char *si, char *uc) {
@@ -162,7 +162,7 @@ void __attribute__((used)) start_c(u64 *sp) {
   char **argv = (char **)(sp + 1);
   char **envp = argv + argc + 1;
   char **ep = envp;
-  const char *e_log = 0, *e_kexec = 0, *e_sw = 0, *e_comm = 0, *e_exe = 0, *e_trap = 0;
+  const char *e_log = 0, *e_kexec = 0, *e_sw = 0, *e_comm = 0, *e_exe = 0, *e_fn = 0, *e_trap = 0;
   for (; *ep; ep++) {
     const char *s = *ep;
     if (s[0] != 'F' || s[1] != 'R' || s[2] != '_') continue;
@@ -174,6 +174,7 @@ void __attribute__((used)) start_c(u64 *sp) {
     else if (pre(q, "SWITCH=")) e_sw = q + 7;
     else if (pre(q, "COMM=")) e_comm = q + 5;
     else if (pre(q, "EXE=")) e_exe = q + 4;
+    else if (pre(q, "FN=")) e_fn = q + 3;
     else if (pre(q, "TRAP=")) e_trap = q + 5;
   }
   u64 *aux = (u64 *)(ep + 1);
@@ -209,7 +210,7 @@ void __attribute__((used)) start_c(u64 *sp) {
   if (engine) { fr_static_setup(envp, kexec); fr_switch = !fr_errs || e_sw != 0; } /* the hook on a stack of its own (translate.c) */
   { /* the name of the process: FR_COMM (the file of execve, translate.c), else the last part of FR_EXE */
     const char *cm = e_comm, *ex = e_exe;
-    execfn = ex;
+    execfn = e_fn ? e_fn : ex;
     if (!cm && ex) { cm = ex; for (const char *q = ex; *q; q++) if (*q == '/' && q[1]) cm = q + 1; }
     if (cm && *cm) { char nm[16]; int k = 0; while (cm[k] && cm[k] != '/' && k < 15) { nm[k] = cm[k]; k++; } nm[k] = 0; sc(167, 15, (long)nm, 0, 0, 0, 0); } /* PR_SET_NAME */
   }
@@ -251,7 +252,7 @@ void __attribute__((used)) start_c(u64 *sp) {
   *w++ = 5; *w++ = pm.phnum;
   *w++ = 7; *w++ = lm.base; /* AT_BASE: the loader, 0 without one */
   *w++ = 9; *w++ = pm.entry;
-  *w++ = 31; *w++ = (u64)(execfn ? execfn : prog); /* AT_EXECFN: the path in the root (FR_EXE), not the loader on the phone. Without it: the phone path */
+  *w++ = 31; *w++ = (u64)(execfn ? execfn : prog); /* AT_EXECFN: the path in the root, not the loader on the phone. Without it: the phone path */
   *w++ = 0; *w++ = 0;
   if (engine) fr_auxv = nauxv; /* /proc/self/auxv shows this one */
   /* FR_TRAP=1: the hook blocked SIGTRAP for the exec (translate.c do_execve). The SIGTRAP of the exec for a tracer (gdb) comes now,
