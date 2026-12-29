@@ -50,7 +50,6 @@ export type Link = "checking" | "unpaired" | "connecting" | "open"
 interface Item { id: string; kind: string; [k: string]: any }
 
 const [link, setLink] = createSignal<Link>("checking")
-const [pairError, setPairError] = createSignal<string | null>(null)
 const [current, setCurrent] = createSignal<string | null>(null)
 const PAGES = ["usage", "servers", "look"] as const
 export type PageName = (typeof PAGES)[number]
@@ -99,7 +98,7 @@ const [data, set] = createStore({
   usageHistory: null as History | null,
   services: null as Service[] | null,
 })
-export { page, current, data, found, link, look, pairError, review, setFound, setLook, setPairError, setToast, starting, toast }
+export { page, current, data, found, link, look, review, setFound, setLook, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -150,17 +149,7 @@ export async function connect(): Promise<void> {
   clearTimeout(retry)
   const me = await fetch("/me").catch(() => null)
   if (mine !== tries) return // a later call has the link
-  if (me?.status === 401) {
-    if (pairCode) {
-      const code = pairCode
-      pairCode = null
-      const err = await pair(code)
-      if (err) { setPairError(err); setLink("unpaired") }
-      return
-    }
-    return void setLink("unpaired")
-  }
-  pairCode = null
+  if (me?.status === 401) return void setLink("unpaired")
   if (!me?.ok) return again()
   if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close() }
   const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
@@ -190,6 +179,17 @@ export async function pair(code: string): Promise<string | null> {
   if (!r.ok) return (await r.text()) || "That did not work."
   void connect()
   return null
+}
+/** Asks to pair with a scan: `id` goes into the QR code, `secret` stays on this page. */
+export async function askPair(): Promise<{ id: string; secret: string } | null> {
+  const r = await fetch("/pair-ask", { method: "POST", body: JSON.stringify({ name: pcName() }) }).catch(() => null)
+  return r?.ok ? r.json() : null
+}
+/** True when the phone said yes: this PC is paired then. Null: the question is over. */
+export async function askedPair(ask: { id: string; secret: string }): Promise<boolean | null> {
+  const r = await fetch("/pair-wait", { method: "POST", body: JSON.stringify(ask) }).catch(() => null)
+  if (r?.status === 204) void connect()
+  return !r || r.status === 202 ? false : r.status === 204 ? true : null
 }
 /** What the phone calls this PC: "Firefox on Linux". */
 function pcName() {
@@ -251,6 +251,15 @@ function handle(m: any) {
     case "queue":
       queue(s, m.list)
       break
+    case "unqueued": {
+      const r = taking.get(m.id)
+      taking.delete(m.id)
+      if (!r) break
+      if (!m.ok) { setToast({ text: "The agent already has this message.", error: true }); break }
+      set("rows", s, rows => rows.filter(x => x.key !== r.key))
+      setBack({ chat: s, text: r.text ?? "", files: r.files })
+      break
+    }
     case "sent": waiting.delete(m.cid); mark(s, m.cid, m.queued ? "queued" : "sent"); break
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
@@ -493,18 +502,10 @@ export function show(name: PageName, push = true) {
 }
 export const leave = () => go(under && [...data.sessions, ...data.terminals].some(s => s.name === under) ? under : null)
 const open = (name: string) => to(name)
-function takePairCode(): string | null {
-  const raw = location.hash.slice(1)
-  if (!raw.startsWith("pair=")) return null
-  history.replaceState(null, "", location.pathname + location.search)
-  const m = raw.match(/^pair=([0-9]{6})$/)
-  return m ? m[1] : null
-}
-let pairCode: string | null = takePairCode()
 const fromAddress = () => { try { return decodeURIComponent(location.hash.slice(1)) || null } catch { return null } }
 const pageOf = (address: string | null) => PAGES.find(p => address === `/${p}`)
 addEventListener("popstate", () => { const a = fromAddress(), p = pageOf(a); if (p) show(p, false); else go(a, false) })
-if (!pairCode) { const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }
+{ const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }
 
 document.addEventListener("visibilitychange", () => {
   send("visible", { on: !document.hidden })
@@ -527,6 +528,12 @@ export function say(text: string, files: string[] = [], cid = id()) {
   setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "The phone did not answer.") }, 30_000)
 }
 /** Takes back a message that waits or did not go in. */
+/** The queued messages that go back into the message box, by their id in the queue: the phone says first if the agent has them already. */
+const taking = new Map<string, Row>()
+export function edit(r: Row) {
+  taking.set(r.qid!, r)
+  if (!send("unqueue", { session: current(), id: r.qid })) taking.delete(r.qid!)
+}
 export function forget(r: Row) {
   const s = current()!
   if (r.qid) send("unqueue", { session: s, id: r.qid })
@@ -602,7 +609,7 @@ export function startHere(row: Row) {
 
 /** The words of the message that a chat goes back to: they go into its message box when it did. */
 const words = new Map<string, string>()
-const [back, setBack] = createSignal<{ chat: string; text: string } | null>(null)
+const [back, setBack] = createSignal<{ chat: string; text: string; files?: string[] } | null>(null)
 export { back, setBack }
 
 /** The chat goes on from before a message, `files`: its files too. An agent that cannot go back itself gets the messages before it as words. */

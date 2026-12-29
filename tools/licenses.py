@@ -30,7 +30,7 @@ APACHE = get("https://www.apache.org/licenses/LICENSE-2.0.txt").decode()
 # The app: the Gradle libraries of releaseRuntimeClasspath.
 for n in ("AndroidX and Jetpack Compose (The Android Open Source Project)", "Compose Multiplatform, Kotlin and kotlinx (JetBrains)",
           "Material Icons (Google)", "Guava ListenableFuture (Google)", "OkHttp and Okio (Square)",
-          "Highlights (SnipMeDev)", "multiplatform-markdown-renderer (Mike Penz)", "mtty-term, sidepod and Doosha (spizganed)"):
+          "Highlights (SnipMeDev)", "multiplatform-markdown-renderer (Mike Penz)", "ZXing (ZXing authors)", "mtty-term, sidepod and Doosha (spizganed)"):
     add(n, APACHE)
 raw = "https://raw.githubusercontent.com"
 add("BouncyCastle (The Legion of the Bouncy Castle)", get(f"{raw}/bcgit/bc-java/main/LICENSE.md").decode())

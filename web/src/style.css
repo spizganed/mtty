@@ -189,6 +189,8 @@ blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(
 .rewind-part p { max-height: 120px; overflow: auto; }
 
 /* home and pairing */
+/* White in every theme: a camera reads dark on light. */
+.qr { width: 232px; height: 232px; border-radius: var(--r-row); background: #fff; display: grid; place-items: center; flex: none; }
 .hello { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; } .hello h1 { font: 700 var(--t-title2) system-ui, sans-serif; text-align: center; padding: 0 20px; } .hello .mark:not([fill="currentColor"]) { fill: var(--accent); }
 .alone { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; } .pair { width: min(420px, 100vw - 32px); display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 32px 28px; border-radius: 28px; background: var(--group); border: 1px solid var(--edge); text-align: center; } .pair h1 { font: 700 22px/28px system-ui, sans-serif; } .pair p { color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; } .pair p b { color: var(--label); } .pair .bad { color: var(--error); min-height: 20px; } .cat { color: var(--accent); }
 .code-field { width: 100%; height: 64px; border-radius: var(--r-row); background: var(--control); border: 1px solid var(--edge); text-align: center; color: var(--accent-text); font: 600 30px/40px ui-monospace, monospace; letter-spacing: 4px; transition: border-color var(--fade); } .code-field:focus { border-color: var(--accent); outline: none; } .code-field::placeholder { color: var(--edge); }

@@ -1,7 +1,7 @@
 mtty ships code of these projects. Each block names the projects, then the licence text.
 
 ============================================================
-AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), OkHttp and Okio (Square), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), mtty-term, sidepod and Doosha (spizganed), sherpa-onnx (k2-fsa)
+AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), OkHttp and Okio (Square), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), ZXing (ZXing authors), mtty-term, sidepod and Doosha (spizganed), sherpa-onnx (k2-fsa)
 ============================================================
 
 Apache License

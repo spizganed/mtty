@@ -63,13 +63,13 @@ func TestWebThroughTailscale(t *testing.T) {
 
 	look("the switch is off", "", "")
 	set(true, 7777)
-	look("on", "http://mtty", add)
-	look("stays", "http://mtty", "")
+	look("on", "http://mtty.tail1.ts.net", add)
+	look("stays", "http://mtty.tail1.ts.net", "")
 	same(t, "kept on disk", NewWebServer(h).conf.Tail, 7777)
 	set(true, 8768)
-	look("another port", "http://mtty", off+"\nserve --bg --http=80 http://127.0.0.1:8768")
+	look("another port", "http://mtty.tail1.ts.net", off+"\nserve --bg --http=80 http://127.0.0.1:8768")
 	writeText(t, file("status.json"), strings.Replace(running, "mtty.", "phone.", 1))
-	look("a new name", "http://phone", "serve reset\nserve --bg --http=80 http://127.0.0.1:8768")
+	look("a new name", "http://phone.tail1.ts.net", "serve reset\nserve --bg --http=80 http://127.0.0.1:8768")
 	writeText(t, file("status.json"), strings.Replace(running, "Running", "Stopped", 1))
 	set(false, 0)
 	look("off while Tailscale is down", "", "")
@@ -91,7 +91,7 @@ func TestWebThroughTailscale(t *testing.T) {
 	}
 	// Ours, then the user changed it.
 	writeText(t, file("serve.json"), "{}")
-	look("ours again", "http://mtty", add)
+	look("ours again", "http://mtty.tail1.ts.net", add)
 	writeText(t, file("serve.json"), strings.Replace(mine, `"/":`, `"/x":{"Text":"hi"},"/":`, 1))
 	look("changed by the user", "", "")
 	set(false, 0)
@@ -99,9 +99,9 @@ func TestWebThroughTailscale(t *testing.T) {
 	// The user added a port of their own: only port 80 goes.
 	set(true, 7777)
 	writeText(t, file("serve.json"), "{}")
-	look("ours once more", "http://mtty", add)
+	look("ours once more", "http://mtty.tail1.ts.net", add)
 	writeText(t, file("serve.json"), strings.Replace(mine, `"TCP":{`, `"TCP":{"443":{"HTTPS":true},`, 1))
-	look("with a port of the user", "http://mtty", "")
+	look("with a port of the user", "http://mtty.tail1.ts.net", "")
 	set(false, 0)
 	look("only ours goes", "", off)
 	// A command that fails leaves no claim.
@@ -116,9 +116,9 @@ func TestWebBehindAProxy(t *testing.T) {
 	w := NewWebServer(chatHub(t))
 	w.conf.On = true
 	ask := func(method, path, body string, head ...string) (int, string) {
-		r := httptest.NewRequest(method, "http://mtty"+path, strings.NewReader(body))
+		r := httptest.NewRequest(method, "http://mtty.tail1.ts.net"+path, strings.NewReader(body))
 		r.RemoteAddr = "127.0.0.1:5000"
-		r.Header.Set("Origin", "http://mtty")
+		r.Header.Set("Origin", "http://mtty.tail1.ts.net")
 		for i := 0; i < len(head); i += 2 {
 			r.Header.Set(head[i], head[i+1])
 		}

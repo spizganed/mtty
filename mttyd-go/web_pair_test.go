@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,4 +110,47 @@ func TestWebPCReviewStaysInTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "outside", string(b), after)
+}
+
+func TestWebPairByQRCode(t *testing.T) {
+	h := chatHub(t)
+	w := NewWebServer(h)
+	h.web = w
+	w.conf.On = true
+	post := func(path, origin string, m Msg) (int, Msg, string) {
+		b, _ := json.Marshal(m)
+		r := httptest.NewRequest(http.MethodPost, "http://mtty"+path, strings.NewReader(string(b)))
+		r.RemoteAddr = "127.0.0.1:5000"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Forwarded-For", "100.64.0.7")
+		rec := httptest.NewRecorder()
+		w.serve(rec, r)
+		var out Msg
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out, rec.Header().Get("Set-Cookie")
+	}
+	status := func(ask Msg) int { c, _, _ := post("/pair-wait", "http://mtty", ask); return c }
+
+	c, _, _ := post("/pair-ask", "http://evil.example", Msg{"name": "X"})
+	same(t, "another site", c, http.StatusForbidden)
+	_, ask, _ := post("/pair-ask", "http://mtty", Msg{"name": "Firefox on Linux"})
+	same(t, "waits", status(ask), http.StatusAccepted)
+	// The scan alone lets nobody in, and who knows only the QR code gets nothing.
+	seen := w.scanned(ask.Str("id"), false)
+	same(t, "who asks", []any{seen.name, seen.from}, []any{"Firefox on Linux", "100.64.0.7"})
+	same(t, "still waits", status(ask), http.StatusAccepted)
+	w.scanned(ask.Str("id"), true)
+	same(t, "without the secret", status(Msg{"id": ask["id"], "secret": "x"}), http.StatusForbidden)
+	c, _, cookie := post("/pair-wait", "http://mtty", ask)
+	same(t, "paired", []any{c, strings.Contains(cookie, "mtty_pc_"), len(w.conf.PCs)}, []any{http.StatusNoContent, true, 1})
+	same(t, "once", status(ask), http.StatusForbidden)
+
+	_, old, _ := post("/pair-ask", "http://mtty", Msg{"name": "X"})
+	w.asks[old.Str("id")].until = time.Now()
+	same(t, "over", []any{w.scanned(old.Str("id"), true) == nil, status(old)}, []any{true, http.StatusForbidden})
+	for range webAsksMax + 5 {
+		c, _, _ = post("/pair-ask", "http://mtty", Msg{"name": "X"})
+	}
+	same(t, "not without end", []any{c, len(w.asks)}, []any{http.StatusTooManyRequests, webAsksMax})
+	same(t, "a PC cannot let another in", pcMay["web-scan"], false)
 }

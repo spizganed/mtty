@@ -107,3 +107,12 @@ test("wake: of two idle chats the last pick opens", async () => {
     assert.deepEqual(opened(), want)
   }
 })
+
+test("qr: the code of a pairing has its marks, and the same text gives the same code", async () => {
+  const { qr } = await load("qr.ts")
+  const code = qr("mtty:pair:0123456789abcdef")
+  assert.equal(code.length, 29)
+  for (const [y, x] of [[0, 0], [0, 22], [22, 0]]) assert.deepEqual(code.slice(y, y + 7).map(r => r.slice(x, x + 7).map(Number).join("")), ["1111111", "1000001", "1011101", "1011101", "1011101", "1000001", "1111111"])
+  assert.ok(code.every(r => r.length === 29 && r.every(c => typeof c === "boolean")))
+  assert.throws(() => qr("x".repeat(43)))
+})

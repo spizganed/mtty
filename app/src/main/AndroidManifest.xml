@@ -20,6 +20,9 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- Voice input in the message box: the speech service of the phone listens with no dialog. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- Scan the QR code of mtty Remote. Asked at the first scan. -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera.any" android:required="false" />
   <!-- mtty-api network: the connection type, metered, validated. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <!-- mtty-api location: only after the user allows it in the Android settings of the app. -->

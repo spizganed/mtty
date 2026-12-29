@@ -1,9 +1,10 @@
-import { For, Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup } from "solid-js"
+import { For, Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
-import { connect, current, data, go, link, listed, look, page, pair, pairError, review, rewindChat, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
+import { qr } from "./qr"
+import { askPair, askedPair, connect, current, data, go, link, listed, look, page, pair, review, rewindChat, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
@@ -13,13 +14,26 @@ const Terminal = lazy(() => import("./term"))
 const Review = lazy(() => import("./review"))
 const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), look: LookPage }
 
+const ASK_MS = 1500
 function Pair() {
-  const [error, setError] = createSignal<string | null>(pairError())
+  const [error, setError] = createSignal<string | null>(null)
   const [busy, setBusy] = createSignal(false)
+  const [code, setCode] = createSignal<boolean[][] | null>(null)
+  const [typing, setTyping] = createSignal(TOUCH) // a phone cannot scan its own screen
   let field!: HTMLInputElement
+  // One question at a time. One that is over gives a new code, so the page can stay open.
+  let ask: { id: string; secret: string } | null = null, timer = 0, gone = false
+  const look = async () => {
+    if (!document.hidden) {
+      if (ask && (await askedPair(ask)) === null) ask = null
+      if (!ask && !gone) { ask = await askPair(); setCode(ask && qr(`mtty:pair:${ask.id}`)) }
+    }
+    if (!gone) timer = window.setTimeout(look, ASK_MS)
+  }
+  onMount(look)
+  onCleanup(() => { gone = true; clearTimeout(timer) })
   const check = async () => {
     setError(null)
-    setPairError(null)
     const code = field.value.replace(/\D/g, "")
     if (code.length !== 6 || busy()) return
     setBusy(true)
@@ -33,9 +47,15 @@ function Pair() {
       <div class="pair" ref={el => enter(el, [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], "settle")}>
         <Icon name="Helper" size={56} class="cat" />
         <h1>Pair a Device</h1>
-        <p>On your phone open <b>Settings, mtty Remote</b> and tap <b>Show Code</b>.</p>
-        <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus={!TOUCH} onInput={check} />
-        <p class="bad" role="alert">{error()}</p>
+        <Show when={!typing()} fallback={<>
+          <p>On your phone open <b>Settings, mtty Remote</b> and tap <b>Show Code</b>.</p>
+          <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus={!TOUCH} onInput={check} />
+          <p class="bad" role="alert">{error()}</p>
+        </>}>
+          <p>On your phone open <b>Settings, mtty Remote</b>, tap <b>Scan QR Code</b> and point it here.</p>
+          <Show when={code()} fallback={<span class="qr"><span class="spin" /></span>}>{rows => <svg class="qr" viewBox="-4 -4 37 37" role="img" aria-label="QR code for the phone" shape-rendering="crispEdges"><path d={rows().flatMap((r, y) => r.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ""))).join("")} /></svg>}</Show>
+        </Show>
+        <Button onClick={() => { setError(null); setTyping(!typing()) }}>{typing() ? "Scan a QR Code" : "Type a Code"}</Button>
       </div>
     </main>
   )

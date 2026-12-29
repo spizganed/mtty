@@ -1,16 +1,13 @@
 package com.spizganed.mtty.ui.settings
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,22 +18,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.spizganed.mtty.App
+import com.spizganed.mtty.daemon.Event
 import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.daemon.WebPc
 import com.spizganed.mtty.daemon.WebState
 import com.spizganed.mtty.platform.LocalName
+import com.spizganed.mtty.platform.rememberPermissionAsk
 import com.spizganed.mtty.ui.kit.*
 import kotlinx.coroutines.delay
 
@@ -49,9 +43,8 @@ internal fun BrowserSettings(mttyd: Mttyd) {
     val app = LocalContext.current.applicationContext as App
     val net by app.network.online.collectAsState()
     val home = remember(net) { LocalName.homeNetwork()?.second?.hostAddress }
-    val tail by produceState<String?>(null, net) { value = app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.let { it.name?.substringBefore('.') ?: it.ip } }
+    val tail by produceState<String?>(null, net) { value = app.userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.let { it.name ?: it.ip } }
     val far = s.tailUrl ?: tail?.let { "https://$it:${s.port}" }
-    val pairUrl = far ?: home?.let { "https://${LocalName.NAME}.local:${s.port}" }
     UiGroup {
         val print = s.print?.let { " Its fingerprint starts with $it." }.orEmpty()
         row {
@@ -65,7 +58,7 @@ internal fun BrowserSettings(mttyd: Mttyd) {
     UiReveal(s.on) {
         Column {
             Addresses(s, far, home)
-            PairCode(s, pairUrl, onNew = mttyd.web::newCode)
+            PairCode(s, mttyd)
             if (s.pcs.isNotEmpty()) Devices(s.pcs, mttyd.web::remove)
         }
     }
@@ -89,51 +82,47 @@ private fun Address(url: String, where: String) = Column(Modifier.fillMaxWidth()
 }
 
 @Composable
-private fun PairCode(s: WebState, pairUrl: String?, onNew: () -> Unit) {
+private fun PairCode(s: WebState, mttyd: Mttyd) {
     var left by remember(s.code, s.codeEnds) { mutableStateOf(secondsTo(s.codeEnds)) }
     LaunchedEffect(s.code, s.codeEnds) { while (s.code != null && left > 0) { delay(1000); left = secondsTo(s.codeEnds) } }
     val code = s.code?.takeIf { left > 0 }
-    val qr = remember(pairUrl, code) { if (pairUrl != null && code != null) runCatching { QrCode.encode("$pairUrl#pair=$code") }.getOrNull() else null }
+    var scanning by remember { mutableStateOf(false) }
+    val camera = rememberPermissionAsk(android.Manifest.permission.CAMERA) { scanning = it }
     UiGroup(header = "Pair a Device", footer = if (code != null) "Expires in ${left}s." else null) {
+        row { UiActionRow("Scan QR Code", icon = Icons.Rounded.QrCodeScanner, info = "Open the address on your PC. It shows a QR code: point the camera at it.", onClick = camera) }
         if (code != null) row {
-            Row(
-                Modifier.fillMaxWidth().padding(UiTokens.margin),
-                horizontalArrangement = Arrangement.spacedBy(UiTokens.margin),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "${code.take(3)} ${code.drop(3)}",
-                    Modifier.weight(1f).semantics { contentDescription = code.toList().joinToString(" ") },
-                    style = UiTokens.title2.copy(fontFamily = FontFamily.Monospace),
-                    color = uiPaletteOf().accentText,
-                )
-                qr?.let { QrView(it, Modifier.size(132.dp)) }
-            }
+            Text(
+                "${code.take(3)} ${code.drop(3)}",
+                Modifier.fillMaxWidth().padding(UiTokens.margin).semantics { contentDescription = code.toList().joinToString(" ") },
+                style = UiTokens.title2.copy(fontFamily = FontFamily.Monospace), color = uiPaletteOf().accentText,
+            )
         }
-        row { UiActionRow(if (code != null) "New Code" else "Show Code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Add, onClick = onNew) }
+        row { UiActionRow(if (code != null) "New Code" else "Show Code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Add, onClick = mttyd.web::newCode) }
     }
+    if (scanning) ScanPage(mttyd) { scanning = false }
 }
 
+/** The camera, then who asks: a scan alone lets nobody in, since the code can be that of someone else. */
 @Composable
-private fun QrView(qr: QrCode, modifier: Modifier = Modifier) {
-    val quiet = 4
-    Canvas(
-        modifier.clip(Corners.small).semantics { contentDescription = "QR code for pairing" },
-    ) {
-        drawRect(Color.White)
-        val total = qr.size + quiet * 2
-        val cell = size.width / total
-        for (y in 0 until qr.size) {
-            for (x in 0 until qr.size) {
-                if (qr[x, y]) {
-                    drawRect(
-                        Color.Black,
-                        topLeft = Offset((x + quiet) * cell, (y + quiet) * cell),
-                        size = Size(cell, cell),
-                    )
-                }
+private fun ScanPage(mttyd: Mttyd, onClose: () -> Unit) {
+    var note by remember { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf<String?>(null) }
+    val scan by mttyd.web.scanned.collectAsState()
+    val who = scan?.takeIf { it.ask == asked }
+    LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed && asked != null) { note = it.error; asked = null } } }
+    LaunchedEffect(who?.yes) { if (who?.yes == true) onClose() }
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
+        UiPage("Scan QR Code", onBack = close) {
+            QrScanner { text ->
+                val ask = pairAsk(text)
+                if (ask == null) note = "This is not a code of mtty Remote." else { note = null; asked = ask; mttyd.web.scan(ask) }
             }
+            note?.let { UiNote(it, error = true) }
         }
+        if (who != null && !who.yes) UiAlert(
+            { asked = null }, { Text("Pair ${who.name}?") }, { Text("${who.from} gets your chats and terminals.") },
+            { UiAlertButton("Pair", main = true) { mttyd.web.let(who.ask) } }, { UiAlertButton("Cancel") { asked = null; close() } },
+        )
     }
 }
 

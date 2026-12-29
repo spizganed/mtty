@@ -1070,7 +1070,9 @@ func (h *Hub) writeMCP(name string, servers Msg) string {
 // claudeMCP gives Claude Code the server mtty over HTTP: no process for each chat. The file holds the token.
 func (h *Hub) claudeMCP() string {
 	servers := h.mcpServers()
-	servers["mtty"] = h.httpMCP()
+	mtty := h.httpMCP()
+	mtty["timeout"] = 620_000 // ms. Its default of 60 s for an HTTP server ends a question, a key card or a delegate, and then the chat never learns the id of the delegate
+	servers["mtty"] = mtty
 	return h.writeMCP("tools-mcp-claude.json", servers)
 }
 

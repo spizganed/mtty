@@ -36,6 +36,7 @@ import (
 const (
 	webCodeLife  = 180 * time.Second
 	webCodeTries = 5
+	webAsksMax   = 20
 	webCookieAge = 400 * 86400
 )
 
@@ -77,12 +78,21 @@ type webCode struct {
 	tries int
 }
 
+// webAsk is a PC that shows a QR code and waits for the phone. The code holds only the id: the secret never leaves the page, so who
+// sees the code cannot take the pairing.
+type webAsk struct {
+	secret, name, from string // secret: its hash. from: the address of the PC
+	until              time.Time
+	ok                 bool // the user said yes on the phone
+}
+
 type WebServer struct {
 	h *Hub
 
 	mu       sync.Mutex
 	conf     webConf
 	code     *webCode
+	asks     map[string]*webAsk
 	lastErr  string
 	bound    int               // the port that ln has
 	print    string            // of the certificate
@@ -98,6 +108,7 @@ type WebServer struct {
 func NewWebServer(h *Hub) *WebServer {
 	w := &WebServer{
 		h:       h,
+		asks:    map[string]*webAsk{},
 		tailAsk: make(chan struct{}, 1),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -673,13 +684,13 @@ func (w *WebServer) serveTail(ctx context.Context) string {
 	if dns := st.CurrentTailnet.MagicDNSEnabled; dns != nil && !*dns {
 		return "" // the tailnet has no names
 	}
-	short, _, _ := strings.Cut(name, ".")
-	return "http://" + short
+	// The whole name: a browser searches the web for a word without a dot.
+	return "http://" + name
 }
 
 func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 	switch t {
-	case "web", "web-code", "web-remove":
+	case "web", "web-code", "web-remove", "web-scan":
 		if h.web == nil {
 			c.SendError("web server unavailable")
 			return true
@@ -708,6 +719,14 @@ func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 		w.askTail() // the page opened, or the switch changed
 	case "web-code":
 		w.newCode()
+	case "web-scan": // what the camera read: first who asks, then with yes the answer of the user
+		ask := w.scanned(m.Str("ask"), isTruthy(m["yes"]))
+		if ask == nil {
+			h.sendErrorID(c, m["id"], "This code is over, or it is not from this phone. Scan the one on the page now.")
+			return true
+		}
+		_ = c.SendJSON(Msg{"t": "web-scan", "ask": m.Str("ask"), "name": ask.name, "from": ask.from, "yes": ask.ok})
+		return true
 	case "web-remove":
 		id := m.Str("id")
 		err := w.save(func(cfg *webConf) {
@@ -791,7 +810,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		w.freshKey(rw, r, id)
 		rw.WriteHeader(http.StatusNoContent)
 
-	case path == "/pair" && r.Method == http.MethodPost:
+	case (path == "/pair" || path == "/pair-ask" || path == "/pair-wait") && r.Method == http.MethodPost:
 		if !webOwnOrigin(r) {
 			rw.WriteHeader(http.StatusForbidden)
 			return
@@ -804,7 +823,14 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		}
 		var m Msg
 		_ = json.Unmarshal(body, &m)
-		w.handlePair(rw, r, m)
+		switch path {
+		case "/pair-ask":
+			w.handleAsk(rw, r, m)
+		case "/pair-wait":
+			w.handleWait(rw, r, m)
+		default:
+			w.handlePair(rw, r, m)
+		}
 
 	case path == "/upload" && r.Method == http.MethodPost:
 		if !webOwnOrigin(r) || w.pcOf(r) == "" {
@@ -828,7 +854,11 @@ func (w *WebServer) handlePair(rw http.ResponseWriter, r *http.Request, m Msg) {
 		_, _ = io.WriteString(rw, msg)
 		return
 	}
-	name := webSanitizeName(m.Str("name"))
+	w.addPC(rw, r, webSanitizeName(m.Str("name")))
+}
+
+// addPC pairs the browser of r: 204 with its cookie.
+func (w *WebServer) addPC(rw http.ResponseWriter, r *http.Request, name string) {
 	id := webRandHex(8)
 	key := webRandHex(32)
 	now := time.Now().UnixMilli()
@@ -846,6 +876,65 @@ func (w *WebServer) handlePair(rw http.ResponseWriter, r *http.Request, m Msg) {
 	w.tellPhone()
 	w.setCookie(rw, r, id, key)
 	rw.WriteHeader(http.StatusNoContent)
+}
+
+func (w *WebServer) handleAsk(rw http.ResponseWriter, r *http.Request, m Msg) {
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if f := r.Header.Get("X-Forwarded-For"); f != "" && webLoopback(r.RemoteAddr) { // through Tailscale
+		first, _, _ := strings.Cut(f, ",")
+		from = webSanitizeName(first)
+	}
+	id, secret := webRandHex(8), webRandHex(32)
+	w.mu.Lock()
+	maps.DeleteFunc(w.asks, func(_ string, a *webAsk) bool { return !time.Now().Before(a.until) })
+	full := len(w.asks) >= webAsksMax
+	if !full {
+		w.asks[id] = &webAsk{secret: webHash(secret), name: webSanitizeName(m.Str("name")), from: from, until: time.Now().Add(webCodeLife)}
+	}
+	w.mu.Unlock()
+	if full {
+		rw.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	rw.Header().Set("Content-Type", "application/json")
+	rw.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(rw).Encode(Msg{"id": id, "secret": secret})
+}
+
+// handleWait: 202 while the phone has not answered, 204 with the cookie after a yes, 403 when the question is over.
+func (w *WebServer) handleWait(rw http.ResponseWriter, r *http.Request, m Msg) {
+	id := m.Str("id")
+	w.mu.Lock()
+	a := w.asks[id]
+	if a != nil && (!time.Now().Before(a.until) || !webSame(a.secret, webHash(m.Str("secret")))) {
+		a = nil
+	}
+	yes := a != nil && a.ok
+	if yes {
+		delete(w.asks, id)
+	}
+	w.mu.Unlock()
+	switch {
+	case a == nil:
+		rw.WriteHeader(http.StatusForbidden)
+	case yes:
+		w.addPC(rw, r, a.name)
+	default:
+		rw.WriteHeader(http.StatusAccepted)
+	}
+}
+
+// scanned gives the PC whose code the phone read, or nil. yes: the user lets it in.
+func (w *WebServer) scanned(id string, yes bool) *webAsk {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	a := w.asks[id]
+	if a == nil || !time.Now().Before(a.until) {
+		return nil
+	}
+	a.ok = a.ok || yes
+	out := *a
+	return &out
 }
 
 func webSanitizeName(s string) string {

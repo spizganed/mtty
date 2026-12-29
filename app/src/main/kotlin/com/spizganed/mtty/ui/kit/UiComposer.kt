@@ -447,17 +447,20 @@ internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (
     var shot by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let { if (ok) attach(listOf(Uri.parse(it))) }; shot = null }
     val latest by androidx.compose.runtime.rememberUpdatedState(::attach)
+    fun shoot() {
+        // Emptied before each photo, so the cache holds one at most.
+        val dir = java.io.File(context.cacheDir, "camera").apply { deleteRecursively(); mkdirs() }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg"))
+        shot = uri.toString()
+        runCatching { camera.launch(uri) }.onFailure { android.widget.Toast.makeText(context, "No camera app on this phone", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    // The QR scanner declares the camera permission: then Android wants it for the camera app too.
+    val askCamera = rememberPermissionAsk(android.Manifest.permission.CAMERA) { if (it) shoot() }
     return remember(files, photos, camera) {
         AttachPick(
             files = { files.launch(arrayOf("*/*")) },
             photos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-            camera = {
-                // Emptied before each photo, so the cache holds one at most.
-                val dir = java.io.File(context.cacheDir, "camera").apply { deleteRecursively(); mkdirs() }
-                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg"))
-                shot = uri.toString()
-                runCatching { camera.launch(uri) }.onFailure { android.widget.Toast.makeText(context, "No camera app on this phone", android.widget.Toast.LENGTH_SHORT).show() }
-            },
+            camera = askCamera,
             attach = { latest(it) },
         )
     }

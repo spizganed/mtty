@@ -7,7 +7,7 @@ import { REVEAL } from "./gen"
 import { Hello } from "./home"
 import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, forget, image, openReview, quiet, review, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
+import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, quiet, review, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
 import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, lineFacts, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
 
@@ -233,7 +233,7 @@ function Mine(p: { r: Row }) {
         <Show when={reaction()}><span ref={el => enter(el, [{ scale: 0 }, { scale: 1 }], "press")} class="reaction">{reaction()}</span></Show>
         <Switch>
           <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
-          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
+          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link" onClick={() => edit(p.r)}>Edit</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
         </Switch>
       </div>

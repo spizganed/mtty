@@ -86,7 +86,7 @@ export function Composer() {
   const u = () => (name() ? data.usage[name()!] : null)
   const mode = () => s()?.modes?.find(m => m.id === s()?.mode)
   const ready = () => !!s() && !s()!.external
-  createEffect(on(back, b => { if (b) { setDrafts(b.chat, d => (d?.trim() ? `${d}\n${b.text}` : b.text)); setBack(null) } }))
+  createEffect(on(back, b => { if (b) { setDrafts(b.chat, d => (d?.trim() ? `${d}\n${b.text}` : b.text)); setFiles(b.chat, f => [...(f ?? []), ...(b.files ?? []).map(path => ({ id: ++attached, name: path.split("/").pop()!.replace(/^[0-9a-f]{6}-/, ""), path }))]); setBack(null) } }))
   return (
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>

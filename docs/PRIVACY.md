@@ -9,6 +9,7 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 - **Updates.** "Check for Updates" asks GitHub for the release list when the app comes to the front, at most every 30 minutes. It sends no other data. You can turn it off in Settings, Update mtty. The Beta update channel reads the same list.
 - **Downloads.** Installing Ubuntu, an agent, a tool or the speech models downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm, Hugging Face). Settings, Voice and voice mode ask Hugging Face for a newer voice. The list of models and their prices comes from models.dev.
 - **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
+- **Camera.** Only while you scan the QR code of mtty Remote or take a photo for a message. The scanner reads its picture on the phone and keeps nothing.
 - **Voice log.** Off by default (Settings, Voice). It keeps the words of your spoken turns, their times and the loudness of the microphone, no sound, in `~/.config/mtty/voice-log.jsonl` on the phone. mtty sends it nowhere.
 - **Voice.** With the speech models on the phone, dictation and voice mode work on the phone: your voice is not sent anywhere. Without them, dictation uses the speech service of Android, which can send the audio to its maker.
 

@@ -159,6 +159,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)
     implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0") // GFM in the Markdown view of the file viewer (Apache-2.0)
+    implementation("com.google.zxing:core:3.5.4") // reads the QR code of mtty Remote (Apache-2.0)
     implementation("org.bouncycastle:bcprov-jdk18on:1.87") // Ed25519 signatures of the SSH keys (MIT); R8 keeps only those classes
     testImplementation("junit:junit:4.13.2")
     // The real org.json: the Android stub in unit tests returns empty values.
