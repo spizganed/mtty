@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -68,4 +70,43 @@ func TestWebPairCodeLifecycle(t *testing.T) {
 	w.serve(rec, r)
 	same(t, "referrer policy", rec.Header().Get("Referrer-Policy"), "no-referrer")
 	same(t, "nosniff", rec.Header().Get("X-Content-Type-Options"), "nosniff")
+}
+
+func TestWebPCMayReviewChanges(t *testing.T) {
+	for _, allowed := range []string{"turn-diff", "turn-hunks", "turn-hunk"} {
+		if !pcMay[allowed] {
+			t.Errorf("pcMay[%q] = false, want true", allowed)
+		}
+	}
+	for _, denied := range []string{"open", "files", "keys", "accounts", "web", "chat-prefs"} {
+		if pcMay[denied] {
+			t.Errorf("pcMay[%q] = true, want false", denied)
+		}
+	}
+}
+
+// A paired PC names the file: only one that the turn of this chat changed is read or written.
+func TestWebPCReviewStaysInTheProject(t *testing.T) {
+	before, after := "a\n", "b\n"
+	h, dir, id := hunkTurn(t, map[string]*string{"f": &before}, map[string]*string{"f": &after})
+	outside := filepath.Join(filepath.Dir(dir), "outside")
+	if err := os.WriteFile(outside, []byte(after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"../outside", outside, ".git/config"} {
+		m := Msg{"session": "s", "id": id, "path": path, "ns": []any{0.0}, "undo": true}
+		for _, ask := range []string{"turn-hunks", "turn-hunk"} {
+			if r := h.turnHunksReply(ask, m); r["error"] == nil {
+				t.Errorf("%s %q: no error", ask, path)
+			}
+		}
+		if _, err := h.turnDiff("s", id, path); err == nil {
+			t.Errorf("turn-diff %q: no error", path)
+		}
+	}
+	b, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "outside", string(b), after)
 }

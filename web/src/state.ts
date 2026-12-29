@@ -58,6 +58,10 @@ const [starting, setStarting] = createSignal<string | null>(null)
 const [toast, setToast] = createSignal<{ text: string; error?: boolean; action?: string; run?: () => void } | null>(null)
 const [look, setLook] = createSignal<Look | null>(null)
 export type StepFile = { path: string; added: number; removed: number; binary?: boolean; deleted?: boolean }
+export type TurnHunk = { before: string; after: string; state: "in" | "out" | "changed" }
+export type TurnHunks = { list: TurnHunk[]; error?: string }
+export type ReviewAt = { session: string; replyKey: string }
+const [review, setReview] = createSignal<ReviewAt | null>(null)
 const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[] } | null>(null)
 const [data, set] = createStore({
   sessions: [] as Session[],
@@ -75,10 +79,16 @@ const [data, set] = createStore({
   usage: {} as Record<string, Usage | null>,
   commands: {} as Record<string, { name: string; description: string }[]>,
   marks: {} as Record<string, Record<string, string>>,
+  /** The files each turn changed: session, user item id. */
+  changes: {} as Record<string, Record<string, StepFile[]>>,
   /** The files that a command changed: session, tool call. */
   steps: {} as Record<string, Record<string, StepFile[]>>,
   /** The texts of those files, by stepText. */
   texts: {} as Record<string, { before?: string; after?: string; error?: string }>,
+  /** The hunks of a changed file, by stepText. */
+  hunks: {} as Record<string, TurnHunks>,
+  /** The hunks kept in this browser, by hunkKey. */
+  kept: {} as Record<string, boolean>,
   delegates: {} as Record<string, DelegateRun[]>,
   unread: {} as Record<string, boolean>,
   images: {} as Record<string, string>,
@@ -86,7 +96,7 @@ const [data, set] = createStore({
   usageHistory: null as History | null,
   services: null as Service[] | null,
 })
-export { page, current, data, found, link, look, pairError, setFound, setLook, setPairError, setToast, starting, toast }
+export { page, current, data, found, link, look, pairError, review, setFound, setLook, setPairError, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -108,6 +118,22 @@ let seq = 0
 const waiting = new Map<string, string>() // cid -> session, until mttyd says what became of it
 
 export const stepText = (session: string, id: string, path: string) => [session, id, path].join("\n")
+export const hunkKey = (session: string, id: string, path: string, n: number) => `${session}\n${id}\n${path}\n${n}`
+
+/** Review has a step of its own in the browser: Back closes it (popstate, to). */
+export function openReview(session: string, replyKey: string) {
+  if (!review()) history.pushState(null, "", location.href)
+  setReview({ session, replyKey })
+}
+export function closeReview() { if (review()) { setReview(null); history.back() } }
+export function askHunks(session: string, id: string, path: string) { send("turn-hunks", { session, id, path }) }
+export function keepHunks(session: string, id: string, path: string, ns: number[]) {
+  batch(() => { for (const n of ns) set("kept", hunkKey(session, id, path, n), true) })
+}
+export function setHunks(session: string, id: string, path: string, ns: number[], undo: boolean) {
+  batch(() => { for (const n of ns) set("kept", hunkKey(session, id, path, n), undefined as never) })
+  send("turn-hunk", { session, id, path, ns, undo })
+}
 
 export function send(t: string, fields: Record<string, unknown> = {}): boolean {
   if (ws?.readyState !== WebSocket.OPEN) return false
@@ -205,8 +231,19 @@ function handle(m: any) {
       break
     case "usage": set("usage", s, reconcile(m.usage)); break
     case "delegates": set("delegates", s, reconcile(m.list ?? [], { key: "id" })); break
-    case "checkpoints": set("marks", s, reconcile(m.items)); set("steps", s, reconcile(m.steps ?? {})); break
+    case "checkpoints":
+      set("marks", s, reconcile(m.items ?? {}))
+      set("changes", s, reconcile(m.changes ?? {}))
+      set("steps", s, reconcile(m.steps ?? {}))
+      break
     case "turn-diff": set("texts", stepText(s, m.id, m.path), { before: m.before, after: m.after, error: m.error }); break
+    case "turn-hunks": {
+      const k = stepText(s, m.id, m.path)
+      const list: TurnHunk[] = Array.isArray(m.hunks) ? m.hunks : (data.hunks[k]?.list ?? [])
+      // Merged by place: a change that stays keeps its element, and how far it is open.
+      set("hunks", k, reconcile({ list, error: m.error }, { merge: true }))
+      break
+    }
     case "chat": merge(s, m.items, !!m.reset); break
     case "queue":
       queue(s, m.list)
@@ -215,7 +252,11 @@ function handle(m: any) {
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
     case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } open(m.session); break
-    case "detached": case "killed": if (current() === s) to(null); break
+    case "detached": case "killed":
+      if (review()?.session === s) setReview(null)
+      for (const r of data.rows[s] ?? []) quiet.delete(r.key)
+      if (current() === s) to(null)
+      break
     case "chat-size": sized?.(m); break
     case "rewind-look": if (look()?.id === m.id) setLook({ ...m, row: look()!.row }); break
     case "rewind": case "rewound":
@@ -268,7 +309,13 @@ function merge(s: string, items: Item[], reset: boolean) {
 }
 
 /** A live row that a later message or step (or reply, for thinking) follows belongs to an older part of the turn. */
-const stale = (rows: Row[], at: number, think = false) => rows.slice(at + 1).some(r => (r.kind === "user" && !isMine(r)) || r.kind === "tool" || (think && r.kind === "reply"))
+function stale(rows: Row[], at: number, think = false): boolean {
+  for (let i = at + 1; i < rows.length; i++) {
+    const r = rows[i]
+    if ((r.kind === "user" && !isMine(r)) || r.kind === "tool" || (think && r.kind === "reply")) return true
+  }
+  return false
+}
 
 const NOTICE_LOOKBACK = 6
 const VOICE_NOTE = "[Voice mode: "
@@ -423,6 +470,7 @@ export function go(name: string | null, push = true) {
 }
 /** go() with no pick of the user: a chat that still wakes goes on. */
 function to(name: string | null, push = true) {
+  setReview(null)
   if (name === current() && !page()) return
   if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
   batch(() => { setPage(null); setCurrent(name); if (name) set("unread", name, false) })
@@ -433,6 +481,7 @@ function to(name: string | null, push = true) {
 let under: string | null = null
 export function show(name: PageName, push = true) {
   unwake()
+  setReview(null)
   if (name === page()) return
   if (!page()) under = current()
   if (push) history.pushState(null, "", `#/${name}`)

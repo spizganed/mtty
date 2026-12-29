@@ -1,5 +1,5 @@
 // Markdown as elements, never as HTML text: what an agent writes cannot run in the page.
-import { For, Index, type JSX, Match, Show, Switch, createMemo } from "solid-js"
+import { For, Index, type JSX, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
 import { type Token, type Tokens, lexer } from "marked"
 import { CopyButton } from "./ui"
 import { diff, hunks } from "./diff"
@@ -102,8 +102,19 @@ const ENTITY: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">",
 /** marked escapes some text for HTML. Here it is text. */
 const plain = (s?: string) => s?.replace(/&(?:amp|lt|gt|quot|#39);/g, e => ENTITY[e])
 
-/** A small line diff of an edit. Long texts show as they are: mttyd cuts them at 4000 characters. */
+const DIFF_CAP = 80
+const split = (s: string) => (s ? s.replace(/\n$/, "").split("\n") : [])
+/** A small line diff of an edit. Long diffs open incrementally so big files stay fast. */
 export function Diff(p: { before: string; after: string; whole?: boolean }) {
-  const lines = createMemo(() => (p.whole ? hunks(p.before, p.after) : diff(p.before ? p.before.split("\n") : [], p.after.split("\n"))))
-  return <pre class="diff" tabindex="0"><For each={lines()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : ""}>{k === "~" ? l : `${k} ${l}`}</div>}</For></pre>
+  const lines = createMemo(() => (p.whole ? hunks(p.before, p.after) : diff(split(p.before), split(p.after))))
+  const [limit, setLimit] = createSignal(DIFF_CAP)
+  createEffect(() => { p.before; p.after; p.whole; setLimit(DIFF_CAP) })
+  const shown = createMemo(() => (lines().length > limit() ? lines().slice(0, limit()) : lines()))
+  const rest = () => lines().length - shown().length
+  return (
+    <div class="diff-wrap">
+      <pre class="diff" tabindex="0"><For each={shown()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : ""}>{k === "~" ? l : `${k} ${l}`}</div>}</For></pre>
+      <Show when={rest() > 0}><button type="button" class="b link diff-more" onClick={() => setLimit(n => (rest() <= 400 ? Infinity : n * 4))}>Show {rest() === 1 ? "1 more line" : `${rest()} more lines`}</button></Show>
+    </div>
+  )
 }

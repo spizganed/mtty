@@ -139,7 +139,7 @@ export function editTexts(t: Tool): [string, string] {
 }
 /** A closed step asks for this several times in one render, and a run once more: one diff for the same two texts. */
 const diffs = new WeakMap<Tool, { a: string; b: string; lines: Line[] }>()
-const changed = (t: Tool): Line[] => {
+export const changed = (t: Tool): Line[] => {
   const lines = (s: string) => (s ? s.replace(/\n$/, "").split("\n") : []), [a, b] = editTexts(t), old = diffs.get(t)
   if (old?.a === a && old.b === b) return old.lines
   const next = { a, b, lines: diff(lines(a), lines(b)).filter(([k]) => k !== " ") }

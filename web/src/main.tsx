@@ -3,13 +3,14 @@ import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
-import { connect, current, data, go, link, listed, look, page, pair, pairError, rewindChat, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
+import { connect, current, data, go, link, listed, look, page, pair, pairError, review, rewindChat, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
 
 /** The terminal library is as large as the rest of the page: it loads with the first terminal. */
 const Terminal = lazy(() => import("./term"))
+const Review = lazy(() => import("./review"))
 const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), look: LookPage }
 
 function Pair() {
@@ -50,7 +51,7 @@ function App() {
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }
     else if (e.altKey && e.key === "n") { e.preventDefault(); go(null) }
-    else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) show(false)
+    else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) { e.preventDefault(); show(false) }
   })
   let page_!: HTMLDivElement
   // One page turns into the next in place, on the push spring.
@@ -65,6 +66,7 @@ function App() {
             {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
           </Show>
         </Show>
+        <Show when={review()}><Suspense><Review /></Suspense></Show>
         <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
       </main>
       <Show when={starting()}><div class="starting" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} role="status"><Wave size={48} /><p>{starting()}</p></div></Show>

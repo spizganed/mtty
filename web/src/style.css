@@ -215,5 +215,33 @@ blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(
 .server-main { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: var(--hit); } .server-mark { position: relative; display: grid; color: var(--secondary); } .server-mark::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--group); background: var(--secondary); } .s-running { color: var(--label); } .s-running::after { background: var(--green); } .s-starting::after { background: var(--accent); } .s-failed::after { background: var(--error); }
 .server-error { padding: 0 16px 12px; font: var(--t-footnote) system-ui, sans-serif; } .server-tools { display: flex; align-items: center; gap: 8px; } a.b { text-decoration: none; color: inherit; }
 .switch { flex: none; width: 48px; height: 28px; padding: 3px; border-radius: 99px; background: color-mix(in srgb, var(--label) 18%, transparent); transition: background var(--fade), opacity var(--fade); } .switch i { display: block; width: 22px; height: 22px; border-radius: 50%; background: var(--label); transition: transform var(--press); } .switch[aria-checked="true"] { background: var(--accent); } .switch[aria-checked="true"] i { transform: translateX(20px); background: var(--on-accent); } .switch:disabled { opacity: .5; }
+/* Review Changes */
+.review { position: absolute; inset: 0; z-index: 6; background: var(--content); container-type: inline-size; outline: none !important; }
+.offline { z-index: 8; }
+.open .review .bar > .b-bar:first-child { display: inline-flex; } /* Back, not the menu button */
+.counts { display: inline-flex; flex: none; gap: 6px; font: var(--t-caption1) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.turn-nav { display: flex; align-items: center; gap: 2px; }
+.review-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.review-files { min-height: 0; min-width: 0; }
+.review-list { display: flex; flex-direction: column; gap: 4px; height: 100%; overflow: auto; padding: 4px 4px 12px 12px; }
+.review-file { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--hit); padding: 4px var(--row-inset); border-radius: var(--r-row); border: 1px solid var(--edge); transition: background var(--fade); }
+.review-file[aria-selected="true"] { background: var(--control); border-color: var(--secondary); }
+.review-file .grow { display: grid; } .review-file b, .review-file .grow small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .review-file b { font: 500 var(--t-subhead) system-ui, sans-serif; }
+.review-main { min-height: 0; overflow-y: auto; padding: 4px 12px 24px; }
+.review-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); min-height: var(--hit); padding-bottom: var(--gap); } .review-head .grow { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--gap); } .review-head b { font-size: 13px; overflow-wrap: anywhere; }
+.review-bulk, .hunk-actions { display: flex; align-items: center; gap: var(--gap); }
+.review-hunks { display: flex; flex-direction: column; gap: 10px; }
+/* What is off the screen is not laid out: a file can have hundreds of changes. */
+.hunk { border-radius: var(--r-row); background: var(--group); border: 1px solid var(--edge); padding: 6px; content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.hunk.active { border-color: var(--accent); }
+.hunk-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); padding: 0 0 6px 6px; } .hunk-state { padding: 0 6px; }
+.hunk.undone .diff-wrap { opacity: .5; }
+.review .diff { max-height: none; }
+@container (max-width: 640px) {
+  .review-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .review-list { flex-direction: row; height: auto; padding: 4px 12px 8px; }
+  .review-file { max-width: 75%; } .review-file .grow small { display: none; }
+}
+
 /* What says no, closes or ends something. */
 .b.no:not(:disabled) { color: var(--error); }

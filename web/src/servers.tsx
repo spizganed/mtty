@@ -1,5 +1,5 @@
 // Servers: the services of the phone, as in ServicesScreen.kt. The app on the phone runs them; mttyd passes the commands on.
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { Page } from "./page"
 import { type Service, data, listServices, svc } from "./state"
 import { Button, CopyButton, Fold, Icon } from "./ui"
@@ -46,14 +46,18 @@ function Row(p: { s: () => Service | undefined }) {
     setLog(r.ok ? r.lines ?? [] : [r.error ?? "No log."])
     if (end) box?.scrollTo(0, box.scrollHeight)
   }
-  const poll = setInterval(read, POLL_MS)
-  onCleanup(() => clearInterval(poll))
+  createEffect(() => {
+    if (!open()) return
+    void read()
+    const poll = setInterval(read, POLL_MS)
+    onCleanup(() => clearInterval(poll))
+  })
   const words = () => ({ running: "Running", starting: "Starting", failed: "Failed", stopped: "Stopped" })[s()?.state ?? ""] ?? s()?.state
   return (
     <Show when={s()}>
       <div class="server">
         <div class="set-row">
-          <button type="button" class="server-main grow" aria-expanded={open()} onClick={() => { setOpen(!open()); void read() }}>
+          <button type="button" class="server-main grow" aria-expanded={open()} onClick={() => setOpen(!open())}>
             <span class={`server-mark s-${s()!.state}`}><Icon name={s()!.id === "tailscale" ? "Tunnel" : s()!.port ? "Servers" : "Terminal"} size={22} /></span>
             <span class="grow"><b>{s()!.label}</b><small>{words()}{s()!.port ? ` · Port ${s()!.port}` : ""}</small></span>
           </button>

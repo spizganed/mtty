@@ -1,19 +1,20 @@
 // The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
+import { type FileChange, turnChanges } from "./changes"
 import { Composer } from "./composer"
 import { REVEAL } from "./gen"
 import { Hello } from "./home"
 import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
+import { type FormQuestion, type Prompt, type Row, current, data, forget, image, openReview, quiet, review, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
 import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, lineFacts, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
   return (
-    <section class="chat" classList={{ home: !current() }} aria-label="Chat">
+    <section class="chat" classList={{ home: !current() }} aria-label="Chat" inert={!!review()}>
       <Bar menu={p.menu} />
       <Show when={current()} keyed fallback={<Hello />}>{name => <Rows name={name} rows={rows()} />}</Show>
       <div class="dock">
@@ -128,6 +129,7 @@ function Rows(p: { name: string; rows: Row[] }) {
     box.scrollTop = before = box.scrollHeight - below
   }
   const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
+  const changes = createMemo(() => turnChanges(p.rows, busy(), data.changes[p.name], data.marks[p.name], data.steps[p.name]))
   const last = () => p.rows[p.rows.length - 1]
   const silent = () => busy() && !(last()?.id === "live") && !(last()?.kind === "tool" && running(last()!) && !last()!.subagent)
 
@@ -156,7 +158,7 @@ function Rows(p: { name: string; rows: Row[] }) {
       <div ref={box} class="rows" onScroll={scrolled} tabindex="-1">
         <div ref={inner} class="rows-in" role="log" aria-live="polite" aria-busy={busy()}>
           <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Loading</p>}>
-            <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For>
+            <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} files={changes().get(key)} />}</For>
           </Show>
           <Show when={silent()}><div ref={rise} class="working"><Wave size={22} /><Swap text={data.working[p.name] || "Thinking"} /></div></Show>
         </div>
@@ -166,7 +168,7 @@ function Rows(p: { name: string; rows: Row[] }) {
   )
 }
 
-function RowView(p: { key: string; block: () => Block | undefined }) {
+function RowView(p: { key: string; block: () => Block | undefined; files?: FileChange[] }) {
   let el!: HTMLDivElement
   onMount(() => { if (!quiet.has(p.key)) rise(el) })
   // The block goes a moment before its row does: keep the last one.
@@ -184,6 +186,20 @@ function RowView(p: { key: string; block: () => Block | undefined }) {
         <Match when={kind() === "error"}><div class="error-row"><Icon name="Warning" size={20} /><span>{r().text}</span></div></Match>
         <Match when={kind() === "notice"}><Notice r={r()} /></Match>
       </Switch>
+      <Show when={p.files}>{files => <TurnFiles files={files()} onOpen={() => openReview(current()!, p.key)} />}</Show>
+    </div>
+  )
+}
+
+/** What a finished turn changed, under its last reply (UiTurnChanges). */
+function TurnFiles(p: { files: FileChange[]; onOpen: () => void }) {
+  return (
+    <div class="strip">
+      <button type="button" class="strip-head" onClick={p.onOpen}>
+        <b class="subject">{p.files.length === 1 ? `${p.files[0].name} changed` : `${p.files.length} files changed`}</b>
+        <Facts list={lineFacts([], p.files)} />
+        <span class="held">Review</span>
+      </button>
     </div>
   )
 }
