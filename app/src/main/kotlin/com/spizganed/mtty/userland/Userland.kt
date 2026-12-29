@@ -357,6 +357,41 @@ class Userland(internal val context: Context) {
     /** The file of [com.spizganed.mtty.platform.VoiceLog] in the Linux system in use. */
     fun voiceLog(): File? = installed.value?.let { File(root(it), com.spizganed.mtty.platform.VoiceLog.PATH) }
 
+    /**
+     * The sweep of fastroot in the hard link store of [d] (packages/fastroot/sweep.c), in the log. "counts" does nothing while a Linux program runs.
+     * [mode] "due": files that no name leads to go aside, and the next sweep some days later deletes them. "counts": gives the files their link counts back.
+     */
+    internal fun sweep(d: Distro, mode: String) = Logs.tryLog("Userland", "sweep of the hard link store") {
+        sweeping?.run { destroyForcibly(); waitFor() } // it counts as a program that runs
+        val p = ProcessBuilder("$nld/libfastroot-launch.so", "--sweep", root(d).canonicalPath, File(context.applicationInfo.dataDir).canonicalPath, mode).redirectErrorStream(true).start()
+        sweeping = p
+        p.outputStream.close()
+        val text = p.inputStream.bufferedReader().readText().trim()
+        p.waitFor()
+        if ("not due" !in text) Logs.i("Userland", text.takeLast(400))
+    }
+
+    @Volatile private var sweeping: Process? = null
+
+    /** The systems that ran a program in this app process. */
+    private val used = HashSet<Distro>()
+
+    /** Before the first Linux program of this app process: /dev/shm is empty as after a start of Linux. Each other start waits for it. The sweep comes when the start is over. */
+    private fun beforeFirst(d: Distro) = synchronized(used) {
+        if (d in used || !File(root(d), "usr").isDirectory) return@synchronized
+        used += d
+        kotlin.concurrent.thread(isDaemon = true, name = "sweep") { Thread.sleep(60_000); if (!halted) sweep(d, "due") }
+        val shm = File(files, "shm")
+        // rm, not deleteRecursively: that one follows symbolic links out of the folder. pgrep gives 1 when no Linux program runs.
+        if (used.size == 1 && shm.list()?.isNotEmpty() == true) Logs.tryLog("Userland", "empty /dev/shm") {
+            if (ProcessBuilder("/system/bin/pgrep", "-f", "libfastroot").start().run { inputStream.readBytes(); waitFor() } == 1) {
+                ProcessBuilder("/system/bin/rm", "-rf", shm.path).start().waitFor()
+                shm.mkdirs()
+                android.system.Os.chmod(shm.path, 1023) // 1777: the fake users write there too
+            }
+        }
+    }
+
     /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
@@ -373,6 +408,7 @@ class Userland(internal val context: Context) {
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
+        if (!halted) beforeFirst(d)
         if (halted) return listOf("/system/bin/sh", "-c", "echo 'Ubuntu is stopped. Restart the app.'; exit 1")
         val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Restore a backup.")
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings

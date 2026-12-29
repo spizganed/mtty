@@ -23,7 +23,7 @@ import java.util.zip.ZipException
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls of the app. No program of the
  * Linux system runs, so the unpack works before the system exists.
  * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time and its mode (with u+rw).
- * A hard link becomes a copy: Android forbids hard links.
+ * A hard link becomes one in the store of fastroot ([HardLinks]) when [system] gives the Linux system of its place, else a copy with the same time.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
@@ -40,11 +40,11 @@ object TarExtract {
      * Reads a whole backup and writes nothing: a damaged or cut one throws. Returns the most free bytes that an unpack into
      * [root] needs at one time: a file that replaces another one frees the old one first. [onEntry] gets the place of each entry, and true for a folder.
      */
-    fun check(input: InputStream, root: File, onEntry: (File, Boolean) -> Unit = { _, _ -> }): Long {
+    fun check(input: InputStream, root: File, system: (File) -> File? = { null }, onEntry: (File, Boolean) -> Unit = { _, _ -> }): Long {
         var grown = 0L
         var most = 0L
         try {
-            extract(input, root, emptyList(), dry = { f, size, folder ->
+            extract(input, root, emptyList(), system = system, dry = { f, size, folder ->
                 onEntry(f, folder)
                 val old = runCatching { Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull()
                 grown += onDisk(size) - (old?.let { onDisk(if (it.isRegularFile) it.size() else 0L) } ?: 0L)
@@ -69,7 +69,7 @@ object TarExtract {
 
     private fun isDatabase(f: File) = f.inputStream().use { s -> ByteArray(16).also { s.read(it) } }.contentEquals("SQLite format 3\u0000".toByteArray())
 
-    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, dry: ((File, Long, Boolean) -> Unit)? = null, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, system: (File) -> File? = { null }, dry: ((File, Long, Boolean) -> Unit)? = null, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
         val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
@@ -79,6 +79,7 @@ object TarExtract {
         var longName: String? = null
         var longLink: String? = null
         var pax = mapOf<String, String>()
+        val sizes = HashMap<String, Long>() // [dry]: a hard link that becomes a copy takes the size of its file
 
         /** Makes [dir] and checks that it stays inside [root]: an absolute symlink in the archive must not lead out. */
         fun ensureDir(dir: File) {
@@ -133,7 +134,11 @@ object TarExtract {
             if (leave) { skipFully(input, buf, data + pad(data)); continue }
 
             val f = File(root, rel)
-            if (dry != null) { dry(f, data, type == '5'); skipFully(input, buf, data + pad(data)); continue }
+            if (dry != null) {
+                val own = if (type == '1' && system(f) == null) sizes[link.removePrefix("./").trimStart('/')] ?: 0L else data
+                if (own >= 4096) sizes[rel] = own
+                dry(f, own, type == '5'); skipFully(input, buf, data + pad(data)); continue
+            }
             if (fixModes) {
                 skipFully(input, buf, data + pad(data))
                 try {
@@ -159,9 +164,13 @@ object TarExtract {
                     if (linkRel.split('/').none { it == ".." } && src.isFile) {
                         // The source can sit behind a symlink of the archive that leads out of the root.
                         if (!src.canonicalPath.startsWith("$rootPath/")) throw java.io.IOException("The archive links outside its folder: $rel")
-                        f.delete(); src.copyTo(f)
-                        Os.chmod(f.path, Os.stat(src.path).st_mode and 511)
-                    }
+                        ensureDir(src.parentFile!!)
+                        val sys = system(f)
+                        // A source that is a symbolic link of its own (no hard link) has no inode to share: a copy.
+                        if (File(f.parentFile!!.canonicalFile, f.name) == File(src.parentFile!!.canonicalFile, src.name)) { } // one name by two ways (bin is a link to usr/bin)
+                        else if (sys != null && system(src) == sys && (HardLinks.isLink(src) || !Files.isSymbolicLink(src.toPath()))) { f.delete(); HardLinks.link(sys, src, f) }
+                        else { f.delete(); src.copyTo(f); Files.setPosixFilePermissions(f.toPath(), Files.getPosixFilePermissions(src.toPath())); f.setLastModified(src.lastModified()) }
+                    } else if (lenient) failed += "$rel: its file $linkRel is missing"
                 }
                 '0', '\u0000', '7' -> {
                     val stream = try { ensureDir(f.parentFile!!); f.delete(); FileOutputStream(f) } catch (e: Exception) {

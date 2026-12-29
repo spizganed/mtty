@@ -3,6 +3,7 @@ import com.spizganed.mtty.userland.*
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -75,5 +76,48 @@ class TarExtractTest {
         }
         TarExtract.extract(input, root, emptyList())
         assertEquals("hello", File(root, "d/f").readText())
+    }
+
+    private val big = ByteArray(300_000) { 7 }
+    private fun linked() = tar { o -> entry(o, "sys/a", '0', big); for (i in 1..5) entry(o, "sys/d/l$i", '1', link = "sys/a") }
+
+    /** A copy of a hard link takes its full size: the check counts it, so a restore that does not fit stops before it writes. */
+    @Test fun checkCountsWhatTheUnpackWrites() {
+        val root = tmp.newFolder("check")
+        assertTrue(TarExtract.check(linked(), root) >= 6L * big.size)
+        assertTrue(TarExtract.check(linked(), root, { File(root, "sys") }) in big.size.toLong()..big.size + 50_000L)
+    }
+
+    @Test fun hardLinksBecomeLinks() {
+        val root = tmp.newFolder("links")
+        HardLinks.store = ".test-store"
+        try { TarExtract.extract(linked(), root, emptyList(), lenient = true, system = { File(root, "sys") }).let { assertEquals(emptyList<String>(), it) } } finally { HardLinks.store = ".l2s" }
+        for (n in listOf("a", "d/l1", "d/l5")) assertTrue(n, File(root, "sys/$n").readBytes().contentEquals(big))
+        assertEquals(1, File(root, "sys/.test-store").list()!!.size)
+        File(root, "sys/d/l1").appendText("x")
+        assertEquals(big.size + 1L, File(root, "sys/a").length()) // one file
+    }
+
+    @Test fun copiedHardLinkKeepsItsTime() {
+        val root = tmp.newFolder("copies")
+        File(root, "a").apply { writeText("x"); setLastModified(1_577_836_800_000) }
+        TarExtract.extract(tar { entry(it, "b", '1', link = "a") }, root, emptyList())
+        assertEquals(1_577_836_800_000, File(root, "b").lastModified())
+        assertEquals(listOf("c: its file gone is missing"), TarExtract.extract(tar { entry(it, "c", '1', link = "gone") }, root, emptyList(), lenient = true))
+    }
+
+    @Test fun logTailReadsOnlyTheEnd() {
+        val f = File(tmp.root, "log").apply { writeText((1..200_000).joinToString("\n") { "line $it" } + "\n") }
+        assertEquals("line 199999\nline 200000", DesktopHost.lastLines(f, 2))
+        f.writeText("one\ntwo")
+        assertEquals("one\ntwo", DesktopHost.lastLines(f, 60))
+    }
+
+    /** "bin" is a link to "usr/bin": both names are one file, which must not go. */
+    @Test fun aHardLinkToItselfKeepsTheFile() {
+        val root = tmp.newFolder("self")
+        val t = tar { entry(it, "usr/bin/x", '0', "hello".toByteArray()); entry(it, "bin", '2', link = "usr/bin"); entry(it, "bin/x", '1', link = "usr/bin/x") }
+        assertEquals(emptyList<String>(), TarExtract.extract(t, root, emptyList(), lenient = true))
+        assertEquals("hello", File(root, "usr/bin/x").readText())
     }
 }

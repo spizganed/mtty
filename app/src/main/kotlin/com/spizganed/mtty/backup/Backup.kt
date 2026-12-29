@@ -71,10 +71,10 @@ object Backup {
             keysOf((context.applicationContext as App).keys.vault, passphrase, PhoneBackup.providerKeys(context))?.let(keysFile::writeBytes)
             // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
-            val skip = mutableListOf("./shm", "./restore-unfinished")
+            val skip = mutableListOf("./shm", "./restore-unfinished", "./speech") // speech: a download
             skip += downloads()
             // The vault itself opens only on this phone.
-            skip += listOf("", ".part", ".broken").map { "./${com.spizganed.mtty.keys.KeyVault.FILE}$it" }
+            skip += listOf("", ".part", ".broken*").map { "./${com.spizganed.mtty.keys.KeyVault.FILE}$it" }
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
                 val r = "./${d.name.lowercase()}"
@@ -176,8 +176,8 @@ P
     private const val SPARE = 200L shl 20
 
     /** Reads all of [tar] before a restore into [dir] writes anything: throws when it is damaged or does not fit. */
-    internal fun check(tar: InputStream, dir: File, onEntry: (File) -> Unit = {}) {
-        val missing = TarExtract.check(tar, dir) { f, _ -> onEntry(f) } + SPARE - dir.usableSpace
+    internal fun check(tar: InputStream, dir: File, system: (File) -> File? = { null }, onEntry: (File) -> Unit = {}) {
+        val missing = TarExtract.check(tar, dir, system) { f, _ -> onEntry(f) } + SPARE - dir.usableSpace
         if (missing > 0) throw IOException("Not enough free space. Free ${(missing shr 20) + 1} MB, then restore again.")
     }
 
@@ -261,6 +261,8 @@ P
             // The backup has no entry for "/": the folder keeps 0700, and a fake user such as nobody cannot enter it.
             if (root.isDirectory) android.system.Os.chmod(root.path, 493)
             if (root.isDirectory) Owners.restore(root)
+            // tar keeps no counts of hard links either: without them the last rm of a name left its file in the store.
+            if (root.isDirectory) (context.applicationContext as App).userland.sweep(d, "counts")
         }
         // Last: with its marks a system counts as installed, and Install skips its steps.
         marks.forEach { it.createNewFile() }

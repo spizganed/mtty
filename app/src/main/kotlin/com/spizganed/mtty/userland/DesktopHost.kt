@@ -17,6 +17,21 @@ import java.io.File
  * Installs, starts, links, and stops the X/Xvfb desktop session and its native X server.
  */
 internal class DesktopHost(private val u: Userland) {
+    companion object {
+        /** The last [n] lines of [f], from its last 64 KB: a session can write a lot. */
+        internal fun lastLines(f: File, n: Int): String = java.io.RandomAccessFile(f, "r").use { r ->
+            val size = r.length()
+            val from = maxOf(0L, size - (1 shl 16))
+            r.seek(from)
+            // A start of the desktop can cut the file now: what is there counts.
+            val b = ByteArray((size - from).toInt())
+            var got = 0
+            while (got < b.size) { val n = r.read(b, got, b.size - got); if (n < 0) break; got += n }
+            val lines = String(b, 0, got, Charsets.UTF_8).trimEnd('\n').split('\n')
+            lines.drop(if (from > 0) 1 else 0).takeLast(n).joinToString("\n") // the first line can be cut
+        }
+    }
+
     private fun desktopsDir(d: Distro) = File(u.root(d), "root/.config/mtty/desktops")
 
     /**
@@ -96,7 +111,7 @@ internal class DesktopHost(private val u: Userland) {
     /** The logs of the last install and of the last start of a desktop: the end of each file. */
     fun log(): String {
         val d = u.installed.value ?: return ""
-        fun tail(name: String) = File(u.root(d), "tmp/$name").takeIf { it.isFile }?.readLines()?.takeLast(60)?.joinToString("\n").orEmpty()
+        fun tail(name: String) = File(u.root(d), "tmp/$name").takeIf { it.isFile }?.let { lastLines(it, 60) }.orEmpty()
         return "== install\n" + tail("mtty-desktop-install.log") + "\n\n== start\n" + tail("mtty-desktop.log")
     }
 
@@ -157,11 +172,14 @@ internal class DesktopHost(private val u: Userland) {
         tokenFile.writeText("")
         tokenFile.setReadable(false, false); tokenFile.setReadable(true, true)
         tokenFile.writeText(secret)
-        val cmd = "${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh > /tmp/mtty-desktop.log 2>&1"
+        // The log keeps its last 0.4 MB when it passes 4 MB: a session runs for days. "$$" is this shell, and start.sh runs as long as the session.
+        val keep = "L=/tmp/mtty-desktop.log; : > \$L; ( while kill -0 \$\$ && sleep 60; do [ \$(stat -c %s \$L) -gt 4000000 ] && tail -c 400000 \$L > \$L.1 && cat \$L.1 > \$L; done; rm -f \$L.1 ) >/dev/null 2>&1 & "
+        val cmd = "$keep${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh >> \$L 2>&1"
         // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
         val p = u.serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: run { u.killService("desktop"); return@withContext false }
         Thread { runCatching { p.inputStream.drain() } }.apply { isDaemon = true }.start()
-        for (i in 0 until 90) { if (running()) return@withContext true; Thread.sleep(500) }
+        // A start.sh that ended with an error starts nothing more.
+        for (i in 0 until 90) { if (running()) return@withContext true; if (!p.isAlive && p.exitValue() != 0) break; Thread.sleep(500) }
         u.killService("desktop")
         false
     }

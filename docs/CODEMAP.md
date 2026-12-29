@@ -51,7 +51,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Storage.kt` (Cleanup, `StorageSpace`: free space, tick boxes and a `Clean` button, Auto Clean, off by default).
 - **`daemon/`**:
   - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
-  - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `RewindClient.kt` (file checkpoints, chat settings), `KeysClient.kt`, `AgentToolsClient.kt`.
+  - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `RewindClient.kt` (file checkpoints, what turns and commands changed, chat settings), `KeysClient.kt`, `AgentToolsClient.kt`.
   - `Session.kt`, `ModelName.kt`, `Handoff.kt` (first message of a chat moved to another agent), `ApiCommand.kt` (`mtty-api`), `RunCommand.kt` (`mtty-run`).
   - `UnixSocket.kt` (the socket of mttyd for OkHttp), `WebClient.kt` (paired PCs), `SelfCheckClient.kt`, `ProviderClient.kt`.
 - **`userland/`**:
@@ -60,7 +60,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `DaemonProcess.kt`: `mttyd` start, stop, `selfTest` and `phantomKill`.
   - `DesktopHost.kt`: desktop install, X/Xvfb start and stop.
   - `TailscaleHost.kt`: Tailscale install, daemon and `status`.
-  - `Distros.kt` (older systems on the Update Ubuntu page), `TarExtract.kt`, `Pgp.kt`, `Migration.kt` (renames earlier app folders once).
+  - `Distros.kt` (older systems on the Update Ubuntu page), `TarExtract.kt`, `HardLinks.kt` (hard links in the store of fastroot, for a restore), `Pgp.kt`, `Migration.kt` (renames earlier app folders once).
 - **`backup/`**:
   - `PhoneBackup.kt` (the main backup): settings, the place of the file, the run, the nightly `tick`, the copies to a PC and Google Drive, the restore of every form, the packages after it.
   - `BackupRules.kt` (what stays out and why, sign-ins by name, changed files of `/etc`), `BackupArchive.kt` (`TarWriter`, `AesZipOutput`, `AesZipInput`, `Manifest`, `BackupWalk`, the check of the finished file). Both run without Android: `PhoneBackupTest`.
@@ -107,6 +107,7 @@ Chat:
 - `pictures.go`: the kept copies of the pictures of chats.
 - `external.go`: chats that run outside mtty, and the take over.
 - `turnchanges.go`: what a turn changed, from the checkpoints, and the undo of single changes.
+- `stepchanges.go`: what each command changed: the looks at the files of a project, and who made a change.
 - `checkpoints.go`: file checkpoints and the rewind, `writeAtomicFile`.
 - `bridges.go`: `mttyd acp-bridge` (`acpPresets`) and `mttyd pi-bridge`.
 - `acp_terminals.go`: the commands that an ACP agent runs through the bridge (`terminal/*`, Grok).

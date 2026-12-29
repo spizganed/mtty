@@ -207,7 +207,7 @@ internal class DistroInstaller(private val u: Userland) {
             u.fixRootMode(staging)
             // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
             File(staging, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
-            File(u.files, "shm").apply { mkdirs(); setWritable(true, false) }
+            File(u.files, "shm").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
             File(staging, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
             File(staging, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
             for (f in listOf("etc/resolv.conf", "etc/hosts")) android.system.Os.chmod(File(staging, f).path, 420) // 0644: every user reads them

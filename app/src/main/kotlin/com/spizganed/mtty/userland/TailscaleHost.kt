@@ -68,10 +68,11 @@ internal class TailscaleHost(private val u: Userland) {
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
     // The watchdog: tailscaled hung for ever in a netlink read under proot. fastroot fakes netlink in its own way
     // (translate.c), so the watchdog is only a guard now. When `tailscale status` gives no answer 2 times in a row, the watchdog ends
-    // tailscaled. The shell then exits, and Services starts the service again (restart = true).
+    // tailscaled. The shell then exits, and Services starts the service again (restart = true). The sleep outlives the watchdog, so it
+    // must not hold the output: Services waits for the end of it.
     val command get() = "mkdir -p $tsDir; tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
         "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS & d=\$!; " +
-        "( n=0; while sleep 300; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
+        "( n=0; while sleep 300 >/dev/null 2>&1; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
         "if [ \$n -ge 2 ]; then echo 'mtty: tailscaled does not answer. It starts again.'; kill -9 \$d; exit; fi; done ) & w=\$!; " +
         "trap 'kill \$w \$d 2>/dev/null' TERM INT; wait \$d; s=\$?; kill \$w 2>/dev/null; exit \$s"
 
