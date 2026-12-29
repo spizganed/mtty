@@ -1,12 +1,4 @@
-package com.spizganed.mtty.platform
-import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.kit.*
-import com.spizganed.mtty.ui.viewer.*
-import com.spizganed.mtty.ui.desktop.*
-import com.spizganed.mtty.ui.settings.*
-import com.spizganed.mtty.daemon.*
-import com.spizganed.mtty.userland.*
-import com.spizganed.mtty.backup.*
+package com.spizganed.mtty.ui.kit
 
 import android.os.Build
 import android.os.Handler
@@ -28,7 +20,7 @@ import androidx.compose.ui.preferredFrameRate
  * Was: the app pinned the 120 Hz mode for every frame. Is: [fastVote] on the root of each screen.
  * The category "high" maps to 90 Hz on this phone, so the vote is a rate, not a category.
  */
-internal object FrameRatePolicy {
+object FrameRatePolicy {
     var touching by mutableStateOf(false)
         private set
     @Volatile private var lastTouch = android.os.SystemClock.uptimeMillis()
@@ -55,7 +47,7 @@ internal object FrameRatePolicy {
 
 /** The vote of [FrameRatePolicy] for a whole screen: put it on the root. Compose passes it down to every layer. */
 @Composable
-internal fun Modifier.fastVote(): Modifier {
+fun Modifier.fastVote(): Modifier {
     if (Build.VERSION.SDK_INT < 35) return this
     val fast = FrameRatePolicy.touching && !rememberPhoneHot()
     return if (fast) preferredFrameRate(FrameRatePolicy.FAST_HZ) else preferredFrameRate(FrameRateCategory.Default)
@@ -63,7 +55,7 @@ internal fun Modifier.fastVote(): Modifier {
 
 /** The fastest rate with no touch, for a part that always moves (the wave of voice mode). Not while the phone is hot. */
 @Composable
-internal fun Modifier.fastAlways(): Modifier =
+fun Modifier.fastAlways(): Modifier =
     if (Build.VERSION.SDK_INT < 35 || rememberPhoneHot()) this else preferredFrameRate(FrameRatePolicy.FAST_HZ)
 
 /**
@@ -72,7 +64,7 @@ internal fun Modifier.fastAlways(): Modifier =
  * no session for mtty on this phone (`dumpsys performance_hint` lists none while it draws).
  * The frames come from the FrameMetrics listener of each window ([attach]).
  */
-internal object Hint {
+object Hint {
     @Volatile private var uiTid = 0
     @Volatile private var power: android.os.PerformanceHintManager? = null
     private var session: android.os.PerformanceHintManager.Session? = null

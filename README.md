@@ -133,7 +133,7 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
 
 | Layer | Tech | Responsibility |
 | :--- | :--- | :--- |
-| **Android App** | Kotlin, Jetpack Compose (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
+| **Android App** | Kotlin, Jetpack Compose (`packages/kit`, `ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
 | **Daemon (`mttyd`)** | Go (`mttyd-go/`) | One static program: agent processes, ACP bridge, cross-harness delegation, usage/cache tracking, the page for your PC |
 | **PTY host** | C, libghostty (`tools/ptyhost/`) | Owns the terminals, so they go on when the daemon restarts or updates |
 | **Linux Userland** | `sidepod` | ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |

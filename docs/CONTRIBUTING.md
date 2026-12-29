@@ -29,7 +29,7 @@ The terminal core (`packages/term/`), sidepod (`packages/sidepod/`) and agentADB
 
 - **One change for every agent.** A chat feature works for each agent that can have it (see HARNESSES.md), in chat only and in the terminal. Say which agents you tested.
 - **Docs change with the code.** A new message goes into PROTOCOL.md. A change of structure goes into ARCHITECTURE.md in the same commit. Docs say what is true now: no history.
-- **No literal colors, sizes or durations in a screen.** Use the tokens in `ui/kit` (DESIGN.md names them). Touch targets are 48 dp or more. Every state change animates.
+- **No literal colors, sizes or durations in a screen.** Use the tokens in `packages/kit` (DESIGN.md names them). Touch targets are 48 dp or more. Every state change animates.
 - **Tests for logic that can break.** mttyd (`mttyd-go/`) has tests in the `_test.go` files (`CGO_ENABLED=0 go test -C mttyd-go ./...`). A bug fix gets a test that fails without the fix.
 - **Plain English** in docs, comments and commit messages: short sentences, active voice, one term for one thing.
 - **No new dependency** when a few lines do the job.

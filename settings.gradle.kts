@@ -15,5 +15,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "mtty"
-include(":app", ":term")
+include(":app", ":kit", ":term")
+project(":kit").projectDir = file("packages/kit")
 project(":term").projectDir = file("packages/term")

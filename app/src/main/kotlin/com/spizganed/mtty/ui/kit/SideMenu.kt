@@ -91,7 +91,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
-import com.spizganed.mtty.Motion
+import com.spizganed.mtty.ui.kit.Motion
 import com.spizganed.mtty.agentName
 import com.spizganed.mtty.LogoHead
 import com.spizganed.mtty.folderName

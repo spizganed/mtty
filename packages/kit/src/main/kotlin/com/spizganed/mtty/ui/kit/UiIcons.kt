@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /** The icons of mtty's own: round lines of one weight, as the cat of the app icon and the lines of the menu button. */
-internal object UiIcons {
+object UiIcons {
     /** A helper: the cat of the app, small, with two eyes. */
     val Helper: ImageVector by lazy { lines("Helper", "M5 17V5l4 3h6l4-3v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z", "M9.5 12.5v1.5M14.5 12.5v1.5") }
     /** The servers: two slabs with a light each. */

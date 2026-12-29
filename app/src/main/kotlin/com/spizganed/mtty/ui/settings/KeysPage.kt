@@ -53,7 +53,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.spizganed.mtty.App
-import com.spizganed.mtty.Motion
+import com.spizganed.mtty.ui.kit.Motion
 import com.spizganed.mtty.daemon.LinuxKey
 import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.keys.ImportResult

@@ -1,12 +1,4 @@
 package com.spizganed.mtty.ui.kit
-import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.viewer.*
-import com.spizganed.mtty.ui.desktop.*
-import com.spizganed.mtty.ui.settings.*
-import com.spizganed.mtty.daemon.*
-import com.spizganed.mtty.userland.*
-import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.platform.*
 
 import androidx.compose.animation.core.tween
 import androidx.lifecycle.repeatOnLifecycle
@@ -222,7 +214,7 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
 /** The clock of every moving mark: 0 to 1 in [loopMs], in 30 or 60 steps a second ([fps]; 60 only for a while after a touch, and not on a hot phone), and it stands still while the app is not resumed.
  * All clocks step at the same moments, so two marks need no more frames than one, and between two steps nothing asks for a frame. */
 @Composable
-internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, fps: Int = MARK_FPS): androidx.compose.runtime.MutableFloatState {
+fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, fps: Int = MARK_FPS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val hot = rememberPhoneHot()

@@ -52,14 +52,14 @@ private const val DIALOG_FROM = 0.94f
 enum class DialogAt { Middle, Bar, Box }
 
 /** The bottom edge of the title bar and the top edge of the message box of the chat on screen, in px of the window. */
-internal class DialogSpots {
+class DialogSpots {
     var bar by mutableFloatStateOf(0f)
     var box by mutableFloatStateOf(0f)
 }
-internal val LocalDialogSpots = staticCompositionLocalOf<DialogSpots?> { null }
+val LocalDialogSpots = staticCompositionLocalOf<DialogSpots?> { null }
 
 /** Inside a [UiDialog], which draws the only box: a [UiGroup] draws bare rows there. A page over the dialog ([UiFrame]) has its boxes again. */
-internal val LocalInDialog = staticCompositionLocalOf { false }
+val LocalInDialog = staticCompositionLocalOf { false }
 
 /**
  * A quick look or a pick over the current screen: a box as wide as the message box and as tall as its content, over a dark scrim. It grows out of
@@ -141,6 +141,3 @@ private fun Cover(visible: Boolean, onDismiss: () -> Unit, draw: @Composable (at
     BackHandler(enabled = visible, onBack = onDismiss)
     if (visible || at.value > 0f) draw { at.value }
 }
-
-/** The harness id of a plain shell (mttyd: "new" with harness "shell"). */
-internal const val SHELL = "shell"

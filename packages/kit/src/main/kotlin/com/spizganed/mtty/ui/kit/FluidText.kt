@@ -31,15 +31,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
-import com.spizganed.mtty.Motion
 import com.spizganed.mtty.term.GlideCursor
 import kotlinx.coroutines.delay
 
 /** What an edit did: [removed] of the old text went, and [added] of the new text came. */
-internal data class TextEdit(val removed: IntRange, val added: IntRange)
+data class TextEdit(val removed: IntRange, val added: IntRange)
 
 /** The one place where [old] and [new] differ. */
-internal fun textEdit(old: String, new: String): TextEdit {
+fun textEdit(old: String, new: String): TextEdit {
     val most = minOf(old.length, new.length)
     var head = 0
     while (head < most && old[head] == new[head]) head++
@@ -55,7 +54,7 @@ private const val SIGNS = "*_`~[](#>|"
  * Where the letters start that [new] has and [old] had not, for a text that grows at its end. Signs of Markdown that went
  * ("**bol" to "bold") are no new letters. A text with other words has only its extra length as new, so nothing on screen moves twice.
  */
-internal fun grownFrom(old: String, new: String): Int {
+fun grownFrom(old: String, new: String): Int {
     var at = 0
     for (c in old) {
         if (at < new.length && c == new[at]) at++
@@ -65,7 +64,7 @@ internal fun grownFrom(old: String, new: String): Int {
 }
 
 /** The letters of a text that rise in, for [FluidText] and [RisingText]. Each frame draws the text again for them only, never the whole text in a layer. */
-internal class RisingLetters(private val ms: Int) {
+class RisingLetters(private val ms: Int) {
     private class Part(var from: Int, var to: Int) {
         var age = 0f
         var path: Path? = null
@@ -138,7 +137,7 @@ internal class RisingLetters(private val ms: Int) {
  * [fresh]: the first letters rise too (a new block of a reply that streams). Else the text that is there first does not move.
  */
 @Stable
-internal class RisingText(private val fresh: Boolean = false) {
+class RisingText(private val fresh: Boolean = false) {
     private val letters = RisingLetters(Motion.FADE_IN)
     private var layout: TextLayoutResult? = null
     private var turns = 0
@@ -167,11 +166,11 @@ internal class RisingText(private val fresh: Boolean = false) {
 
 /** Null with Calm motion or the animations of the system off. */
 @Composable
-internal fun rememberRisingText(): RisingText? { val s = remember { RisingText() }; return s.takeIf { !Motion.reduced() } }
+fun rememberRisingText(): RisingText? { val s = remember { RisingText() }; return s.takeIf { !Motion.reduced() } }
 
 /** Goes last, on the text itself. The text gives its layout to [RisingText.laidOut]. */
 @Composable
-internal fun Modifier.risingText(s: RisingText?, color: Color = Color.Unspecified): Modifier {
+fun Modifier.risingText(s: RisingText?, color: Color = Color.Unspecified): Modifier {
     if (s == null) return this
     LaunchedEffect(s) { s.run() }
     return graphicsLayer {}.drawWithContent { s.draw(this, color) }
@@ -182,7 +181,7 @@ internal fun Modifier.risingText(s: RisingText?, color: Color = Color.Unspecifie
  * final reply takes over, so its last letters finish their rise. The blocks that were there first do not move.
  */
 @Stable
-internal class RisingBlocks {
+class RisingBlocks {
     private val all = HashMap<Int, RisingText>()
     var started = false
     fun of(place: Int, live: Boolean): RisingText? = if (live) all.getOrPut(place) { RisingText(fresh = started) } else all[place]
@@ -194,7 +193,7 @@ internal class RisingBlocks {
  * The field must not scroll itself (put it in a box that scrolls), so a place in the text is a place on screen.
  */
 @Stable
-internal class FluidText {
+class FluidText {
     private class Ghost(val layout: TextLayoutResult, val from: Int, val to: Int, val sent: Boolean) { var age = 0f }
 
     private var layout: TextLayoutResult? = null
@@ -263,10 +262,10 @@ internal class FluidText {
 
 /** Null with Calm motion or the animations of the system off: the field is then the plain one. */
 @Composable
-internal fun rememberFluidText(): FluidText? { val s = remember { FluidText() }; return s.takeIf { !Motion.reduced() } }
+fun rememberFluidText(): FluidText? { val s = remember { FluidText() }; return s.takeIf { !Motion.reduced() } }
 
 @Composable
-internal fun Modifier.fluidText(s: FluidText?, selection: TextRange, color: Color): Modifier {
+fun Modifier.fluidText(s: FluidText?, selection: TextRange, color: Color): Modifier {
     if (s == null) return this
     LaunchedEffect(s.wake, selection) {
         var on = true

@@ -1,12 +1,4 @@
 package com.spizganed.mtty.ui.kit
-import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.viewer.*
-import com.spizganed.mtty.ui.desktop.*
-import com.spizganed.mtty.ui.settings.*
-import com.spizganed.mtty.daemon.*
-import com.spizganed.mtty.userland.*
-import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.platform.*
 
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -276,7 +268,7 @@ class AppColors(
 
 val LocalAppColors = staticCompositionLocalOf { appColors(Style.Oled) }
 
-internal enum class Style { Oled, Soft, Dark, Light }
+enum class Style { Oled, Soft, Dark, Light }
 
 private fun appColors(style: Style) = when (style) {
     Style.Light -> AppColors(
@@ -301,7 +293,7 @@ private fun contrast(a: Color, b: Color): Float {
 }
 
 /** The accent, moved toward white or black until it reads on [ground] (contrast 3:1, the level for large text and icons; 4.5 for text). */
-internal fun readable(accent: Color, ground: Color, ratio: Float = 3f): Color {
+fun readable(accent: Color, ground: Color, ratio: Float = 3f): Color {
     val toward = if (ground.luminance() < 0.5f) Color.White else Color.Black
     var t = 0f
     var c = accent
@@ -310,9 +302,9 @@ internal fun readable(accent: Color, ground: Color, ratio: Float = 3f): Color {
 }
 
 /** Black or white, the one that reads better on [c]. */
-internal fun onColor(c: Color) = if (contrast(c, Color.Black) >= contrast(c, Color.White)) Color.Black else Color.White
+fun onColor(c: Color) = if (contrast(c, Color.Black) >= contrast(c, Color.White)) Color.Black else Color.White
 
-internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
+fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
     val accent = Color(accentArgb)
     return when (style) {
         Style.Light -> {
@@ -349,9 +341,12 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
     }
 }
 
-/** The app theme: the picked scheme, the extra colours, the system bars, the window ground and the next splash. */
+/**
+ * The theme of an app: the picked scheme, the extra colours, the system bars, the window ground and the next splash.
+ * [splash] is the window style of a mode, [onLink] opens every link of a screen (LocalUriHandler.openUri).
+ */
 @Composable
-fun MeowTheme(content: @Composable () -> Unit) {
+fun KitTheme(splash: (ThemeMode) -> Int, onLink: (Context, String) -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
     remember { AppTheme.load(context) }
     val systemDark = isSystemInDarkTheme()
@@ -373,14 +368,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
         )
         activity.window.setBackgroundDrawable(ColorDrawable(scheme.background.toArgb()))
         // The splash comes before any code runs: Android keeps the theme for the next start.
-        if (Build.VERSION.SDK_INT >= 33) activity.splashScreen.setSplashScreenTheme(
-            when (AppTheme.mode) {
-                ThemeMode.System -> R.style.Theme_mtty_System
-                ThemeMode.Oled -> R.style.Theme_mtty
-                ThemeMode.Dark -> R.style.Theme_mtty_Dark
-                ThemeMode.Light -> R.style.Theme_mtty_Light
-            },
-        )
+        if (Build.VERSION.SDK_INT >= 33) activity.splashScreen.setSplashScreenTheme(splash(AppTheme.mode))
     }
     CompositionLocalProvider(LocalAppColors provides remember(style) { appColors(style) }) {
         // A selection is a neutral wash: it must not take the accent colour, which the user bubble, links and paths also use.
@@ -390,8 +378,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selectionColors,
         ) {
-            // Every link of a screen (LocalUriHandler.openUri) opens through openLink: no app for it shows a message, not a crash.
-            val links = remember(context) { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { openLink(context, uri) } } }
+            val links = remember(context) { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { onLink(context, uri) } } }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                 val overlay = remember { OverlayHost() }
                 // UI scale (Settings, Look): one factor on the density, so dp and sp grow together and every screen keeps its layout.
@@ -429,7 +416,7 @@ fun Modifier.hairline(): Modifier {
 }
 
 /** The haptic of each role, in one place: the same kind of action feels the same everywhere. */
-internal object Haptic {
+object Haptic {
     private val NEW = android.os.Build.VERSION.SDK_INT >= 34
     /** A main action is done: a session starts, a message goes. */
     fun confirm(v: android.view.View) = v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)

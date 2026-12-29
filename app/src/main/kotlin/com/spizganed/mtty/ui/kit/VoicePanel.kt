@@ -83,7 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.spizganed.mtty.App
-import com.spizganed.mtty.Motion
+import com.spizganed.mtty.ui.kit.Motion
 import com.spizganed.mtty.platform.Mic
 import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.SpeechModel
@@ -92,7 +92,7 @@ import com.spizganed.mtty.platform.VoiceLevels
 import com.spizganed.mtty.platform.VoiceMode
 import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.VoiceState
-import com.spizganed.mtty.platform.fastAlways
+import com.spizganed.mtty.ui.kit.fastAlways
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp

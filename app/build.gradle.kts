@@ -152,6 +152,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation(project(":kit"))
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
     implementation(files("libs/sherpa-onnx.aar")) // speech to text (Apache-2.0): tools/fetch-speech.sh

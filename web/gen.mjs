@@ -4,7 +4,9 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 const app = new URL("../app/src/main/", import.meta.url)
 const kit = name => readFileSync(new URL(`kotlin/com/spizganed/mtty/ui/kit/${name}`, app), "utf8")
-const [ui, theme, icons, newChat, picker, brands, uiKit] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "UiNewChat.kt", "Picker.kt", "Brands.kt", "UiKit.kt"].map(kit)
+const [newChat, picker, brands, agentParts] = ["UiNewChat.kt", "Picker.kt", "Brands.kt", "AgentParts.kt"].map(kit)
+// packages/kit: the parts with nothing of mtty in them.
+const [ui, theme, icons, motion] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "Motion.kt"].map(name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8"))
 const mttyd = readFileSync(new URL("kotlin/com/spizganed/mtty/daemon/Mttyd.kt", app), "utf8")
 const find = (text, re, what) => {
   const m = text.match(re)
@@ -37,7 +39,7 @@ if (code.length !== 2) throw new Error("gen.mjs: the code colors are not where t
 for (const [name, i] of [["light", 0], ["oled", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
 // The hues of the effort ring, in the order of EFFORT_HUES.
 const hue = Object.fromEntries([...ui.matchAll(/(\w+)\(Color\(0xFF([0-9A-F]{6})\), Color\(0xFF([0-9A-F]{6})\)\)/g)].map(([, n, d, l]) => [n, [d, l]]))
-const effortHues = find(uiKit, /EFFORT_HUES = listOf\(([^)]*)\)/, "the effort colors")[1].split(", ").map(h => hue[h.replace("Hue.", "")])
+const effortHues = find(agentParts, /EFFORT_HUES = listOf\(([^)]*)\)/, "the effort colors")[1].split(", ").map(h => hue[h.replace("Hue.", "")])
 if (effortHues.some(h => !h)) throw new Error("gen.mjs: a color of EFFORT_HUES is not in Hue")
 effortHues.forEach(([d, l], i) => { for (const n of ["oled", "dark", "light"]) themes[n][`effort${i}`] = `#${n === "light" ? l : d}` })
 const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
@@ -71,8 +73,7 @@ const springOf = name => {
   return spring(Number(m[1]), k)
 }
 const springs = { press: springOf("press"), settle: springOf("settle"), push: springOf("tab"), "drawer-close": springOf("drawerClose") }
-const main = readFileSync(new URL("kotlin/com/spizganed/mtty/MainActivity.kt", app), "utf8")
-const ms = name => Number(find(main, new RegExp(`const val ${name} = (\\d+)`), name)[1])
+const ms = name => Number(find(motion, new RegExp(`const val ${name} = (\\d+)`), name)[1])
 
 writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from the Kotlin files of the app. Do not edit. */
 :root { ${vars(themes.oled, errors.oled)} color-scheme: dark; }
@@ -100,7 +101,7 @@ const arms = (text, fun) => {
   const body = find(text, new RegExp(`fun ${fun}\\([\\s\\S]*?when \\(\\w+\\) \\{([\\s\\S]*?)\\n\\s*else`), fun)[1]
   return Object.fromEntries([...body.matchAll(/((?:"[^"]*"(?:, )?)+) -> "([^"]*)"/g)].flatMap(([, from, to]) => [...from.matchAll(/"([^"]*)"/g)].map(([, k]) => [k, to])))
 }
-const steps = [...find(uiKit, /EFFORT_STEPS = listOf\(([^)]*)\)/, "EFFORT_STEPS")[1].matchAll(/"(\w+)"/g)].map(m => m[1])
+const steps = [...find(agentParts, /EFFORT_STEPS = listOf\(([^)]*)\)/, "EFFORT_STEPS")[1].matchAll(/"(\w+)"/g)].map(m => m[1])
 const modes = [...find(picker, /PERMISSION_MODES = listOf\(([\s\S]*?)\n\)/, "PERMISSION_MODES")[1].matchAll(/"(\w+)" to "([^"]+)"/g)].map(([, id, label]) => ({ id, label }))
 const style = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt", import.meta.url), "utf8")
 const ansi = find(style, /val base = intArrayOf\(([\s\S]*?)\)/, "the terminal colors")[1].match(/0x[0-9A-F]{6}/g).map(c => c.replace("0x", "#"))
@@ -112,7 +113,7 @@ const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S
 const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
 if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
 const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE") },
-  AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(uiKit, "effortTag"), EFFORT_TEXT: arms(uiKit, "effortText"),
+  AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.

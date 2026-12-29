@@ -658,31 +658,6 @@ private fun LicensesScreen(onBack: () -> Unit) {
     }
 }
 
-/** Fades the edge of a scroll area that has more content behind it, so no row ends in a hard cut. */
-internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp, start: Boolean = true): Modifier = this
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val px = fade.toPx()
-        val len = if (horizontal) size.width else size.height
-        fun ramp(from: Float, to: Float, opaqueAtTo: Boolean) {
-            val colors = listOf(Color.Transparent, Color.Black).let { if (opaqueAtTo) it else it.reversed() }
-            val brush = if (horizontal) Brush.horizontalGradient(colors, from, to) else Brush.verticalGradient(colors, from, to)
-            val lo = minOf(from, to)
-            drawRect(brush, if (horizontal) Offset(lo, 0f) else Offset(0f, lo), if (horizontal) Size(px, size.height) else Size(size.width, px), blendMode = BlendMode.DstIn)
-        }
-        if (start && state.value > 0) ramp(0f, px, true)
-        if (state.value < state.maxValue) ramp(len - px, len, false)
-    }
-
-/** A vertical scroll that fades its edges. */
-@Composable
-internal fun Modifier.scrollFaded(): Modifier = scrollFaded(rememberScrollState())
-
-/** A vertical scroll with faded edges on a state of the caller. */
-@Composable
-internal fun Modifier.scrollFaded(state: androidx.compose.foundation.ScrollState): Modifier = fadeEdges(state, false).verticalScroll(state)
-
 /** Backup and restore of everything in the app, as one encrypted file ([Backup]), in a folder that the user picks. */
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */

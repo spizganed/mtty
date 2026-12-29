@@ -8,6 +8,7 @@
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ui-lint: not a git repo" >&2; exit 2; }
 cd "$repo" || exit 2
 src=app/src/main/kotlin/com/spizganed/mtty
+kit=packages/kit/src/main/kotlin/com/spizganed/mtty
 problems=0
 say() { echo "ui-lint: $*"; problems=$((problems + 1)); }
 
@@ -16,7 +17,7 @@ shared="UiKit.kt Ui.kt UiDialog.kt"
 # Left on purpose: Theme.kt holds TextSize; Chat.kt and the previews of Appearance.kt scale the text of replies; Keys.kt and MainActivity.kt draw the key caps.
 fontok="Theme.kt Chat.kt Keys.kt MainActivity.kt Appearance.kt"
 
-for f in $(git ls-files "$src/*.kt"); do
+for f in $(git ls-files "$src/*.kt" "$kit/*.kt"); do
   [ -f "$f" ] || continue
   n=$(basename "$f")
   case " $shared " in *" $n "*) continue ;; esac
@@ -28,22 +29,21 @@ for f in $(git ls-files "$src/*.kt"); do
 done > /tmp/ui-lint.$$.out
 
 # A shape that grows with its part (the page under the menu, a project icon) and the dot of the dock are no boxes.
-grep -rnE 'RoundedCornerShape\(|\.background\(p\.(group|sheet|menu)\b|\.border\([^)]*p\.edge' "$src" --include='*.kt' \
+grep -rnE 'RoundedCornerShape\(|\.background\(p\.(group|sheet|menu)\b|\.border\([^)]*p\.edge' "$src" "$kit" --include='*.kt' \
   | grep -vE '/ui/kit/(Theme|Ui)\.kt:|PAGE_CORNER \* f|size \* PROJECT_ICON_ROUND|"\$count"|at\.size\(' \
   | sed 's|^.*/\([^/]*\.kt:\)|ui-lint: \1|; s|$| (use Modifier.glass and Corners)|' >> /tmp/ui-lint.$$.out
 
 # String literals over 60 characters in UiNote(...), footer =, or row detail/subtitle fail; the text of an info button (info =) over 260.
-python3 -I - "$src" <<'PY' >> /tmp/ui-lint.$$.out || echo "ui-lint: the check of long texts did not run" >> /tmp/ui-lint.$$.out
+python3 -I - "$src" "$kit" <<'PY' >> /tmp/ui-lint.$$.out || echo "ui-lint: the check of long texts did not run" >> /tmp/ui-lint.$$.out
 import os, re, subprocess, sys
 
-src = sys.argv[1]
 LIMIT = 60
 # Short allow list: (file basename, prefix of the string literal) for lines that must stay.
 ALLOW = [
     ("Screens.kt", "Agents belong to their makers:"),
 ]
 
-files = subprocess.check_output(["git", "ls-files", f"{src}/ui/*.kt"], text=True).splitlines()
+files = subprocess.check_output(["git", "ls-files", *(f"{d}/ui/*.kt" for d in sys.argv[1:])], text=True).splitlines()
 
 # Match a Kotlin double-quoted string literal (possibly concatenated with + across lines).
 STR_RE = re.compile(r'"((?:[^"\\]|\\.)*)"(?:\s*\+\s*\n?\s*"((?:[^"\\]|\\.)*)")*')
