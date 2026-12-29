@@ -40,7 +40,7 @@ export interface History { days: { day: string; agents: ByKey }[]; models: ByKey
 export interface Service { id: string; label: string; state: string; port: number | null; error: string | null }
 interface SvcAnswer { ok: boolean; error?: string; services?: Service[]; lines?: string[]; state?: string }
 export interface Usage { model: string | null; modelId: string | null; effort: string | null; efforts?: string[]; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
-export interface Look { id: string; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
+export interface Look { id?: string; row: Row; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
 interface Part { count: number; names: string[] }
 export type Link = "checking" | "unpaired" | "connecting" | "open"
 interface Item { id: string; kind: string; [k: string]: any }
@@ -207,10 +207,17 @@ function handle(m: any) {
     case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } open(m.session); break
     case "detached": case "killed": if (current() === s) go(null); break
     case "chat-size": sized?.(m); break
-    case "rewind-look": if (look()?.id === m.id) setLook(m); break
+    case "rewind-look": if (look()?.id === m.id) setLook({ ...m, row: look()!.row }); break
     case "rewind": case "rewound":
       setToast(m.error ? { text: m.error, error: true } : { text: `${m.count === 1 ? "1 file" : `${m.count} files`} set back`, action: "Undo", run: () => send("rewind", { session: s, id: m.undo }) })
       break
+    case "rewound-chat": {
+      const text = words.get(s)
+      words.delete(s)
+      if (!m.error && text) setBack({ chat: s, text })
+      if (m.error || m.count) setToast({ text: m.error ?? `${m.count === 1 ? "1 file" : `${m.count} files`} set back`, error: !!m.error, ...(m.count ? { action: "Undo", run: () => send("rewind", { session: s, id: m.undo }) } : {}) })
+      break
+    }
     case "usage-all": set("accounts", reconcile(m.list, { key: "harness" })); break
     case "usage-history": set("usageHistory", { days: m.days, models: m.models ?? {}, projects: m.projects ?? {}, hours: m.hours ?? {} }); break
     case "svc-res": answered?.(m); break
@@ -517,6 +524,19 @@ export function startHere(row: Row) {
   if (!s) return
   const part = rows.slice(0, rows.findIndex(r => r.key === row.key) + 1)
   start({ cwd: s.path, harness: s.window, text: handoff(agentName(s.window), part), model: u?.modelId ?? undefined, effort: u?.effort ?? undefined, mode: s.mode ?? undefined, bypass: s.mode === "bypassPermissions" }, "New chat from here")
+}
+
+/** The words of the message that a chat goes back to: they go into its message box when it did. */
+const words = new Map<string, string>()
+const [back, setBack] = createSignal<{ chat: string; text: string } | null>(null)
+export { back, setBack }
+
+/** The chat goes on from before a message, `files`: its files too. An agent that cannot go back itself gets the messages before it as words. */
+export function rewindChat(l: Look, files: boolean) {
+  const s = session(), rows = data.rows[current()!] ?? [], at = rows.findIndex(r => r.key === l.row.key)
+  if (!s || at < 0) return
+  words.set(s.name, l.row.text ?? "")
+  send("rewind-chat", { session: s.name, item: l.row.id, text: handoff(agentName(s.window), rows.slice(0, at)), ...(files ? { id: l.id, now: l.now } : {}) })
 }
 
 export async function upload(file: File): Promise<string | null> {

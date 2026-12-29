@@ -38,6 +38,29 @@ class RewindTest {
         assertEquals(1, link.rewind.look.value?.count)
     }
 
+    @Test fun aChatGoesBackAlsoWhenTheFilesCannot() {
+        val changed = RewindLook("s", "c", "t", change = RewindPart(1, listOf("a")))
+        assertEquals(listOf(true, true, true), RewindWhat.entries.map { canRewind(changed, it) })
+        assertEquals(listOf(false, true, true), RewindWhat.entries.map { canRewind(RewindLook("s", "c", "t"), it) })
+        assertEquals(listOf(false, true, false), RewindWhat.entries.map { canRewind(RewindLook("s", "c"), it) })
+        assertEquals(listOf(false, true, false), RewindWhat.entries.map { canRewind(RewindLook("s", "c", error = "gone"), it) })
+    }
+
+    @Test fun aMessageWithNoCheckpointOffersOnlyTheChat() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.rewind.ask("s", "u1")
+        val l = link.rewind.look.value!!
+        assertEquals(listOf("", "u1", RewindWhat.Chat), listOf(l.id, l.item, l.what.value))
+    }
+
+    @Test fun aRefusedUndoKeepsTheChangesOnScreen() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        val key = "c1" to "a.kt"
+        link.handle(JSONObject("""{"t":"turn-hunks","session":"s","id":"c1","path":"a.kt","hunks":[{"before":"a\n","after":"b\n","state":"in"}]}"""))
+        link.handle(JSONObject("""{"t":"turn-hunks","session":"s","id":"c1","path":"a.kt","error":"no"}"""))
+        assertEquals(TurnHunks(listOf(TurnHunk("a\n", "b\n", "in")), "no"), link.rewind.hunks.value[key])
+    }
+
     @Test fun aPausedChatNeedsYou() {
         val s = Session("a", "/", "claude", "", busy = false, mode = null, prompt = null, login = null, paused = 100)
         assertEquals(ChatStatus.NeedsYou, chatStatus(s, false))

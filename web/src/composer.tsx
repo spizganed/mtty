@@ -4,7 +4,7 @@ import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
 import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, ownEffort, pick, startNew } from "./home"
 import { look } from "./look"
-import { current, data, needModels, say, send, session, upload } from "./state"
+import { back, current, data, needModels, say, send, session, setBack, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE } from "./words"
 
@@ -87,6 +87,7 @@ export function Composer() {
   const u = () => (name() ? data.usage[name()!] : null)
   const mode = () => MODES.find(m => m.id === s()?.mode)
   const ready = () => !!s() && !s()!.external
+  createEffect(on(back, b => { if (b) { setDrafts(b.chat, d => (d?.trim() ? `${d}\n${b.text}` : b.text)); setBack(null) } }))
   return (
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>

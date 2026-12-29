@@ -235,7 +235,7 @@ function RowMenu(p: { r: Row }) {
       <Button ref={at} kind="bar" class="small" label="More" onClick={() => setOpen(true)}><Icon name="More" size={18} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Message" width={250}>
         <MenuItem icon="Branch" text="New Chat from Here" onPick={pick(() => startHere(p.r))} />
-        <Show when={point()}><MenuItem icon="Rewind" text="Rewind Files to Here" onPick={pick(() => { setLook({ id: point()! }); send("rewind-look", { session: current(), id: point() }) })} /></Show>
+        <Show when={p.r.kind === "user"}><MenuItem icon="Rewind" text="Rewind to Here" onPick={pick(() => { setLook({ id: point(), row: p.r }); if (point()) send("rewind-look", { session: current(), id: point() }) })} /></Show>
       </Popup>
     </>
   )

@@ -204,6 +204,14 @@ func (h *Hub) handleSessionMsg(c *Client, t string, m Msg) bool {
 		}
 		return false // the chat part answers it
 
+	case "rewind-chat":
+		_ = c.SendJSON(h.rewindChat(m))
+		return true
+
+	case "turn-hunks", "turn-hunk":
+		_ = c.SendJSON(h.turnHunksReply(t, m))
+		return true
+
 	case "screen":
 		name := h.targetSession(c, m)
 		styled, err := h.pty.Screen(name, m.Int("history"))
@@ -942,7 +950,7 @@ func (h *Hub) harnessCommand(harness string, o newOpts) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cmd = guarded(cmd, o.guard)
+	cmd = guarded(h.accountShell(harness, cmd), o.guard)
 	if o.headless {
 		return cmd, nil
 	}

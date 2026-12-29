@@ -390,6 +390,7 @@ fun SettingsScreen(
     // Single settings on a page: only the search lists them.
     fun inside(page: SettingsPage, title: String, words: String) = SettingsEntry(title, "In ${page.title}", page, words) { go(page) }
     val inlineEntries = listOf(
+        inside(SettingsPage.Appearance, "Review changes", "keep undo accept reject diff hunk changed files"),
         inside(SettingsPage.Safety, "Protect other folders", "guard safety delete protect sandbox project"),
         inside(SettingsPage.Safety, "File checkpoints", "undo rewind restore files git"),
         inside(SettingsPage.Safety, "Step limit", "pause after many steps limit stop turn tool calls"),

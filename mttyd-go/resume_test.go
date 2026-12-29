@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -224,4 +225,166 @@ func TestUsageHistoryOutlivesTheChats(t *testing.T) {
 	b, _ := os.ReadFile(h.usageStore())
 	writeText(t, h.usageStore(), strings.Replace(string(b), `"neon":{"In":0`, `"neon":{"In":1`, 1))
 	same(t, "with another price", total(), int64(13))
+}
+
+// rewindHub has a fake program for claude, pi and opencode, and a chat of claude in the session "s".
+func rewindHub(t *testing.T) (h *Hub, dir string) {
+	t.Helper()
+	h = chatHub(t)
+	t.Cleanup(func() { h.pty.Shutdown(2 * time.Second) })
+	dir = filepath.Join(h.home, "projects", "p")
+	bin := filepath.Join(h.home, ".local", "bin")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.MkdirAll(bin, 0o755)
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$@\" >> \"$HOME/runs\"\nexec cat >> \"$HOME/said\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return h, dir
+}
+
+func TestRewindTheChat(t *testing.T) {
+	h, dir := rewindHub(t)
+	coreGit(t, dir, "init", "-q")
+	old := h.transcriptPath("claude", dir, "old")
+	line := func(typ, uuid, text string) string {
+		return `{"type":"` + typ + `","uuid":"` + uuid + `","message":{"role":"` + typ + `","content":"` + text + `"},"sessionId":"old"}`
+	}
+	head := []any{line("user", "u1", "one"), line("assistant", "a1", `about \"sessionId\":\"old\"`)}
+	chatWrite(t, old, append(slices.Clone(head), line("user", "u2", "two"), line("assistant", "a2", "second"))...)
+	whole, _ := os.ReadFile(old)
+	h.keepChatMode("old", "plan")
+	name, err := h.newSession(Msg{"name": "s", "cwd": dir, "harness": "claude", "headless": true, "resume": "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := func() string { id, _ := chatIDOf(h.sessionByName(name).JSONLFile).(string); return id }
+
+	// What refuses leaves the chat as it is.
+	file := filepath.Join(dir, "f")
+	_ = os.WriteFile(file, []byte("before"), 0o644)
+	cp, err := h.checkpointSnapshot(name, "", "old", "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(file, []byte("after"), 0o644)
+	gen := h.sessionByName(name).Gen
+	for _, m := range []Msg{{"item": "u9"}, {"item": "u2", "id": "nope"}, {"item": "u2", "id": cp.ID, "now": "other"}} {
+		m["session"] = name
+		if r := h.rewindChat(m); r["error"] == nil || h.sessionByName(name).Gen != gen {
+			t.Errorf("%v: %v", m, r)
+		}
+	}
+	h.updateSession(name, gen, func(s *SessionInfo) bool { s.Busy = true; return true })
+	if r := h.rewindChat(Msg{"session": name, "item": "u2"}); r["error"] == nil {
+		t.Error("the agent works")
+	}
+	h.updateSession(name, gen, func(s *SessionInfo) bool { s.Busy = false; return true })
+	if b, _ := os.ReadFile(file); string(b) != "after" {
+		t.Errorf("the files went back alone: %q", b)
+	}
+
+	// Both.
+	r := h.rewindChat(Msg{"session": name, "item": "u2", "id": cp.ID, "text": "handoff"})
+	if r["error"] != nil || r["count"] != 1 || jstr(r["undo"]) == "" {
+		t.Fatalf("%v", r)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "before" {
+		t.Errorf("file: %q", b)
+	}
+	id := chat()
+	if id == "old" || id == "" {
+		t.Fatal("no new chat")
+	}
+	b, _ := os.ReadFile(h.transcriptPath("claude", dir, id))
+	want := strings.ReplaceAll(head[0].(string)+"\n"+head[1].(string)+"\n", `"sessionId":"old"}`, `"sessionId":"`+id+`"}`)
+	same(t, "new chat", string(b), want)
+	b, _ = os.ReadFile(old)
+	same(t, "old chat", string(b), string(whole))
+	runs := func() string { b, _ := os.ReadFile(filepath.Join(h.home, "runs")); return string(b) }
+	coreWait(t, "the program", func() bool { return strings.Contains(runs(), "--resume "+id) })
+	if text, _ := h.withRewindNote(name, "x"); text != "x" {
+		t.Error("a note for a chat that never saw the later files")
+	}
+
+	// The first message: a new chat with nothing in it.
+	if r := h.rewindChat(Msg{"session": name, "item": "u1", "text": "handoff"}); r["error"] != nil {
+		t.Fatal(r)
+	}
+	coreWait(t, "an empty chat", func() bool { return strings.Count(runs(), "--session-id") == 1 })
+	l := strings.Split(strings.TrimSpace(runs()), "\n")
+	has(t, "the mode stays", l[len(l)-1], "--permission-mode plan")
+	if b, _ := os.ReadFile(filepath.Join(h.home, "said")); len(b) > 0 {
+		t.Errorf("a message to the agent: %s", b)
+	}
+}
+
+func TestRewindPointOfOtherAgents(t *testing.T) {
+	h, dir := rewindHub(t)
+	// pi: a copy of its file with its own id; a chat with a branch there has none.
+	file := filepath.Join(h.home, "x.jsonl")
+	chatWrite(t, file, `{"type":"session","version":3,"id":"head","cwd":"/p"}`, `{"type":"model_change","id":"m","parentId":null}`,
+		`{"type":"message","id":"e1","parentId":"m","message":{"role":"user","content":[{"type":"text","text":"one"}]}}`,
+		`{"type":"message","id":"e2","parentId":"e1","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message","id":"e3","parentId":"e2","message":{"role":"user","content":"two"}}`,
+		`{"type":"message","id":"e4","parentId":"e1","message":{"role":"user","content":"branch"}}`)
+	pi := &SessionInfo{Name: "p", Path: dir, Window: "pimono", Headless: true}
+	p, err := chatPointOf(file, "e3.0")
+	if err != nil || !p.some {
+		t.Fatal(p, err)
+	}
+	id, to, err := h.chatBefore(pi, p)
+	b, _ := os.ReadFile(to)
+	if err != nil || !resumeIDRe.MatchString(id) || h.piFiles()[id].path != to || strings.Count(string(b), "\n") != 4 || strings.Contains(string(b), `"id":"head"`) {
+		t.Errorf("pi: %q %v\n%s", id, err, b)
+	}
+	if p, _ = chatPointOf(file, "e4.0"); p.last == p.parent {
+		t.Error("a branch")
+	}
+	if id, _, err := h.chatBefore(pi, p); id != "" || err != nil {
+		t.Error("a branch as a chat:", id, err)
+	}
+	if p, _ = chatPointOf(file, "e1.0"); p.some {
+		t.Error("something before the first message")
+	}
+
+	// OpenCode forks itself, before the right one of two messages with the same words.
+	oc := h.transcriptPath("opencode", dir, "ses_1")
+	chatWrite(t, oc, chatUser("a", "go on"), chatUser("b", "go  on"), chatUser("c", "other"))
+	db := filepath.Join(h.home, ".local/share/opencode/opencode.db")
+	_ = os.MkdirAll(filepath.Dir(db), 0o755)
+	sq, err := sql.Open("sqlite", db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sq.Close()
+	if _, err := sq.Exec(`CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, data TEXT);
+		INSERT INTO session_message VALUES ('msg_1','ses_1','user',1,'{"text":"go on"}'),('msg_2','ses_1','user',2,'{"text":"go on"}'),('msg_3','ses_1','user',3,'{"text":"other"}')`); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\necho \"$@\" >> \"$HOME/fork\"\necho '{\"data\":{\"id\":\"ses_2\"}}'\n"
+	bin := filepath.Join(h.home, ".local/bin/opencode")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &SessionInfo{Name: "o", Path: dir, Window: "opencode", Headless: true}
+	for item, msg := range map[string]string{"a": "msg_1", "b": "msg_2"} {
+		p, err := chatPointOf(oc, item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, _, err := h.chatBefore(s, p); id != "ses_2" || err != nil {
+			t.Error(item, id, err)
+		}
+		b, _ := os.ReadFile(filepath.Join(h.home, "fork"))
+		has(t, item, string(b), `sessionID=ses_1 -d {"before":"`+msg+`"} --standalone`)
+	}
+	// An OpenCode that cannot, and an agent with no way: the chat goes on by words.
+	_ = os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	p, _ = chatPointOf(oc, "b")
+	for _, w := range []string{"opencode", "codex", "hermes", "antigravity"} {
+		s.Window = w
+		if id, _, err := h.chatBefore(s, p); id != "" || err != nil {
+			t.Error(w, id, err)
+		}
+	}
 }

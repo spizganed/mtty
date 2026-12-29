@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Reorder
 
 import androidx.compose.material.icons.rounded.FormatSize
 
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Speed
 
@@ -146,6 +147,9 @@ private fun LookRows() {
             }
         }
         row { UiToggleRow("Changed files", null, AppTheme.diffSummary, icon = Icons.Rounded.Difference, onChange = AppTheme::pickDiffSummary) }
+        if (AppTheme.diffSummary) row {
+            UiToggleRow("Review changes", null, rememberPref(prefs, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }, icon = Icons.Rounded.Checklist) { prefs.edit().putBoolean(REVIEW_CHANGES, it).apply() }
+        }
         // Temporary: the slider stays until the user settles on a speed, then the value becomes fixed.
         row { ChatSpeedRow() }
     }

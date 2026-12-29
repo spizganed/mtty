@@ -195,7 +195,7 @@ internal fun UiChat(
     val textActions = remember(state) {
         ChatTextActions(
             { picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }, { onStartHere(it) },
-            { id -> mttyd.rewind.marks.value?.takeIf { it.first == name }?.second?.get(id)?.let { mttyd.rewind.ask(name, it) } },
+            { id -> mttyd.rewind.ask(name, id) },
             runAgain = { onRunAgain(it) },
         )
     }
@@ -348,6 +348,7 @@ internal fun UiChat(
                         summarize?.let { UiMenuItem("Summarize into New Chat", Icons.Rounded.AutoAwesome, onClick = pick(it)) }
                         // The same chat goes on under another account of Claude Code (mttyd switchAccount).
                         if (claude) accounts.filter { it.harness != session?.window && it.signedIn }.forEach { a -> UiMenuItem("Switch to ${a.name}", Icons.Rounded.Person, onClick = pick { mttyd.send("account", "to" to a.harness) }) }
+                        AgentSwitchItems(mttyd, session?.takeIf { !it.external }?.window, pick)
                         if (session?.window == "opencode") onAccounts?.let { UiMenuItem("OpenCode Accounts", Icons.Rounded.Key, onClick = pick(it)) }
                         MenuLine()
                         UiMenuItem("Close Chat", UiIcons.Close, destructive = true, onClick = pick { mttyd.kill(name); onClosed() })
@@ -368,6 +369,7 @@ internal fun UiChat(
         }
         if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin, end = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             RunningPill(shells, { shellsOpen = true })
+            RamWarning()
         }
         if (fresh == null) SideDock(topBar, bottomBar) {
             AnimatedVisibility(subagents.isNotEmpty(), enter = UiMotion.dockIn(), exit = UiMotion.dockOut()) {

@@ -383,6 +383,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
     val mttyd = LocalMttyd.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val review = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }
     Column(Modifier.fillMaxWidth().glass(Corners.row).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
             Modifier.fillMaxWidth().foldTap(if (open) "Hide changes" else "Show changes") { open = !open }
@@ -432,7 +433,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
                 ) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
             }
             if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) {
-                if (c.checkpoint == null) c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } else ComparedDiff(session, c.checkpoint, c.path)
+                if (c.checkpoint == null) c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } else if (review) ReviewDiff(session, c.checkpoint, c.path) else ComparedDiff(session, c.checkpoint, c.path)
             }
         }
         if (open && !all && changes.size > TURN_FILES) UiActionRow("Show All ${changes.size} Files") { all = true }
@@ -453,6 +454,43 @@ private fun ComparedDiff(session: String, checkpoint: String, path: String) {
         d == null -> UiSkeletonRows(1)
         d.error != null -> UiNote(d.error)
         else -> EditDiff(d.before, d.after, path)
+    }
+}
+
+/** The setting Review Changes: Keep and Undo at each change of a turn. Off by default. */
+internal const val REVIEW_CHANGES = "chat.reviewChanges"
+
+/** The changes of one file one by one, each with Keep and Undo. mttyd says how each stands in the file now, so it is asked at each opening. */
+@Composable
+private fun ReviewDiff(session: String, checkpoint: String, path: String) {
+    val mttyd = LocalMttyd.current ?: return
+    val p = uiPaletteOf()
+    val client = mttyd.rewind
+    val r = client.hunks.collectAsState().value[checkpoint to path]
+    val kept by client.kept.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(checkpoint, path) { client.askHunks(session, checkpoint, path) }
+    if (r == null) { UiSkeletonRows(1); return }
+    r.error?.let { UiNote(it, error = true) }
+    val open = r.list.indices.filter { r.list[it].state == "in" && Triple(checkpoint, path, it) !in kept }
+    val undone = r.list.indices.filter { r.list[it].state == "out" }
+    if (open.size > 1 || undone.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End)) {
+        if (open.size > 1) {
+            UiButton("Keep All", small = true) { client.kept.value += open.map { Triple(checkpoint, path, it) } }
+            UiButton("Undo All", small = true) { client.setHunks(session, checkpoint, path, open, undo = true) }
+        } else UiButton("Redo All", small = true) { client.setHunks(session, checkpoint, path, undone, undo = false) }
+    }
+    r.list.forEachIndexed { n, h ->
+        EditDiff(h.before, h.after, path)
+        val key = Triple(checkpoint, path, n)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End)) {
+            val word = when { h.state == "changed" -> "Changed since"; h.state == "out" -> "Undone"; key in kept -> "Kept"; else -> null }
+            if (word != null) Text(word, style = UiTokens.footnote, color = p.secondary)
+            else UiButton("Keep", small = true) { client.kept.value += key }
+            when (h.state) {
+                "in" -> UiButton("Undo", small = true) { client.setHunks(session, checkpoint, path, listOf(n), undo = true) }
+                "out" -> UiButton("Redo", small = true) { client.setHunks(session, checkpoint, path, listOf(n), undo = false) }
+            }
+        }
     }
 }
 

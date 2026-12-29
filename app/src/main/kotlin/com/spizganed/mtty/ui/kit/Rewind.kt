@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.style.TextAlign
 
 /** The names that the rewind question shows for each kind of change. */
@@ -24,22 +26,30 @@ internal fun rewindParts(l: RewindLook): List<Pair<String, List<String>>> =
 /** The items of a chat up to the message [id], for a new chat that starts there. Null: the message is not in the list. */
 internal fun chatUpTo(items: List<ChatItem>, id: String): List<ChatItem>? = items.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { items.take(it + 1) }
 
-/** The question before a rewind: what comes back, changes and goes away. It opens at once and fills when mttyd has looked. */
+/** True when a rewind of [what] has all that it needs. The chat needs no look at the files. */
+internal fun canRewind(l: RewindLook, what: RewindWhat) = when (what) {
+    RewindWhat.Files -> l.error == null && l.now != null && l.count > 0
+    RewindWhat.Chat -> true
+    RewindWhat.Both -> l.error == null && l.now != null
+}
+
+/** The question before a rewind: the files, the chat or both, and what comes back, changes and goes away. It opens at once and fills when mttyd has looked. */
 @Composable
 internal fun RewindDialog(l: RewindLook, onRewind: () -> Unit, onDismiss: () -> Unit) {
     val p = uiPaletteOf()
-    val ready = l.now != null && l.count > 0
+    val what by l.what.collectAsState()
     UiAlert(
         onDismiss = onDismiss,
-        title = { Text(if (ready) "Rewind ${files(l.count)}?" else "Rewind Files") },
+        title = { Text("Rewind to Here") },
         text = {
-            when {
-                l.error != null -> Text(l.error)
-                l.now == null -> Text("Looking at the files…")
-                l.count == 0 -> Text("The files are the same as before this message.")
-                else -> Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Text("Reverts files to before this message. Chat stays.")
-                    rewindParts(l).forEach { (title, names) ->
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                if (l.id.isNotEmpty()) UiSegmented(RewindWhat.entries.map { it.name }, what.name) { l.what.value = RewindWhat.valueOf(it) }
+                when {
+                    what == RewindWhat.Chat -> Text("The chat until now stays in History.")
+                    l.error != null -> Text(l.error)
+                    l.now == null -> Text("Looking at the files…")
+                    l.count == 0 -> Text("The files are the same as before this message.")
+                    else -> rewindParts(l).forEach { (title, names) ->
                         Column {
                             Text(title, style = UiTokens.subhead, color = p.label)
                             Text(names.joinToString("\n"), style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Start)
@@ -48,7 +58,7 @@ internal fun RewindDialog(l: RewindLook, onRewind: () -> Unit, onDismiss: () -> 
                 }
             }
         },
-        confirm = { if (ready) UiAlertButton("Rewind", destructive = true, onClick = onRewind) else UiAlertButton("Close", main = true, onClick = onDismiss) },
-        dismiss = if (ready) ({ UiAlertButton("Cancel", onClick = onDismiss) }) else null, wide = l.count > 0,
+        confirm = { UiAlertButton("Rewind", destructive = true, enabled = canRewind(l, what), onClick = onRewind) },
+        dismiss = { UiAlertButton("Cancel", onClick = onDismiss) }, wide = true,
     )
 }

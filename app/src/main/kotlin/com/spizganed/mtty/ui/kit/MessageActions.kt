@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * What a message can do with its chat: [pick] opens the dialog that selects a part of a text, [quote] puts a text in the message box as a
- * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] sets the files back to before it.
+ * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] takes the files, the chat or both back to before it.
  * [runAgain] asks the agent of the chat to run a command step again.
  */
 internal class ChatTextActions(
@@ -57,7 +57,7 @@ internal val LocalChatText = staticCompositionLocalOf<ChatTextActions?> { null }
 internal fun quoted(text: String) = text.trim().lines().joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n"
 
 /** The buttons under a message: Copy, and a menu with the rest. [md]: the text is Markdown, so it can go out as plain text too.
- * [id]: the message, null while it is on its way. [rewind]: there is a checkpoint of the files before it. */
+ * [id]: the message, null while it is on its way. [rewind]: the chat can go back to before it. */
 @Composable
 internal fun MessageActions(text: String, md: Boolean, label: String, id: String? = null, rewind: Boolean = false, afterCopy: @Composable () -> Unit = {}) {
     val chat = LocalChatText.current
@@ -82,7 +82,7 @@ internal fun MessageActions(text: String, md: Boolean, label: String, id: String
                     view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reply", plain()))
                 }
                 chat.startHere?.let { start -> if (id != null) UiMenuItem("New Chat from Here", UiIcons.Branch) { menu = false; start(id) } }
-                chat.rewind?.let { back -> if (id != null && rewind) UiMenuItem("Rewind Files to Here", UiIcons.Rewind) { menu = false; back(id) } }
+                chat.rewind?.let { back -> if (id != null && rewind) UiMenuItem("Rewind to Here", UiIcons.Rewind) { menu = false; back(id) } }
                 UiMenuItem("Share", Icons.Rounded.Share) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, plain())

@@ -1,9 +1,9 @@
-import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup } from "solid-js"
+import { For, Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on, onCleanup } from "solid-js"
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
-import { connect, current, data, go, link, listed, look, page, pair, pairError, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
+import { connect, current, data, go, link, listed, look, page, pair, pairError, rewindChat, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
@@ -78,17 +78,27 @@ function RewindDialog() {
   /** "2 files change", "1 file comes back" (rewindParts in Rewind.kt). */
   const parts = () => ([[["changes", "change"], look()?.change], [["comes back", "come back"], look()?.back], [["goes away", "go away"], look()?.gone]] as const)
     .flatMap(([[one, many], x]) => (x?.count ? [[x.count === 1 ? `1 file ${one}` : `${x.count} files ${many}`, x] as const] : []))
-  const ready = () => !!look()?.now && count() > 0
+  const [what, setWhat] = createSignal("Files")
+  createEffect(on(() => look()?.row, () => setWhat(look()?.id ? "Files" : "Chat")))
+  /** canRewind in Rewind.kt. */
+  const ready = () => what() === "Chat" || (!look()?.error && !!look()?.now && (what() === "Both" || count() > 0))
+  const rewind = () => {
+    const l = look()!
+    if (what() === "Files") send("rewind", { session: current(), id: l.id, now: l.now })
+    else rewindChat(l, what() === "Both")
+    close()
+  }
   const close = () => setLook(null)
   return (
     <Show when={look()}>
-      <Dialog title={ready() ? `Rewind ${count() === 1 ? "1 file" : `${count()} files`}?` : "Rewind Files"} onClose={close} buttons={<><Button class={ready() ? "no" : ""} onClick={close}>{ready() ? "Cancel" : "Close"}</Button><Show when={ready()}><Button kind="main" onClick={() => { send("rewind", { session: current(), id: look()!.id, now: look()!.now }); close() }}>Rewind</Button></Show></>}>
-        <Switch fallback={<p>Reverts files to before this message. Chat stays.</p>}>
+      <Dialog title="Rewind to Here" onClose={close} buttons={<><Button class="no" onClick={close}>Cancel</Button><Button kind="main" disabled={!ready()} onClick={rewind}>Rewind</Button></>}>
+        <Show when={look()!.id}><div class="segments" role="radiogroup" aria-label="Rewind"><For each={["Files", "Chat", "Both"]}>{o => <button type="button" role="radio" aria-checked={o === what()} onClick={() => setWhat(o)}>{o}</button>}</For></div></Show>
+        <Switch fallback={parts().map(([title, x]) => <div class="rewind-part"><b>{title}</b><p>{x.names.slice(0, 8).join("\n")}{x.count > 8 ? `\nand ${x.count - 8} more` : ""}</p></div>)}>
+          <Match when={what() === "Chat"}><p>The chat until now stays in History.</p></Match>
           <Match when={look()!.error}><p>{look()!.error}</p></Match>
           <Match when={!look()!.now}><p>Looking at the files…</p></Match>
           <Match when={!count()}><p>The files are the same as before this message.</p></Match>
         </Switch>
-        {parts().map(([title, x]) => <div class="rewind-part"><b>{title}</b><p>{x.names.slice(0, 8).join("\n")}{x.count > 8 ? `\nand ${x.count - 8} more` : ""}</p></div>)}
       </Dialog>
     </Show>
   )

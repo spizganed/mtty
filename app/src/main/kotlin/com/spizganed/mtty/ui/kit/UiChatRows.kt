@@ -156,6 +156,9 @@ internal fun UiChatRows(
     // The messages with a checkpoint of the files before them.
     val marks by mttyd.rewind.marks.collectAsState()
     val rewinds = marks?.takeIf { it.first == name }?.second.orEmpty()
+    // A terminal chat goes back in its terminal.
+    val sessions = mttyd.sessions.collectAsState()
+    val canGoBack by remember(name) { androidx.compose.runtime.derivedStateOf { sessions.value.any { it.name == name && it.headless } } }
     val compared = mttyd.rewind.changes.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
     val changes = remember(settled, busy, compared, rewinds) { turnChanges(settled, busy, compared, rewinds) }.takeIf { AppTheme.diffSummary }.orEmpty()
     // Read once for the list, not in each row: the queued message of each pending bubble.
@@ -252,7 +255,7 @@ internal fun UiChatRows(
                     }
                 } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
                     item, p, mttyd, held = pendingApproval && item.key == lastTool, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
-                    queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && item.id in rewinds,
+                    queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && canGoBack,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                     collapseThinking = collapseThinking,
                     skippable = skippable,
