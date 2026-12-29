@@ -65,6 +65,33 @@ class DiffTextTest {
         assertTrue(DiffText.find(lines, "", false).isEmpty())
     }
 
+    private fun words(l: List<DiffLine>) = l.filter { it.k != ' ' }.map { "${it.k}${it.t}" }
+
+    /** A file over 400 lines showed as removed as a whole. */
+    @Test fun aSmallChangeInABigFileStaysSmall() {
+        val old = List(6000) { "line $it" }
+        val new = old.toMutableList().apply { this[4000] = "changed"; add(10, "added"); removeAt(5500) }
+        val d = DiffText.lineDiff(old, new)
+        assertEquals(listOf("+added", "-line 4000", "+changed", "-line 5499"), words(d))
+        assertEquals(4001 to 0, d.first { it.k == '-' }.let { it.o to it.n })
+    }
+
+    /** Both texts come back from the diff, for any two texts, with the fewest changes. */
+    @Test fun lineDiffKeepsBothTexts() {
+        val r = java.util.Random(7)
+        repeat(3000) {
+            val a = List(r.nextInt(12)) { "" + r.nextInt(4) }; val b = List(r.nextInt(12)) { "" + r.nextInt(4) }
+            val d = DiffText.lineDiff(a, b)
+            assertEquals(a, d.filter { it.k != '+' }.map { it.t }); assertEquals(b, d.filter { it.k != '-' }.map { it.t })
+            val dp = Array(a.size + 1) { IntArray(b.size + 1) }
+            for (i in a.indices.reversed()) for (j in b.indices.reversed()) dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1 else maxOf(dp[i + 1][j], dp[i][j + 1])
+            assertEquals("$a $b", dp[0][0], d.count { it.k == ' ' })
+        }
+        val other = List(4000) { "x$it" }
+        assertEquals(8000, DiffText.lineDiff(List(4000) { "y$it" }, other).size)
+        assertEquals(4000, DiffText.lineDiff(emptyList(), other).size)
+    }
+
     @Test fun prettyJsonKeepsEveryValue() {
         assertEquals("{\n  \"u\": \"a/b\",\n  \"n\": 12345678901234567890.5,\n  \"e\": {}\n}", DiffText.prettyJson("{\"u\":\"a/b\", \"n\":12345678901234567890.5,\"e\":{ }}"))
         // Comments and text after the value would vanish or change: the source shows instead.

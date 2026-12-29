@@ -101,32 +101,65 @@ object DiffText {
         return out
     }
 
-    /** Ours: a line diff of more lines than this on a side shows all old lines removed, then all new lines added. */
-    private const val LINES_MAX = 400
+    /** Ours: a diff of more changed lines than this shows the changed part as all old lines removed, then all new lines added. */
+    private const val CHANGES_MAX = 1500
 
     /**
      * The line diff of an edit: [a] (the old text) against [b] (the new text), as diff lines with numbers from 1.
-     * Common lines stay as context. Used for the Edit and Write cards of a chat, which carry the two texts, not a patch.
+     * Common lines stay as context. Used for the Edit and Write cards of a chat and the files of a turn, which carry the two texts, not a patch.
+     * The algorithm of Myers: its work grows with the changes, not with the file.
      */
     fun lineDiff(a: List<String>, b: List<String>): List<DiffLine> {
-        val out = ArrayList<DiffLine>()
-        if (a.size > LINES_MAX || b.size > LINES_MAX) {
-            a.forEachIndexed { i, t -> out += DiffLine('-', t, i + 1, 0) }
-            b.forEachIndexed { i, t -> out += DiffLine('+', t, 0, i + 1) }
-            return out
-        }
-        val n = a.size; val m = b.size
-        val dp = Array(n + 1) { IntArray(m + 1) }
-        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1 else maxOf(dp[i + 1][j], dp[i][j + 1])
+        var head = 0
+        while (head < a.size && head < b.size && a[head] == b[head]) head++
+        var tail = 0
+        while (tail < a.size - head && tail < b.size - head && a[a.size - 1 - tail] == b[b.size - 1 - tail]) tail++
+        val n = a.size - head - tail; val m = b.size - head - tail
+        val sameA = BooleanArray(n); val sameB = BooleanArray(m)
+        if (n > 0 && m > 0) markSame(a.subList(head, head + n), b.subList(head, head + m), sameA, sameB)
+        val out = ArrayList<DiffLine>(a.size + m)
+        fun same(i: Int, j: Int) { out += DiffLine(' ', a[i], i + 1, j + 1) }
+        for (i in 0 until head) same(i, i)
         var i = 0; var j = 0
         while (i < n || j < m) {
-            when {
-                i < n && j < m && a[i] == b[j] -> { out += DiffLine(' ', a[i], i + 1, j + 1); i++; j++ }
-                j < m && (i >= n || dp[i][j + 1] > dp[i + 1][j]) -> { out += DiffLine('+', b[j], 0, j + 1); j++ }
-                else -> { out += DiffLine('-', a[i], i + 1, 0); i++ }
+            // In one change the removed lines come first.
+            while (i < n && !sameA[i]) { out += DiffLine('-', a[head + i], head + i + 1, 0); i++ }
+            while (j < m && !sameB[j]) { out += DiffLine('+', b[head + j], 0, head + j + 1); j++ }
+            while (i < n && j < m && sameA[i] && sameB[j]) { same(head + i, head + j); i++; j++ }
+        }
+        for (k in 0 until tail) same(head + n + k, head + m + k)
+        return out
+    }
+
+    /** Marks the lines that [a] and [b] have in common, in order. More than [CHANGES_MAX] changes: none. */
+    private fun markSame(a: List<String>, b: List<String>, sameA: BooleanArray, sameB: BooleanArray) {
+        val n = a.size; val m = b.size
+        val max = minOf(n + m, CHANGES_MAX)
+        val v = IntArray(2 * max + 2) // the furthest line of a on each diagonal, at index max + k
+        val steps = ArrayList<IntArray>() // v before each step, only the diagonals that it can read
+        fun down(v: IntArray, mid: Int, k: Int, d: Int) = k == -d || k != d && v[mid + k - 1] < v[mid + k + 1]
+        for (d in 0..max) {
+            steps += v.copyOfRange(max - d, max + d + 2)
+            for (k in -d..d step 2) {
+                var x = if (down(v, max, k, d)) v[max + k + 1] else v[max + k - 1] + 1
+                while (x < n && x - k < m && a[x] == b[x - k]) x++
+                v[max + k] = x
+                if (x < n || x - k < m) continue
+                // The end: back along the steps.
+                var y = m
+                x = n
+                for (e in d downTo 0) {
+                    val old = steps[e]
+                    val from = x - y
+                    val prev = if (down(old, e, from, e)) from + 1 else from - 1
+                    val px = if (e == 0) 0 else old[e + prev]
+                    val py = if (e == 0) 0 else px - prev
+                    while (x > px && y > py) { x--; y--; sameA[x] = true; sameB[y] = true }
+                    x = px; y = py
+                }
+                return
             }
         }
-        return out
     }
 
     // The three gates of the word marks. The values follow the intraline engine of slopus/happy (MIT); the code is ours.
