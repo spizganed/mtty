@@ -31,7 +31,7 @@ Look
 - Colored icons in Settings and menus. Only a destructive row is red.
 - Color as the only sign: a mark or a word goes with it.
 - An X in place of the menu button, or a More button in the top bar of a chat: the title opens the menu.
-- Permission modes anywhere but at the shield of the message box.
+- Permission modes anywhere but at the shield of the message box, or a mode, a name or a rule that the agent does not have itself.
 - Examples, presets or recent chips in a new chat.
 - A look option that works, cut.
 

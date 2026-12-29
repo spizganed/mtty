@@ -87,14 +87,13 @@ class HiddenModels(private val prefs: SharedPreferences) {
     }
 }
 
-/** Claude Code permission modes, with the names the app shows. */
-val PERMISSION_MODES = listOf(
-    "manual" to "Ask every time",
-    "acceptEdits" to "Ask for commands only",
-    "plan" to "Plan first",
-    "auto" to "Ask when risky",
-    "bypassPermissions" to "Never ask",
-)
+/** See [LaunchPrefs.modeOf]. */
+internal fun startMode(agent: String, list: List<AgentMode>, picked: String?, claude: String?): String? = when {
+    agent == "claude" -> claude
+    list.any { it.id == picked } -> picked
+    claude == "bypassPermissions" -> list.firstOrNull { it.kind == "full" }?.id
+    else -> null
+}
 
 /** What an agent ran with last: the model, the source (the harness that serves it) and the effort. Null: the agent picks. */
 data class LastPick(val model: String?, val source: String?, val effort: String?)
@@ -118,7 +117,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keys row of the terminal tab. */
     val keys = KeysPrefs(prefs)
 
-    /** How much a new chat asks ([seedMode] sets it once). Null: Claude Code's own mode. */
+    /** The permission mode of new chats of Claude Code ([seedMode] sets it once). Null: its own. The other agents: [modeOf]. */
     val mode = sharedMode ?: MutableStateFlow(prefs.getString(MODE, "bypassPermissions")).also { sharedMode = it }
     /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
     val bypass = sharedBypass ?: MutableStateFlow(prefs.getBoolean(BYPASS, true)).also { sharedBypass = it }
@@ -180,9 +179,21 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putString(SHELL, s).apply()
     }
 
-    fun setMode(m: String?) {
-        mode.value = m
-        prefs.edit().putString(MODE, m).apply()
+    /** The modes picked for the other agents, by agent. */
+    private val modes = sharedModes ?: MutableStateFlow(emptyMap<String, String>()).also { sharedModes = it }
+
+    /** The mode that a new chat of [agent] starts in, one of [list]: the last pick, else for Claude Code its setting. Another agent with no pick runs in its full access when that is how Claude Code runs, else null: as it starts by itself. */
+    @Composable
+    fun modeOf(agent: String, list: List<AgentMode>): String? {
+        val picked = modes.collectAsState().value[agent]
+        val claude = mode.collectAsState().value
+        return startMode(agent, list, picked ?: prefs.getString("$MODE.$agent", null), claude)
+    }
+
+    fun setMode(agent: String, m: String) {
+        if (agent == "claude") { mode.value = m; prefs.edit().putString(MODE, m).apply(); return }
+        modes.value += agent to m
+        prefs.edit().putString("$MODE.$agent", m).apply()
     }
 
     fun setBypass(on: Boolean) {
@@ -191,11 +202,12 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     }
 
     /** The fields for the mttyd `new` and `window` messages. */
-    fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value, "shell" to shell.value)
+    fun fields(mode: String?): Array<Pair<String, Any?>> = arrayOf("mode" to mode, "bypass" to bypass.value, "shell" to shell.value)
 
     companion object {
         /** One for the app: the guide, a bubble and the home each have their own [LaunchPrefs]. */
         private var sharedMode: MutableStateFlow<String?>? = null
+        private var sharedModes: MutableStateFlow<Map<String, String>>? = null
         private var sharedBypass: MutableStateFlow<Boolean>? = null
         const val MODE = "launch.mode"
         private const val BYPASS = "launch.bypass"

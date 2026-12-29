@@ -29,8 +29,6 @@ var (
 	modelRe    = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,120}(\[1m\])?$`)
 	effortRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 	claudeRe   = regexp.MustCompile(`\bclaude\b`)
-
-	permissionModes = []string{"manual", "acceptEdits", "plan", "auto", "bypassPermissions"}
 )
 
 type claudeAccount struct {
@@ -97,7 +95,7 @@ func (h *Hub) SessionsPayload() Msg {
 			"busy": s.Busy, "headless": s.Headless, "ready": s.Ready, "attached": h.pty.attachedTo(s.Name), "hosted": true,
 			"caps":  apCapsFor(kind),
 			"guard": s.StatusFile != "" && pathExists(s.StatusFile+".guard"),
-			"chat":  chatIDOf(s.JSONLFile), "limit": nil, "external": nil, "update": nil, "prompt": h.pty.openRequest(s.Name), "mode": nil, "shells": 0, "login": nil,
+			"chat":  chatIDOf(s.JSONLFile), "limit": nil, "external": nil, "update": nil, "prompt": h.pty.openRequest(s.Name), "mode": nil, "modes": orEmpty(h.agentModes(s.Window)), "shells": 0, "login": nil,
 		}
 		if ps := h.pty.get(s.Name); s.Headless && ps != nil && ps.gen == s.Gen && s.Window != "shell" {
 			ps.stream.row(row, acpPresetFor(kind).Name)
@@ -542,17 +540,6 @@ func (h *Hub) handleNewSession(c *Client, m Msg) {
 	h.BroadcastSessions()
 }
 
-// permissionMode is a mode in the words of the app: the agents say "default" for manual.
-func permissionMode(mode string) string {
-	switch mode {
-	case "default":
-		return "manual"
-	case "bypass":
-		return "bypassPermissions"
-	}
-	return mode
-}
-
 // newSession starts the session that a `new` message asks for and returns its name. The caller tells the links.
 func (h *Hub) newSession(m Msg) (string, error) { return h.startSession(m, "") }
 
@@ -627,7 +614,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		o.mode = h.keptChatMode(o.resume)
 		o.bypass = o.bypass || o.mode == "bypassPermissions"
 	}
-	o.mode = permissionMode(o.mode)
+	o.mode = h.nativeMode(harness, o.mode)
 	if o.model == "" && o.effort == "" && o.login == "" && outside == nil {
 		if o.resume != "" {
 			o.model, o.effort = h.resumeSettings(harness, cwd, o.resume, o.headless)
@@ -912,7 +899,7 @@ func (h *Hub) claudeOnboard(harness, cwd string) {
 // harnessCommand is the shell command of a window. Every value from a message is checked or quoted here.
 func (h *Hub) harnessCommand(harness string, o newOpts) (string, error) {
 	switch {
-	case o.mode != "" && !slices.Contains(permissionModes, o.mode):
+	case o.mode != "" && (!modeIDRe.MatchString(o.mode) || h.isClaude(harness) && modeByID(claudeModes, o.mode) == nil):
 		return "", fmt.Errorf("unknown permission mode: %s", o.mode)
 	case o.model != "" && !modelRe.MatchString(o.model):
 		return "", errors.New("bad model name")
@@ -1107,9 +1094,12 @@ func (h *Hub) terminalCommand(harness string, o newOpts) (string, error) {
 			cmd += " " + flag + " " + shellQuote(v)
 		}
 	}
+	if m := modeByID(h.agentModes(harness), o.mode); m != nil && len(m.flags) > 0 {
+		cmd += " " + strings.Join(m.flags, " ")
+	}
 	switch harness {
 	case "codex":
-		if o.mode == "bypassPermissions" {
+		if o.mode == "agent-full-access" {
 			cmd = "MTTY_CODEX_APPROVAL=never " + cmd
 		}
 		if o.resume != "" {
@@ -1138,14 +1128,6 @@ func (h *Hub) terminalCommand(harness string, o newOpts) (string, error) {
 	case "antigravity":
 		add("--conversation", o.resume)
 		add("--model", o.model)
-		switch o.mode {
-		case "bypassPermissions":
-			cmd += " --dangerously-skip-permissions"
-		case "acceptEdits":
-			cmd += " --mode accept-edits"
-		case "plan", "auto":
-			cmd += " --mode " + o.mode
-		}
 		add("--effort", o.effort)
 		if o.resume != "" {
 			cmd = "MTTY_AGY_TRUST=1 " + cmd
@@ -1185,17 +1167,10 @@ func (h *Hub) bridgeCommand(harness, exe string, o newOpts) string {
 		}
 		script := map[string]string{"pi": "omp.sh", "pimono": "pimono.sh"}[harness]
 		return cmd + env("MTTY_PI_SCRIPT", filepath.Join(h.configDir, script)) + `MTTY_PI_SESSIONS="$MTTY_STATUS.pi" ` +
-			env("MTTY_PI_MODEL", o.model) + env("MTTY_PI_THINKING", o.effort) + shellQuote(exe) + " pi-bridge"
-	}
-	mode := o.mode
-	switch mode {
-	case "bypassPermissions":
-		mode = "bypass"
-	case "manual":
-		mode = ""
+			env("MTTY_PI_MODEL", o.model) + env("MTTY_PI_THINKING", o.effort) + env("MTTY_PI_APPROVAL", o.mode) + shellQuote(exe) + " pi-bridge"
 	}
 	return cmd + env("MTTY_ACP_AGENT", harness) + env("MTTY_AGY_MODELS", filepath.Join(h.cacheDir, acpPresetFor(harness).Slug+"-models.json")) +
-		env("MTTY_AGY_MODEL", o.model) + env("MTTY_AGY_MODE", mode) + env("MTTY_AGY_EFFORT", o.effort) + env("MTTY_AGY_RESUME", o.resume) +
+		env("MTTY_AGY_MODEL", o.model) + env("MTTY_AGY_MODE", o.mode) + env("MTTY_AGY_EFFORT", o.effort) + env("MTTY_AGY_RESUME", o.resume) +
 		env("MTTY_AGY_MCP", h.writeMCP("tools-mcp.json", h.mcpServers())) + shellQuote(exe) + " acp-bridge"
 }
 

@@ -6,10 +6,10 @@ import { data, start } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, TOUCH } from "./ui"
 import { agentName, effortsFor } from "./words"
 
-export interface Pick { cwd: string; agent: string; mode: string; models: Record<string, string | undefined>; efforts: Record<string, string | undefined> }
+export interface Pick { cwd: string; agent: string; modes: Record<string, string | undefined>; models: Record<string, string | undefined>; efforts: Record<string, string | undefined> }
 /** The last choices stay in the browser: a new chat starts as the last one did. */
 const savedPick = (): Partial<Pick> => { try { const v = JSON.parse(localStorage.getItem("mtty.new") ?? "{}"); return v && typeof v === "object" ? v : {} } catch { return {} } }
-export const [pick, setPick] = createStore<Pick>({ cwd: "/root", agent: "claude", mode: "auto", models: {}, efforts: {}, ...savedPick() })
+export const [pick, setPick] = createStore<Pick>({ cwd: "/root", agent: "claude", modes: {}, models: {}, efforts: {}, ...savedPick() })
 export const keep = (f: Partial<Pick>) => { setPick(f); localStorage.setItem("mtty.new", JSON.stringify(pick)) }
 export const pickFolder = (cwd: string) => keep({ cwd })
 
@@ -21,7 +21,9 @@ export const newModel = () => pick.models[newAgent()]
 export const newEffort = () => { const e = pick.efforts[newAgent()], m = data.models[newAgent()]; return e && m && !effortsFor(m, newModel()).includes(e) ? undefined : e }
 /** The level that the agent takes when none is picked, as far as mttyd knows it. */
 export const ownEffort = () => { const m = data.models[newAgent()], id = newModel(), e = m?.defaultEffort ?? m?.list.find(x => x.id === id)?.defaultEffort; return e && effortsFor(m, id).includes(e) ? e : undefined }
-export const newMode = () => (newAgent() === "antigravity" && pick.mode === "auto" ? "manual" : pick.mode)
+export const newModes = () => data.agentModes[newAgent()] ?? []
+/** The mode of a new chat: the last pick for this agent, else undefined, and the agent starts as it does by itself (Claude Code: Auto). */
+export const newMode = () => { const m = pick.modes[newAgent()]; return newModes().some(x => x.id === m) ? m : newAgent() === "claude" ? "auto" : undefined }
 
 export function startNew(text: string, files: string[]) {
   const agent = newAgent(), mode = newMode()

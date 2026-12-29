@@ -587,20 +587,20 @@ private fun Main(
             },
             newShell = {
                 onStarted()
-                mttyd.send("new", "harness" to "shell", *launch.fields())
+                mttyd.send("new", "harness" to "shell", *launch.fields(null))
                 waitForNew()
             },
             terminal = {
                 if (AppTheme.bottomBar.value) {
                     // The page shows its terminal at once. With none open it waits there for a new one.
-                    if (lastTerminal == null && !uiOpening.value) { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()) }
+                    if (lastTerminal == null && !uiOpening.value) { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields(null)) }
                     terminalWanted = true; screen = Screen.Main
                 } else {
                     val open = mttyd.sessions.value
                     val front = open.firstOrNull { it.name == uiChat }
                     val shell = front?.let { findShellOf(open, it) } ?: open.lastOrNull { it.window == "shell" }
                     if (shell != null) { mttyd.attach(shell.name); terminalWanted = true; screen = Screen.Main }
-                    else { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields()); screen = Screen.Glass }
+                    else { onStarted(); mttyd.send("new", "harness" to "shell", *launch.fields(null)); screen = Screen.Glass }
                 }
             },
             openNew = { start -> onStarted(); start(); waitForNew() },

@@ -521,7 +521,7 @@ func (h *Hub) switchAgentChat(name, service, to string) error {
 	m := Msg{"name": name, "cwd": s.Path, "harness": s.Window, "headless": true, "guard": pathExists(s.StatusFile + ".guard")}
 	if ps := h.pty.get(name); ps != nil {
 		ps.stream.mu.Lock()
-		mode, model, effort := ps.stream.appMode(), ps.stream.model, ps.stream.effort
+		mode, model, effort := ps.stream.mode, ps.stream.model, ps.stream.effort
 		ps.stream.mu.Unlock()
 		if mode != "" {
 			m["mode"], m["bypass"] = mode, mode == "bypassPermissions"

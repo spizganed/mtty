@@ -68,7 +68,7 @@ func TestResumeStartsWithTheSettingsOfTheChat(t *testing.T) {
 		h.killSession(name)
 	}
 	h.keepChatMode("c2", "default")
-	same(t, "the mode in the words of the app", h.keptChatMode("c2"), "manual")
+	same(t, "the mode of an earlier version", h.nativeMode("claude", h.keptChatMode("c2")), "manual")
 }
 
 func TestResumeOfAPiChat(t *testing.T) {

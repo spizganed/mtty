@@ -976,7 +976,7 @@ func TestCoreCommands(t *testing.T) {
 	has("pi", newOpts{}, "omp --allow-home")
 	has("cursor", newOpts{}, "cursor-agent")
 	has("codex", newOpts{resume: "u-1", model: "gpt"}, "codex resume", "-m 'gpt' u-1")
-	has("codex", newOpts{headless: true, mode: "bypassPermissions"}, "MTTY_ACP_AGENT='codex'", "MTTY_AGY_MODE='bypass'", "acp-bridge")
+	has("codex", newOpts{headless: true, mode: "agent-full-access"}, "MTTY_ACP_AGENT='codex'", "MTTY_AGY_MODE='agent-full-access'", "acp-bridge")
 	has("pimono", newOpts{headless: true}, "pimono.sh", "pi-bridge")
 	for _, o := range []newOpts{{model: "x; rm -rf /"}, {mode: "yolo"}, {effort: "$(id)"}} {
 		if _, err := h.harnessCommand("claude", o); err == nil {

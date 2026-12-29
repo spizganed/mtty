@@ -102,7 +102,6 @@ const arms = (text, fun) => {
   return Object.fromEntries([...body.matchAll(/((?:"[^"]*"(?:, )?)+) -> "([^"]*)"/g)].flatMap(([, from, to]) => [...from.matchAll(/"([^"]*)"/g)].map(([, k]) => [k, to])))
 }
 const steps = [...find(agentParts, /EFFORT_STEPS = listOf\(([^)]*)\)/, "EFFORT_STEPS")[1].matchAll(/"(\w+)"/g)].map(m => m[1])
-const modes = [...find(picker, /PERMISSION_MODES = listOf\(([\s\S]*?)\n\)/, "PERMISSION_MODES")[1].matchAll(/"(\w+)" to "([^"]+)"/g)].map(([, id, label]) => ({ id, label }))
 const style = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt", import.meta.url), "utf8")
 const ansi = find(style, /val base = intArrayOf\(([\s\S]*?)\)/, "the terminal colors")[1].match(/0x[0-9A-F]{6}/g).map(c => c.replace("0x", "#"))
 if (ansi.length !== 16) throw new Error("gen.mjs: the terminal has not 16 colors")
@@ -112,7 +111,7 @@ const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text 
 const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S]*?)\n\)/, "ACCENTS")[1].matchAll(/"(\w+)" to 0xFF([0-9A-F]{6})/g)].map(([, n, c]) => [n, `#${c}`])]
 const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
 if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
-const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE") },
+const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE") },
   AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }

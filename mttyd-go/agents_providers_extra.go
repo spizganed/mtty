@@ -862,6 +862,7 @@ func (h *Hub) apAgentList() []Msg {
 			"name":      a.name,
 			"about":     a.about,
 			"caps":      apCapsFor(kind),
+			"modes":     orEmpty(h.agentModes(a.id)),
 			"login":     h.apAgentLogin(a.id) != "" && a.id != "opencode",
 			"installed": apAgentInstalled(a.installed, pathEnv),
 			"signedIn":  h.agentSignedIn(a.id),

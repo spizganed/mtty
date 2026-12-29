@@ -486,7 +486,7 @@ func (h *Hub) rewindChat(m Msg) Msg {
 	mode, model, effort := "", "", ""
 	if ps := h.pty.get(name); ps != nil {
 		ps.stream.mu.Lock()
-		mode, model, effort = ps.stream.appMode(), ps.stream.model, ps.stream.effort
+		mode, model, effort = ps.stream.mode, ps.stream.model, ps.stream.effort
 		ps.stream.mu.Unlock()
 	}
 	// A program that was only opened again has not named them yet.

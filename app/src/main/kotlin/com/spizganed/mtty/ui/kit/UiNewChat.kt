@@ -88,10 +88,11 @@ internal fun newChat(
     val models by mttyd.models.collectAsState()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
     val branchInfo by mttyd.branchInfo.collectAsState()
-    val mode by launch.mode.collectAsState()
     val chips = agentChips(mttyd)
     val choice = remember { (launch.lastHarness ?: "claude").let { h -> launch.lastPick(h).let { AgentChoice(h, launch.lastAccount ?: "claude", it.model, it.source, it.effort) } } }
     val harness = choice.harness
+    val modes = agents.firstOrNull { it.id == harness }?.modes.orEmpty()
+    val mode = launch.modeOf(harness, modes)
     // No agent installed (mttyd has answered): no chat can start. A shell starts from New Shell in the menu drawer.
     val noAgent = agents.isNotEmpty() && chips.isEmpty()
     // A pick that is gone (an agent removed, or "shell" from before New Chat lost its Shell row) moves to the first agent.
@@ -193,7 +194,7 @@ internal fun newChat(
         val text = firstText.trim()
         val files = firstFiles.toList()
         mttyd.send(
-            "new", "harness" to real, *fields, *launch.fields(),
+            "new", "harness" to real, *fields, *launch.fields(mode),
             *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
             // The first message of the home screen goes in with the start (the same field as Continue With Another Agent),
             // with its files: mttyd sends both as one message when the agent is ready.
@@ -244,7 +245,6 @@ internal fun newChat(
         val branchSuffix = branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty()
         val modelLabel = choice.model?.let { id -> modelShownName(id, modelsFor(models, choice.modelSource ?: realHarness(harness, id, models))?.list) ?: modelName(id) }
         val brand = brandOfHarness(harness)
-        val supportsMode = harness == "claude" || harness == "antigravity" || harness == "opencode"
     val body: @Composable (Dp, Dp) -> Unit = { top, bottom ->
             val fade = UiMotion.fade<Float>()
             val rise = UiMotion.settle<androidx.compose.ui.unit.IntOffset>()
@@ -402,7 +402,7 @@ internal fun newChat(
     }
     return NewChat(
         folderTitle(cwd) + branchSuffix, onFolder = { browse = false; folderAt = DialogAt.Bar; sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked, { launch.setMode(it); if (it == "bypassPermissions") launch.setBypass(true) }, cwd),
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode ?: modes.firstOrNull()?.id, modes, ready, ::startPicked, { launch.setMode(harness, it) }, cwd),
         body = body, pills = pills, sheets = sheets,
     )
 }

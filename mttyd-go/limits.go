@@ -120,7 +120,7 @@ func (s *streamState) limitView() limitView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := limitView{busy: s.busy, err: s.err, errAt: time.UnixMilli(s.errAt), limits: s.limits, limitsAt: s.limitsAt,
-		mode: s.appMode(), model: s.model, effort: s.effort, reply: s.reply}
+		mode: s.mode, model: s.model, effort: s.effort, reply: s.reply}
 	v.cold, v.warmTo = s.cached()
 	return v
 }

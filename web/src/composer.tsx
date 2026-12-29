@@ -1,14 +1,13 @@
 // The message box of a chat and of the home, with the files, the / commands, the permission mode and the model pill.
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
-import { MODES } from "./gen"
-import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, ownEffort, pick, startNew } from "./home"
+import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
 import { look } from "./look"
-import { back, current, data, needModels, say, send, session, setBack, upload } from "./state"
+import { back, current, data, needModels, say, send, session, setBack, upload, type Mode } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE } from "./words"
 
-const MODE_ICON: Record<string, string> = { manual: "Ask", auto: "Guard", acceptEdits: "Pen", plan: "Plan", bypassPermissions: "Free" }
+const MODE_ICON: Record<string, string> = { ask: "Ask", read: "Ask", edits: "Pen", plan: "Plan", full: "Free" }
 export interface Attached { id: number; name: string; path?: string }
 let attached = 0
 
@@ -85,7 +84,7 @@ export function Composer() {
   const name = () => current()
   const key = () => name() ?? ""
   const u = () => (name() ? data.usage[name()!] : null)
-  const mode = () => MODES.find(m => m.id === s()?.mode)
+  const mode = () => s()?.modes?.find(m => m.id === s()?.mode)
   const ready = () => !!s() && !s()!.external
   createEffect(on(back, b => { if (b) { setDrafts(b.chat, d => (d?.trim() ? `${d}\n${b.text}` : b.text)); setBack(null) } }))
   return (
@@ -119,8 +118,8 @@ export function Composer() {
         </Show>
       }
       right={
-        <Show when={name()} fallback={<ModePill mode={newMode()} agent={newAgent()} onPick={m => keep({ mode: m })} />}>
-          <Show when={s() && mode()}><ModePill mode={s()!.mode!} agent={s()!.window} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
+        <Show when={name()} fallback={<Show when={newModes().length}><ModePill mode={newMode() ?? newModes()[0].id} modes={newModes()} onPick={m => keep({ modes: { ...pick.modes, [newAgent()]: m } })} /></Show>}>
+          <Show when={s() && mode()}><ModePill mode={s()!.mode!} modes={s()!.modes!} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
         </Show>
       }
     />
@@ -128,15 +127,16 @@ export function Composer() {
   )
 }
 
-export function ModePill(p: { mode: string; agent: string; onPick: (id: string) => void }) {
+export function ModePill(p: { mode: string; modes: Mode[]; onPick: (id: string) => void }) {
   const [open, setOpen] = createSignal(false)
   let at!: HTMLButtonElement
-  const label = () => MODES.find(m => m.id === p.mode)?.label ?? p.mode
+  const now = () => p.modes.find(m => m.id === p.mode)
+  const label = () => now()?.name ?? p.mode
   return (
     <>
-      <Button ref={at} kind="bar" class={`round ${p.mode === "bypassPermissions" ? "warm" : "dim"}`} label={`Permission mode: ${label()}`} onClick={() => setOpen(true)}><Icon name={MODE_ICON[p.mode] ?? "Ask"} size={20} /></Button>
+      <Button ref={at} kind="bar" class={`round ${now()?.kind === "full" ? "warm" : "dim"}`} label={`Permission mode: ${label()}`} onClick={() => setOpen(true)}><Icon name={MODE_ICON[now()?.kind ?? ""] ?? "Guard"} size={20} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Permission mode">
-        <For each={MODES.filter(m => p.agent !== "antigravity" || m.id !== "auto")}>{m => <MenuItem icon={MODE_ICON[m.id]} text={m.label} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} />}</For>
+        <For each={p.modes}>{m => <MenuItem icon={MODE_ICON[m.kind] ?? "Guard"} text={m.name} on={m.id === p.mode} onPick={() => { setOpen(false); if (m.id !== p.mode) p.onPick(m.id) }} />}</For>
       </Popup>
     </>
   )

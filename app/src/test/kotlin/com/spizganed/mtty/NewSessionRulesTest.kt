@@ -79,4 +79,16 @@ class NewSessionRulesTest {
         org.junit.Assert.assertNull(modelShownName("other", list))
         org.junit.Assert.assertNull(modelShownName("gpt-6-luna", null))
     }
+
+    /** Each agent starts in its own last pick. Bypass of Claude Code stands for the full access of the others, where they have one. */
+    @Test fun aNewChatStartsInAModeOfItsAgent() {
+        val hermes = listOf(AgentMode("default", "Default", "ask"), AgentMode("yolo", "YOLO", "full"))
+        val open = listOf(AgentMode("build", "Build", ""), AgentMode("plan", "Plan", "plan"))
+        assertEquals("yolo", startMode("hermes", hermes, null, "bypassPermissions"))
+        assertEquals("default", startMode("hermes", hermes, "default", "bypassPermissions"))
+        assertEquals(null, startMode("hermes", hermes, "gone", "auto"))
+        assertEquals(null, startMode("opencode", open, null, "bypassPermissions"))
+        assertEquals("plan", startMode("opencode", open, "plan", "auto"))
+        assertEquals("bypassPermissions", startMode("claude", emptyList(), null, "bypassPermissions"))
+    }
 }

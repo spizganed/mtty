@@ -41,6 +41,7 @@ type streamState struct {
 	asks                []openAsk
 	model, mode, effort string
 	efforts             []string // the levels of the model in use, as a bridge says. nil: it does not
+	modes               []any    // the modes of the agent, as a bridge says. nil: those of its table
 	modeAsked, modeWas  string   // a mode change with no answer yet: its request id, and the mode before it
 	live, think         []byte
 	toolID, toolText    string // the output of a command that runs now
@@ -425,7 +426,8 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		s.auth = jstr(e["url"])
 	case "init":
 		s.auth = ""
-		s.model, s.mode = jstr(e["model"]), jstr(e["permissionMode"])
+		s.model, s.mode = jstr(e["model"]), ""
+		s.takeMode(e)
 		s.effort, s.efforts = cmp.Or(jstr(e["effort"]), s.effort), toldLevels(e["efforts"])
 		s.commands = listOf(e["slash_commands"])
 	case "commands": // a bridge names the commands of its agent later
@@ -439,7 +441,8 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		} else if m := jstr(e["model"]); m != "" && m != s.model {
 			s.efforts = nil // those of the model before
 		}
-		s.mode, s.model = cmp.Or(jstr(e["permissionMode"]), s.mode), cmp.Or(jstr(e["model"]), s.model)
+		s.takeMode(e)
+		s.model = cmp.Or(jstr(e["model"]), s.model)
 		if v, ok := e["effort"]; ok {
 			s.effort = jstr(v)
 		}
@@ -505,22 +508,22 @@ func (s *streamState) askMode(id, mode string) {
 	s.modeAsked, s.mode = id, mode
 }
 
-// appMode is the permission mode in the words of the app, or "".
-func (s *streamState) appMode() string {
-	switch s.mode {
-	case "default":
-		return "manual"
-	case "acceptEdits", "plan", "auto", "bypassPermissions":
-		return s.mode
+// takeMode reads the mode, and the list of a bridge, from an init or status line. Claude Code says "default" for manual.
+func (s *streamState) takeMode(e map[string]any) {
+	mode := jstr(e["permissionMode"])
+	if l := listOf(e["modes"]); l != nil {
+		s.modes = l
+	} else if mode == "default" {
+		mode = "manual"
 	}
-	return ""
+	s.mode = cmp.Or(mode, s.mode)
 }
 
 // keepMode remembers the mode of the chat of a session.
 func (h *Hub) keepMode(ps *ptySession) {
 	if s := h.sessionByName(ps.name); s != nil && s.Gen == ps.gen {
 		ps.stream.mu.Lock()
-		mode := ps.stream.appMode()
+		mode := ps.stream.mode
 		ps.stream.mu.Unlock()
 		id, _ := chatIDOf(s.JSONLFile).(string)
 		h.keepChatMode(id, mode)
@@ -531,8 +534,11 @@ func (h *Hub) keepMode(ps *ptySession) {
 func (s *streamState) row(m Msg, agent string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if mode := s.appMode(); mode != "" {
-		m["mode"] = mode
+	if s.mode != "" {
+		m["mode"] = s.mode
+	}
+	if s.modes != nil {
+		m["modes"] = s.modes
 	}
 	m["paused"] = nil
 	if !s.busy && s.paused > 0 {

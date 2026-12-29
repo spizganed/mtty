@@ -88,6 +88,8 @@ data class Session(
     val waitingHelpers: List<String> = emptyList(),
     /** Chat only: tool call ids of subagents currently running a turn. */
     val runningHelpers: List<String> = emptyList(),
+    /** The permission modes of its agent ([mode] is one of them). Empty: it has none. */
+    val modes: List<AgentMode> = emptyList(),
 )
 
 /** A background job started by a subagent: its tool call is in the subagent's transcript, not the chat. */
@@ -111,6 +113,14 @@ data class Caps(private val on: Set<String>) {
     fun has(key: String) = key in on
     companion object {
         fun from(o: JSONObject?): Caps? = o?.let { c -> Caps(c.keys().asSequence().filter { c.optBoolean(it) }.toSet()) }
+    }
+}
+
+/** A permission mode of an agent, with its own id and name. [kind] is for the icon: read, ask, edits, plan, auto, full, or empty. */
+@Immutable
+data class AgentMode(val id: String, val name: String, val kind: String) {
+    companion object {
+        fun list(a: org.json.JSONArray?): List<AgentMode> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map { AgentMode(it.optString("id"), it.optString("name"), it.optString("kind")) }
     }
 }
 
@@ -1507,6 +1517,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         }.orEmpty(),
         waitingHelpers = o.optJSONArray("waitingHelpers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         runningHelpers = o.optJSONArray("runningHelpers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+        modes = AgentMode.list(o.optJSONArray("modes")),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

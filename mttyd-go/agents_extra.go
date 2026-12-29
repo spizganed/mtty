@@ -15,11 +15,7 @@ import (
 )
 
 var (
-	reModelName   = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,100}(\[1m\])?$`)
-	validPermMode = map[string]bool{
-		"default": true, "manual": true, "acceptEdits": true, "plan": true,
-		"auto": true, "bypassPermissions": true, "bypass": true,
-	}
+	reModelName = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,100}(\[1m\])?$`)
 )
 
 func (h *Hub) targetSession(c *Client, m Msg) string {
@@ -130,7 +126,7 @@ func (h *Hub) keptChatMode(chat string) string {
 	modes, _ := h.chatModes()
 	for _, m := range modes {
 		if m[0] == chat {
-			return permissionMode(m[1]) // an earlier version kept "default"
+			return m[1]
 		}
 	}
 	return ""
@@ -138,7 +134,6 @@ func (h *Hub) keptChatMode(chat string) string {
 
 // keepChatMode remembers the mode of a chat: a resume starts with it.
 func (h *Hub) keepChatMode(chat, mode string) {
-	mode = permissionMode(mode)
 	if chat == "" || mode == "" {
 		return
 	}
@@ -199,7 +194,7 @@ func (h *Hub) switchAccount(name, to string) error {
 	m := Msg{"name": name, "cwd": s.Path, "harness": to, "headless": true, "guard": pathExists(s.StatusFile + ".guard")}
 	if ps := h.pty.get(name); ps != nil {
 		ps.stream.mu.Lock()
-		mode, model, effort := ps.stream.appMode(), ps.stream.model, ps.stream.effort
+		mode, model, effort := ps.stream.mode, ps.stream.model, ps.stream.effort
 		ps.stream.mu.Unlock()
 		// The program names them: a value that is no option of the command stays out.
 		if mode != "" {
@@ -359,24 +354,37 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		return true
 
 	case "mode":
-		mode := permissionMode(strings.TrimSpace(m.Str("mode")))
-		if !validPermMode[mode] {
-			c.SendError("unknown mode: " + mode)
-			return true
-		}
 		s := h.sessionByName(target)
 		if s == nil {
 			c.SendError("can't find session: " + target)
 			return true
 		}
-		if s.Headless {
+		mode := h.nativeMode(s.Window, strings.TrimSpace(m.Str("mode")))
+		if mode == "" {
+			c.SendError("unknown mode: " + m.Str("mode"))
+			return true
+		}
+		now := ""
+		if ps := h.pty.get(target); ps != nil {
+			ps.stream.mu.Lock()
+			now = ps.stream.mode
+			ps.stream.mu.Unlock()
+		}
+		starts := func(id string) bool { m := modeByID(h.agentModes(s.Window), id); return m != nil && m.Start }
+		if s.Headless && now != mode && (starts(now) || starts(mode)) { // the agent takes it only at its start
+			if err := h.restartInMode(target, mode); err != nil {
+				c.SendError(err.Error())
+				return true
+			}
+			h.BroadcastSessions()
+		} else if s.Headless {
 			sdk := mode
-			if mode == "manual" {
+			if h.isClaude(s.Window) && mode == "manual" {
 				sdk = "default"
 			}
 			reqID := fmt.Sprintf("mode-%d", time.Now().UnixMilli())
 			if ps := h.pty.get(target); ps != nil {
-				ps.stream.askMode(reqID, sdk)
+				ps.stream.askMode(reqID, mode)
 				defer h.BroadcastSessions()
 			}
 			if !h.writeControlRequest(target, reqID, Msg{"subtype": "set_permission_mode", "mode": sdk}) {

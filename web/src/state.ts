@@ -11,7 +11,7 @@ export interface Prompt {
 export interface SubagentShell { task: string; tool: string; desc: string; parent?: string; parentTool?: string; startedAt?: number }
 export interface Session {
   name: string; window: string; title: string | null; path: string; project: string | null; chat: string | null; busy: boolean; ready: boolean
-  prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; helpers?: number; failed?: boolean; replyAt?: number; paused?: number | null
+  prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; modes?: Mode[]; helpers?: number; failed?: boolean; replyAt?: number; paused?: number | null
   shells?: number; shellTools?: string[]; cronTools?: string[]; subagentShells?: SubagentShell[]; waitingHelpers?: string[]; runningHelpers?: string[]
   headless: boolean; external: unknown; caps: Record<string, boolean>
 }
@@ -31,6 +31,8 @@ export interface DelegateRun {
   done: boolean; error?: string | null; startedAt: number; endedAt?: number | null
 }
 export interface Past { id: string; harness: string; cwd: string; title: string; modified: number; project: string | null; external?: boolean; failed?: string | null }
+/** A permission mode of an agent, with its own id and name. `kind` is for the icon. */
+export interface Mode { id: string; name: string; kind: string }
 export interface Project { name: string; path: string }
 export interface Model { id: string; name: string; group?: string; note?: string; usable?: boolean; efforts?: string[]; defaultEffort?: string }
 export interface Models { list: Model[]; efforts: string[]; ready: boolean; defaultEffort?: string }
@@ -73,6 +75,7 @@ const [data, set] = createStore({
   history: [] as Past[],
   projects: [] as Project[],
   models: {} as Record<string, Models>,
+  agentModes: {} as Record<string, Mode[]>,
   rows: {} as Record<string, Row[]>,
   loaded: {} as Record<string, boolean>,
   working: {} as Record<string, string | null>,
@@ -222,7 +225,7 @@ function handle(m: any) {
     case "history": set("history", reconcile(m.list, { key: "id" })); break
     case "history-search": setFound({ q: m.q, list: m.list }); break
     case "projects": set("projects", reconcile(m.list, { key: "path" })); break
-    case "agents": set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
+    case "agents": set("agentModes", Object.fromEntries(m.list.map((a: { id: string; modes?: Mode[] }) => [a.id, a.modes ?? []]))); set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
     case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready, defaultEffort: m.defaultEffort }); break
     case "commands": if (s) set("commands", s, m.list); break
     case "working":

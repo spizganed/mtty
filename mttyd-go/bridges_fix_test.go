@@ -190,7 +190,7 @@ func TestBridgeFixSettersComeBeforeThePrompt(t *testing.T) {
 	r.one("turn", turnEnd)
 	inOrder(t, r, "SET plan", "ANSWERED session/set_mode", "ANSWERED session/set_model", "PROMPT one")
 	// And with a chat that runs.
-	r.control("3", "set_permission_mode", Msg{"mode": "manual"})
+	r.control("3", "set_permission_mode", Msg{"mode": "default"})
 	r.user("two")
 	r.one("turn", turnEnd)
 	inOrder(t, r, "PROMPT one", "SET default", "ANSWERED session/set_mode", "PROMPT two")

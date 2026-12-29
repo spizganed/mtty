@@ -37,7 +37,7 @@ func TestStreamFeed(t *testing.T) {
 	// A refused mode goes back; the sign-in link comes and goes.
 	s.askMode("mode-1", "plan")
 	feedAll(&s, `{"type":"control_response","response":{"request_id":"mode-1","subtype":"error"}}`)
-	same(t, "refused mode", s.mode, "default")
+	same(t, "refused mode", s.mode, "manual")
 	feedAll(&s, `{"type":"system","subtype":"auth","url":"https://x.test/d?user_code=AB-1"}`)
 	s.row(row, "Grok")
 	same(t, "login", row["login"], Msg{"url": "https://x.test/d?user_code=AB-1", "code": false, "title": "Sign In to Grok", "shown": "AB-1"})

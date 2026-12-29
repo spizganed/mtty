@@ -7,6 +7,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 - Hermes installs also right after the setup, while mtty still adds packages to Ubuntu. It failed before.
+- The shield shows the permission modes that each agent really has, with its own names: Codex, OpenCode, Antigravity, Cursor, Grok, Hermes, Oh My Pi and Claude Code. Also the hidden ones, such as YOLO or Run Everything. An agent without modes has no shield. mtty remembers your pick for each agent.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.
 - Dialogs, alerts and the cards for approvals, questions and keys are one box with plain rows, with no boxes inside.
 - Usage says how you compare to an even rate only when you are ahead of it.

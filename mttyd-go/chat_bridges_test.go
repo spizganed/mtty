@@ -1236,7 +1236,7 @@ func TestChatACPTurn(t *testing.T) {
 	r.result()
 
 	// A live switch to bypass answers the next request with no card.
-	r.control("c1", "set_permission_mode", Msg{"mode": "bypassPermissions"})
+	r.control("c1", "set_permission_mode", Msg{"mode": "bypass"})
 	same(t, "mode", r.one("status", ofSubtype("status"))["permissionMode"], "bypassPermissions")
 	r.user("ask")
 	for _, m := range r.until("result", ofType("result")) {

@@ -87,8 +87,8 @@ import kotlinx.coroutines.withContext
 
 /** The message box of a chat that has no session yet: its picks, and what Send does ([start]). [ready]: it can start now. */
 internal class ChatStart(
-    val harness: String, val model: String, val effort: String?, val levels: List<String>, val mode: String?, val ready: Boolean, val start: () -> Unit,
-    /** Sets the permission mode of new chats. */
+    val harness: String, val model: String, val effort: String?, val levels: List<String>, val mode: String?, val modes: List<AgentMode>, val ready: Boolean, val start: () -> Unit,
+    /** Sets the permission mode of new chats of this agent. */
     val setMode: (String) -> Unit,
     /** The folder of the new chat, for `@` file autocomplete. */
     val cwd: String? = null,
@@ -304,23 +304,24 @@ internal fun UiComposer(
                 )
             } }
             // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
-            (if (fresh != null) fresh.mode else session?.mode)?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
+            val modes = if (fresh != null) fresh.modes else session?.modes.orEmpty()
+            modes.firstOrNull { it.id == (if (fresh != null) fresh.mode else session?.mode) }?.let { m ->
                 var modeMenu by remember { mutableStateOf(false) }
                 Box {
-                    ComposerButton("Permission mode: $label", { modeMenu = true }) {
-                        Icon(modeIcon(m), null, Modifier.size(20.dp), tint = modeHue(m).ink())
+                    ComposerButton("Permission mode: ${m.name}", { modeMenu = true }) {
+                        Icon(modeIcon(m.kind), null, Modifier.size(20.dp), tint = modeHue(m.kind).ink())
                     }
-                    val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
                     UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
-                        PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || fresh != null || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
-                            UiMenuItem(name, modeIcon(id), tint = modeHue(id).ink(), trailing = if (id == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = modeHue(id).ink()) }) else null) {
+                        modes.forEach { o ->
+                            val ink = modeHue(o.kind).ink()
+                            UiMenuItem(o.name, modeIcon(o.kind), tint = ink, trailing = if (o == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = ink) }) else null) {
                                 modeMenu = false
-                                if (id != m) { if (fresh != null) fresh.setMode(id) else mttyd.send("mode", "mode" to id) }
+                                if (o != m) { if (fresh != null) fresh.setMode(o.id) else mttyd.send("mode", "mode" to o.id) }
                             }
                         }
                     }
                 }
-            } }
+            }
             if (micOn) Box(
                 Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = fresh != null || session?.ready == true) {
                     when {
@@ -509,22 +510,22 @@ internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean
     ) { content() }
 }
 
-/** The color of a permission mode, from careful to free. */
-internal fun modeHue(mode: String) = when (mode) {
-    "bypassPermissions" -> Hue.Red
-    "acceptEdits" -> Hue.Amber
+/** The color of a permission mode by its [AgentMode.kind], from careful to free. */
+internal fun modeHue(kind: String) = when (kind) {
+    "full" -> Hue.Red
+    "edits" -> Hue.Amber
     "plan" -> Hue.Violet
     "auto" -> Hue.Green
     else -> Hue.Blue
 }
 
-/** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */
-internal fun modeIcon(mode: String) = when (mode) {
-    "bypassPermissions" -> UiIcons.Free
-    "acceptEdits" -> UiIcons.Pen
+/** The mark of a permission mode by its [AgentMode.kind]. */
+internal fun modeIcon(kind: String) = when (kind) {
+    "full" -> UiIcons.Free
+    "edits" -> UiIcons.Pen
     "plan" -> UiIcons.Plan
-    "auto" -> UiIcons.Guard
-    else -> UiIcons.Ask
+    "ask", "read" -> UiIcons.Ask
+    else -> UiIcons.Guard
 }
 
 /**

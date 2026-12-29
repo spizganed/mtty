@@ -27,19 +27,18 @@ import (
 )
 
 type acpPreset struct {
-	Key       string
-	Name      string
-	Slug      string
-	Program   string
-	Args      []string
-	Script    string
-	NpmPkg    string
-	NpmMain   string
-	PathDirs  []string
-	EnvFiles  []string
-	Env       [][2]string
-	Store     string
-	ModeAlias map[string]string
+	Key      string
+	Name     string
+	Slug     string
+	Program  string
+	Args     []string
+	Script   string
+	NpmPkg   string
+	NpmMain  string
+	PathDirs []string
+	EnvFiles []string
+	Env      [][2]string
+	Store    string
 	// Steer: a message during a turn goes in at once. The other agents get it after the turn.
 	Steer bool
 	// PlanOption: the category of the config option that holds plan mode.
@@ -104,15 +103,14 @@ var acpPresets = []acpPreset{
 		SignIn:   "DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.",
 	},
 	{
-		Key:       "opencode",
-		Name:      "OpenCode",
-		Slug:      "opencode",
-		Program:   "opencode",
-		Args:      []string{"acp"},
-		PathDirs:  []string{"$HOME/.opencode/bin"},
-		EnvFiles:  []string{"opencode"},
-		Store:     "opencode",
-		ModeAlias: map[string]string{"default": "build", "manual": "build"},
+		Key:      "opencode",
+		Name:     "OpenCode",
+		Slug:     "opencode",
+		Program:  "opencode",
+		Args:     []string{"acp"},
+		PathDirs: []string{"$HOME/.opencode/bin"},
+		EnvFiles: []string{"opencode"},
+		Store:    "opencode",
 	},
 	{
 		Key:     "codex",
@@ -1217,6 +1215,7 @@ func acpModes(r map[string]any) *acpSelect {
 	s := &acpSelect{current: jstr(m["currentModeId"])}
 	for _, x := range listOf(m["availableModes"]) {
 		s.ids = append(s.ids, jstr(mapOf(x)["id"]))
+		s.names = append(s.names, cmp.Or(jstr(mapOf(x)["name"]), jstr(mapOf(x)["id"])))
 	}
 	if len(s.ids) > 0 {
 		return s
@@ -1249,31 +1248,16 @@ func normName(s string) string {
 	}, strings.ToLower(s))
 }
 
-// modeID is the mode of the agent for a permission mode of the app, or "" when it has none.
+// modeID is the mode of the agent with this id, or "" when it has none.
 func (s *acpSelect) modeID(mode string) string {
 	if s == nil {
 		return ""
-	}
-	if mode == "manual" {
-		mode = "default"
 	}
 	i := slices.IndexFunc(s.ids, func(id string) bool { return normName(id) == normName(mode) })
 	if i < 0 {
 		return ""
 	}
 	return s.ids[i]
-}
-
-func appMode(id string) string {
-	switch normName(id) {
-	case "acceptedits":
-		return "acceptEdits"
-	case "plan":
-		return "plan"
-	case "auto":
-		return "auto"
-	}
-	return "default"
 }
 
 // effortIndex finds the value for a level of the app. The values go from low to high: a level above the top takes the top.
@@ -1543,7 +1527,8 @@ type acpBridge struct {
 	sent       bool
 
 	model, wantMode, wantEffort       string
-	bypass                            bool
+	bypass                            bool       // of a delegate: nobody is there to answer, so the bridge allows each request
+	start                             *agentMode // the mode that the agent started in, when it takes it only then
 	models, modes, effortOpt, planOpt *acpSelect
 	windows                           map[string]float64
 	ctxUsed, ctxSize, ctxCached       float64
@@ -2129,7 +2114,7 @@ func (b *acpBridge) answerAskLocked(id string, response map[string]any) {
 		if !allow { // it keeps planning: the user says in a message what to change
 			return
 		}
-		b.setLocked("set_mode", "manual", b.setMode) // the agent leaves plan mode first
+		b.setLocked("set_mode", b.afterPlanLocked(), b.setMode) // the agent leaves plan mode first
 		b.enqueueLocked(bridgeOp{message: say("I approve the plan. Go ahead.")})
 		return
 	}
@@ -2229,6 +2214,9 @@ func (b *acpBridge) sessionParamsLocked(id string) map[string]any {
 	}
 	if len(b.extraDirs) > 0 {
 		p["additionalDirectories"] = b.extraDirs
+	}
+	if b.start != nil && b.start.meta != nil {
+		p["_meta"] = b.start.meta
 	}
 	return p
 }
@@ -2661,7 +2649,7 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 		servers = append(servers, map[string]any{"name": mapOf(s)["name"], "status": "connected"})
 	}
 	init := map[string]any{
-		"type": "system", "subtype": "init", "session_id": b.session, "model": b.model, "permissionMode": b.shownModeLocked(),
+		"type": "system", "subtype": "init", "session_id": b.session, "model": b.model, "permissionMode": b.shownModeLocked(), "modes": b.modeListLocked(),
 		"slash_commands": hints, "tools": []any{}, "mcp_servers": servers,
 	}
 	if b.effortOpt != nil {
@@ -2756,16 +2744,62 @@ func (b *acpBridge) takeOptionsLocked(options any) {
 	}
 }
 
+// afterPlanLocked is the mode after an approved plan: the one beside a plan switch (Codex), else the first of the agent.
+func (b *acpBridge) afterPlanLocked() string {
+	if b.modes == nil {
+		return "default"
+	}
+	if b.modes.current != "plan" {
+		return b.modes.current
+	}
+	for _, m := range agentModeTable[b.preset.Key] {
+		if m.ID != "plan" && b.modes.index(m.ID) >= 0 {
+			return m.ID
+		}
+	}
+	i := slices.IndexFunc(b.modes.ids, func(id string) bool { return id != "plan" })
+	return b.modes.ids[max(i, 0)]
+}
+
+// modeListLocked are the modes of the agent: its own list, with those that it takes only at its start.
+func (b *acpBridge) modeListLocked() []any {
+	list := []any{}
+	table := agentModeTable[b.preset.Key]
+	add := func(id, name string) {
+		m := agentMode{ID: id, Name: name}
+		if known := modeByID(table, id); known != nil {
+			m.Kind = known.Kind
+		}
+		list = append(list, m)
+	}
+	if b.modes != nil {
+		for i, id := range b.modes.ids {
+			add(id, b.modes.names[i])
+		}
+	}
+	for _, m := range table {
+		if m.Start || m.ID == "plan" && b.planOpt != nil {
+			add(m.ID, m.Name)
+		}
+	}
+	return list
+}
+
 func (b *acpBridge) shownModeLocked() string {
 	switch {
 	case b.bypass:
 		return "bypassPermissions"
+	case b.start != nil:
+		return b.start.ID
 	case b.planOpt != nil && b.planOpt.current == "plan":
 		return "plan"
 	case b.modes != nil:
-		return appMode(b.modes.current)
+		return b.modes.current
 	}
-	return "default"
+	if l := agentModeTable[b.preset.Key]; len(l) > 0 && l[0].Start { // it names none: it runs in its first
+		return l[0].ID
+	}
+	return ""
 }
 
 func (b *acpBridge) metaLocked() {
@@ -2781,7 +2815,7 @@ func (b *acpBridge) metaLocked() {
 
 func (b *acpBridge) statusLocked() {
 	b.metaLocked()
-	o := map[string]any{"type": "system", "subtype": "status", "permissionMode": b.shownModeLocked(), "effort": nil, "efforts": b.levelsLocked()}
+	o := map[string]any{"type": "system", "subtype": "status", "permissionMode": b.shownModeLocked(), "modes": b.modeListLocked(), "effort": nil, "efforts": b.levelsLocked()}
 	if b.model != "" {
 		o["model"] = b.model
 	}
@@ -2856,14 +2890,11 @@ func (b *acpBridge) setModel(id string) string {
 	return ""
 }
 
-// setMode: bypass is the bridge's own (it allows each request), the others are modes of the agent. A mode that the agent does
+// setMode: "bypass" is that of a delegate, the others are modes of the agent. A mode that the agent does
 // not have changes nothing, and the status tells the app the mode that holds.
 func (b *acpBridge) setMode(mode string) string {
-	if mode == "bypass" {
-		mode = "bypassPermissions"
-	}
 	b.mu.Lock()
-	b.wantMode, b.bypass = mode, mode == "bypassPermissions"
+	b.wantMode, b.bypass = mode, mode == "bypass"
 	if b.bypass { // the cards that wait are allowed now
 		for key, p := range b.perms {
 			b.replyLocked(p.rpcID, map[string]any{"result": permissionOutcome(permissionPick(p.options, true, false))})
@@ -2887,9 +2918,6 @@ func (b *acpBridge) setMode(mode string) string {
 				b.planOpt.current = value
 			}
 		}
-	}
-	if alias := b.preset.ModeAlias[mode]; alias != "" {
-		mode = alias
 	}
 	id, session := b.modes.modeID(mode), b.session
 	if id == "" || b.modes == nil || b.modes.current == id {
@@ -3371,7 +3399,7 @@ func (b *acpBridge) controlLocked(m map[string]any) {
 		b.setLocked(sub, jstr(req["effort"]), b.setEffort)
 	case "set_mode", "set_permission_mode":
 		mode := jstr(req["mode"])
-		if mode != "" && mode != "bypass" && mode != "bypassPermissions" {
+		if mode != "" && mode != "bypass" {
 			b.bypass = false // at once, also for the turn that runs
 		}
 		b.setLocked("set_mode", mode, b.setMode)
@@ -3445,6 +3473,9 @@ func acpCommand(preset acpPreset, env map[string]string, home string) (string, [
 			args = append(args, script)
 		}
 		args = append(args, preset.Args...)
+		if m := startModeOf(preset.Key, env["MTTY_AGY_MODE"]); m != nil {
+			args = slices.Insert(args, len(args)-1, m.flags...)
+		}
 	}
 	if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".mjs") {
 		args = append([]string{name}, args...)
@@ -3496,6 +3527,7 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 		termEnv: maps.Clone(env), termGroups: map[int]bool{}, liveTools: map[string]bool{}, subs: map[string]bool{}, done: make(chan struct{}),
 	}
 	b.bypass = b.wantMode == "bypass"
+	b.start = startModeOf(preset.Key, b.wantMode)
 	b.mcpServers = acpMCPServers(ceReadJSONMap(env["MTTY_AGY_MCP"]))
 	// The servers of the user come after the tools of mtty, which win a name.
 	for _, s := range acpMCPServers(ceReadJSONMap(filepath.Join(home, ".config", "mtty", "agy-mcp.json"))) {
@@ -3637,6 +3669,7 @@ func acpStartError(p acpPreset, r bridgeRPCResult, tail string) string {
 type piBridge struct {
 	who       string
 	omp       bool
+	mode      string // the approval mode of Oh My Pi, "" when nothing says it
 	notesDir  string
 	stopLimit time.Duration
 
@@ -3897,6 +3930,9 @@ func (p *piBridge) initRecord(hints []map[string]string) map[string]any {
 	}
 	if p.level != "" {
 		o["effort"] = p.level
+	}
+	if p.mode != "" {
+		o["permissionMode"], o["modes"] = p.mode, agentModeTable["pi"]
 	}
 	if hints != nil {
 		o["slash_commands"] = hints
@@ -4412,6 +4448,7 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 		stopLimit: envDuration(env, "MTTY_PI_STOP_MS", 10*time.Second),
 		pending:   make(map[string]chan bridgeRPCResult),
 		dialogs:   make(map[string]map[string]any),
+		mode:      ompMode(omp, env),
 		ops:       newFifo[func()](),
 		exitCh:    make(chan int, 1),
 	}
@@ -4428,6 +4465,9 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 	}
 	if t := env["MTTY_PI_THINKING"]; effortRe.MatchString(t) {
 		args = append(args, "--thinking", t)
+	}
+	if m := modeByID(agentModeTable["pi"], env["MTTY_PI_APPROVAL"]); m != nil && omp {
+		args = append(args, m.flags...)
 	}
 	if env["MTTY_PI_CONTINUE"] == "1" {
 		args = append(args, "-c")
