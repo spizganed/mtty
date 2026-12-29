@@ -191,12 +191,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         row {
             var on by remember(job) { mutableStateOf(PhoneBackup.copies(context, CopyTo.Drive)) }
             UiExpandRow("Google Drive", copyLine(context, CopyTo.Drive, on), open == "drive", { open = if (open == "drive") null else "drive" }, icon = Icons.Rounded.Cloud) {
-                Column(Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap)) {
-                    UiButton(if (on) "Turn Off" else "Turn On", prominent = !on, enabled = idle && distro != null) {
-                        if (on) { PhoneBackup.setCopies(context, CopyTo.Drive, false); on = false }
-                        else BackupJob.start(app, "Starting…", canCancel = true) { PhoneBackup.signInToDrive(app) { url -> app.mainExecutor.execute { openLink(context, url) } } }
-                    }
-                }
+                DrivePart(app, on, enabled = idle && distro != null) { on = it }
             }
         }
     }
@@ -289,6 +284,45 @@ private fun InsidePart(app: App, signIns: Boolean) {
 }
 private const val SHOWN = 20
 private const val MOST = 100
+
+@Composable
+private fun DrivePart(app: App, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val saved = PhoneBackup.ownDrive(app)
+    var id by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var guide by remember { mutableStateOf(false) }
+    Column(Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        if (!on) {
+            SecureWindow()
+            UiButton("Get a Google Key") { guide = true }
+            UiField(id, { id = it.trim() }, Modifier.fillMaxWidth(), placeholder = { Text(if (saved) "Client ID (saved)" else "Client ID") }, singleLine = true, isError = id.isNotEmpty() && !PhoneBackup.CLIENT_ID.matches(id),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            UiField(secret, { secret = it.trim() }, Modifier.fillMaxWidth(), placeholder = { Text(if (saved) "Client secret (saved)" else "Client secret") }, singleLine = true, isError = secret.isNotEmpty() && !PhoneBackup.CLIENT_SECRET.matches(secret),
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+        }
+        val ready = saved && id.isEmpty() && secret.isEmpty() || PhoneBackup.CLIENT_ID.matches(id) && PhoneBackup.CLIENT_SECRET.matches(secret)
+        UiButton(if (on) "Turn Off" else "Turn On", prominent = !on, enabled = enabled && (on || ready)) {
+            if (on) { PhoneBackup.setCopies(context, CopyTo.Drive, false); onChange(false) }
+            else BackupJob.start(app, "Starting…", canCancel = true) { PhoneBackup.signInToDrive(app, id, secret) { url -> app.mainExecutor.execute { openLink(context, url) } } }
+        }
+    }
+    if (guide) UiAlert({ guide = false }, { Text("Your Own Google Key") }, {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) { DRIVE_GUIDE.forEachIndexed { i, (step, url) ->
+            Text("${i + 1}. $step")
+            UiButton("Open Step ${i + 1}") { openLink(context, url) }
+        } }
+    }, { UiAlertButton("Got It", main = true) { guide = false } }, null, wide = true)
+}
+
+/** Published, because Google ends the sign-in of an app in testing after 7 days. The scope drive.file needs no review by Google. */
+private val DRIVE_GUIDE = listOf(
+    "Make a project at Google Cloud. Any name works, and it is free." to "https://console.cloud.google.com/projectcreate",
+    "Turn on the Google Drive API for it." to "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+    "Tap Get Started. Give the app a name and your email, and pick External." to "https://console.cloud.google.com/auth/overview",
+    "Under Audience, tap Publish App. Without this the sign-in ends after 7 days." to "https://console.cloud.google.com/auth/audience",
+    "Under Clients, make a client of the type Desktop App. Copy its ID and secret into mtty." to "https://console.cloud.google.com/auth/clients",
+)
 
 @Composable
 private fun PcPart(app: App, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {

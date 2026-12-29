@@ -22,6 +22,7 @@ New
 - Keys: every service and Linux key has a fitting icon and a clear name (including SSH hosts, Android keystores, rclone remotes, Cloudflare Wrangler, `.dev.vars`, Python keyring, webhooks, and more CLI logins).
 - mtty Remote: the files a turn changed stand under its last reply, and Review Changes steps through them to keep or undo each change.
 - A command that changes files (a script, `sed`, a formatter) shows the lines it added and removed, and each file with its diff.
+- Backup to Google Drive: you sign in with a free Google key of your own, and a guide shows how to get it. Google blocks the shared one ("Error 403: rate_limit_exceeded").
 - New phone: the first page restores a backup, with Ubuntu, your files and your programs.
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: choose where a swipe to the right opens the side menu (anywhere, left half or left edge) and how light the swipe is.

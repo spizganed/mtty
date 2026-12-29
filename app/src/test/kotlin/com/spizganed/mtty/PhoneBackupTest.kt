@@ -360,6 +360,15 @@ class PhoneBackupTest {
         assertEquals(listOf("root/projects/nyxov", "root/projects/nyxov/local/tmp", "root/.claude", "root/projects/a"), rows.map { it.first })
     }
 
+    @Test fun driveSignsInWithTheClientOfTheUser() {
+        val id = "1234-abc.apps.googleusercontent.com"
+        assertTrue(PhoneBackup.driveSignIn(id, "kkkkkkkk").endsWith(" client_id='$id' client_secret='kkkkkkkk'"))
+        assertTrue("config update" in PhoneBackup.driveSignIn("", "")) // keeps the client that is there
+        assertTrue(PhoneBackup.CLIENT_ID.matches(id))
+        for (bad in listOf("", "abc", "$id x", "https://$id")) assertFalse(PhoneBackup.CLIENT_ID.matches(bad))
+        assertEquals("Turn on the Drive API in your Google project", PhoneBackup.driveTrouble("googleapi: Error 403: Google Drive API has not been used, accessNotConfigured"))
+    }
+
     @Test fun troubleOfACopySaysWhatToDoAndNamesNoTool() {
         assertEquals("Waits for your PC", PhoneBackup.pcTrouble("ssh: connect to host pc port 22: No route to host\nConnection closed"))
         assertEquals("Your PC does not know the key yet", PhoneBackup.pcTrouble("me@pc: Permission denied (publickey)."))

@@ -501,6 +501,8 @@ object PhoneBackup {
         "storageQuotaExceeded" in said || "storage quota" in said -> "Google Drive is full"
         "invalid_grant" in said || "couldn't find section" in said || "didn't find section" in said || "empty token" in said || "token expired" in said -> "Sign in to Google Drive again"
         "rateLimitExceeded" in said || "userRateLimit" in said -> "Google is busy. mtty tries again"
+        "accessNotConfigured" in said || "SERVICE_DISABLED" in said -> "Turn on the Drive API in your Google project"
+        "invalid_client" in said || "unauthorized_client" in said || "deleted_client" in said -> "Sign in with your own Google key"
         "command not found" in said -> "Turn it on again"
         else -> "Waits for the internet"
     }
@@ -516,8 +518,19 @@ object PhoneBackup {
         return there()
     }
 
+    /** The sign-in at Google goes through a client of the user: Google ends the one that all users of the tool shared (2026).
+     *  The tool keeps its ID and secret, mtty does not. True: it has them from the last sign-in. */
+    fun ownDrive(c: Context) = prefs(c).getBoolean("phoneBackup.drive.own", false)
+    internal val CLIENT_ID = Regex("""[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com""")
+    internal val CLIENT_SECRET = Regex("""[A-Za-z0-9_-]{8,}""")
+
+    /** An empty [id]: the client of the last sign-in. */
+    internal fun driveSignIn(id: String, secret: String) =
+        if (id.isEmpty()) "rclone config update $DRIVE config_is_local=true config_refresh_token=true"
+        else "rclone config create $DRIVE drive scope=drive.file config_is_local=true client_id=${q(id)} client_secret=${q(secret)}"
+
     /** Turns the copy to Google Drive on: installs what it needs, then the sign-in in the browser. It may see only files that mtty made. */
-    fun signInToDrive(app: App, open: (String) -> Unit): String {
+    fun signInToDrive(app: App, id: String, secret: String, open: (String) -> Unit): String {
         val d = system(app)
         if (!CloudBackup.installed(app)) {
             BackupJob.progress("Getting ready")
@@ -526,12 +539,13 @@ object PhoneBackup {
         BackupJob.progress("Waiting for the sign-in in your browser")
         var opened = false
         // The app opens the address in the browser of the phone: the tool must not open one in Linux too.
-        val code = app.userland.runIn(d, "b=\$(mktemp -d) && ln -s /bin/true \$b/xdg-open && PATH=\$b:\$PATH timeout 600 rclone config create $DRIVE drive scope=drive.file config_is_local=true 2>&1", BackupJob::started) { l ->
+        val code = app.userland.runIn(d, "b=\$(mktemp -d) && ln -s /bin/true \$b/xdg-open && PATH=\$b:\$PATH timeout 600 ${driveSignIn(id, secret)} 2>&1", BackupJob::started) { l ->
             BackupJob.progress("Waiting for the sign-in in your browser")
             if (!opened) Regex("""http://127\.0\.0\.1:\d+/auth\S*""").find(l)?.let { opened = true; open(it.value) }
         }
         BackupJob.progress("Signed in")
-        if (code != 0) throw IOException("The sign-in did not finish. Try again.")
+        if (code != 0) throw IOException("The sign-in did not finish. Check the client ID and the secret.")
+        prefs(app).edit().putBoolean("phoneBackup.drive.own", true).apply()
         setCopies(app, CopyTo.Drive, true)
         copyAll(app)
         return copyState(app, CopyTo.Drive) ?: "Google Drive has the backup."
