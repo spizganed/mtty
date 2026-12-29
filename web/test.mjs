@@ -19,6 +19,20 @@ test("paint: a growing block gives the same parts as the whole text, and its sta
       assert.deepEqual(old.parts, paint(now), `${size}: ${JSON.stringify(now.slice(-60))}`)
     }
   }
+  // A comment with no end: only its end in the new text makes the whole block new.
+  const bits = ["/*", "*/", "<!--", "-->", "`", "\n", " x = 1 ", "'s'", "// c", "# h", "\\", "if "]
+  for (let run = 0, seed = 1; run < 200; run++) {
+    let old = { text: "", parts: [] }
+    for (let i = 0; i < 40; i++) {
+      seed = (seed * 48271) % 2147483647
+      const now = old.text + bits[seed % bits.length]
+      old = { text: now, parts: paint(now, old) }
+      assert.deepEqual(old.parts, paint(now), JSON.stringify(now))
+    }
+  }
+  const stuck = "/* no end\n" + "let a = 1\n".repeat(100), was = paint(stuck)
+  was[2] = ["mark", was[2][1]]
+  assert.equal(paint(stuck + "let b", { text: stuck, parts: was })[2], was[2])
   const lines = "let a = 1\n".repeat(100), first = paint(lines)
   // A part that stays is not read again: a wrong one in the old result stays too.
   first[0] = ["mark", first[0][1]]
@@ -69,4 +83,12 @@ test("wake: of two idle chats the last pick opens", async () => {
   answer("B", 200_000)
   await new Promise(r => setTimeout(r, 2100))
   assert.deepEqual([opened(), asked], [[], ["B"]])
+  // A new chat, a new terminal and a look elsewhere are picks too.
+  const { start, newTerminal, go } = await load("state.ts")
+  for (const [pick, want] of [[() => start({ cwd: "/new" }), [undefined]], [() => newTerminal("/"), [undefined]], [() => go(null), []]]) {
+    wake(past("A"), () => asked.push("A"))
+    pick()
+    answer("A", 1)
+    assert.deepEqual(opened(), want)
+  }
 })

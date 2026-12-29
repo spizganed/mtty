@@ -207,7 +207,7 @@ function handle(m: any) {
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
     case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } open(m.session); break
-    case "detached": case "killed": if (current() === s) go(null); break
+    case "detached": case "killed": if (current() === s) to(null); break
     case "chat-size": sized?.(m); break
     case "rewind-look": if (look()?.id === m.id) setLook({ ...m, row: look()!.row }); break
     case "rewind": case "rewound":
@@ -410,6 +410,11 @@ const follow = (name: string) => { send("follow", { session: name }); send("comm
 
 /** Shows a chat, or the home (null). The address keeps it, so Back and a reload work. */
 export function go(name: string | null, push = true) {
+  unwake()
+  to(name, push)
+}
+/** go() with no pick of the user: a chat that still wakes goes on. */
+function to(name: string | null, push = true) {
   if (name === current() && !page()) return
   if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
   batch(() => { setPage(null); setCurrent(name); if (name) set("unread", name, false) })
@@ -419,6 +424,7 @@ export function go(name: string | null, push = true) {
 /** The chat that a page covers: closing the page goes back to it. */
 let under: string | null = null
 export function show(name: PageName, push = true) {
+  unwake()
   if (name === page()) return
   if (!page()) under = current()
   if (push) history.pushState(null, "", `#/${name}`)
@@ -426,7 +432,7 @@ export function show(name: PageName, push = true) {
   send("follow", { session: null })
 }
 export const leave = () => go(under && [...data.sessions, ...data.terminals].some(s => s.name === under) ? under : null)
-const open = (name: string) => go(name)
+const open = (name: string) => to(name)
 function takePairCode(): string | null {
   const raw = location.hash.slice(1)
   if (!raw.startsWith("pair=")) return null
@@ -468,6 +474,7 @@ export function forget(r: Row) {
 }
 
 export function start(fields: Record<string, unknown>, title = "Starting") {
+  unwake()
   setStarting(title)
   if (!send("new", { headless: true, ...fields })) { setStarting(null); setToast({ text: "The phone is not connected.", error: true }) }
 }
@@ -501,10 +508,13 @@ export async function listServices(): Promise<string | null> {
 
 let sized: ((m: { id: string; tokens: number | null }) => void) | undefined, late: ReturnType<typeof setTimeout> | undefined
 const BIG = 100_000, CACHE_MS = 300_000
+/** The last pick wins: a chat that still waits for its size does not open over a later one. */
+function unwake() {
+  if (sized) { clearTimeout(late); sized = undefined; setStarting(null) }
+}
 /** Wakes an earlier chat. `ask`: a big one whose cache is cold sends all of its context again, so it asks first. */
 export function wake(p: Past, ask: (tokens: number) => void, sure = false) {
-  // The last pick wins: a chat that still waits for its size does not open over this one.
-  if (sized) { clearTimeout(late); sized = undefined; setStarting(null) }
+  unwake()
   const open = data.sessions.find(s => s.chat === p.id)
   if (open) return go(open.name)
   const run = () => start({ cwd: p.cwd, harness: p.harness, resume: p.id }, `Opening ${p.title}`)

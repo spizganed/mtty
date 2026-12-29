@@ -11,12 +11,17 @@ export function paint(text: string, old?: { text: string; parts: Parts }): Parts
   if (old?.text && text.startsWith(old.text)) {
     // A match that ends before the last line stays as it is, up to a comment or a template string that has no end yet.
     const last = old.text.lastIndexOf("\n")
-    for (let i = 0, end = 0; i < old.parts.length; i++) {
+    // Only an end in the new text closes one of these. With none, the search starts at the back and is short.
+    const tail = text.slice(old.text.length - 2)
+    const open = [["*/", "/*"], ["-->", "<!--"], ["`", "`"]].filter(([close]) => tail.includes(close)).map(x => x[1])
+    if (open.length) for (let i = 0, end = 0; i < old.parts.length; i++) {
       const [kind, part] = old.parts[i]
       end += part.length
-      if (end > last || (!kind && /\/\*|<!--|`/.test(part))) break
+      if (end > last || (!kind && open.some(o => part.includes(o)))) break
       if (kind) keep = i + 1, at = end
     }
+    else for (let i = old.parts.length - 1, end = old.text.length; i >= 0 && !keep; end -= old.parts[i--][1].length)
+      if (old.parts[i][0] && end <= last) keep = i + 1, at = end
   }
   const out: Parts = old?.parts.slice(0, keep) ?? []
   const push = (kind: string, part: string) => { const was = old?.parts[out.length]; out.push(was?.[0] === kind && was[1] === part ? was : [kind, part]) }

@@ -52,7 +52,7 @@ function AccountCard(p: { a: Account; now: number }) {
   return (
     <div class="card account">
       <p class="account-head"><Mark agent={p.a.agent} size={22} /><b class="grow">{name()}</b><Show when={name() !== agentName(p.a.agent)}><small>{agentName(p.a.agent)}</small></Show></p>
-      <Index each={shown()} fallback={<p class="account-none">No limits reported</p>}>{l => <Show when={!ended(l())} fallback={<LoadingRow l={l()} />}><LimitRow l={l()} now={p.now} /></Show>}</Index>
+      <Index each={shown()} fallback={<p class="account-none">No limits reported</p>}>{l => <Show when={!ended(l())} fallback={<LoadingRow l={l()} oldSignIn={p.a.oldSignIn} />}><LimitRow l={l()} now={p.now} /></Show>}</Index>
       <small>{foot()}</small>
     </div>
   )
@@ -60,14 +60,15 @@ function AccountCard(p: { a: Account; now: number }) {
 
 const limitIcon = (length?: number, label = "") => (length === FIVE_HOURS || label.endsWith(" 5 hours") ? "Clock" : length === SEVEN_DAYS || label.endsWith(" 7 days") ? "Calendar" : "Chip")
 
-/** A limit whose window ended, until its new numbers come. */
-function LoadingRow(p: { l: { label: string; length?: number } }) {
+/** A limit whose window ended, until its new numbers come. oldSignIn: none come before a chat renews the login. */
+function LoadingRow(p: { l: { label: string; length?: number }; oldSignIn?: boolean }) {
   const [late, setLate] = createSignal(false)
   const timer = setTimeout(() => setLate(true), LOADING_MS)
   onCleanup(() => clearTimeout(timer))
+  const waits = () => !late() && !p.oldSignIn
   return (
-    <div class="limit"><p><Icon name={limitIcon(p.l.length, p.l.label)} size={18} /><b>{p.l.label}</b><Show when={!late()}><span class="spin" /></Show></p>
-      <small>{late() ? "No new numbers yet" : "Loading"}</small></div>
+    <div class="limit"><p><Icon name={limitIcon(p.l.length, p.l.label)} size={18} /><b>{p.l.label}</b><Show when={waits()}><span class="spin" /></Show></p>
+      <small>{waits() ? "Loading" : p.oldSignIn ? "Has reset" : "No new numbers yet"}</small></div>
   )
 }
 
