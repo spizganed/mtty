@@ -85,6 +85,7 @@ test("wake: of two idle chats the last pick opens", async () => {
     localStorage: { getItem: () => null, setItem() {} },
     document: { hidden: false, addEventListener() {} },
     fetch: async () => ({ ok: true, status: 200 }),
+    setInterval: () => 0, // the page watches its link for as long as it lives: the test would never end
     WebSocket: class { static OPEN = 1; readyState = 1; constructor() { socket = this } send(s) { sent.push(JSON.parse(s)) } close() {} },
   })
   const { connect, wake } = await load("state.ts")

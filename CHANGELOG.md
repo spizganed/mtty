@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- mtty Remote: a chat closed on the phone or in another tab also closes on the PC, and a page whose link died connects again by itself.
+
 ## 4.1.0
 
 mtty Remote, the page for your PC, is made new: it looks and moves like the app, and it uses the whole screen.

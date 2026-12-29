@@ -179,18 +179,25 @@ export function send(t: string, fields: Record<string, unknown> = {}): boolean {
 let picks: object = {}
 onPick(f => { if (!send("look", { set: f })) picks = { ...picks, ...f } })
 
-/** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired. */
-export async function connect(): Promise<void> {
+/** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired.
+ * direct: without that question. After a dead link it would go out over the other dead connections that the browser keeps; a WebSocket has a new one. */
+export async function connect(direct = false): Promise<void> {
   const mine = ++tries
   clearTimeout(retry)
-  const me = await fetch("/me").catch(() => null)
-  if (mine !== tries) return // a later call has the link
-  if (me?.status === 401) return void setLink("unpaired")
-  if (!me?.ok) return again()
+  checks ??= setInterval(() => checkLink(), 5000)
+  if (!direct) {
+    const me = await fetch("/me", { signal: AbortSignal.timeout(ME_MS) }).catch(() => null)
+    if (mine !== tries) return // a later call has the link
+    if (me?.status === 401) return void setLink("unpaired")
+    if (!me?.ok) return again()
+  }
   if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close() }
   const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
   ws = s
+  heard = Date.now()
+  probed = 0
   s.onopen = () => {
+    heard = linkAt = Date.now()
     wait = 500
     setLink("open")
     if (Object.keys(picks).length) { send("look", { set: picks }); picks = {} }
@@ -202,18 +209,32 @@ export async function connect(): Promise<void> {
     reopen?.()
   }
   s.binaryType = "arraybuffer"
-  s.onmessage = e => { if (typeof e.data === "string") batch(() => handle(JSON.parse(e.data as string))); else bytes?.(new Uint8Array(e.data as ArrayBuffer)) }
-  s.onclose = again
+  s.onmessage = e => { heard = Date.now(); probed = 0; if (typeof e.data === "string") batch(() => handle(JSON.parse(e.data as string))); else bytes?.(new Uint8Array(e.data as ArrayBuffer)) }
+  s.onclose = () => again()
 }
-function again() {
+function again(direct = false) {
   // What waited for an answer over the old link gets none.
   if (link() === "open") { setStarting(null); shell = false; forChat = null; answered?.({ ok: false, error: "The phone is not connected." }) }
   setLink("connecting")
   clearTimeout(retry)
-  retry = setTimeout(connect, wait)
+  retry = setTimeout(() => connect(direct), wait)
   wait = Math.min(wait * 2, 8000)
 }
-addEventListener("online", () => { wait = 500 })
+/** A link can die with no word to the browser (sleep, another network), and it hides the pings of mttyd. So a silent link gets a question, and one that does not answer is opened again. */
+const QUIET_MS = 20_000, DEAD_MS = 10_000, ME_MS = 6000
+let heard = 0, probed = 0, linkAt = 0
+function checkLink(now = false) {
+  if (!ws || ws.readyState > WebSocket.OPEN) return // again() is at work
+  if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount) return // a large upload is on its way: the question would wait behind it
+  const t = Date.now()
+  if (ws.readyState === WebSocket.CONNECTING ? t - heard > DEAD_MS : probed && t - probed > DEAD_MS) {
+    ws.onopen = ws.onmessage = ws.onclose = null
+    ws.close()
+    again(true)
+  } else if (!probed && (now || t - heard > QUIET_MS) && send("list")) probed = t
+}
+let checks: ReturnType<typeof setInterval> | undefined
+addEventListener("online", () => { wait = 500; checkLink(true) })
 
 export async function pair(code: string): Promise<string | null> {
   const r = await fetch("/pair", { method: "POST", body: JSON.stringify({ code, name: pcName() }) }).catch(() => null)
@@ -251,6 +272,7 @@ function handle(m: any) {
   const s: string = m.session
   switch (m.t) {
     case "sessions": {
+      const here = current(), was = !!here && (!!session() || !!terminal())
       const isTerm = (x: Session) => x.window === "shell" || (!x.headless && !x.external)
       set("terminals", reconcile(m.list.filter(isTerm), { key: "name" }))
       const before = new Map(data.sessions.map(x => [x.name, x.busy]))
@@ -261,6 +283,11 @@ function handle(m: any) {
       set("harness", m.harness)
       for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
       if (gone || data.sessions.length !== before.size) send("history")
+      // `killed` goes only to the link that closed the chat. After a start the phone may still open its chats again: they get a moment.
+      if (here && !session() && !terminal()) {
+        if (was && Date.now() - linkAt > REOPEN_MS) left(here)
+        else setTimeout(() => { if (link() === "open" && current() === here && !session() && !terminal()) left(here) }, REOPEN_MS)
+      }
       break
     }
     case "status": {
@@ -327,11 +354,7 @@ function handle(m: any) {
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
     case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } if (forChat) { setBeside(forChat, m.session); forChat = null } else open(m.session); break
-    case "detached": case "killed":
-      if (review()?.session === s) setReview(null)
-      for (const r of data.rows[s] ?? []) quiet.delete(r.key)
-      if (current() === s) to(null)
-      break
+    case "detached": case "killed": left(s); break
     case "chat-size": sized?.(m); break
     case "rewind-look": if (look()?.id === m.id) setLook({ ...m, row: look()!.row }); break
     case "rewind": case "rewound":
@@ -351,6 +374,14 @@ function handle(m: any) {
     case "settings": case "settings-res": void import("./settings").then(s => s.take(m)); break
     case "error": setStarting(null); shell = false; forChat = null; setToast({ text: m.error, error: true }); break
   }
+}
+
+const REOPEN_MS = 5000
+/** A chat or a terminal ended: the page lets go of it. */
+function left(s: string) {
+  if (review()?.session === s) setReview(null)
+  for (const r of data.rows[s] ?? []) quiet.delete(r.key)
+  if (current() === s) to(null)
 }
 
 const seen = (name: string) => name === current() && !document.hidden
@@ -583,6 +614,7 @@ addEventListener("popstate", () => { const a = fromAddress(), p = pageOf(a); if 
 document.addEventListener("visibilitychange", () => {
   send("visible", { on: !document.hidden })
   if (!document.hidden && current()) set("unread", current()!, false)
+  if (!document.hidden) checkLink(true)
 })
 
 /** crypto.randomUUID needs https, and the page has http on the tailnet. */
