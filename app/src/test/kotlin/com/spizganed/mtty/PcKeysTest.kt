@@ -130,10 +130,10 @@ class PcKeysTest {
         assertTrue(edit(address, f(1, "User", "LOGIN_USER", false, "eve"), password).getBoolean("ok"))
         assertEquals(listOf("https://a.example", "eve", secret), List(3) { value(id, it) })
         // Each of these lets the kept secret go elsewhere, shows it, or loses a value.
-        for (o in listOf(
-            edit(f(0, "Address", "LOGIN_URL", false, "https://evil.example"), user, password), edit(address, user, f(2, "Password", "LOGIN_PASSWORD", false)), edit(address, user, f(2, "Password", "MTTY_KEY_X", true)),
-            edit(address, password), edit(address, user), ask("edit", "key" to id, "service" to "github"), edit(address, user, password, obj("label" to "Host", "var" to "GITLAB_HOST", "secret" to false, "value" to "evil.example")),
-        )) { assertTrue(waits(o)); pc.refuse(pc.asks.value.single()) }
+        for (o in listOf<() -> JSONObject>(
+            { edit(f(0, "Address", "LOGIN_URL", false, "https://evil.example"), user, password) }, { edit(address, user, f(2, "Password", "LOGIN_PASSWORD", false)) }, { edit(address, user, f(2, "Password", "MTTY_KEY_X", true)) },
+            { edit(address, password) }, { edit(address, user) }, { ask("edit", "key" to id, "service" to "github") }, { edit(address, user, password, obj("label" to "Host", "var" to "GITLAB_HOST", "secret" to false, "value" to "evil.example")) },
+        )) { assertTrue(waits(o())); pc.refuse(pc.asks.value.single()) }
         assertEquals(listOf("https://a.example", "eve", secret), List(3) { value(id, it) })
         vault.setAsk(id, true)
         assertTrue(waits(ask("edit", "key" to id, "ask" to false)))
