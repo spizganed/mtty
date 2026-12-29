@@ -19,6 +19,7 @@ func TestDelegateCallIsACard(t *testing.T) {
 	same(t, "flags", bash(`mtty-delegate antigravity --role "Voice advice" --model gemini-4-neon-medium --bg "Advice only.`+"\n"+`Use --effort low" 2>&1 | tail -5`),
 		[]any{true, "antigravity", "gemini-4-neon", "medium", "Voice advice"})
 	same(t, "after a cd", bash(`cd /x && mtty-delegate codex --effort=high 'fix it'`), []any{true, "codex", nil, "high", nil})
+	same(t, "a time limit", bash(`X=1 timeout -k 5 290s mtty-delegate antigravity --role "Names" x`), []any{true, "antigravity", nil, nil, "Names"})
 	same(t, "wait", bash("mtty-delegate wait del-1"), none)
 	same(t, "help", bash("mtty-delegate --help"), none)
 	same(t, "only the words", bash("rg -n 'mtty-delegate claude' docs"), none)

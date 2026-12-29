@@ -190,7 +190,8 @@ func delegateResultFile(root, session string, m Msg) any {
 }
 
 var (
-	reDelegateCall  = regexp.MustCompile(`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*mtty-delegate\s+([a-z]+)\b([^\n]*)`)
+	// A time limit or a variable can stand before it.
+	reDelegateCall  = regexp.MustCompile(`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+|(?:timeout|nohup|nice|env)\s+(?:(?:-\S+|[\d.]+[smhd]?)\s+)*)*mtty-delegate\s+([a-z]+)\b([^\n]*)`)
 	reDelegateFlags = regexp.MustCompile(`--(role|model|effort)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;|&"']+))`)
 )
 

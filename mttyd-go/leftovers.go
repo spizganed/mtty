@@ -583,10 +583,8 @@ func (h *Hub) chatDelegates(session string) []Msg {
 	}
 	v, _ := h.dlgScans.LoadOrStore(session, &delegateScan{})
 	ids := v.(*delegateScan).look(s.JSONLFile)
-	if len(ids) == 0 {
-		return []Msg{}
-	}
-	return slices.DeleteFunc(h.delegateRows(session), func(m Msg) bool { return !ids[m.Str("id")] })
+	// The transcript names a run that the agent waits for only at its end: until then the session names it.
+	return slices.DeleteFunc(h.delegateRows(session), func(m Msg) bool { return m["done"] == true && !ids[m.Str("id")] })
 }
 
 // watchDelegates tells each link the helpers of the chats that it shows and the app on their hidden screen, when they change.
