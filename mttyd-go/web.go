@@ -746,7 +746,7 @@ func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 
 func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	on := w.conf.On
+	on, tail := w.conf.On, w.tailURL
 	w.mu.Unlock()
 	if !on || !webNear(r.RemoteAddr) || !webProxyNear(r) || !webHostOK(r.Host) {
 		rw.WriteHeader(http.StatusForbidden)
@@ -757,6 +757,14 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Cache-Control", "no-store")
 		http.Redirect(rw, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusPermanentRedirect)
 		return
+	}
+	// The pairing is a cookie of one address: the short name of Tailscale goes on to the whole one.
+	if whole, ok := strings.CutPrefix(tail, "http://"); ok && r.Method == http.MethodGet && r.URL.Path == "/" {
+		if short, _, _ := strings.Cut(whole, "."); strings.EqualFold(r.Host, short) && short != whole {
+			rw.Header().Set("Cache-Control", "no-store")
+			http.Redirect(rw, r, tail+"/", http.StatusTemporaryRedirect)
+			return
+		}
 	}
 	hdr := rw.Header()
 	hdr.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")

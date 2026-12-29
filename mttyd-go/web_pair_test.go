@@ -73,6 +73,18 @@ func TestWebPairCodeLifecycle(t *testing.T) {
 	same(t, "nosniff", rec.Header().Get("X-Content-Type-Options"), "nosniff")
 }
 
+func TestShortTailscaleNameGoesToTheWholeOne(t *testing.T) {
+	w := NewWebServer(chatHub(t))
+	w.conf.On, w.tailURL = true, "http://phone.tail1.ts.net"
+	for host, want := range map[string]string{"phone": "http://phone.tail1.ts.net/", "phone.tail1.ts.net": "", "127.0.0.1": ""} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		rec := httptest.NewRecorder()
+		w.serve(rec, r)
+		same(t, host, rec.Header().Get("Location"), want)
+	}
+}
+
 // The page follows the look of the app. A PC sets only what the app has, and a pick made while the app is away waits for it.
 func TestLookIsShared(t *testing.T) {
 	h := chatHub(t)
