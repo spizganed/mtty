@@ -12,6 +12,13 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).
 - Linux: looking up files is up to 6 times faster in deep folders.
 - Restore: hard links stay links, and a restore that does not fit stops before it changes anything.
+- Linux: everyday commands (`cat`, `ls`, `sort` and more) start up to 3 times faster.
+- Backup: about 3 times faster. The small backup leaves out settings of your projects that hold a key.
+- Terminal: up to 18 times less work for each key, and a faster search.
+- Voice: in languages other than English a line ends 1 to 1.5 seconds sooner, and nothing runs while nobody talks. Dictation with automatic language no longer hangs.
+- Helpers: Oh My Pi works as a helper again and has all your tools. A helper that still works in the background is not cut off.
+- The usage costs are right after a new price list, and an account that waits for a chat no longer shows Loading for ever.
+- About, reports and logs show the version, the commit and the day of the build.
 
 ## 4.0.0
 
