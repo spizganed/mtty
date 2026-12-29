@@ -5,6 +5,7 @@
 //   ask        an approval to delete files (each "ask" one more)       askedit   an approval to change a file
 //   slow N     a command that runs N seconds                            quiet N   N seconds with no sign of life
 //   edit       an edit with a diff                                      fail      the turn ends with an error
+//   write N    N seconds of a streamed answer: text, lists, code
 //   help N     N real helpers at once: `mtty-delegate opencode`, on the free default model
 // Every turn ends with a reply that names the answers.
 import readline from 'node:readline';
@@ -46,6 +47,12 @@ async function turn(sessionId, text) {
     } else if (words[i] === 'quiet') {
       for (let s = 0; s < n && !stopped; s++) await wait(1000);
       did.push(`was quiet ${n} s`);
+    } else if (words[i] === 'write') {
+      const part = (k) => `## Part ${k}\n\nSome **bold** words and a \`name\` in a line that is long enough to wrap on a phone screen, again and again.\n\n- first point of ${k}\n- second point\n\n\`\`\`js\nconst a${k} = [1, 2, 3].map((x) => x * ${k}) // code\nconsole.log(a${k}.join(', '))\n\`\`\`\n\n`;
+      const text = Array.from({ length: n }, (_, k) => part(k + 1)).join('');
+      const size = Math.ceil(text.length / (n * 20));
+      for (let at = 0; at < text.length && !stopped; at += size) { say(text.slice(at, at + size)); await wait(50); }
+      did.push(`wrote ${n} s`);
     } else if (words[i] === 'edit') {
       const c = call('Edit notes.txt', 'edit', { file_path: '/root/projects/sandbox/notes.txt', old_string: 'one\ntwo', new_string: 'one\n2\nthree' });
       await wait(400);
