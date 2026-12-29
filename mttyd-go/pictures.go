@@ -48,7 +48,8 @@ type picEntry struct {
 	ID     string            `json:"id"`
 	Cwd    string            `json:"cwd,omitempty"`
 	Chat   string            `json:"chat,omitempty"` // the window: name.harness.start
-	Conv   string            `json:"conv,omitempty"` // the transcript, from the first match on: a resume has another window
+	Conv   string            `json:"conv,omitempty"` // the id of the chat, from its first turn on: a resume has another window
+	Also   []string          `json:"also,omitempty"` // the chats that a rewind made: they have the message too
 	Text   string            `json:"text,omitempty"`
 	Images []string          `json:"images,omitempty"`
 	At     int64             `json:"at,omitempty"`
@@ -168,18 +169,54 @@ func (p *picStore) forget(id string) {
 	})
 }
 
-// bind ties a sent message to its transcript.
-func (p *picStore) bind(id, conv string) {
+// inChat is true for a message that is known to stand in the chat conv.
+func (e *picEntry) inChat(conv string) bool {
+	return conv != "" && (e.Conv == conv || slices.Contains(e.Also, conv))
+}
+
+// change edits the entries that pick wants. With none it writes nothing.
+func (p *picStore) change(pick func(e *picEntry) bool, edit func(e *picEntry)) {
+	some := func(l []picEntry) bool { return slices.ContainsFunc(l, func(e picEntry) bool { return pick(&e) }) }
+	if !some(p.all()) {
+		return
+	}
 	p.work.Lock()
 	defer p.work.Unlock()
 	p.editLocked(func(l []picEntry) []picEntry {
 		for i := range l {
-			if l[i].ID == id {
-				l[i].Conv = conv
+			if pick(&l[i]) {
+				edit(&l[i])
 			}
 		}
 		return l
 	})
+}
+
+// tieSentPics gives the messages of a window the id of its chat, also when nobody looks at it: a resume finds them by that.
+func (h *Hub) tieSentPics(s SessionInfo) {
+	key := checkpointKey(s)
+	wants := func(e *picEntry) bool { return e.Conv == "" && e.Chat == key }
+	if !slices.ContainsFunc(h.chat.sentPics.all(), func(e picEntry) bool { return wants(&e) }) {
+		return
+	}
+	if files := h.chat.transcripts(s); len(files) > 0 {
+		conv := convOf(files[0])
+		h.chat.sentPics.change(wants, func(e *picEntry) { e.Conv = conv })
+	}
+}
+
+// shareSentPics notes that the chat to begins with the messages of the chat from.
+func (h *Hub) shareSentPics(from, to string) {
+	h.chat.sentPics.change(func(e *picEntry) bool { return e.inChat(from) && !e.inChat(to) }, func(e *picEntry) {
+		e.Also = append(slices.Clone(e.Also), to) // the old list is in use
+	})
+}
+
+func convOf(transcript string) string { return strings.TrimSuffix(filepath.Base(transcript), ".jsonl") }
+
+// bind ties a sent message to its transcript.
+func (p *picStore) bind(id, conv string) {
+	p.change(func(e *picEntry) bool { return e.ID == id }, func(e *picEntry) { e.Conv = conv })
 }
 
 // copy keeps a picture under the hash of its bytes: the same picture has one copy.
@@ -308,7 +345,7 @@ func (s *sentPicsState) withSentPics(items []Msg, sent []picEntry, key, conv, cw
 		case s.used[r.ID]:
 			return true
 		case r.Conv != "":
-			return r.Conv != conv
+			return !r.inChat(conv)
 		case r.Chat == key:
 			return false
 		}
@@ -409,7 +446,7 @@ func (cm *ChatManager) withPictures(st *sessionTail, items []Msg, reset bool) []
 	}
 	conv := ""
 	if len(st.files) > 0 { // only sync sets it, under sendMu
-		conv = strings.TrimSuffix(filepath.Base(st.files[0].path), ".jsonl")
+		conv = convOf(st.files[0].path)
 	}
 	return st.sentPics.withSentPics(items, cm.sentPics.all(), st.key, conv, st.cwd, func(id string) { cm.sentPics.bind(id, conv) })
 }

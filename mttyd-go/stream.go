@@ -909,6 +909,7 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 		return
 	}
 	h.chat.noteTurnEnd(s, end.failed)
+	h.tieSentPics(*s)
 	goesOn := h.queue.goesOn(ps.name)
 	if !goesOn {
 		h.spawn("turn changes", func() { h.noteTurnChanges(s) })

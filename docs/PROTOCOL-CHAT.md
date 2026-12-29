@@ -20,7 +20,7 @@ A `chat` message carries items. An item is one of:
 
 ## Attachments
 
-An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500, with at most 1 GB of pictures).
+An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500, with at most 1 GB of pictures). The record gets the id of the chat at the end of the turn (`tieSentPics`), so a resume in another window finds it, and a rewind adds the id of the new chat (`shareSentPics`).
 The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message of only pictures has no `user` item: its `image` items come from the transcript.
 
 A `text` item can have `pics` (`{ "shot.png": "<copy>" }`): the pictures that the reply names, as they were when it came (copies in `~/.local/share/mtty/pins`, the newest 300 replies). The app shows the copy, so an old message keeps its picture when the agent writes the same file again.

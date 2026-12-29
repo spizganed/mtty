@@ -50,7 +50,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Real model and effort on a native subagent | Yes (`helperfacts.go`) | No | Chat only (`helperfacts.go`) | No | No | No | No | No |
 | End card for a native subagent | Yes (its task notice) | No | Chat only (`acp_opencode.go`) | No | No | No | No | No |
 | Cross-harness delegates | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | No | No |
-| Subagents of a delegate, off by default (`dlgCommand`) | `--disallowedTools` | `agents.enabled=false` | `permission` in `OPENCODE_CONFIG_CONTENT` | pi: `--exclude-tools`; Oh My Pi: `--tools` without `task` | `HERMES_TUI_TOOLSETS`, not when a shared Hermes gateway runs | `PreToolUse` hook in `~/.gemini/config/hooks.json` | No delegates | No delegates |
+| Subagents of a delegate, off by default (`dlgCommand`) | `--disallowedTools` | `agents.enabled=false` | `permission` in `OPENCODE_CONFIG_CONTENT` | pi: `--exclude-tools`; Oh My Pi: `--config` (`task.maxRecursionDepth: 0`) and an extension that blocks `task` and `*delegate*` (`ompNoSubExtension`) | `toolsets` in the `session.create` of `hermes acp` (`hermesNoSubPatch`): the tools of the user without `delegate_task`. A Hermes without `--print-runtime-command` gives an error | `PreToolUse` hook in `~/.gemini/config/hooks.json` | No delegates | No delegates |
 | `@Agent` in a message hands work over | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Chat only (`delegate` tool) | Chat only (`delegate` tool) |
 | Open a closed chat again | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
 | Slash hints | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
@@ -61,7 +61,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | New Chat from Here (`handoffPrompt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Rewind Files (`checkpoints.go`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Rewind Chat (`resume.go`), without a git project too | Chat only, the real chat | Chat only, by words (`handoffPrompt`) | Chat only, the real chat (OpenCode 2) | Chat only, the real chat; with branches by words | Chat only, by words | Chat only, by words | Chat only, by words | Chat only, by words |
-| Review Changes: keep or undo each change (`turnchanges.go`; off by default) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Review Changes: keep or undo each change (`turnchanges.go`; in the app off by default; in mtty Remote a page from the changed files of a turn, `web/src/review.tsx`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | The files that a command changed, with their diff (`stepchanges.go`; not for subagents) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Files with `@` in the message box (`project-files`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Open and share the files of a turn (`UiTurnChanges`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |

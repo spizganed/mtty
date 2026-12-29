@@ -324,7 +324,7 @@ func stdioMCP(line []byte) Msg {
 		}
 	}
 	off := toolsOff(filepath.Join(userHome(), ".config", "mtty"))
-	noSub := os.Getenv(dlgNoSubagentsEnv) == "1"
+	noSub := worksAlone()
 	if noSub {
 		off["agents"] = true
 	}
@@ -1194,9 +1194,77 @@ const (
 	agyDelegateHookKey = "mtty-delegate-subagents"
 	claudeNoSubTools   = "Agent,Task,TeamCreate,SendMessage,mcp__mtty__delegate,mcp__phone__delegate"
 	piNoSubTools       = "subagent,task,agent,*delegate*"
-	ompNoSubTools      = "read,edit,write,bash,grep,glob,find,eval,wait,todo,ask,web_search,lsp,ast_edit,debug"
-	hermesNoSubTools   = "file,terminal,web,skills,todo,memory,session_search,vision,browser,code_execution"
+	// dlgAloneToolEnv says the same to the shell of a Hermes delegate. Its shell belongs to the shared gateway, and of the
+	// environment of a chat the gateway takes only toolchain names (NODE_*).
+	dlgAloneToolEnv = "NODE_MTTY_NO_SUBAGENTS"
+	// ompNoSubConfig closes the task tool of Oh My Pi and agent() in its eval tool.
+	ompNoSubConfig = "task:\n  maxRecursionDepth: 0\n"
+	// ompNoSubExtension hides and blocks the helper tools, also those of MCP servers. All other tools stay.
+	ompNoSubExtension = `const helper = (name) => /^(task|subagent|agent)$|delegate/i.test(name);
+export default function (pi) {
+  const hide = async () => {
+    const on = pi.getActiveTools(), keep = on.filter((name) => !helper(name));
+    if (keep.length < on.length) await pi.setActiveTools(keep);
+  };
+  pi.on("session_start", hide);
+  pi.on("before_agent_start", hide);
+  pi.on("tool_call", (e) => (helper(e.toolName) ? { block: true, reason: "` + dlgNoSubagentsText + `" } : undefined));
+}
+`
+	// hermesNoSubPatch runs before Hermes. The tools of a Hermes chat are fixed by session.create, and "hermes acp" has no
+	// option for them, so this adds them there: the tools of the user without those that start helpers. The gateway that
+	// this process can start outlives the delegate and must not keep its marks.
+	hermesNoSubPatch = `import os, runpy
+_mtty_run = runpy.run_module
+def _mtty_alone(*args, **kwargs):
+    for mark in ("` + dlgNoSubagentsEnv + `", "` + dlgDepthEnv + `"):
+        os.environ.pop(mark, None)
+    from hermes_cli import gateway_chat
+    flags = gateway_chat.env_launch_flags
+    def alone_flags():
+        from hermes_cli.config import load_config
+        from hermes_cli.plugins import discover_plugins
+        from tools.toolsets import _get_platform_tools, resolve_toolset
+        discover_plugins()
+        tools = sorted(t for t in _get_platform_tools(load_config(), "acp") if "delegate_task" not in resolve_toolset(t))
+        return {**flags(), "toolsets": tools, "client_env": {"` + dlgAloneToolEnv + `": "1"}}
+    gateway_chat.env_launch_flags = alone_flags
+    return _mtty_run(*args, **kwargs)
+runpy.run_module = _mtty_alone
+`
 )
+
+// worksAlone says that this process belongs to a delegate that may start no helpers.
+func worksAlone() bool {
+	return os.Getenv(dlgNoSubagentsEnv) == "1" || os.Getenv(dlgAloneToolEnv) == "1"
+}
+
+// hermesAlone writes the command that starts Hermes with hermesNoSubPatch. "" when Hermes is not installed.
+func hermesAlone(work string, env map[string]string) (string, error) {
+	bin, err := lookIn("hermes", env["PATH"])
+	if err != nil {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--print-runtime-command")
+	cmd.Env = mapToEnvSlice(env)
+	out, err := cmd.Output()
+	var argv []string
+	if err == nil {
+		err = json.Unmarshal(out, &argv)
+	}
+	at := slices.Index(argv, "-c") + 1
+	if err != nil || at == 0 || at >= len(argv) || !strings.Contains(argv[at], "runpy.run_module(") {
+		return "", fmt.Errorf("This version of Hermes cannot run without subagents (%v). Update Hermes, or use --subagents.", err)
+	}
+	argv[at] = hermesNoSubPatch + argv[at]
+	for i, a := range argv {
+		argv[i] = shellQuote(a)
+	}
+	path := filepath.Join(work, "hermes-alone.sh")
+	return path, writeDlgWrapper(path, "#!/bin/sh\nexec "+strings.Join(argv, " ")+" \"$@\"\n")
+}
 
 // ensureAgyDelegateHook puts our global PreToolUse hook into ~/.gemini/config/hooks.json, keeping all user hooks.
 // The hook denies subagent/delegate tools only when MTTY_NO_SUBAGENTS=1, so normal chats do not change.
@@ -1312,7 +1380,7 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 			env[k] = v
 		}
 	}
-	allowSubagents := (o.subagents || delegateSubagentsOn(filepath.Join(home, ".config", "mtty"))) && environ[dlgNoSubagentsEnv] != "1"
+	allowSubagents := (o.subagents || delegateSubagentsOn(filepath.Join(home, ".config", "mtty"))) && environ[dlgNoSubagentsEnv] != "1" && environ[dlgAloneToolEnv] != "1"
 	if allowSubagents {
 		env[dlgNoSubagentsEnv] = "0"
 	} else {
@@ -1356,9 +1424,13 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 		if !allowSubagents && o.program == "" {
 			// Wrapper keeps the basename (omp.sh / pimono.sh) so pi-bridge still detects Oh My Pi.
 			wrap := filepath.Join(work, base)
-			flag := "--tools=" + ompNoSubTools
-			if o.harness == "pimono" {
-				flag = "--exclude-tools " + shellQuote(piNoSubTools)
+			flag := "--exclude-tools " + shellQuote(piNoSubTools)
+			if o.harness == "pi" {
+				conf, ext := filepath.Join(work, "no-subagents.yml"), filepath.Join(work, "no-subagents.js")
+				if err := cmp.Or(writeDlgWrapper(conf, ompNoSubConfig), writeDlgWrapper(ext, ompNoSubExtension)); err != nil {
+					return nil, err
+				}
+				flag = "--config " + shellQuote(conf) + " -e " + shellQuote(ext)
 			}
 			body := "#!/bin/sh\nexec sh " + shellQuote(script) + " " + flag + " \"$@\"\n"
 			if err := writeDlgWrapper(wrap, body); err != nil {
@@ -1403,7 +1475,13 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 		case "opencode":
 			env["OPENCODE_CONFIG_CONTENT"] = mergeOpenCodeNoSubagents(env["OPENCODE_CONFIG_CONTENT"])
 		case "hermes":
-			env["HERMES_TUI_TOOLSETS"] = hermesNoSubTools
+			if o.program == "" {
+				alone, err := hermesAlone(work, env)
+				if err != nil {
+					return nil, err
+				}
+				set("MTTY_AGY_COMMAND", alone)
+			}
 		}
 	}
 	return &dlgCmd{kind: "acp", bin: self, args: []string{"acp-bridge"}, env: env, source: work}, nil
@@ -2541,7 +2619,7 @@ func runDelegate(args []string) int {
 	isBG := os.Getenv("MTTY_DELEGATE_BG") == "1"
 	// The copy of a --bg run has its place already.
 	if !isBG {
-		if os.Getenv(dlgNoSubagentsEnv) == "1" {
+		if worksAlone() {
 			fmt.Fprintf(os.Stderr, "mtty-delegate: %s\n", dlgNoSubagentsText)
 			return 1
 		}

@@ -6,6 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- mtty Remote: the files a turn changed stand under its last reply, and Review Changes steps through them to keep or undo each change.
 - A command that changes files (a script, `sed`, a formatter) shows the lines it added and removed, and each file with its diff.
 - Linux: 1 GB or more of dead files from deleted hard links goes away by itself, some days after the update.
 - Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).

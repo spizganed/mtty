@@ -91,6 +91,7 @@ func TestSentPicturesMatch(t *testing.T) {
 		{"another folder", rec(func(r *picEntry) { r.Chat, r.Cwd = "s.claude.7", "/q" }), []Msg{user}, 1},
 		{"its transcript in a new window", rec(func(r *picEntry) { r.Chat, r.Conv = "x.claude.4", "c" }), []Msg{user}, 2},
 		{"another transcript", rec(func(r *picEntry) { r.Conv = "d" }), []Msg{user}, 1},
+		{"a rewind of its chat", rec(func(r *picEntry) { r.Chat, r.Conv, r.Also = "x.claude.4", "d", []string{"b", "c"} }), []Msg{user}, 2},
 		{"no window", rec(func(r *picEntry) { r.Chat = "" }), []Msg{user}, 1},
 	} {
 		var st sentPicsState
@@ -194,4 +195,43 @@ func TestPicSizesOfTranscriptPictures(t *testing.T) {
 	m = Msg{"items": []Msg{{"kind": "user", "text": "hi"}}}
 	addPicSizes(m, nil, "/h", "/w")
 	same(t, "none", m["sizes"], nil)
+}
+
+// A chat that nobody looked at: its message has the id of the chat after the turn, so a resume in another window and a rewind
+// show the picture.
+func TestSentPictureLivesThroughAResume(t *testing.T) {
+	h := chatHub(t)
+	file := filepath.Join(h.home, "chat1.jsonl")
+	info := chatSession(t, h, "s", "codex", "")
+	up := picWrite(t, filepath.Join(ceAttachDir(), "ab-x.gif"), picGIF)
+	h.keepPictures(info, "look at this", []any{up})
+	h.tieSentPics(*info) // no chat yet
+	same(t, "no id yet", h.chat.sentPics.all()[0].Conv, "")
+	info.JSONLFile = file
+	other := *info
+	other.Gen++
+	h.tieSentPics(other)
+	same(t, "another window", h.chat.sentPics.all()[0].Conv, "")
+	h.tieSentPics(*info)
+	same(t, "the id", h.chat.sentPics.all()[0].Conv, "chat1")
+	h.shareSentPics("chat1", "chat2")
+	h.shareSentPics("chat1", "chat2")
+	h.shareSentPics("chat2", "chat3") // a rewind of the rewind
+	h.shareSentPics("none", "chat4")
+	h.chat = NewChatManager(h)
+	same(t, "after a restart", h.chat.sentPics.all()[0].Also, []string{"chat2", "chat3"})
+
+	user := Msg{"id": "u", "kind": "user", "text": "look at this", "ts": time.Now().UnixMilli()}
+	for conv, want := range map[string]int{"chat1": 2, "chat2": 2, "chat3": 2, "chat4": 1} {
+		var st sentPicsState
+		same(t, conv, len(st.withSentPics([]Msg{user}, h.chat.sentPics.all(), "new.codex.9", conv, "/elsewhere", func(string) { t.Error("bound again") })), want)
+	}
+}
+
+func TestSentPictureGetsItsChatAtTheEndOfTheTurn(t *testing.T) {
+	h, _ := hostHub(t)
+	fixAgent(t, h, "p", "claude", `while read -r line; do echo '{"type":"system","subtype":"init","session_id":"0c0c0000-0000-4000-8000-000000000001","model":"m"}'; echo '{"type":"result","is_error":false}'; done`, true)
+	h.keepPictures(h.sessionByName("p"), "", []any{picWrite(t, filepath.Join(ceAttachDir(), "p-x.gif"), picGIF)})
+	h.pty.get("p").enqueueInput([]byte("go\n"))
+	coreWait(t, "the id of the chat", func() bool { return h.chat.sentPics.all()[0].Conv == "0c0c0000-0000-4000-8000-000000000001" })
 }

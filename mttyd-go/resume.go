@@ -475,6 +475,10 @@ func (h *Hub) rewindChat(m Msg) Msg {
 			return fail(err)
 		}
 	}
+	if id != "" { // before the start: that sends the chat
+		h.tieSentPics(*s)
+		h.shareSentPics(convOf(files[0]), convOf(id))
+	}
 	start := Msg{"name": name, "cwd": s.Path, "harness": s.Window, "headless": true, "guard": pathExists(s.StatusFile + ".guard"), "resume": id}
 	if p.some && id == "" {
 		start["text"] = m.Str("text")

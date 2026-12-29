@@ -284,6 +284,7 @@ func TestRewindTheChat(t *testing.T) {
 	}
 
 	// Both.
+	h.keepPictures(h.sessionByName(name), "first", []any{picWrite(t, filepath.Join(ceAttachDir(), "r-x.gif"), picGIF)})
 	r := h.rewindChat(Msg{"session": name, "item": "u2", "id": cp.ID, "text": "handoff"})
 	if r["error"] != nil || r["count"] != 1 || jstr(r["undo"]) == "" {
 		t.Fatalf("%v", r)
@@ -295,6 +296,8 @@ func TestRewindTheChat(t *testing.T) {
 	if id == "old" || id == "" {
 		t.Fatal("no new chat")
 	}
+	pic := h.chat.sentPics.all()[0]
+	same(t, "the picture is in both chats", []any{pic.Conv, pic.Also}, []any{"old", []string{id}})
 	b, _ := os.ReadFile(h.transcriptPath("claude", dir, id))
 	want := strings.ReplaceAll(head[0].(string)+"\n"+head[1].(string)+"\n", `"sessionId":"old"}`, `"sessionId":"`+id+`"}`)
 	same(t, "new chat", string(b), want)
