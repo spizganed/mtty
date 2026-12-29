@@ -72,7 +72,7 @@ private fun SetupRestore() {
     val busy = BackupJob.state.collectAsState().value.busy
     val back = { setupRestore.value = false }
     val stay = busy || app.userland.halted
-    BackHandler { if (!stay) back() }
+    BackHandler(!stay) { back() } // else Android puts the app in the background, and the restore goes on
     UiFrame("Restore a Backup", onBack = if (stay) null else back) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) { PhoneBackupPage {} }
     }
