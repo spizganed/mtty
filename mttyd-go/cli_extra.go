@@ -1256,7 +1256,7 @@ type dlgCmd struct {
 
 // dlgParentEnv: the env of a chat-only window that a delegate must not take over from its parent.
 func dlgParentEnv(k string) bool {
-	for _, p := range []string{"MTTY_DELEGATE_", "MTTY_AGY_", "MTTY_ACP_", "MTTY_PI_", "MTTY_CODEX_"} {
+	for _, p := range []string{"MTTY_DELEGATE_", "MTTY_AGY_", "MTTY_ACP_", "MTTY_PI_", "MTTY_CODEX_", providerKeyPrefix} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}

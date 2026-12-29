@@ -67,6 +67,9 @@ object PhoneBackup {
     fun setNightly(c: Context, on: Boolean) = prefs(c).edit().putBoolean("phoneBackup.nightly", on).apply()
     fun signIns(c: Context) = prefs(c).getBoolean("phoneBackup.signIns", false)
     fun setSignIns(c: Context, on: Boolean) = prefs(c).edit().putBoolean("phoneBackup.signIns", on).apply()
+    /** The keys of own providers go into a backup with no password, as plain text. */
+    fun providerKeys(c: Context) = prefs(c).getBoolean("phoneBackup.providerKeys", false)
+    fun setProviderKeys(c: Context, on: Boolean) = prefs(c).edit().putBoolean("phoneBackup.providerKeys", on).apply()
     fun unticked(c: Context): Set<String> = prefs(c).getStringSet("phoneBackup.unticked", null).orEmpty()
     fun setUnticked(c: Context, v: Set<String>) = prefs(c).edit().putStringSet("phoneBackup.unticked", v).apply()
     /** The programs that the last restore could not install, or null. */
@@ -315,8 +318,7 @@ object PhoneBackup {
             if (Owners.modesFile(root).exists()) ours["${d.name.lowercase()}/${BackupWalk.OWNERS}"] = scan.owners.toString().toByteArray()
             val agents = agents(app)?.filter { it.installed }?.map { it.id }.orEmpty()
             if (agents.isNotEmpty()) ours[AGENTS] = agents.joinToString("\n", postfix = "\n").toByteArray()
-            // The secrets of the vault only under the password: a plain backup has none.
-            app.keys.vault.export(password)?.let { ours[Manifest.KEYS] = it }
+            Backup.keysOf(app.keys.vault, password, providerKeys(app))?.let { ours[Manifest.KEYS] = it }
             val signIns = signIns(app)
             val manifest = Manifest(BuildConfig.VERSION_NAME, System.currentTimeMillis(), d.name, signIns, scan.files, scan.bytes, scan.workLeft, scan.left)
 

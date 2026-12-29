@@ -64,6 +64,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     val job by BackupJob.state.collectAsState()
     val distro = app.userland.installed.collectAsState().value
     var signIns by remember { mutableStateOf(PhoneBackup.signIns(context)) }
+    var providerKeys by remember { mutableStateOf(PhoneBackup.providerKeys(context)) }
     var nightly by remember { mutableStateOf(PhoneBackup.nightly(context)) }
     var password by remember { mutableStateOf(PhoneBackup.hasPassword(context)) }
     /** The row that is open in its place: one at a time. */
@@ -141,11 +142,13 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     UiReveal(!job.busy && job.text != null && !job.failed) { UiNote(result) }
 
     val keys by app.keys.vault.keys.collectAsState()
+    val hasProviders = keys.any { it.provider != null }
+    val exposed = listOfNotNull("sign-ins".takeIf { signIns }, "provider keys".takeIf { providerKeys && hasProviders }).joinToString(" and ")
+    val leftOut = keys.any { it.provider == null || !providerKeys }
     val risk = when {
         password -> null
-        signIns && keys.isNotEmpty() -> "No password: sign-ins are exposed, mtty keys left out."
-        signIns -> "No password: your sign-ins are exposed."
-        keys.isNotEmpty() -> "No password: mtty keys are left out."
+        exposed.isNotEmpty() -> "No password: $exposed are exposed" + if (leftOut) ", mtty keys left out." else "."
+        leftOut -> "No password: mtty keys are left out."
         else -> null
     }
     UiGroup {
@@ -160,6 +163,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     UiGroup(footer = risk) {
         row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay, info = "Once a day, while the phone charges, mtty writes a new backup over the last one. It then copies it to the places that are on under Copy To.") { nightly = it; PhoneBackup.setNightly(context, it) } }
         row { UiToggleRow("Include sign-ins", null, signIns, icon = Icons.Rounded.Key, enabled = !job.busy, info = "Adds your agent sign-ins and secret files of your projects, so a restore needs no new sign-in. Without a password, anyone with the backup file can use them.") { signIns = it; PhoneBackup.setSignIns(context, it) } }
+        if (!password && hasProviders) row { UiToggleRow("Provider keys", null, providerKeys, icon = Icons.Rounded.Key, enabled = !job.busy, info = "Adds the API keys of your own providers as plain text. Anyone with the backup file can use them.") { providerKeys = it; PhoneBackup.setProviderKeys(context, it) } }
         row {
             UiExpandRow("Password", if (password) "Set" else "None", open == "password", { open = if (open == "password") null else "password" }, icon = UiIcons.Lock) {
                 PasswordPart(password, enabled = !job.busy) { p -> PhoneBackup.setPassword(context, p); password = p != null; open = null }

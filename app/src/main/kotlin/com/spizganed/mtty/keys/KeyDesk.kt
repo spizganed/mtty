@@ -27,7 +27,7 @@ class KeyAsk internal constructor(
 
 /**
  * Answers the `key-ask` messages of mttyd. A key with "Ask each time" and a new key wait in [asks] for the user.
- * [answer] sends a `key-answer`. A secret never goes into it: SSH gets a signature, and `mtty-key run` and the credential helper of git get
+ * [answer] sends a `key-answer`. A secret never goes into it, but for [providers]: SSH gets a signature, and `mtty-key run` and the credential helper of git get
  * the path of a file that they delete as they read it. mttyd never tells an agent that path.
  */
 class KeyDesk(
@@ -36,8 +36,45 @@ class KeyDesk(
 ) {
     val asks = MutableStateFlow<List<KeyAsk>>(emptyList())
 
-    /** A `key-ask` came. */
-    fun take(m: JSONObject) { scope.launch(io) { reply(m.optInt("req", -1)) { start(m) } } }
+    init { vault.onProviders = { take(JSONObject().put("what", "providers")) } }
+
+    /** A `key-ask` came. The app itself asks `providers` too: at each connect and after a change. */
+    fun take(m: JSONObject) {
+        scope.launch(io) {
+            // One after the other: mttyd must end with the newest keys.
+            if (m.optString("what") == "providers") synchronized(this@KeyDesk) { reply(m.optInt("req", -1)) { providers(m.optString("saved"), m.optString("removed")) } }
+            else reply(m.optInt("req", -1)) { start(m) }
+        }
+    }
+
+    /**
+     * The keys of the own providers for mttyd, which keeps them in memory: the one answer with secrets, and no agent gets it. "Ask each time"
+     * and the switch of the agents do not count here. First each line of opencode.env goes into the vault: a new key of the form of a provider
+     * ([saved]: its id), one of an older mtty, or one of a restore. mttyd takes a line out of the file only when it gets the same value here, so
+     * a line that the disk does not give back stays, and works. [removed]: the id of a provider that is gone.
+     */
+    private fun providers(saved: String, removed: String): JSONObject {
+        if (removed.isNotEmpty()) vault.removeProvider(providerVariable(removed))
+        val inFile = HashSet<String>()
+        fun conf(name: String) = root()?.let { resolveInRoot(it, "root/.config/mtty/$name") }?.takeIf { it.isFile && it.length() <= FILE_MAX }?.readText()
+        val lines = conf("opencode.env")?.lineSequence()?.mapNotNull(PROVIDER_LINE::matchEntire)?.groupBy({ it.groupValues[1] }, { it.groupValues[2].ifEmpty { it.groupValues[3] } }).orEmpty()
+        val list = if (lines.isEmpty()) null else try { conf("providers.json")?.let(::JSONObject) } catch (_: org.json.JSONException) { null }
+        for ((variable, values) in lines) {
+            val value = values.distinct().singleOrNull()?.toByteArray()
+            val done = value != null && try {
+                val id = list?.keys()?.asSequence()?.firstOrNull { providerVariable(it) == variable }
+                val o = id?.let { list?.optJSONObject(it) }
+                val host = hostOf(o?.optString("baseUrl").orEmpty())
+                vault.putProvider(
+                    variable, keyName(o?.optString("name").orEmpty()) ?: id ?: variable,
+                    (KeyKinds.all.firstOrNull { host != null && host in it.hosts } ?: KeyKinds.other).id, value, keepOld = id == null || id != saved,
+                )
+                value.contentEquals(vault.savedProvider(variable))
+            } catch (e: Exception) { Logs.w("Keys", "a provider key stays in its file: ${e.javaClass.simpleName}"); false }
+            if (!done) inFile += variable
+        }
+        return ok().put("providers", JSONObject(vault.providers() - inFile))
+    }
 
     /** The answer of [work]. Null: it comes later, from a card. */
     private fun reply(req: Int, work: () -> JSONObject?) {
@@ -238,6 +275,10 @@ class KeyDesk(
         private const val LABEL_MAX = 40
         private const val ASK_FIELDS = 12
         private const val COMMAND_MAX = 500
+        /** A line as mtty writes it. Any other form stays in the file. */
+        private val PROVIDER_LINE = Regex("""(MTTY_KEY_[A-Z0-9_]+)=(?:'([!-&(-~]{1,300})'|([A-Za-z0-9_.:/+=@%-]{1,300}))""")
+        /** As apEnvName of mttyd. */
+        internal fun providerVariable(id: String) = "MTTY_KEY_" + id.uppercase(java.util.Locale.ROOT).replace('-', '_')
         private val ADDRESS = listOf("URL", "HOST", "ADDRESS")
         /** The kinds that git can sign in with: the host and the user when the entry names none. */
         private val GIT = mapOf("github" to ("github.com" to "x-access-token"), "gitlab" to ("gitlab.com" to "oauth2"), "login" to null)

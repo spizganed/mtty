@@ -233,9 +233,14 @@ func apOptStr(m Msg, k string) *string {
 }
 
 func apRunOut(timeout time.Duration, prog string, args ...string) (string, string, bool) {
+	return apRunOutEnv(timeout, nil, prog, args...)
+}
+
+func apRunOutEnv(timeout time.Duration, env []string, prog string, args ...string) (string, string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -1605,29 +1610,36 @@ func (h *Hub) apOmpDir() string {
 }
 
 func apEnvName(id string) string {
-	return "MTTY_KEY_" + strings.ReplaceAll(strings.ToUpper(id), "-", "_")
+	return providerKeyPrefix + strings.ReplaceAll(strings.ToUpper(id), "-", "_")
 }
 
+func (h *Hub) apEnvFile() string {
+	return filepath.Join(h.configDir, "opencode.env")
+}
+
+// apEnvKey is a line of opencode.env, else the key that the app gave (providerkeys.go).
 func (h *Hub) apEnvKey(name string) string {
-	b, err := os.ReadFile(filepath.Join(h.configDir, "opencode.env"))
-	if err != nil {
-		return ""
-	}
-	prefix := name + "="
+	b, _ := os.ReadFile(h.apEnvFile())
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, prefix) {
-			v := strings.Trim(strings.TrimPrefix(line, prefix), "'")
-			if v != "" {
-				return v
-			}
+		if n, v := envLineKey(line); n == name && v != "" {
+			return v
 		}
 	}
-	return ""
+	provKeysMu.Lock()
+	defer provKeysMu.Unlock()
+	return provKeys[name]
 }
 
+// apSetEnvKey writes a new key into opencode.env: a file, so that no crash loses it. The app moves it into its keyring at once.
+// nil removes the key.
 func (h *Hub) apSetEnvKey(name string, key *string) error {
 	defer clearModelCache()
-	path := filepath.Join(h.configDir, "opencode.env")
+	if key == nil {
+		provKeysMu.Lock()
+		delete(provKeys, name)
+		provKeysMu.Unlock()
+	}
+	path := h.apEnvFile()
 	oldBytes, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -1847,6 +1859,9 @@ func (h *Hub) apKeyFor(m Msg, url string) (*string, error) {
 	old, _ := oldRaw.(map[string]any)
 	key := h.apEnvKey(apEnvName(id))
 	if key == "" {
+		if !providerKeysCame() && slices.Contains(providerKeyNames(h.home, h.configDir, "opencode", ""), apEnvName(id)) {
+			return nil, errors.New("The key did not come from the app yet. Try again.") // a save now would drop it from the configs
+		}
 		return nil, nil
 	}
 	if oldURL, _ := old["baseUrl"].(string); oldURL != url {
@@ -2006,8 +2021,10 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 		return "", err
 	}
 
-	if err := h.apSetEnvKey(apEnvName(id), key); err != nil {
-		return "", err
+	if strings.TrimSpace(m.Str("key")) != "" { // else it stays where it is
+		if err := h.apSetEnvKey(apEnvName(id), key); err != nil {
+			return "", err
+		}
 	}
 	if err := apWriteJSONObject(h.apOpenCodeFile(), oc); err != nil {
 		return "", err

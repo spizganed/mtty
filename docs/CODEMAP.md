@@ -82,6 +82,7 @@ Core:
 - `ptyhost.go`: the client of the PTY host and the host process.
 - `reopen.go`: the file of open sessions, and their start after a kill of the app.
 - `web.go`: the listener for the browser of a PC, pairing, `pcMay`. `webtls.go`: its https certificate.
+- `providerkeys.go`: the keys of own providers from the app to the agents.
 - `keys.go`: `mtty-key` and the questions about keys to the app. `keyrun.go`: `mtty-key run`. `keymask.go`: hides values in its output. `keyscan.go`: the keys that lie in Linux.
 - `http_endpoints.go`: `/upload`, `/mcp`, the sweep of old attachments. `mcptools.go`: the tools of the MCP server `mtty`, their switches, `mcp.json` of pi and Oh My Pi. `notes.go`: what agents are told.
 - `startup.go`: the start work: agent start scripts, the `mtty-*` command links, git and npm defaults, missing system tools.

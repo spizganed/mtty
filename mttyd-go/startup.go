@@ -52,6 +52,7 @@ func (h *Hub) setupSystem(ctx context.Context) {
 	dropKeyEnv()
 	sweepKeyRuns()
 	h.spawn("ssh agent", func() { h.serveSSHAgent(ctx) })
+	h.spawn("provider keys", func() { h.serveProviderKeys(ctx) })
 	if dir != "" {
 		h.installCommands(exe, dir, installed)
 	}
@@ -90,12 +91,13 @@ func mayWrite(path string, installed bool) bool {
 
 // writeAgentScripts writes the scripts that start the agents with the keys of mtty into the config folder.
 func (h *Hub) writeAgentScripts(installed bool) {
+	exe, _ := os.Executable()
 	for name, text := range map[string]string{
 		"pi-install.sh": piInstallScript,
-		"omp.sh":        strings.Replace(ompScript, "@CONF@", h.configDir, 1),
-		"pimono.sh":     strings.Replace(pimonoScript, "@CONF@", h.configDir, 1),
+		"omp.sh":        strings.NewReplacer("@CONF@", h.configDir, "@MTTYD@", shellQuote(exe)).Replace(ompScript),
+		"pimono.sh":     strings.NewReplacer("@CONF@", h.configDir, "@MTTYD@", shellQuote(exe)).Replace(pimonoScript),
 		"agy.sh":        agyScript,
-		"opencode.sh":   strings.Replace(openCodeScript, "@INSTALL@", apOpenCodeInstall(), 1),
+		"opencode.sh":   strings.NewReplacer("@INSTALL@", apOpenCodeInstall(), "@MTTYD@", shellQuote(exe)).Replace(openCodeScript),
 		"codex.sh":      codexScript,
 	} {
 		path := filepath.Join(h.configDir, name)
@@ -357,7 +359,10 @@ fi
 [ -x "$HOME/.opencode/bin/opencode" ] && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"
 C="$HOME/.config/mtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
-case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini "$@" ;; *) exec opencode "$@" ;; esac
+# mttyd becomes OpenCode, with the keys of own providers from the keyring of the app.
+M=@MTTYD@
+if [ -x "$M" ]; then start() { exec "$M" pi-bridge run opencode opencode "$@"; }; else start() { exec opencode "$@"; }; fi
+case "$(opencode --version 2>/dev/null)" in 2.*) start mini "$@" ;; *) start "$@" ;; esac
 `
 
 // codexScript only starts Codex: Settings, Agents installs it.
@@ -409,6 +414,8 @@ C="@CONF@"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
 export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="${MTTY_PI_AGENT_DIR:-$C/omp-agent}"
+M=@MTTYD@ # it becomes the agent, with the keys of own providers from the keyring of the app
+[ -x "$M" ] && exec "$M" pi-bridge run pi "$HOME/.local/bin/omp" "$@"
 exec "$HOME/.local/bin/omp" "$@"
 `
 
@@ -419,6 +426,8 @@ C="@CONF@"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
 export PI_CODING_AGENT_DIR="${MTTY_PI_AGENT_DIR:-$C/pi-agent}"
+M=@MTTYD@ # it becomes the agent, with the keys of own providers from the keyring of the app
+[ -x "$M" ] && exec "$M" pi-bridge run pimono "$HOME/.local/bin/pi" "$@"
 exec "$HOME/.local/bin/pi" "$@"
 `
 

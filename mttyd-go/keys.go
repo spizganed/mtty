@@ -25,7 +25,7 @@ import (
 )
 
 // Keys: the app holds them (keys/KeyDesk.kt). mttyd passes on questions, and sees names, public keys, signatures and paths, never a
-// secret. Nothing here writes a name, a path or an answer to a log.
+// secret, except the keys of own providers (providerkeys.go). Nothing here writes a name, a path or an answer to a log.
 
 const (
 	keyAsksMax    = 16
@@ -230,6 +230,10 @@ func keyLines(keys []any) string {
 func (h *Hub) handleKeysMsg(c *Client, t string, m Msg) {
 	switch t {
 	case "key-answer":
+		if keys, ok := m["providers"].(map[string]any); ok && c.isApp {
+			h.takeProviderKeys(keys)
+			return
+		}
 		keyAnswer(c, m)
 	case "keys-scan":
 		h.spawn("keys scan", func() { _ = c.SendJSON(h.scanKeys()) })

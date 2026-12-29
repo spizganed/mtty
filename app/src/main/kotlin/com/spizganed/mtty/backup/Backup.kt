@@ -47,7 +47,7 @@ object Backup {
     const val MIN_PASS = 8
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
-    /** The keys of the vault under the password of the backup, in the data folder while a backup or a restore runs. */
+    /** The keys of the vault ([keysOf]), in the data folder while a backup or a restore runs. */
     private const val KEYS = "keys-in-backup"
     /** Where a home backup (MEOWBAK1) keeps the app settings. */
     private const val PREFS_FILE = ".config/mtty/app-prefs.json"
@@ -68,7 +68,7 @@ object Backup {
         val keysFile = File(dir, KEYS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("mtty", Context.MODE_PRIVATE), all = true).toString())
         try {
-            (context.applicationContext as App).keys.vault.export(passphrase)?.let(keysFile::writeBytes)
+            keysOf((context.applicationContext as App).keys.vault, passphrase, PhoneBackup.providerKeys(context))?.let(keysFile::writeBytes)
             // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
             val skip = mutableListOf("./shm", "./restore-unfinished")
@@ -205,10 +205,18 @@ P
         }
     }
 
+    /** The keys for a backup: all of them under its [password]. With none, only those of the own providers, as plain text, when the user wants it ([plain]). */
+    internal fun keysOf(vault: com.spizganed.mtty.keys.KeyVault, password: CharArray?, plain: Boolean): ByteArray? =
+        if (password != null) vault.export(password) else if (plain) vault.exportProviders() else null
+
     /** Adds the keys of a restored backup to the vault and deletes [file]. Null, or a line for the user: a bad key list does not stop the restore. */
     internal fun takeKeys(vault: com.spizganed.mtty.keys.KeyVault, file: File, password: CharArray?): String? {
         if (!file.isFile) return null
-        return try { if (password != null) vault.import(file.readBytes(), password); null } catch (e: IOException) { "The keys are not back. ${e.message}" } finally { file.delete() }
+        return try {
+            val data = file.readBytes()
+            if (data.firstOrNull() == '['.code.toByte()) vault.import(data, null) else if (password != null) vault.import(data, password)
+            null
+        } catch (e: IOException) { "The keys are not back. ${e.message}" } finally { file.delete() }
     }
 
     /** The Settings page of the backup, by its name there. */

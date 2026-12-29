@@ -1856,7 +1856,7 @@ func ssToolSignedIn(home, id string) any {
 		}
 		// A provider of the user, a key of OpenCode or the database of Oh My Pi can hold a login too.
 		models, err := os.Stat(filepath.Join(dir, "models.json"))
-		if hasLogin(filepath.Join(conf, "opencode.env")) || err == nil && models.Size() != int64(len(emptyPiModels)) || id == "pi" && ssFileExists(filepath.Join(dir, "agent.db")) {
+		if hasLogin(filepath.Join(conf, "opencode.env")) || len(providerKeyNames(home, conf, id, "")) > 0 || err == nil && models.Size() != int64(len(emptyPiModels)) || id == "pi" && ssFileExists(filepath.Join(dir, "agent.db")) {
 			return nil
 		}
 		return false
@@ -1895,7 +1895,7 @@ func ssToolSignedIn(home, id string) any {
 		if hasLogin(filepath.Join(home, ".local/share/opencode/auth.json")) {
 			return true
 		}
-		if hasLogin(filepath.Join(conf, "opencode.env")) { // its keys can be those of another agent
+		if hasLogin(filepath.Join(conf, "opencode.env")) || len(providerKeyNames(home, conf, id, "")) > 0 { // its keys can be those of another agent
 			return nil
 		}
 		return false

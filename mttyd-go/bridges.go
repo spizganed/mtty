@@ -398,6 +398,9 @@ func appendNoteJSONL(notesDir, sessionID, echo, text string) {
 		{"role": "user", "content": echo},
 		{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}},
 	} {
+		if m["content"] == "" { // a note with no message before it
+			continue
+		}
 		line, err := encodeJSON(map[string]any{"timestamp": bridgeNow(), "isSidechain": false, "uuid": bridgeUUID(), "type": m["role"], "message": m})
 		if err != nil {
 			return
@@ -3456,6 +3459,10 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 	if dir := b.authOpener(); dir != "" {
 		defer os.RemoveAll(dir)
 	}
+	noKey, end := waitProviderKeys(preset.Key, home, env, sig)
+	if end != nil {
+		return signalCode(end)
+	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = cwd
 	cmd.Env = mapToEnvSlice(env)
@@ -3508,6 +3515,11 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 					tail = b.proc.errTail()
 				}
 				return fail(acpStartError(preset, r, tail))
+			}
+			if noKey != "" {
+				b.mu.Lock()
+				b.lineLocked("assistant", []any{map[string]any{"type": "text", "text": noKey}})
+				b.mu.Unlock()
 			}
 			started = true
 			if exited == nil {
@@ -4316,7 +4328,10 @@ func (p *piBridge) onRecord(line string) {
 	}
 }
 
-func runPiBridge([]string) int {
+func runPiBridge(args []string) int {
+	if len(args) > 0 && args[0] == "run" {
+		return runWithProviderKeys(args[1:])
+	}
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	return piBridgeMain(envMap(), os.Stdin, os.Stdout, os.Stderr, sig)
@@ -4359,6 +4374,15 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 	if strings.HasSuffix(script, ".mjs") {
 		runner = "node"
 	}
+	agent := "pimono"
+	if omp {
+		agent = "pi"
+	}
+	noKey, end := waitProviderKeys(agent, cmp.Or(env["HOME"], "/root"), env, sig)
+	if end != nil {
+		return signalCode(end)
+	}
+	env[providerKeysDone] = "1"
 	cmd := exec.Command(runner, args...)
 	cmd.Env = mapToEnvSlice(env)
 	var err error
@@ -4413,6 +4437,12 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 					p.emitError("pi did not start: " + failure)
 				}
 				return 1
+			}
+			if noKey != "" {
+				p.mu.Lock()
+				chat := p.session
+				p.mu.Unlock()
+				appendNoteJSONL(p.notesDir, chat, "", noKey)
 			}
 			started = true
 			limit.Stop()

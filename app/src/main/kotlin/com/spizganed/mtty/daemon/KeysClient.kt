@@ -1,6 +1,9 @@
 package com.spizganed.mtty.daemon
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,6 +16,14 @@ class KeysClient(private val mttyd: Mttyd) {
 
     /** A `key-ask` of mttyd. Set on the main link only: a bubble link stays silent. */
     var onAsk: ((JSONObject) -> Unit)? = null
+        set(v) {
+            field = v
+            // Each new link: mttyd keeps the keys of the own providers only in memory.
+            if (v != null) CoroutineScope(Dispatchers.Default).launch { mttyd.connected.collect { if (it) providers() } }
+        }
+
+    /** Hands the keys of the own providers to mttyd. [saved], [removed]: the id of the one that the user just changed. */
+    fun providers(saved: String = "", removed: String = "") { onAsk?.invoke(JSONObject().put("what", "providers").put("saved", saved).put("removed", removed)) }
 
     fun scan() { mttyd.send("keys-scan") }
 

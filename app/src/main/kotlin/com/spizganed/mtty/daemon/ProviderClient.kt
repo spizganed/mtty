@@ -29,7 +29,8 @@ class ProviderClient(private val mttyd: Mttyd) {
         list.value = null
         mttyd.send("provider-save", "id" to id, "name" to name, "baseUrl" to baseUrl, "key" to key, "format" to format, "models" to JSONArray(models))
     }
-    fun remove(id: String) { list.value = null; mttyd.send("provider-remove", "id" to id) }
+    private var removing = ""
+    fun remove(id: String) { list.value = null; removing = id; mttyd.send("provider-remove", "id" to id) }
     fun fetchModels(id: String, baseUrl: String, key: String, format: String) { models.value = null; mttyd.send("provider-models", "id" to id, "baseUrl" to baseUrl, "key" to key, "format" to format) }
     fun test(id: String, baseUrl: String, key: String, format: String, model: String) { test.value = null; mttyd.send("provider-test", "id" to id, "baseUrl" to baseUrl, "key" to key, "format" to format, "model" to model) }
 
@@ -43,7 +44,11 @@ class ProviderClient(private val mttyd: Mttyd) {
                         OwnProvider(o.getString("id"), o.optString("name"), o.optString("baseUrl"), o.optJSONArray("models").strings(), o.optJSONArray("agents").strings(), o.optBoolean("keySet"), o.str("last4"), o.str("format") ?: "openai")
                     },
                     m.optString("op"), m.str("saved"), m.str("error"),
-                )
+                ).also { l ->
+                    // A saved key moves from the file of mttyd into the vault. A removed provider takes its key along.
+                    if (l.op == "provider-save" && l.saved != null) mttyd.keys.providers(saved = l.saved)
+                    if (l.op == "provider-remove" && l.error == null && removing.isNotEmpty() && l.list.none { it.id == removing }) mttyd.keys.providers(removed = removing)
+                }
             }
             "provider-models" -> models.value = ProviderModels(m.optJSONArray("models").strings(), m.str("error"))
             "provider-test" -> test.value = ProviderTest(m.optBoolean("ok"), m.optString("text"))

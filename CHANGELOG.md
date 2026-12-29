@@ -10,6 +10,16 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 I am really proud of this whole project. It is amazing to me what it has become, and I have learned so much while making it. Thank you to everyone who tried mtty and found it useful!
 
+Highlights
+- Keys: agents use your tokens, logins and SSH keys without seeing them.
+- MCP & Skills: add a server or a skill once, for all your agents.
+- Rewind the files, the chat, or both, and undo single changes.
+- Several accounts for almost every agent.
+- Speak in more than 70 languages, offline.
+- mtty Remote is encrypted, has a short address and pairs with a QR code.
+- Pick files with @, share what an agent made, and skip a command that hangs.
+- A bar that slides between your pages, and dialogs right where you tap.
+
 New
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: choose where a swipe to the right opens the side menu (anywhere, left half or left edge) and how light the swipe is.
@@ -43,6 +53,7 @@ New
 - Several accounts for Codex, OpenCode, Antigravity, pi, Oh My Pi, Grok and Hermes, with "Switch to ..." in the menu of a chat.
 - When the phone runs short of RAM, the Servers page and the chat show your biggest server with a Stop button.
 - Speak in more than 70 languages, or let mtty find the language: Settings, Voice, Language. Each pack is a download of about 35 MB and works offline (TinyASR of Telegram). The voice that answers still speaks English.
+- The keys of your own providers moved into Settings, Keys, encrypted. A backup with a password has them; without one a switch puts them in as plain text.
 
 Changed
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.

@@ -17,7 +17,10 @@ import javax.crypto.spec.GCMParameterSpec
  */
 data class StoredKey(val name: String, val service: String, val added: Long, val fingerprint: String, val public: String, val ask: Boolean, val fields: List<KeyField>, val until: Long? = null) {
     val ssh get() = fields.any { it.ssh }
+    /** The variable of the own provider that this key is for (OpenCode, pi, Oh My Pi), or null. The first entry of a provider counts. */
+    val provider: String? get() = fields.singleOrNull()?.variable?.takeIf { until == null && PROVIDER.matches(it) }
 }
+private val PROVIDER = Regex("MTTY_KEY_[A-Z0-9_]+")
 
 /** The values of an entry, one for each of its fields, and its [note]. */
 class KeyContents(val note: String, val values: List<ByteArray>)
@@ -53,6 +56,9 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
 
     /** [bare]: [sealed] is the one value itself, as an earlier version wrote it, not [pack]. */
     private class Entry(val key: StoredKey, val sealed: ByteArray, val bare: Boolean)
+
+    /** The keys of the own providers changed, also only the value of one. */
+    var onProviders: () -> Unit = {}
 
     private var entries = load()
     val keys = MutableStateFlow(entries.map { it.key })
@@ -96,8 +102,10 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
             }
             java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         }
+        val providers = next.filter { it.key.provider != null } != entries.filter { it.key.provider != null }
         entries = next
         keys.value = next.map { it.key }
+        if (providers) onProviders()
     }
 
     /** The note and the values as one block of bytes: each part with its length before it. */
@@ -137,7 +145,7 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
     /** What makes two entries [same], in one word: with many keys each is opened once, the key store of the phone is slow. */
     private fun sign(k: StoredKey, values: List<ByteArray>): String =
         if (k.ssh && k.fields.size == 1) "ssh ${k.fingerprint}"
-        else (if (k.fields.size > 1) k.fields.joinToString(" ") { it.variable } else "") + "\n" + Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(SshKeys.wire(*values.toTypedArray())))
+        else k.provider.orEmpty() + (if (k.fields.size > 1) k.fields.joinToString(" ") { it.variable } else "") + "\n" + Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(SshKeys.wire(*values.toTypedArray())))
 
     /** The words of what the vault keeps. */
     private fun signs() = entries.filter { it.key.until == null }.mapNotNullTo(HashSet()) { e -> open(e)?.let { sign(e.key, it.values) } }
@@ -185,7 +193,7 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
 
     /** The same key under another name: one SSH key, or the same values in the same variables. */
     private fun same(a: Entry, b: Entry): Boolean {
-        if (a.key.ssh != b.key.ssh || a.key.fields.size != b.key.fields.size) return false
+        if (a.key.ssh != b.key.ssh || a.key.fields.size != b.key.fields.size || a.key.provider != b.key.provider) return false
         if (a.key.ssh && a.key.fields.size == 1) return a.key.fingerprint == b.key.fingerprint
         // One token is the same token also when its variable has another name.
         if (a.key.fields.size > 1 && a.key.fields.map { it.variable } != b.key.fields.map { it.variable }) return false
@@ -193,6 +201,34 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         val y = open(b) ?: return false
         return x.values.indices.all { x.values[it].contentEquals(y.values[it]) }
     }
+
+    /**
+     * Keeps [value] as the key of the own provider [variable]. Its entry keeps the name and the note that the user gave it. [keepOld]: another
+     * value that it had stays as an entry behind it. One that does not open now always stays.
+     */
+    @Synchronized fun putProvider(variable: String, name: String, service: String, value: ByteArray, keepOld: Boolean) {
+        val old = entries.firstOrNull { it.key.provider == variable }
+        val had = old?.let { open(it) }
+        if (had != null && had.values.single().contentEquals(value)) return
+        val fresh = maxOf(System.currentTimeMillis(), (entries.maxOfOrNull { it.key.added } ?: 0) + 1)
+        if (old == null) return save(entries + entry(KeyDraft(name, service, listOf(KeyField("Key", variable) to value)), fresh, null) { free(it) })
+        val e = entry(KeyDraft(old.key.name, old.key.service, listOf(old.key.fields.single() to value), had?.note.orEmpty(), old.key.ask), old.key.added, null) { it }
+        val behind = if (keepOld || had == null) listOf(Entry(old.key.copy(name = free(old.key.name), added = fresh), old.sealed, old.bare)) else emptyList()
+        save(entries.map { if (it === old) e else it } + behind)
+    }
+
+    /** What the file itself holds for the own provider [variable], read again from the disk. Null: nothing that opens. */
+    @Synchronized fun savedProvider(variable: String): ByteArray? = try {
+        val a = JSONObject(file.readText()).getJSONArray("keys")
+        List(a.length()) { read(a.getJSONObject(it)) }.firstOrNull { it.key.provider == variable }?.let { open(it) }?.values?.single()
+    } catch (_: Exception) { null }
+
+    /** The key of each own provider. One that does not open is left out. */
+    @Synchronized fun providers(): Map<String, String> = entries.filter { it.key.provider != null }.distinctBy { it.key.provider }
+        .mapNotNull { e -> open(e)?.let { e.key.provider!! to String(it.values.single()) } }.toMap()
+
+    /** The user removed the own provider [variable]. */
+    @Synchronized fun removeProvider(variable: String) { if (entries.any { it.key.provider == variable }) save(entries.filter { it.key.provider != variable }) }
 
     private fun seal(plain: ByteArray) = try { sealer.seal(plain) } catch (_: Exception) { throw KeyError("The key store of this phone did not take the key.") }
 
@@ -217,18 +253,23 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
     /** All keys, encrypted under [password], for a backup. Null: there is none, or the backup has no password. A key that this phone cannot open is left out. */
     @Synchronized fun export(password: CharArray?): ByteArray? {
         if (password == null) return null
-        val all = entries.filter { it.key.until == null }.mapNotNull { e -> try { json(e, sealer.open(e.sealed)) } catch (_: Exception) { null } }
-        if (all.isEmpty()) return null
-        return ByteArrayOutputStream().also { out -> Backup.Encrypt(out, password).use { it.write(JSONArray(all).toString().toByteArray()) } }.toByteArray()
+        val all = opened { it.until == null } ?: return null
+        return ByteArrayOutputStream().also { out -> Backup.Encrypt(out, password).use { it.write(all) } }.toByteArray()
     }
 
-    /** Adds the keys of [export]. One that is here already is skipped. One with a taken name and another secret gets a number: nothing is written over. */
-    @Synchronized fun import(data: ByteArray, password: CharArray) {
+    /** Only the keys of the own providers, as plain text: for a backup with no password, when the user wants it. Null: there is none. */
+    @Synchronized fun exportProviders(): ByteArray? = opened { it.provider != null }
+
+    private fun opened(which: (StoredKey) -> Boolean): ByteArray? =
+        entries.filter { which(it.key) }.mapNotNull { e -> try { json(e, sealer.open(e.sealed)) } catch (_: Exception) { null } }.ifEmpty { null }?.let { JSONArray(it).toString().toByteArray() }
+
+    /** Adds the keys of [export], or with no [password] those of [exportProviders]. One that is here already is skipped. One with a taken name and another secret gets a number: nothing is written over. */
+    @Synchronized fun import(data: ByteArray, password: CharArray?) {
         val next = entries.toMutableList()
         val seen = signs()
         val times = entries.mapTo(HashSet()) { it.key.added }
         try {
-            val a = JSONArray(String(Backup.Decrypt(data.inputStream(), password).readBytes()))
+            val a = JSONArray(String(if (password == null) data else Backup.Decrypt(data.inputStream(), password).readBytes()))
             for (i in 0 until a.length()) {
                 val r = read(a.getJSONObject(i))
                 if (!seen.add(sign(r.key, unpack(r.sealed, r.bare, r.key.fields.size).values))) continue

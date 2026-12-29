@@ -405,9 +405,6 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
             Pack("my", "my.tzf.gz", 35_838_550L, "d0deec7b8c745e5f66424c3b98e745d300b0c5f881372a040216dfcbdffda7ce", listOf(
                 Lang("my", "မြန်မာ", "Burmese Myanmar"),
             )),
-            Pack("en-fa", "en-fa.tzf.gz", 30_111_631L, "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411", listOf(
-                Lang("fa", "فارسی", "Persian Farsi"),
-            )),
             Pack("am", "am.tzf.gz", 36_730_123L, "51a75b6df8bdc1b1d220015c5a9849499dfe63b8e1c59b7e9d4fa5777f6bb827", listOf(
                 Lang("am", "አማርኛ", "Amharic"),
             )),

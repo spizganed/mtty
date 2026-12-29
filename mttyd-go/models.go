@@ -705,9 +705,11 @@ func (h *Hub) openCodeModels() Msg {
 // openCodeRows asks OpenCode. Version 2 answers from its background server; `opencode models` goes first, because it waits
 // until the plugins of a server that just started are ready. An older one has no `api`: models.dev tells more about its ids.
 func (h *Hub) openCodeRows() []Msg {
+	env := envMap()
+	addProviderKeys("opencode", h.home, env)
 	run := func(cmd string) string {
 		// The server can start here and live on: it needs the keys of the providers.
-		out, _, _ := apRunOut(45*time.Second, "sh", "-c", `export PATH="$HOME/.opencode/bin:$PATH"
+		out, _, _ := apRunOutEnv(45*time.Second, mapToEnvSlice(env), "sh", "-c", `export PATH="$HOME/.opencode/bin:$PATH"
 [ -f "$1" ] && { set -a; . "$1"; set +a; }
 opencode `+cmd+` 2>/dev/null`, "sh", filepath.Join(h.configDir, "opencode.env"))
 		return out
