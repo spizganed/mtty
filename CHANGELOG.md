@@ -4,29 +4,6 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
-
-- Keys: every service and Linux key has a fitting icon and a clear name (including SSH hosts, Android keystores, rclone remotes, Cloudflare Wrangler, `.dev.vars`, Python keyring, webhooks, and more CLI logins).
-- mtty Remote: the files a turn changed stand under its last reply, and Review Changes steps through them to keep or undo each change.
-- A command that changes files (a script, `sed`, a formatter) shows the lines it added and removed, and each file with its diff.
-- Linux: 1 GB or more of dead files from deleted hard links goes away by itself, some days after the update.
-- Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).
-- Linux: looking up files is up to 6 times faster in deep folders.
-- Linux: the engine has a new name, sidepod (it was fastroot). Your Linux system and your backups stay as they are. Its variables are `POD_...` now; the old `FR_...` names still work when you set them.
-- Restore: hard links stay links, and a restore that does not fit stops before it changes anything.
-- Linux: everyday commands (`cat`, `ls`, `sort` and more) start up to 3 times faster.
-- New phone: the first page restores a backup, with Ubuntu, your files and your programs.
-- Restore: the programs come back also when the new system has other users and groups.
-- Backup: about 3 times faster. The small backup leaves out settings of your projects that hold a key.
-- Side menu: the agents have their colors in History too, and today's times stand out.
-- Chats stay where you read when you come back, and the app and the bubble show the same place.
-- Small moving marks slow down when you do not touch the screen: less load while a long command runs.
-- Terminal: up to 18 times less work for each key, and a faster search.
-- Voice: in languages other than English a line ends 1 to 1.5 seconds sooner, and nothing runs while nobody talks. Dictation with automatic language no longer hangs.
-- Helpers: Oh My Pi works as a helper again and has all your tools. A helper that still works in the background is not cut off.
-- The usage costs are right after a new price list, and an account that waits for a chat no longer shows Loading for ever.
-- About, reports and logs show the version, the commit and the day of the build.
-
 ## 4.0.0
 
 I am really proud of this whole project. It is amazing to me what it has become, and I have learned so much while making it. Thank you to everyone who tried mtty and found it useful!
@@ -42,6 +19,10 @@ Highlights
 - A bar that slides between your pages, and dialogs right where you tap.
 
 New
+- Keys: every service and Linux key has a fitting icon and a clear name (including SSH hosts, Android keystores, rclone remotes, Cloudflare Wrangler, `.dev.vars`, Python keyring, webhooks, and more CLI logins).
+- mtty Remote: the files a turn changed stand under its last reply, and Review Changes steps through them to keep or undo each change.
+- A command that changes files (a script, `sed`, a formatter) shows the lines it added and removed, and each file with its diff.
+- New phone: the first page restores a backup, with Ubuntu, your files and your programs.
 - The bottom bar slides: swipe a page to go to the next one, with your finger. It is there on every main page, also on terminals. Swipe the bar for another set of shortcuts.
 - Settings, Navigation: choose where a swipe to the right opens the side menu (anywhere, left half or left edge) and how light the swipe is.
 - Settings, Navigation: put the shortcuts of the bar and of the side menu in your order, add sets, and turn on a second row in the menu.
@@ -77,6 +58,14 @@ New
 - The keys of your own providers moved into Settings, Keys, encrypted. A backup with a password has them; without one a switch puts them in as plain text.
 
 Changed
+- Linux: looking up files is up to 6 times faster in deep folders.
+- Linux: the engine has a new name, sidepod (it was fastroot). Your Linux system and your backups stay as they are. Its variables are `POD_...` now; the old `FR_...` names still work when you set them.
+- Linux: everyday commands (`cat`, `ls`, `sort` and more) start up to 3 times faster.
+- Backup: about 3 times faster. The small backup leaves out settings of your projects that hold a key.
+- Side menu: the agents have their colors in History too, and today's times stand out.
+- Small moving marks slow down when you do not touch the screen: less load while a long command runs.
+- Terminal: up to 18 times less work for each key, and a faster search.
+- About, reports and logs show the version, the commit and the day of the build.
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.
 - Tap the title of a chat for every action: pin, rename, servers, terminal, summarize, account and close. A chevron marks it. The More button is gone.
 - Colors tell things apart: the permission modes, running tasks and the keys of the terminal.
@@ -117,6 +106,14 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- Linux: 1 GB or more of dead files from deleted hard links goes away by itself, some days after the update.
+- Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).
+- Restore: hard links stay links, and a restore that does not fit stops before it changes anything.
+- Restore: the programs come back also when the new system has other users and groups.
+- Chats stay where you read when you come back, and the app and the bubble show the same place.
+- Voice: in languages other than English a line ends 1 to 1.5 seconds sooner, and nothing runs while nobody talks. Dictation with automatic language no longer hangs.
+- Helpers: Oh My Pi works as a helper again and has all your tools. A helper that still works in the background is not cut off.
+- The usage costs are right after a new price list, and an account that waits for a chat no longer shows Loading for ever.
 - A job that a subagent runs in the background shows in the running tasks, and the subagent says that it waits. It looked done before.
 - A delegate shows in the list while it runs, also when its agent waits for it.
 - A delegate that ends its turn while a command still runs in the background goes on when the command ends. Before, mtty stopped it and said that it was done.
