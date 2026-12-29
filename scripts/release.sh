@@ -35,7 +35,7 @@ sh gradlew assembleRelease
 [ "$(wc -c < app/build/outputs/apk/release/mtty-release.apk)" -lt 40000000 ] || { echo "The APK is over 40 MB: look for a file in it that does not belong there" >&2; exit 1; }
 APK="app/build/outputs/apk/release/mtty-$V.apk"
 # The name map of R8 makes the crash report of a user readable. local/ is not in git.
-mkdir -p local/r8 && cp app/build/outputs/mapping/release/mapping.txt "local/r8/mapping-$V.txt"
+mkdir -p local/r8 && gzip -c app/build/outputs/mapping/release/mapping.txt > "local/r8/mapping-$V.txt.gz"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"
 DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 

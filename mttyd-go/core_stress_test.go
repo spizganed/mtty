@@ -176,7 +176,7 @@ func (l *coreLink) until(kind string) (Msg, []byte) {
 func (l *coreLink) untilTerm(mark string) []byte {
 	l.t.Helper()
 	var term []byte
-	_ = l.SetReadDeadline(time.Now().Add(15 * time.Second))
+	_ = l.SetReadDeadline(time.Now().Add(time.Minute)) // 25 MB take over 15 s on a busy phone
 	for !bytes.Contains(term, []byte(mark)) {
 		mt, b, err := l.ReadMessage()
 		if err != nil {
