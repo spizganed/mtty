@@ -167,6 +167,7 @@ private fun ServiceList(
         var memory by remember { mutableStateOf(0L) }
         PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes(list.map { it.id }.toSet()) } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
+            RamWarning(Modifier.padding(bottom = UiTokens.gap))
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 UiNote("No servers yet.")

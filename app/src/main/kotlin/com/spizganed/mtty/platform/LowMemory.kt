@@ -13,9 +13,11 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 
-/** Finds out if Android ended the app last time because the phone ran low on memory (Android 11 and up). One notice for each event. */
+/** Memory of the phone: is it short now, and did Android end the app last time for it (Android 11 and up). One notice for each such end. */
 object LowMemory {
     private const val SEEN = "lowMemory.seen"
+    /** As `lowMem` in `mttyd-go/procs.go`. */
+    private const val LOW = 0.08
 
     /** True once for a new low-memory exit. The time of the exit is saved, so the next call returns false. */
     fun consume(context: Context): Boolean {
@@ -27,5 +29,13 @@ object LowMemory {
         if (exit.reason != ApplicationExitInfo.REASON_LOW_MEMORY || exit.timestamp <= prefs.getLong(SEEN, 0L)) return false
         prefs.edit().putLong(SEEN, exit.timestamp).apply()
         return true
+    }
+
+    internal fun isLow(avail: Long, total: Long, android: Boolean) = android || total > 0 && avail < total * LOW
+
+    fun isLow(context: Context): Boolean {
+        val m = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java).getMemoryInfo(m)
+        return isLow(m.availMem, m.totalMem, m.lowMemory)
     }
 }
