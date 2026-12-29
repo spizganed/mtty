@@ -831,7 +831,11 @@ var (
 	// How long a run waits for a next turn after a message of the user: an agent that took it into the turn that just
 	// ended (Antigravity) starts none.
 	dlgSaidWait = 6 * time.Second
+	// How long a run waits for what the agent left running when it ended its turn. A server never ends.
+	dlgLeftWait = 15 * time.Minute
 )
+
+const dlgLeftDone = "What you left running in the background has ended. Read its output and go on with the task. If all is done, give your final answer."
 
 func delegatesDir() string {
 	return filepath.Join(userHome(), ".local", "share", "mtty", "delegates")
@@ -1598,6 +1602,8 @@ type dlgRun struct {
 	said                          bool     // the user wrote to it after its last result: the next result is the end
 	earlier                       []string // the answers before the last one: a message in between must not cost the first
 	seq                           int      // the lines of the agent so far
+	turns                         int      // the turns that ended
+	jobs                          streamJobs
 	promptSeen                    bool
 	tailFile                      string
 	tailOff                       int64
@@ -1945,10 +1951,13 @@ func resultError(o Msg) string {
 
 // onLine takes one stdout line of the agent.
 func (r *dlgRun) onLine(line string) {
+	o := dlgParse(line)
 	r.mu.Lock()
 	r.seq++
+	if o != nil {
+		r.jobs.feed(o, time.Now())
+	}
 	r.mu.Unlock()
-	o := dlgParse(line)
 	if o == nil {
 		return
 	}
@@ -2035,13 +2044,19 @@ func (r *dlgRun) onClaudeLine(o Msg, typ, raw string) {
 	}
 }
 
-// turnEnded: the agent sent the result of a turn. The run ends, unless the user wrote to it in that turn: then the answer
-// can still come.
+// turnEnded: the agent sent the result of a turn. The run ends, unless something of the agent still works in the background,
+// or the user wrote to it in that turn: then the answer can still come.
 func (r *dlgRun) turnEnded(err string) {
 	r.pull()
 	r.mu.Lock()
 	if last := strings.TrimSpace(cmp.Or(r.reply, r.live)); err == "" && limitReply(last, time.Now()) {
 		err = last
+	}
+	r.turns++
+	if err == "" && r.jobs.open() {
+		go r.waitLeft(r.turns)
+		r.mu.Unlock()
+		return
 	}
 	said, seq := r.said, r.seq
 	if r.said = false; said {
@@ -2066,6 +2081,43 @@ func (r *dlgRun) turnEnded(err string) {
 			r.end(err)
 		}
 	})
+}
+
+// waitLeft waits for what the agent left running after its turn. Claude Code then goes on by itself. A bridge starts no turn
+// for it, so the agent gets a message.
+func (r *dlgRun) waitLeft(turn int) {
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	limit, over, seq := time.Now().Add(dlgLeftWait), time.Time{}, 0
+	for {
+		select {
+		case <-r.finished:
+			return
+		case <-tick.C:
+		}
+		r.mu.Lock()
+		open, now, next := r.jobs.open(), r.seq, r.turns != turn || r.ended
+		r.mu.Unlock()
+		switch {
+		case next: // the result of the next turn decides
+			return
+		case open:
+			if over = (time.Time{}); time.Now().After(limit) {
+				r.end(fmt.Sprintf("Stopped: something it left running in the background did not end in %d minutes", int(dlgLeftWait.Minutes())))
+				return
+			}
+		case r.kind != "claude":
+			r.write(dlgUserLine(dlgLeftDone))
+			return
+		case over.IsZero():
+			over, seq = time.Now(), now
+		case now != seq: // it woke
+			return
+		case time.Since(over) > dlgSaidWait:
+			r.end("")
+			return
+		}
+	}
 }
 
 func (r *dlgRun) end(err string) {

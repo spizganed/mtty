@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"database/sql"
 	"encoding/json"
 	"net/url"
@@ -460,5 +461,66 @@ func TestDelegateLimitReplyFails(t *testing.T) {
 		if !r.ended || r.endErr != tc.err {
 			t.Errorf("%q: ended=%v err=%q, want %q", tc.reply, r.ended, r.endErr, tc.err)
 		}
+	}
+}
+
+// A turn that ends while a command still runs in the background does not end the run (2026-12-29: agy lost a test run, "ok").
+func TestDelegateWaitsForBackground(t *testing.T) {
+	was := dlgLeftWait
+	t.Cleanup(func() { dlgLeftWait = was })
+	const start = `{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","task_type":"local_bash","is_backgrounded":true}`
+	const end = `{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"t1","status":"completed"}`
+	const result = `{"type":"result","is_error":false,"result":""}`
+	run := func(kind string) (*dlgRun, *bufio.Reader) {
+		out, in, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &dlgRun{kind: kind, o: dlgOpts{root: t.TempDir(), session: "s", id: "del-b"}, meta: Msg{"id": "del-b"}, stdin: in, finished: make(chan struct{})}
+		t.Cleanup(func() { close(r.finished); _ = in.Close(); _ = out.Close() })
+		return r, bufio.NewReader(out)
+	}
+	state := func(r *dlgRun) (bool, string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.ended, r.endErr
+	}
+	r, in := run("acp")
+	r.onLine(start)
+	r.onLine(result)
+	time.Sleep(500 * time.Millisecond)
+	if ended, _ := state(r); ended {
+		t.Fatal("ended while the command ran")
+	}
+	r.onLine(end)
+	if line, _ := in.ReadString('\n'); !strings.Contains(line, "has ended") {
+		t.Errorf("message = %q", line)
+	}
+	r.onLine(result)
+	if ended, err := state(r); !ended || err != "" {
+		t.Errorf("after the next turn: ended=%v err=%q", ended, err)
+	}
+
+	r, _ = run("claude") // it goes on by itself
+	r.onLine(start)
+	r.onLine(result)
+	r.onLine(end)
+	time.Sleep(500 * time.Millisecond)
+	r.onLine(`{"type":"system","subtype":"init"}`)
+	time.Sleep(500 * time.Millisecond)
+	if _, err := r.stdin.WriteString("x"); err != nil {
+		t.Errorf("its input closed before the last turn: %v", err)
+	}
+	r.onLine(result)
+	if _, err := r.stdin.WriteString("x"); err == nil {
+		t.Error("its input is open after the last turn")
+	}
+
+	dlgLeftWait = 300 * time.Millisecond
+	r, _ = run("acp")
+	r.onLine(start)
+	r.onLine(result)
+	if !waitUntil(3000, func() bool { ended, err := state(r); return ended && strings.Contains(err, "did not end") }) {
+		t.Error("a command that never ends holds the run for ever")
 	}
 }

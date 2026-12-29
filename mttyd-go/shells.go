@@ -295,6 +295,12 @@ func (j *streamJobs) feed(e map[string]any, at time.Time) bool {
 	return changed || len(j.shells) != shells || len(j.crons) != crons || len(j.agents) != agents || len(j.waiting) != waiting
 }
 
+// open is true while something works that the agent can still wait for. A job that repeats never ends.
+func (j *streamJobs) open() bool {
+	now := float64(time.Now().UnixMilli())
+	return len(j.shells)+j.helperCount() > 0 || slices.ContainsFunc(j.crons, func(c cronJob) bool { return c.once && c.next > now })
+}
+
 // row puts the marks into the session row of the app. A job that fires once is gone after it did.
 func (j *streamJobs) row(m Msg) {
 	shells, crons := []string{}, []string{}
