@@ -4,31 +4,34 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.1.0
 
-- Hermes installs also right after the setup, while mtty still adds packages to Ubuntu. It failed before.
-- The shield shows the permission modes that each agent really has, with its own names: Codex, OpenCode, Antigravity, Cursor, Grok, Hermes, Oh My Pi and Claude Code. Also the hidden ones, such as YOLO or Run Everything. An agent without modes has no shield. mtty remembers your pick for each agent.
-- The new modes were tried in chats of OpenCode. For the other agents they come from the agents' own lists, not from a signed-in chat.
-- mtty Remote: the page on your PC shows the QR code now, and you scan it with the phone (Settings, mtty Remote, Scan QR Code). mtty asks who wants in before it pairs. Before, the phone showed the code, the wrong way round. Android asks for the camera at the first scan, and also at the first photo from the message box.
-- mtty Remote: a queued message has Edit, the tab has the icon of mtty, and the Tailscale address is the whole name, so a browser opens it and does not search for it.
-- mtty Remote: Settings, Look is the same as in the app, with all its choices and the preview. The phone and the page share one look and follow each other; a switch gives a browser its own.
-- mtty Remote uses a wide screen: the changed files, the subagents or a terminal stand beside the chat.
-- mtty Remote: Usage has the limits, the statistics and the time ranges of the app, side by side on a wide screen.
-- mtty Remote: the list of chats, the new chat and the message box have the order, words and choices of the app. A right click on a chat opens its menu, and "@" picks an agent.
-- mtty Remote: steps, tasks and subagents show how long they run, and what runs for long has a list over the chat.
-- mtty Remote: add, edit and remove servers, with their log and settings beside the list.
-- mtty Remote: the phone shows the short address to type, `mtty/`, and the whole one below it.
-- mtty Remote: the short Tailscale name goes to the whole one, so a browser is paired once for both. If you paired on the short name, pair once more.
-- mtty Remote: Keys. Type or paste a key on your PC, answer an agent that needs one, and copy a key to the PC. A secret value, a removal or a replaced secret needs your fingerprint or PIN on the phone.
-- mtty Remote: pinned chats are the same on the phone and the PC. "Continue with…", Mark as Read, "@" for files, Skip and Run Again on steps, and drafts that survive a reload.
-- mtty Remote: the usage buttons show their number, and you pick what they show in Customize of the usage of a chat.
-- mtty Remote: an approval that takes the place of another shows its own words. It could show those of the one before.
-- mtty Remote: Settings, for the look, the chats, the agent tools, Claude Code and Antigravity. What takes a protection away needs a tap on the phone.
-- mtty Remote: keyboard shortcuts. "?" lists them.
-- mtty Remote: an image opens in full screen where you are. The chat jumped to its start before.
+mtty Remote, the page for your PC, is made new: it looks and moves like the app, and it uses the whole screen.
+
+mtty Remote
+- On a wide screen the changed files, the subagents, the usage or a terminal stand beside the chat.
+- The motion of the app: the text you type, the message box, chats, menus and icons.
+- Usage, Servers, Keys and Settings are there, each laid out for a PC. You can add, edit and remove servers.
+- Keys: type or paste a key on the PC, or copy one to it. A secret value goes to the PC only after your fingerprint or PIN on the phone.
+- Settings: the look, the chats, the agent tools, Claude Code and Antigravity. The phone asks you before a PC takes a protection away.
+- The phone and the PC share the look, the pinned chats and the names of chats.
+- Steps, tasks and subagents show how long they run. Skip a step or run it again.
+- "Continue with…", rename, Mark as Read, "@" for files and agents, and drafts that survive a reload.
+- Keyboard shortcuts: "?" lists them. The tab gets a mark when a chat needs you, and a sound if you turn it on.
+- Pair with a QR code: the page shows it, the phone scans it and asks who wants in. Android asks for the camera then, and at the first photo from the message box.
+- With Tailscale, type `mtty/` in your browser. If you paired on that short address before, pair once more.
+
+Agents
+- The shield shows the permission modes that each agent really has, with its own names, also hidden ones such as YOLO. mtty remembers your pick for each agent. Only the modes of OpenCode were tried in chats; the others come from the agents' own lists.
 - An agent that works longer than a minute for Claude Code shows in the chat again. Its card stayed empty.
+- Hermes installs also right after the setup, while mtty still adds packages to Ubuntu.
+
+Fixed
+- mtty Remote: an approval that took the place of another could show the words of the one before.
+- mtty Remote: an image opens in full screen where you are. The chat jumped to its start.
+- mtty Remote: a new message was lost when the phone was not connected.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.
-- Dialogs, alerts and the cards for approvals, questions and keys are one box with plain rows, with no boxes inside.
+- Dialogs and the cards for approvals, questions and keys are one box, with no boxes inside.
 - Usage says how you compare to an even rate only when you are ahead of it.
 
 ## 4.0.0

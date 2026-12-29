@@ -1,4 +1,5 @@
 // Settings (Screens.kt, AgentTools.kt, McpSettings.kt): PC split board with Look, Chats, Agent Tools, Claude Code, Antigravity.
+import { sound, turnSound } from "./notice"
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { LOOKS, MOTION } from "./gen"
@@ -404,6 +405,8 @@ function ChatsSection() {
           onPick={v => sendSet("chat", "askMinutes", v)}
         />
       </div>
+      {/* Of this browser alone: the phone has alerts of its own. */}
+      <div class="group st-card st-apart"><ToggleRow icon="Volume" title="Sound in this browser" info="Two soft notes when a chat needs you or is done and you are not looking at it." on={sound()} onChange={turnSound} /></div>
     </Show>
   )
 }

@@ -200,7 +200,16 @@ class App : Application() {
         mttyd.send("look", "set" to org.json.JSONObject(now), "hello" to hello)
     }
     // A pref goes in before the field of AppTheme: the look is read after both. Held here: Android keeps only a weak reference.
-    private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> scope.launch { tellLook() } }
+    private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> scope.launch { tellLook(); tellNames() } }
+
+    /** The names of the chats, for the page of a PC. */
+    private var namesTold: Map<String, String>? = null
+    private fun tellNames(hello: Boolean = false) {
+        val now = com.spizganed.mtty.ui.kit.ChatNames.all()
+        if (!hello && now == namesTold) return
+        namesTold = now
+        mttyd.send("chat-names", "set" to org.json.JSONObject(now), "hello" to hello)
+    }
 
     private var pinsTold: Set<String>? = null
     private fun tellPins(hello: Boolean = false) {
@@ -261,8 +270,9 @@ class App : Application() {
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }
         // The page for the PC has a name in the home network while it is on.
-        scope.launch { mttyd.connected.collect { if (it) { mttyd.web.ask(); tellLook(hello = true); tellPins(hello = true) } } }
+        scope.launch { mttyd.connected.collect { if (it) { mttyd.web.ask(); tellLook(hello = true); tellPins(hello = true); tellNames(hello = true) } } }
         scope.launch { pins.keys.collect { tellPins() } }
+        mttyd.web.onNames = { if (it != com.spizganed.mtty.ui.kit.ChatNames.all()) { namesTold = it; com.spizganed.mtty.ui.kit.ChatNames.take(it); mttyd.send("list"); mttyd.send("history") } }
         mttyd.web.onPins = { pinsTold = it; pins.take(it) }
         mttyd.web.onLook = { lookTold = null; com.spizganed.mtty.ui.kit.AppTheme.takeLook(it); lookTold = com.spizganed.mtty.ui.kit.AppTheme.look() }
         getSharedPreferences("mtty", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(lookChanged)

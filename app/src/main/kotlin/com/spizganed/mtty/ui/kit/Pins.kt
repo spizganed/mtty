@@ -63,6 +63,14 @@ internal object ChatNames {
 
     fun of(chat: String?): String? = chat?.let(names::get)
 
+    fun all(): Map<String, String> = names
+
+    /** All names, after a PC gave one. */
+    fun take(all: Map<String, String>) {
+        names = all
+        prefs?.edit()?.putString(KEY, org.json.JSONObject(all).toString())?.apply()
+    }
+
     /** A blank [name] gives the title of the agent back. */
     fun set(chat: String, name: String) {
         names = if (name.isBlank()) names - chat else names + (chat to name.trim())

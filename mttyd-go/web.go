@@ -50,6 +50,7 @@ var pcMay = func() map[string]bool {
 		"history-search", "history-peek", "chat-size", "projects", "project-files", "models", "agents", "subagent", "subagent-stop", "subagent-say", "skip-step", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
 		"usage-all", "usage-history", "svc", "key",
 		"chat-pins",                // the pinned chats of the list: names only
+		"chat-names",               // the names that the user gave to chats
 		"look",                     // how the app looks: a PC follows it and may pick too, only what the app has
 		"settings", "settings-set", // only the keys of pcsettings.go
 		"attach", "resize", "scroll-end",

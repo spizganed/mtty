@@ -2,6 +2,7 @@
 import "./chat.css"
 import "./pc.css"
 import { KeyNeeded } from "./keys"
+import { rename } from "./rename"
 import { UsageButton } from "./chatusage"
 import { Portal } from "solid-js/web"
 import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
@@ -93,6 +94,7 @@ function ChatMenu(p: { close: () => void }) {
   }
   return (<>
     <Show when={s() && !s()!.external && s()!.chat && shellBroken(chatRows())}><Item glyph="again" text="Restart Agent" onPick={pick(restart)} /></Show>
+    <Show when={s()?.chat}>{chat => <MenuItem icon="Pen" text="Rename" onPick={pick(() => rename({ chat: chat(), title: s()!.title ?? "" }))} />}</Show>
     <Show when={canTerminal()}><MenuItem icon="Terminal" text="Terminal Here" onPick={pick(terminalHere)} /></Show>
     <Show when={s() && canSummarize()}><Item glyph="spark" text="Summarize into New Chat" onPick={pick(() => start({ cwd: s()!.path, harness: s()!.window, text: handoff(agentName(s()!.window), chatRows()) }, "New chat from this one"))} /></Show>
     <Show when={canTerminal() || canSummarize()}><hr class="ch-line" /></Show>

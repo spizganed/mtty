@@ -100,6 +100,8 @@ const [data, set] = createStore({
   agentModes: {} as Record<string, Mode[]>,
   rows: {} as Record<string, Row[]>,
   loaded: {} as Record<string, boolean>,
+  /** The names that the user gave to chats, by the id of the chat. */
+  names: {} as Record<string, string>,
   working: {} as Record<string, string | null>,
   /** The steps that Skip can end. */
   skippable: {} as Record<string, string[]>,
@@ -194,7 +196,7 @@ export async function connect(): Promise<void> {
     if (Object.keys(picks).length) { send("look", { set: picks }); picks = {} }
     for (const src of asked) if (!data.images[src]) asked.delete(src)
     setWaits(n => n + 1)
-    for (const t of ["look", "chat-pins", "list", "history", "projects", "agents"]) send(t)
+    for (const t of ["look", "chat-pins", "chat-names", "list", "history", "projects", "agents"]) send(t)
     send("visible", { on: !document.hidden })
     if (current() && !terminal()) follow(current()!)
     reopen?.()
@@ -254,7 +256,7 @@ function handle(m: any) {
       const before = new Map(data.sessions.map(x => [x.name, x.busy]))
       const gone = [...before.keys()].some(n => !m.list.some((x: Session) => x.name === n))
       setListed(true)
-      for (const x of m.list as Session[]) newPrompt(x)
+      for (const x of m.list as Session[]) { x.title = data.names[x.chat ?? ""] ?? x.title; newPrompt(x) }
       set("sessions", reconcile(m.list.filter((x: Session) => !isTerm(x)), { key: "name" }))
       set("harness", m.harness)
       for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
@@ -265,12 +267,20 @@ function handle(m: any) {
       const i = data.sessions.findIndex(x => x.name === m.session?.name)
       if (i >= 0) {
         if (data.sessions[i].busy && !m.session.busy && !seen(m.session.name)) set("unread", m.session.name, true)
+        m.session.title = data.names[m.session.chat ?? ""] ?? m.session.title
         newPrompt(m.session)
         set("sessions", i, reconcile(m.session))
       }
       break
     }
-    case "history": set("history", reconcile(m.list, { key: "id" })); setHistoryLoaded(true); break
+    case "chat-names":
+      set("names", reconcile(m.names ?? {}))
+      send("list")
+      send("history")
+      break
+    case "history":
+      for (const x of m.list as Past[]) x.title = data.names[x.id] ?? x.title
+      set("history", reconcile(m.list, { key: "id" })); setHistoryLoaded(true); break
     case "chat-pins": set("pins", Array.isArray(m.list) ? m.list : []); break
     case "look": takeLook(m.look); break
     case "history-search": setFound({ q: m.q, list: m.list, more: !!m.more }); break

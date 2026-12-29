@@ -4,6 +4,8 @@ import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
 import { qr } from "./qr"
+import "./notice"
+import { RenameDialog } from "./rename"
 import { Shortcuts } from "./shortcuts"
 import { Side } from "./side"
 import { askPair, askedPair, connect, current, data, link, listed, look, page, pair, review, rewindChat, roomy, side, send, setLook, setToast, starting, terminal, toast } from "./state"
@@ -162,6 +164,7 @@ function App() {
       </main>
       <Show when={starting()}><div class="starting" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade); leaving(el, fadeOut) }} role="status"><Wave size={48} /><p><Shimmer text={starting()!} /></p></div></Show>
       <RewindDialog />
+      <RenameDialog />
       <Shortcuts list={() => show(!shown())} search={() => { show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }} escape={() => { if (wide() || !shown()) return false; show(false); return true }} />
     </div>
   )

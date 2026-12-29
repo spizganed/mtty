@@ -1,5 +1,6 @@
 // The list of chats: the connected side panel of the menu button (SideMenu in the app). On a wide page it stays beside the chat.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { rename } from "./rename"
 import { accountUsage, firstBar } from "./chatusage"
 import { keep, newAgent, newAgents } from "./home"
 import { type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
@@ -20,7 +21,7 @@ const pinKey = (s: Session) => s.chat || s.name
 /** usageWords in UiUsage.kt. */
 const usageWords = (u: UsageBar | null) => (u ? `Usage: ${u.label} ${Math.floor(u.percent)}%` : "Usage")
 type Hit = Past & { snippet?: string; count?: number }
-type Menu = { at: HTMLElement; cwd: string; pin: { key: string; on: boolean }; unread?: string; past?: Past; close?: { words: string; session: string } }
+type Menu = { at: HTMLElement; cwd: string; pin: { key: string; on: boolean }; name?: { chat: string; title: string }; unread?: string; past?: Past; close?: { words: string; session: string } }
 const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["keys", "Keys", "Key"], ["settings", "Settings", "Settings"]] as const
 
 export function Drawer(p: { onDone: () => void; close: () => void }) {
@@ -97,9 +98,9 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   const unreadOf = (s: Session) => (data.unread[s.name] && s.name !== current() ? s.name : undefined)
   const sessionMenu = (s: Session, closeWords: string) => (at: HTMLElement) => {
     const key = pinKey(s)
-    setMenu({ at, cwd: s.path, pin: { key, on: pins().has(key) }, unread: unreadOf(s), close: { words: closeWords, session: s.name } })
+    setMenu({ at, cwd: s.path, pin: { key, on: pins().has(key) }, name: s.chat ? { chat: s.chat, title: s.title ?? "" } : undefined, unread: unreadOf(s), close: { words: closeWords, session: s.name } })
   }
-  const pastMenu = (h: Past) => (at: HTMLElement) => setMenu({ at, cwd: h.cwd, pin: { key: h.id, on: pins().has(h.id) }, past: h })
+  const pastMenu = (h: Past) => (at: HTMLElement) => setMenu({ at, cwd: h.cwd, pin: { key: h.id, on: pins().has(h.id) }, name: { chat: h.id, title: h.title }, past: h })
   return (
     <nav class="drawer" aria-label="Chats">
       <header class="dr-head">
@@ -150,6 +151,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
             <span class="grow"><span>{pin().on ? "Unpin" : "Pin"}</span></span>
           </Button>
         )}</Show>
+        <Show when={menu()?.name}>{n => <MenuItem icon="Pen" text="Rename" onPick={() => { rename(n()); setMenu(null) }} />}</Show>
         <Show when={menu()?.unread}>{name => <MenuItem icon="Check" text="Mark as Read" onPick={() => { markRead(name()); setMenu(null) }} />}</Show>
         <MenuItem icon="NewChat" text="New Chat Here" onPick={() => { keep({ cwd: menu()!.cwd }); setMenu(null); go(null); p.onDone() }} />
         <Show when={menu()?.past && continueAgents(menu()!.past!).length > 0}><MenuItem icon="Next" text="Continue with…" onPick={() => { setContinueOf(menu()!.past!); setMenu(null) }} /></Show>

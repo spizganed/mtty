@@ -58,6 +58,8 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		}
 	case "look":
 		h.handleLook(c, m)
+	case "chat-names":
+		h.handleChatNames(c, m)
 	case "chat-pins":
 		h.handlePins(c, m)
 	case "image":
