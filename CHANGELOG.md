@@ -17,6 +17,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - mtty Remote: the list of chats, the new chat and the message box have the order, words and choices of the app. A right click on a chat opens its menu, and "@" picks an agent.
 - mtty Remote: steps, tasks and subagents show how long they run, and what runs for long has a list over the chat.
 - mtty Remote: add, edit and remove servers, with their log and settings beside the list.
+- mtty Remote: the phone shows the short address to type, `mtty/`, and the whole one below it.
 - mtty Remote: the short Tailscale name goes to the whole one, so a browser is paired once for both. If you paired on the short name, pair once more.
 - mtty Remote: Keys. Type or paste a key on your PC, answer an agent that needs one, and copy a key to the PC. A secret value, a removal or a replaced secret needs your fingerprint or PIN on the phone.
 - mtty Remote: pinned chats are the same on the phone and the PC. "Continue with…", Mark as Read, "@" for files, Skip and Run Again on steps, and drafts that survive a reload.

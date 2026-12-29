@@ -68,15 +68,21 @@ internal fun BrowserSettings(mttyd: Mttyd) {
 @Composable
 private fun Addresses(s: WebState, far: String?, home: String?) {
     UiGroup(header = "Address") {
-        far?.let { row { Address(it, "Tailscale") } }
+        val short = shortAddress(s.tailUrl)
+        if (short != null) row { Address(short, "Tailscale, or ${s.tailUrl}", "Type in your browser") }
+        else far?.let { row { Address(it, "Tailscale") } }
         home?.let { row { Address("https://${LocalName.NAME}.local:${s.port}", "At home, or $it:${s.port}") } }
         if (far == null && home == null) row { UiRow("No network", "Connect Wi-Fi or Tailscale.", icon = UiIcons.Warning, copy = false) }
     }
 }
 
+/** What to type for the address with no port: "mtty/". With the slash a browser opens it, without it the word goes to a search. */
+internal fun shortAddress(tailUrl: String?): String? = tailUrl?.substringAfter("://")?.substringBefore('.')?.ifEmpty { null }?.let { "$it/" }
+
 @Composable
-private fun Address(url: String, where: String) = Column(Modifier.fillMaxWidth().padding(UiTokens.margin)) {
+private fun Address(url: String, where: String, title: String? = null) = Column(Modifier.fillMaxWidth().padding(UiTokens.margin)) {
     val p = uiPaletteOf()
+    title?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
     SelectionContainer { Text(url, style = UiTokens.title2, color = p.accentText) }
     Text(where, style = UiTokens.footnote, color = p.secondary)
 }
