@@ -57,6 +57,7 @@ const [page, setPage] = createSignal<PageName | null>(null)
 const [starting, setStarting] = createSignal<string | null>(null)
 const [toast, setToast] = createSignal<{ text: string; error?: boolean; action?: string; run?: () => void } | null>(null)
 const [look, setLook] = createSignal<Look | null>(null)
+export type StepFile = { path: string; added: number; removed: number; binary?: boolean; deleted?: boolean }
 const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[] } | null>(null)
 const [data, set] = createStore({
   sessions: [] as Session[],
@@ -74,6 +75,10 @@ const [data, set] = createStore({
   usage: {} as Record<string, Usage | null>,
   commands: {} as Record<string, { name: string; description: string }[]>,
   marks: {} as Record<string, Record<string, string>>,
+  /** The files that a command changed: session, tool call. */
+  steps: {} as Record<string, Record<string, StepFile[]>>,
+  /** The texts of those files, by stepText. */
+  texts: {} as Record<string, { before?: string; after?: string; error?: string }>,
   delegates: {} as Record<string, DelegateRun[]>,
   unread: {} as Record<string, boolean>,
   images: {} as Record<string, string>,
@@ -101,6 +106,8 @@ let tries = 0
 let retry: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 const waiting = new Map<string, string>() // cid -> session, until mttyd says what became of it
+
+export const stepText = (session: string, id: string, path: string) => [session, id, path].join("\n")
 
 export function send(t: string, fields: Record<string, unknown> = {}): boolean {
   if (ws?.readyState !== WebSocket.OPEN) return false
@@ -198,7 +205,8 @@ function handle(m: any) {
       break
     case "usage": set("usage", s, reconcile(m.usage)); break
     case "delegates": set("delegates", s, reconcile(m.list ?? [], { key: "id" })); break
-    case "checkpoints": set("marks", s, reconcile(m.items)); break
+    case "checkpoints": set("marks", s, reconcile(m.items)); set("steps", s, reconcile(m.steps ?? {})); break
+    case "turn-diff": set("texts", stepText(s, m.id, m.path), { before: m.before, after: m.after, error: m.error }); break
     case "chat": merge(s, m.items, !!m.reset); break
     case "queue":
       queue(s, m.list)

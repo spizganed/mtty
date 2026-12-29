@@ -58,6 +58,7 @@ type cpProject struct {
 	mu         sync.Mutex
 	gate       sync.RWMutex // a message on its way to an agent holds it to read: no rewind starts meanwhile
 	top, store string
+	looks      projectLooks // stepchanges.go
 }
 
 var (
@@ -141,6 +142,7 @@ func cpGit(ctx context.Context, top, store string, stdin []byte, args ...string)
 		"LC_ALL=C",
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_TERMINAL_PROMPT=0",
+		"GIT_NO_LAZY_FETCH=1",
 	)
 	if store != "" {
 		env = append(env,
@@ -362,7 +364,8 @@ func splitOldCheckpoints(list []checkpointRecord, now int64, hold ...string) (ke
 	return keep, gone
 }
 
-// prune drops the refs of old checkpoints, and once a day the objects that nobody needs. An error costs only room.
+// prune drops the refs of old checkpoints, and once a day the objects that nobody needs. Those of the last days stay: the looks
+// (stepchanges.go) have texts that no ref names yet. An error costs only room.
 func (p *cpProject) prune(ctx context.Context, gone []checkpointRecord, now int64) {
 	if len(gone) > 0 {
 		var cmds bytes.Buffer
@@ -383,7 +386,7 @@ func (p *cpProject) prune(ctx context.Context, gone []checkpointRecord, now int6
 	}
 	_ = writeAtomicFile(mark, []byte(strconv.FormatInt(now, 10)), 0o600)
 	if err == nil {
-		_, _ = p.own(ctx, nil, "gc", "--quiet", "--prune=now")
+		_, _ = p.own(ctx, nil, "gc", "--quiet", "--prune=2.days.ago")
 	}
 }
 
@@ -574,7 +577,7 @@ func (p *cpProject) offFile() string { return filepath.Join(p.store, "mtty-off")
 // checkpointsOff ends the checkpoints of a project that takes too long, and says so in the chat. A store with none in it
 // frees its room.
 func (h *Hub) checkpointsOff(p *cpProject, session string) {
-	if len(p.meta().List) == 0 {
+	if len(p.meta().List)+len(p.steps()) == 0 {
 		_ = os.RemoveAll(p.store)
 	}
 	if err := writeAtomicFile(p.offFile(), nil, 0o600); err != nil {

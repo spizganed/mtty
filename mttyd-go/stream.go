@@ -58,6 +58,8 @@ type streamState struct {
 	runningCmds         map[string]runningCmd // running Bash steps for process-based Skip
 	procSkippable       map[string]procTarget // running Bash steps >= skipAfter with a uniquely matched process
 	lastSkipScan        time.Time
+	edits               map[string]string // running edits -> their file, when the stream says it
+	notes               []stepNote        // for stepchanges.go
 	lastAt              time.Time
 
 	lastUsage, windows, limits map[string]any
@@ -314,12 +316,14 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 				s.toolBegan(id, own)
 				if own {
 					in := mapOf(b["input"])
+					s.noteEdit(id, jstr(b["name"]), jstr(in["file_path"]))
 					s.noteRunningCmd(id, jstr(b["name"]), jstr(in["command"]), isTruthy(in["run_in_background"]), at)
 				}
 			case "tool_result":
 				id := jstr(b["tool_use_id"])
 				delete(s.running, id)
 				delete(s.skippable, id)
+				s.noteStepEnd(id, at)
 				delete(s.runningCmds, id)
 				delete(s.procSkippable, id)
 				row = s.dropAsks(func(a openAsk) bool { return id != "" && a.tool == id }) || row
@@ -364,6 +368,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		clear(s.running)
 		clear(s.skippable)
 		clear(s.runningCmds)
+		clear(s.edits)
 		clear(s.procSkippable)
 		clear(s.steps)
 		if v := e["total_cost_usd"]; v != nil {
@@ -448,10 +453,12 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		if id := jstr(e["tool_use_id"]); id != "" && isTruthy(e["is_backgrounded"]) {
 			delete(s.runningCmds, id)
 			delete(s.procSkippable, id)
+			s.notes = append(s.notes, stepNote{kind: cmdDropped, id: id})
 		}
 	case "tool_started":
 		id := jstr(e["tool_use_id"])
 		s.toolBegan(id, true)
+		s.noteEdit(id, jstr(e["name"]), "")
 		s.noteRunningCmd(id, jstr(e["name"]), jstr(e["command"]), isTruthy(e["run_in_background"]), at)
 	case "tool_skippable":
 		if id := jstr(e["tool_use_id"]); id != "" {
@@ -461,6 +468,7 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		id := jstr(e["tool_use_id"])
 		delete(s.running, id)
 		delete(s.skippable, id)
+		s.noteStepEnd(id, at)
 		delete(s.runningCmds, id)
 		delete(s.procSkippable, id)
 	case "api_retry":
@@ -1093,10 +1101,10 @@ func (cm *ChatManager) checkpointMarks(st *sessionTail, sess SessionInfo, items 
 	// The lists are files: they are read only after a change.
 	if seen := fmt.Sprintf("%d %d %s", cpVersion.Load(), users, sess.JSONLFile); st.marksSeen != seen {
 		st.marksSeen, st.marks = seen, cm.h.checkpointsOf(sess, items)
-		st.changes = cm.h.changesOf(sess, st.marks)
-		st.marksSig = sigOf([]any{st.marks, st.changes})
+		st.changes, st.steps = cm.h.changesOf(sess, st.marks), cm.h.stepsOf(sess)
+		st.marksSig = sigOf([]any{st.marks, st.changes, st.steps})
 	}
-	return streamMsg{key: "checkpoints", sig: st.marksSig, m: Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
+	return streamMsg{key: "checkpoints", sig: st.marksSig, m: Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes, "steps": st.steps}}, true
 }
 
 func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {
@@ -1109,7 +1117,8 @@ func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {
 	key := checkpointKey(sess)
 	open := p.meta().List
 	open = slices.DeleteFunc(open, func(r checkpointRecord) bool { return r.Text == "" || r.Chat == "" || (r.Chat != id && r.Chat != key) })
-	adopt := id != "" && slices.ContainsFunc(open, func(r checkpointRecord) bool { return r.Chat == key })
+	isNew := func(r checkpointRecord) bool { return r.Chat == key }
+	adopt := id != "" && (slices.ContainsFunc(open, isNew) || slices.ContainsFunc(p.steps(), isNew))
 	for _, it := range items {
 		text, _ := it["text"].(string)
 		ts, ok := it["ts"].(int64)
@@ -1130,13 +1139,15 @@ func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {
 		h.spawn("file checkpoint", func() {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			list := p.meta().List
-			for i := range list {
-				if list[i].Chat == key {
-					list[i].Chat = id
+			list, steps := p.meta().List, p.steps()
+			for _, l := range [][]checkpointRecord{list, steps} {
+				for i := range l {
+					if l[i].Chat == key {
+						l[i].Chat = id
+					}
 				}
 			}
-			if err := p.save(list); err != nil {
+			if err := cmp.Or(p.save(list), p.saveSteps(steps)); err != nil {
 				h.logError("file checkpoint", err.Error())
 			}
 		})

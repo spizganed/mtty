@@ -166,6 +166,7 @@ type sessionTail struct {
 	sent      map[string]string
 	marks     map[string]string
 	changes   map[string][]cpChange
+	steps     map[string][]cpChange // of each command, by its tool call
 	marksSeen string
 	marksSig  string
 	sentPics  sentPicsState

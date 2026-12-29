@@ -28,6 +28,7 @@ const (
 
 var (
 	errOldChanges = errors.New("These changes are too old to show.")
+	errTooLarge   = errors.New("This file is too large to show here.")
 	hunkRe        = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 )
 
@@ -141,7 +142,7 @@ func (h *Hub) changesOf(sess SessionInfo, marks map[string]string) map[string][]
 	return out
 }
 
-// turnDiff gives the text of one file before and after a turn. A file that was not there is empty.
+// turnDiff gives the text of one file before and after a turn, or a command (id "step:<tool call>"). A file that was not there is empty.
 func (h *Hub) turnDiff(session, id, path string) (Msg, error) {
 	p, err := h.checkpointProject(h.sessionCwd(session, ""))
 	if err != nil {
@@ -149,16 +150,20 @@ func (h *Hub) turnDiff(session, id, path string) (Msg, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.turnHas(id, path) {
-		return nil, errOldChanges
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	before, err := p.blob(ctx, "refs/cp/"+id, path)
-	if err != nil {
-		return nil, err
+	var before, after cpBlob
+	if tool, ok := strings.CutPrefix(id, "step:"); ok {
+		s := h.sessionByName(session)
+		if s == nil {
+			return nil, errOldChanges
+		}
+		before, after, err = p.stepDiff(ctx, *s, tool, path)
+	} else if !p.turnHas(id, path) {
+		return nil, errOldChanges
+	} else if before, err = p.blob(ctx, "refs/cp/"+id, path); err == nil {
+		after, err = p.blob(ctx, afterRef(id), path)
 	}
-	after, err := p.blob(ctx, afterRef(id), path)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +195,7 @@ func (p *cpProject) blob(ctx context.Context, ref, path string) (cpBlob, error) 
 		return cpBlob{}, errOldChanges
 	}
 	if size, _ := strconv.Atoi(f[3]); size > maxTurnText {
-		return cpBlob{}, errors.New("This file is too large to show here.")
+		return cpBlob{}, errTooLarge
 	}
 	b, err := p.own(ctx, nil, "cat-file", "blob", f[2])
 	if err == nil && bytes.IndexByte(b, 0) >= 0 {

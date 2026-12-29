@@ -31,10 +31,10 @@ data class RewindLook(
 /** The files of [session] went back ([undo]: the checkpoint of the files before it), or [error]. */
 data class Rewound(val session: String, val undo: String?, val count: Int, val error: String?)
 
-/** One file that a turn changed, from the files before and after it, so also by a script. [path] is in the project. [binary]: no lines to count. */
+/** One file that a turn or a command changed, from the files before and after it, so also by a script. [path] is in the project. [binary]: no lines to count. */
 data class TurnFile(val path: String, val added: Int, val removed: Int, val binary: Boolean)
 
-/** The text of a file [before] and [after] a turn, or [error]. */
+/** The text of a file [before] and [after] a turn or a command, or [error]. */
 data class TurnDiff(val before: String, val after: String, val error: String? = null)
 
 /** One change of a file in a turn, with some lines around it. [state]: "in" the file, "out" (undone), or "changed" by somebody since. */
@@ -49,8 +49,10 @@ class RewindClient(private val mttyd: Mttyd) {
     val marks = MutableStateFlow<Pair<String, Map<String, String>>?>(null)
     /** The session, and the changed files of the turn after each of its messages, for the turns that mttyd compared. */
     val changes = MutableStateFlow<Pair<String, Map<String, List<TurnFile>>>?>(null)
-    /** The answers of [askDiff], by checkpoint and path. */
-    val diffs = MutableStateFlow<Map<Pair<String, String>, TurnDiff>>(emptyMap())
+    /** The session, and the files that each of its commands changed, by the id of the step. */
+    val steps = MutableStateFlow<Pair<String, Map<String, List<TurnFile>>>?>(null)
+    /** The answers of [askDiff], by session, checkpoint (or "step:" and the id of a step) and path. */
+    val diffs = MutableStateFlow<Map<Triple<String, String, String>, TurnDiff>>(emptyMap())
     /** The answers of [askHunks] and [setHunks], by checkpoint and path. */
     val hunks = MutableStateFlow<Map<Pair<String, String>, TurnHunks>>(emptyMap())
     /** The changes that the user keeps: checkpoint, path and place in [hunks]. */
@@ -69,7 +71,7 @@ class RewindClient(private val mttyd: Mttyd) {
         if (id != null && !mttyd.send("rewind-look", "session" to session, "id" to id)) look.value = null
     }
 
-    fun askDiff(session: String, id: String, path: String) { if (id to path !in diffs.value) mttyd.send("turn-diff", "session" to session, "id" to id, "path" to path) }
+    fun askDiff(session: String, id: String, path: String) { if (Triple(session, id, path) !in diffs.value) mttyd.send("turn-diff", "session" to session, "id" to id, "path" to path) }
 
     fun askHunks(session: String, id: String, path: String) { mttyd.send("turn-hunks", "session" to session, "id" to id, "path" to path) }
 
@@ -113,14 +115,12 @@ class RewindClient(private val mttyd: Mttyd) {
             "checkpoints" -> {
                 val o = m.getJSONObject("items")
                 marks.value = m.getString("session") to o.keys().asSequence().associateWith { o.getString(it) }
-                val c = m.optJSONObject("changes")
-                changes.value = m.getString("session") to c?.keys()?.asSequence()?.associateWith { k ->
-                    c.getJSONArray(k).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> TurnFile(f.getString("path"), f.optInt("added"), f.optInt("removed"), f.optBoolean("binary")) } } }
-                }.orEmpty()
+                changes.value = m.getString("session") to files(m.optJSONObject("changes"))
+                steps.value = m.getString("session") to files(m.optJSONObject("steps"))
             }
             // The last ones are enough: a diff that was closed asks again.
             "turn-diff" -> diffs.value = (diffs.value.entries.toList().takeLast(DIFFS_KEPT).associate { it.toPair() }) +
-                ((m.getString("id") to m.getString("path")) to TurnDiff(m.optString("before"), m.optString("after"), m.text("error")))
+                (Triple(m.getString("session"), m.getString("id"), m.getString("path")) to TurnDiff(m.optString("before"), m.optString("after"), m.text("error")))
             "turn-hunks" -> {
                 val key = m.getString("id") to m.getString("path")
                 val list = m.optJSONArray("hunks")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { TurnHunk(it.getString("before"), it.getString("after"), it.getString("state")) } } }
@@ -146,6 +146,10 @@ class RewindClient(private val mttyd: Mttyd) {
     }
 
     private companion object { const val DIFFS_KEPT = 12 }
+
+    private fun files(o: JSONObject?): Map<String, List<TurnFile>> = o?.keys()?.asSequence()?.associateWith { k ->
+        o.getJSONArray(k).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> TurnFile(f.getString("path"), f.optInt("added"), f.optInt("removed"), f.optBoolean("binary")) } } }
+    }.orEmpty()
 
     private fun part(m: JSONObject, key: String) = m.getJSONObject(key).let { o -> o.getJSONArray("names").let { a -> RewindPart(o.getInt("count"), List(a.length()) { a.getString(it) }) } }
 }

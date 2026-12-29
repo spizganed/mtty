@@ -177,12 +177,13 @@ private val ERROR_LINE = Regex("""error|fail|fatal|exception|cannot|can't|not fo
 private val NO_ERROR = Regex("""\b0 (?:errors?|fail)""", RegexOption.IGNORE_CASE)
 private val NO_OUTPUT = Regex("""^\(.*no output.*\)$|^Output is streaming to: .*|^The command did not finish within its timeout.*""", RegexOption.IGNORE_CASE)
 
-internal fun stepNews(t: ChatItem.Tool): StepNews {
+/** [files]: what a command changed. */
+internal fun stepNews(t: ChatItem.Tool, files: List<TurnFile> = emptyList()): StepNews {
     val change = if (isEdit(t) && !t.error) FileChange("", listOf(t)) else null
     val facts = buildList {
         // Some agents (OpenCode) report no failure, only the code: then it is red, as the check at the end says nothing of it.
         if (t.name == "Bash" || t.error) EXIT.findAll(t.result.orEmpty()).lastOrNull()?.groupValues?.get(1)?.takeIf { it != "0" }?.let { add(StepFact("exit $it", if (t.error) ' ' else '-')) }
-        change?.let { addAll(lineFacts(listOf(it))) }
+        addAll(lineFacts(change?.let { listOf(it) } ?: stepChanges(t.id, files)))
         hits(t)?.let { add(StepFact(it)) }
         // The time of an edit is mostly the wait for an approval.
         if (t.name != "Read" && !isEdit(t) && !toolRunning(t)) workTime(listOf(t))?.let { add(StepFact(it)) }
@@ -275,8 +276,8 @@ internal fun shellBroken(items: List<ChatItem>): Boolean {
 /** The first line of a folded run: "8 steps · 6 s". */
 internal fun runTitle(tools: List<ChatItem.Tool>) = listOfNotNull(count(tools.size, "step", "steps"), workTime(tools)).joinToString(" · ")
 
-/** What the finished steps of a run did: "3 read · Timer.kt +12 −3 · 42 tests passed". [lines]: with the changed lines, which takes a diff of each edit. */
-internal fun runFacts(tools: List<ChatItem.Tool>, lines: Boolean): List<StepFact> = buildList {
+/** What the finished steps of a run did: "3 read · Timer.kt +12 −3 · 42 tests passed". [lines]: with the changed lines, which takes a diff of each edit. [steps]: what the commands changed. */
+internal fun runFacts(tools: List<ChatItem.Tool>, lines: Boolean, steps: Map<String, List<TurnFile>> = emptyMap()): List<StepFact> = buildList {
     // A failed step did not do its work: the counts leave it out.
     val (bad, good) = tools.filterNot(::toolRunning).partition { it.error }
     val (shell, rest) = good.partition { it.name == "Bash" }
@@ -286,10 +287,11 @@ internal fun runFacts(tools: List<ChatItem.Tool>, lines: Boolean): List<StepFact
     val read = reads.flatMap(::fileNames).distinct()
     if (read.size == 1 || (read.isNotEmpty() && reads.size == good.size)) add(StepFact("read ${read.joinToString()}")) else say(read.size, "read", "read")
     val edits = rest.filter(::isEdit)
-    if (edits.isNotEmpty()) {
-        val files = edits.groupBy { filePath(it) ?: it.id }
-        add(StepFact(files.values.singleOrNull()?.let { fileNames(it[0]).joinToString().ifEmpty { null } } ?: count(files.size, "file", "files")))
-        if (lines) addAll(lineFacts(files.map { (path, calls) -> FileChange(path, calls) }))
+    // A failed command can have changed files before it failed.
+    val files = fileChanges(edits.groupBy { filePath(it) ?: it.id }, tools.filterNot(::toolRunning).flatMap { t -> stepChanges(t.id, steps[t.id].orEmpty()) })
+    if (files.isNotEmpty()) {
+        add(StepFact(files.singleOrNull()?.let { f -> f.calls.firstOrNull()?.let { fileNames(it).joinToString() } ?: f.name }?.ifEmpty { null } ?: count(files.size, "file", "files")))
+        if (lines) addAll(lineFacts(files))
     }
     val tests = shell.filter(::isTests)
     val builds = shell.count(::isBuild)
@@ -331,42 +333,60 @@ internal fun askLabel(option: String) = when {
 
 /**
  * One file that a turn changed. With [turn], mttyd compared the files before and after it: [turn] has the counts, [checkpoint] names it,
- * and the text comes when a row asks. Else it is from the edit [calls] of the agent.
+ * and the text comes when a row asks. Else it is from the edit [calls] of the agent, and from the commands that changed it: [steps] has
+ * what each did, by "step:" and its id.
  */
-internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>, val turn: TurnFile? = null, val checkpoint: String? = null) {
+internal data class FileChange(
+    val path: String, val calls: List<ChatItem.Tool>, val turn: TurnFile? = null, val checkpoint: String? = null, val steps: List<Pair<String, TurnFile>> = emptyList(),
+) {
     val name get() = path.trimEnd('/').substringAfterLast('/')
     val edits by lazy { calls.mapNotNull(::editTexts) }
     val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
     /** mttyd cut a long text (its last line is "…"): the counts are a lower limit. */
     val cut by lazy { edits.any { (a, b) -> a.endsWith("\n…") || b.endsWith("\n…") } }
-    val added by lazy { turn?.added ?: lines.count { it.k == '+' } }
-    val removed by lazy { turn?.removed ?: lines.count { it.k == '-' } }
+    val added by lazy { turn?.added ?: (lines.count { it.k == '+' } + steps.sumOf { it.second.added }) }
+    val removed by lazy { turn?.removed ?: (lines.count { it.k == '-' } + steps.sumOf { it.second.removed }) }
 }
+
+/** What the command of the step [id] changed. */
+internal fun stepChanges(id: String, files: List<TurnFile>) = files.map { FileChange(it.path, emptyList(), steps = listOf("step:$id" to it)) }
+
+/** One [FileChange] for each file of [edits] (by path) and [made] by commands. The path of an edit is a whole one, the one of a command is in the project. */
+private fun fileChanges(edits: Map<String, List<ChatItem.Tool>>, made: List<FileChange>): List<FileChange> {
+    val byFile = made.groupBy { m -> edits.keys.firstOrNull { inProject(it, m.path) } ?: m.path }
+    return (edits.keys + byFile.keys).map { path -> FileChange(path, edits[path].orEmpty(), steps = byFile[path].orEmpty().flatMap { it.steps }) }
+}
+
+private fun inProject(whole: String, path: String) = whole == path || whole.endsWith("/$path")
 
 /**
  * The files each finished turn changed, under the last reply of the turn (its key). A turn that still runs ([busy]) has none yet.
  * [compared]: what mttyd found by the files themselves, for the message that started the turn; [marks]: its checkpoint.
- * A failed edit changed nothing.
+ * [steps]: what each command changed. A failed edit changed nothing.
  */
-internal fun turnChanges(items: List<ChatItem>, busy: Boolean, compared: Map<String, List<TurnFile>> = emptyMap(), marks: Map<String, String> = emptyMap()): Map<String, List<FileChange>> {
+internal fun turnChanges(
+    items: List<ChatItem>, busy: Boolean, compared: Map<String, List<TurnFile>> = emptyMap(), marks: Map<String, String> = emptyMap(), steps: Map<String, List<TurnFile>> = emptyMap(),
+): Map<String, List<FileChange>> {
     val out = mutableMapOf<String, List<FileChange>>()
     // The message that started the turn. One that steers it has no checkpoint: the turn goes on.
     var asked: String? = null
     var reply: String? = null
     var edits = mutableListOf<ChatItem.Tool>()
+    var made = mutableListOf<FileChange>()
     fun close() {
         val at = reply
         val files = compared[asked].orEmpty().map { FileChange(it.path, emptyList(), it, marks[asked]) }
         // An edit outside of the project, or of a file that git ignores, is only in the calls.
-        val others = edits.groupBy { it.input["file_path"].orEmpty() }.filterKeys { path -> files.none { path == it.path || path.endsWith("/" + it.path) } }
-        if (at != null && (files.isNotEmpty() || others.isNotEmpty())) out[at] = files + others.map { (path, calls) -> FileChange(path, calls) }
+        val others = fileChanges(edits.groupBy { it.input["file_path"].orEmpty() }, made).filter { o -> files.none { inProject(o.path, it.path) } }
+        if (at != null && (files.isNotEmpty() || others.isNotEmpty())) out[at] = files + others
         reply = null
         edits = mutableListOf()
+        made = mutableListOf()
     }
     for (item in items) when (item) {
         is ChatItem.User -> if (!item.id.startsWith(PENDING) && (asked !in compared || item.id in marks)) { close(); asked = item.id }
         is ChatItem.Reply -> if (item.text.isNotBlank()) reply = item.key
-        is ChatItem.Tool -> if (isEdit(item) && item.result != null && !item.error && item.input["file_path"] != null) edits += item
+        is ChatItem.Tool -> if (isEdit(item) && item.result != null && !item.error && item.input["file_path"] != null) edits += item else made += stepChanges(item.id, steps[item.id].orEmpty())
         else -> {}
     }
     if (!busy) close()

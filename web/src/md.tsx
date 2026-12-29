@@ -2,7 +2,7 @@
 import { For, Index, type JSX, Match, Show, Switch, createMemo } from "solid-js"
 import { type Token, type Tokens, lexer } from "marked"
 import { CopyButton } from "./ui"
-import { diff } from "./diff"
+import { diff, hunks } from "./diff"
 import { PLAIN, paint } from "./paint"
 
 type List = Token[] | undefined
@@ -103,7 +103,7 @@ const ENTITY: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">",
 const plain = (s?: string) => s?.replace(/&(?:amp|lt|gt|quot|#39);/g, e => ENTITY[e])
 
 /** A small line diff of an edit. Long texts show as they are: mttyd cuts them at 4000 characters. */
-export function Diff(p: { before: string; after: string }) {
-  const lines = createMemo(() => diff(p.before ? p.before.split("\n") : [], p.after.split("\n")))
-  return <pre class="diff" tabindex="0"><For each={lines()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : ""}>{`${k} ${l}`}</div>}</For></pre>
+export function Diff(p: { before: string; after: string; whole?: boolean }) {
+  const lines = createMemo(() => (p.whole ? hunks(p.before, p.after) : diff(p.before ? p.before.split("\n") : [], p.after.split("\n"))))
+  return <pre class="diff" tabindex="0"><For each={lines()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : ""}>{k === "~" ? l : `${k} ${l}`}</div>}</For></pre>
 }

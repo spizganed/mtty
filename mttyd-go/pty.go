@@ -568,6 +568,9 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 			if seen += int64(len(part)); old && seen >= ps.oldBytes {
 				old = false
 				ps.stream.replays.Store(false)
+				if ps.stream.busyTurn() > 0 {
+					pm.h.noteSteps(ps, stepNote{kind: turnBegan, at: time.Now()})
+				}
 				pm.h.BroadcastSessions()
 			}
 		}
@@ -588,7 +591,9 @@ func (pm *PTYManager) noteStream(ps *ptySession, line []byte, old bool) (row boo
 	}
 	ps.stream.replays.Store(old)
 	row, end = ps.stream.feed(line, at)
+	notes := ps.stream.takeNotes()
 	if !old {
+		pm.h.noteSteps(ps, notes...)
 		pm.lookAtSteps(ps)
 	}
 	return row, end
@@ -643,6 +648,13 @@ func (pm *PTYManager) markSent(ps *ptySession) (undo func()) {
 func (pm *PTYManager) setBusy(ps *ptySession, busy bool) bool {
 	if ps.busy.Swap(busy) == busy {
 		return false
+	}
+	kind := byte(turnEnded)
+	if busy {
+		kind = turnBegan
+	}
+	if !ps.stream.replays.Load() {
+		pm.h.noteSteps(ps, stepNote{kind: kind, at: time.Now()})
 	}
 	pm.h.updateSession(ps.name, ps.gen, func(s *SessionInfo) bool {
 		s.Busy = ps.busy.Load() // two changes can come here in the other order

@@ -1,5 +1,5 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
-import type { Models, Row, Session } from "./state"
+import type { Models, Row, Session, StepFile } from "./state"
 import { diff } from "./diff"
 import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
@@ -146,9 +146,10 @@ const changed = (t: Tool): Line[] => {
   diffs.set(t, next)
   return next.lines
 }
-function lineFacts(edits: Tool[]): Fact[] {
-  const all = edits.flatMap(changed), added = all.filter(([k]) => k === "+").length, cut = edits.some(t => editTexts(t).some(s => s.endsWith("\n…")))
-  return [...(added ? [{ text: `+${added}${cut ? " or more" : ""}`, kind: "+" as const }] : []), ...(all.length > added ? [{ text: `−${all.length - added}`, kind: "-" as const }] : [])]
+export function lineFacts(edits: Tool[], files: StepFile[] = []): Fact[] {
+  const sum = (k: "added" | "removed") => files.reduce((n, f) => n + f[k], 0)
+  const all = edits.flatMap(changed), plus = all.filter(([k]) => k === "+").length, added = plus + sum("added"), removed = all.length - plus + sum("removed"), cut = edits.some(t => editTexts(t).some(s => s.endsWith("\n…")))
+  return [...(added ? [{ text: `+${added}${cut ? " or more" : ""}`, kind: "+" as const }] : []), ...(removed ? [{ text: `−${removed}`, kind: "-" as const }] : [])]
 }
 
 /** How long the steps worked. Steps side by side count once. Under a second says nothing. */
@@ -179,12 +180,12 @@ function errorLine(t: Tool): string | undefined {
   return last === "Stopped before it ended." ? last : lines.find(l => /error|fail|fatal|exception|cannot|can't|not found|denied|no such/i.test(l) && !/\b0 (?:errors?|fail)/i.test(l)) ?? last
 }
 
-/** What a closed step shows besides its head: the facts at its end, and at most two lines under it. */
-export function stepNews(t: Tool): { facts: Fact[]; peek: Line[] } {
+/** What a closed step shows besides its head: the facts at its end, and at most two lines under it. files: what a command changed. */
+export function stepNews(t: Tool, files: StepFile[] = []): { facts: Fact[]; peek: Line[] } {
   const edit = isEdit(t) && !t.error
   const exit = t.name === "Bash" || t.error ? [...(t.result ?? "").matchAll(new RegExp(EXIT.source, "mg"))].at(-1)?.[1] : undefined
   const found = hits(t)
-  const facts: Fact[] = [...(exit && exit !== "0" ? [{ text: `exit ${exit}`, ...(t.error ? {} : { kind: "-" as const }) }] : []), ...(edit ? lineFacts([t]) : []), ...(found ? [{ text: found }] : []), ...(t.name === "Read" || isEdit(t) || running(t) ? [] : workTime([t]))]
+  const facts: Fact[] = [...(exit && exit !== "0" ? [{ text: `exit ${exit}`, ...(t.error ? {} : { kind: "-" as const }) }] : []), ...(edit ? lineFacts([t]) : lineFacts([], files)), ...(found ? [{ text: found }] : []), ...(t.name === "Read" || isEdit(t) || running(t) ? [] : workTime([t]))]
   let peek: Line[] = []
   if (t.error) { const l = errorLine(t); if (l) peek = [["!", l]] }
   else if (edit) {
@@ -208,7 +209,7 @@ function passed(t: Tool): number | undefined {
 }
 
 /** What the finished steps of a run did: "3 read · Timer.kt +12 −3 · 42 tests passed". */
-export function runFacts(tools: Tool[]): Fact[] {
+export function runFacts(tools: Tool[], steps: Record<string, StepFile[]> = {}): Fact[] {
   const done = tools.filter(t => !running(t)), good = done.filter(t => !t.error), out: Fact[] = []
   const shell = good.filter(t => t.name === "Bash"), rest = good.filter(t => t.name !== "Bash")
   const say = (n: number, one: string, many: string) => n && out.push({ text: times(n, one, many) })
@@ -216,8 +217,10 @@ export function runFacts(tools: Tool[]): Fact[] {
   const reads = rest.filter(t => t.name === "Read"), read = [...new Set(reads.flatMap(names))]
   if (read.length === 1 || (read.length && reads.length === good.length)) out.push({ text: `read ${read.join(", ")}` })
   else say(read.length, "read", "read")
-  const edits = rest.filter(isEdit), files = new Set(edits.map(t => filePath(t) ?? t.id)).size
-  if (files) out.push({ text: (files === 1 && names(edits[0]).join(", ")) || times(files, "file", "files") }, ...lineFacts(edits))
+  // A command can change a file that an edit changed too: the path of the edit ends in the one of the command.
+  const edits = rest.filter(isEdit), made = done.flatMap(t => steps[t.id] ?? []), paths = [...new Set(edits.map(t => filePath(t) ?? t.id))]
+  const more = [...new Set(made.map(f => f.path))].filter(f => !paths.some(e => e === f || e.endsWith("/" + f))), files = paths.length + more.length
+  if (files) out.push({ text: (files === 1 && (edits.length ? names(edits[0]).join(", ") : base(more[0]))) || times(files, "file", "files") }, ...lineFacts(edits, made))
   const tests = shell.filter(isTests), builds = shell.filter(isBuild).length, n = tests.length ? passed(tests.at(-1)!) : undefined
   if (tests.length) out.push({ text: n === undefined ? "ran the tests" : times(n, "test passed", "tests passed") })
   if (builds) out.push({ text: "ran the build" })

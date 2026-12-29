@@ -192,10 +192,18 @@ private fun StepPictures(tools: List<ChatItem.Tool>, content: @Composable () -> 
     }
 }
 
+/** What the commands of the chat on screen changed, by the id of the step. */
+@Composable
+internal fun stepFiles(): Map<String, List<TurnFile>> {
+    val steps = LocalMttyd.current?.rewind?.steps?.collectAsState()?.value
+    return steps?.second.orEmpty().takeIf { steps?.first == LocalChatSession.current }.orEmpty()
+}
+
 @Composable
 private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean, skippable: Set<String>) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
-    val news = remember(item) { stepNews(item) }
+    val files = stepFiles()[item.id].orEmpty()
+    val news = remember(item, files) { stepNews(item, files) }
     val running = toolRunning(item)
     val mttyd = LocalMttyd.current
     val session = LocalChatSession.current
@@ -309,6 +317,11 @@ private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
         val facts = toolFacts(item, parts)
         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = UiTokens.caption1, color = p.secondary)
     }
+    val files = stepFiles()[item.id].orEmpty()
+    if (files.isEmpty()) return
+    val session = LocalChatSession.current
+    val mttyd = LocalMttyd.current
+    ChangedFiles(stepChanges(item.id, files), p, session, remember(session) { mttyd?.sessions?.value?.firstOrNull { it.name == session }?.path })
 }
 
 /** One text of an open tool call with its Copy button. [copy]: the whole text, when [shown] is a part of it. */
@@ -379,11 +392,6 @@ internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf
 @Composable
 internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, session: String, cwd: String? = null) {
     var open by remember(changes.first().path) { mutableStateOf(false) }
-    var all by remember(changes.first().path) { mutableStateOf(false) }
-    val mttyd = LocalMttyd.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val review = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }
     Column(Modifier.fillMaxWidth().glass(Corners.row).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
             Modifier.fillMaxWidth().foldTap(if (open) "Hide changes" else "Show changes") { open = !open }
@@ -394,61 +402,79 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
             ChangeCount(changes.sumOf { it.added }, changes.sumOf { it.removed }, p, cut = changes.any { it.cut })
             UiSwapText(if (open) "Hide" else "View", UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.accentText)
         }
-        if (open) changes.take(if (all) changes.size else TURN_FILES).forEach { c ->
-            var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
-            val exists by androidx.compose.runtime.produceState(false, cwd, c.path) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val app = context.applicationContext as? App ?: return@withContext false
-                    val distro = app.userland.installed.value ?: return@withContext false
-                    resolveChatFile(app.userland.root(distro), cwd, c.path) != null
-                }
-            }
-            val turn by androidx.compose.animation.core.animateFloatAsState(if (diff) 180f else 0f, UiMotion.settle(), label = "changeChevron")
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).padding(start = UiTokens.margin, end = Space.sm),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                Row(
-                    Modifier.weight(1f).heightIn(min = UiTokens.rowHeight)
-                        .clickable(role = Role.Button, onClickLabel = if (exists) "Open ${c.name}" else if (diff) "Hide diff" else "Show diff") {
-                            if (exists && mttyd != null) mttyd.send("open", "path" to c.path, "cwd" to cwd)
-                            else diff = !diff
-                        },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
-                ) {
-                    Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = if (exists) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ChangeCount(c.added, c.removed, p, cut = c.cut)
-                }
-                if (exists) Box(
-                    Modifier.pressScale().size(36.dp).clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = "Share ${c.name}") { scope.launch { shareLinuxFile(context, cwd, c.path) } }
-                        .semantics { contentDescription = "Share ${c.name}" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = p.secondary) }
-                Box(
-                    Modifier.pressScale().size(36.dp).clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = if (diff) "Hide diff" else "Show diff") { diff = !diff }
-                        .semantics { contentDescription = if (diff) "Hide diff" else "Show diff" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
-            }
-            if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) {
-                if (c.checkpoint == null) c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } else if (review) ReviewDiff(session, c.checkpoint, c.path) else ComparedDiff(session, c.checkpoint, c.path)
-            }
+        if (open) ChangedFiles(changes, p, session, cwd)
+    }
+}
+
+/** The rows of [changes]. One file alone shows its diff at once. */
+@Composable
+private fun ChangedFiles(changes: List<FileChange>, p: UiTokens.Palette, session: String, cwd: String?) {
+    var all by remember(changes.first().path) { mutableStateOf(false) }
+    changes.take(if (all) changes.size else TURN_FILES).forEach { c -> ChangedFile(c, changes.size == 1, p, session, cwd) }
+    if (!all && changes.size > TURN_FILES) UiActionRow("Show All ${changes.size} Files") { all = true }
+}
+
+/** One changed file: its name with the lines added and removed, Share, and its diff ([open]: from the start). */
+@Composable
+private fun ChangedFile(c: FileChange, open: Boolean, p: UiTokens.Palette, session: String, cwd: String?) {
+    val mttyd = LocalMttyd.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val review = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }
+    var diff by remember(c.path) { mutableStateOf(open) }
+    val exists by androidx.compose.runtime.produceState(false, cwd, c.path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val app = context.applicationContext as? App ?: return@withContext false
+            val distro = app.userland.installed.value ?: return@withContext false
+            resolveChatFile(app.userland.root(distro), cwd, c.path) != null
         }
-        if (open && !all && changes.size > TURN_FILES) UiActionRow("Show All ${changes.size} Files") { all = true }
+    }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (diff) 180f else 0f, UiMotion.settle(), label = "changeChevron")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).padding(start = UiTokens.margin, end = Space.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Row(
+            Modifier.weight(1f).heightIn(min = UiTokens.rowHeight)
+                .clickable(role = Role.Button, onClickLabel = if (exists) "Open ${c.name}" else if (diff) "Hide diff" else "Show diff") {
+                    if (exists && mttyd != null) mttyd.send("open", "path" to c.path, "cwd" to cwd)
+                    else diff = !diff
+                },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+        ) {
+            Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = if (exists) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ChangeCount(c.added, c.removed, p, cut = c.cut)
+        }
+        if (exists) Box(
+            Modifier.pressScale().size(36.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Share ${c.name}") { scope.launch { shareLinuxFile(context, cwd, c.path) } }
+                .semantics { contentDescription = "Share ${c.name}" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = p.secondary) }
+        Box(
+            Modifier.pressScale().size(36.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = if (diff) "Hide diff" else "Show diff") { diff = !diff }
+                .semantics { contentDescription = if (diff) "Hide diff" else "Show diff" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
+    }
+    if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) {
+        if (c.checkpoint == null) {
+            c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) }
+            c.steps.forEach { (step, f) -> ComparedDiff(session, step, f.path) }
+        } else if (review) ReviewDiff(session, c.checkpoint, c.path) else ComparedDiff(session, c.checkpoint, c.path)
     }
 }
 
 /** Ours: the files of a turn that show before "Show All". */
 private const val TURN_FILES = 12
 
-/** The change of one file over a whole turn. Its text comes from mttyd. */
+/** The change of one file over a whole turn or by one command. Its text comes from mttyd. */
 @Composable
 private fun ComparedDiff(session: String, checkpoint: String, path: String) {
     val mttyd = LocalMttyd.current ?: return
     val diffs by mttyd.rewind.diffs.collectAsState()
-    val d = diffs[checkpoint to path]
+    val d = diffs[Triple(session, checkpoint, path)]
     androidx.compose.runtime.LaunchedEffect(checkpoint, path, d == null) { mttyd.rewind.askDiff(session, checkpoint, path) }
     when {
         d == null -> UiSkeletonRows(1)
@@ -614,9 +640,10 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
     val session = LocalChatSession.current
     val canSkipNow = now != null && !held && now.id in skippable && mttyd != null && session.isNotEmpty()
     // The changed lines take a diff of each edit: they come a moment later, into the line that is there already.
-    val first = remember(tools) { runFacts(tools, lines = false) }
-    val counted by androidx.compose.runtime.produceState(first, tools) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runFacts(tools, lines = true) }
+    val steps = stepFiles()
+    val first = remember(tools, steps) { runFacts(tools, lines = false, steps) }
+    val counted by androidx.compose.runtime.produceState(first, tools, steps) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runFacts(tools, lines = true, steps) }
     }
     val facts = (if (now != null) listOf(StepFact("${tools.size} steps")) else emptyList()) + if (plain) counted else listOf(StepFact(runNames(tools)))
     StepStrip(p, open = open, line = if (held) p.accent else null) {
@@ -630,7 +657,7 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
                 androidx.compose.animation.Crossfade(lead?.id, animationSpec = UiMotion.fade(), label = "runLead") { id ->
                     val step = tools.firstOrNull { it.id == id }
                     Box(Modifier.fillMaxWidth().heightIn(min = UiTokens.stepLine), contentAlignment = Alignment.CenterStart) {
-                        if (step != null) StepLine(step, remember(step) { stepNews(step).facts }, p, held && step == now)
+                        if (step != null) StepLine(step, remember(step, steps) { stepNews(step, steps[step.id].orEmpty()).facts }, p, held && step == now)
                         else Text(remember(tools) { runTitle(tools) }, style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1)
                     }
                 }

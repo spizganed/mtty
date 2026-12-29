@@ -54,6 +54,21 @@ test("a step: one diff for the same texts, a new one for other texts", async () 
   } finally { String.prototype.split = split }
 })
 
+test("a command that changed files: counts, and the changes of a whole file with the lines around them", async () => {
+  const { stepNews, runFacts } = await load("words.ts"), { hunks } = await load("diff.ts")
+  const t = { id: "1", name: "Bash", input: { command: "./fix" }, result: "ok", end: 1 }, files = [{ path: "a/x.go", added: 2, removed: 1 }, { path: "b", added: 0, removed: 3 }]
+  const words = l => l.map(f => f.text).join(" ")
+  assert.equal(words(stepNews(t, files).facts), "+2 −4")
+  assert.equal(words(stepNews(t).facts), "")
+  const edit = { id: "2", name: "Edit", input: { file_path: "/p/a/x.go", old_string: "a", new_string: "b" }, result: "ok", end: 1 }
+  assert.equal(words(runFacts([t, edit], { 1: files.slice(0, 1) })), "x.go +3 −2 1 command")
+  assert.equal(words(runFacts([t], { 1: files })), "2 files +2 −4 1 command")
+  const text = Array.from({ length: 2000 }, (_, i) => `${i}`), now = text.with(10, "new").toSpliced(1990, 1)
+  assert.deepEqual(hunks(text.join("\n") + "\n", now.join("\n") + "\n").map(([k, l]) => (k === " " ? "" : k) + l).join(" "), "~⋯ 7 8 9 -10 +new 11 12 13 ~⋯ 1987 1988 1989 -1990 1991 1992 1993 ~⋯")
+  assert.deepEqual(hunks("", "a\n"), [["+", "a"]])
+  assert.deepEqual(hunks("", ""), [])
+})
+
 test("wake: of two idle chats the last pick opens", async () => {
   const sent = []
   let socket

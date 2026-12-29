@@ -45,7 +45,7 @@ var pcMay = func() map[string]bool {
 	m := make(map[string]bool)
 	for _, t := range []string{
 		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
-		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "rewind-chat", "usage-refresh",
+		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "rewind-chat", "turn-diff", "usage-refresh",
 		"usage-all", "usage-history", "svc",
 		"attach", "resize", "scroll-end",
 	} {

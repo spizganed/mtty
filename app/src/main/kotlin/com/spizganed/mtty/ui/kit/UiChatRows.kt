@@ -160,7 +160,8 @@ internal fun UiChatRows(
     val sessions = mttyd.sessions.collectAsState()
     val canGoBack by remember(name) { androidx.compose.runtime.derivedStateOf { sessions.value.any { it.name == name && it.headless } } }
     val compared = mttyd.rewind.changes.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
-    val changes = remember(settled, busy, compared, rewinds) { turnChanges(settled, busy, compared, rewinds) }.takeIf { AppTheme.diffSummary }.orEmpty()
+    val steps = mttyd.rewind.steps.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
+    val changes = remember(settled, busy, compared, rewinds, steps) { turnChanges(settled, busy, compared, rewinds, steps) }.takeIf { AppTheme.diffSummary }.orEmpty()
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {

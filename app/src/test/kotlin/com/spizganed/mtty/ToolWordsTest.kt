@@ -160,4 +160,26 @@ class ToolWordsTest {
         assertEquals(listOf("a/x.kt" to 5, "b.go" to 2, "/p/local/n.md" to 1), c.getValue("r2").map { it.path to it.added })
         assertEquals("cp1", c.getValue("r2").first().checkpoint)
     }
+
+    @Test fun aCommandShowsTheFilesThatItChanged() {
+        val fix = bash("./fix").copy(id = "b1", ts = 1_000, end = 5_000)
+        val x = TurnFile("a/x.kt", 5, 1, false)
+        val y = TurnFile("y.go", 0, 3, false)
+        assertEquals("+5 −4 4 s", stepNews(fix, listOf(x, y)).facts.joinToString(" ") { it.text })
+        assertEquals("4 s", facts(fix))
+        assertEquals("", stepNews(bash("./fix"), listOf(TurnFile("p.bin", 0, 0, true))).facts.joinToString { it.text })
+        // The edit of a file and the command that changed it too are one file, in a run and under the reply.
+        val edit = tool("Edit", "file_path" to "/p/a/x.kt", "old_string" to "one", "new_string" to "two")
+        fun run(steps: Map<String, List<TurnFile>>, vararg t: ChatItem.Tool) = runFacts(t.toList(), lines = true, steps).joinToString(" · ") { it.text }
+        assertEquals("x.kt · +6 · −2 · 1 command", run(mapOf("b1" to listOf(x)), edit, fix))
+        assertEquals("2 files · +6 · −5 · 1 command", run(mapOf("b1" to listOf(x, y)), edit, fix))
+        assertEquals("y.go · −3 · 1 command", run(mapOf("b1" to listOf(y)), fix))
+        val items = listOf(ChatItem.User("u", "go"), edit, fix, ChatItem.Reply("r", "done"))
+        val c = turnChanges(items, false, steps = mapOf("b1" to listOf(x, y))).getValue("r")
+        assertEquals(listOf(Triple("/p/a/x.kt", 6, 2), Triple("y.go", 0, 3)), c.map { Triple(it.path, it.added, it.removed) })
+        assertEquals(listOf("step:b1" to x), c[0].steps)
+        // mttyd compared the whole turn: that says it all.
+        val whole = listOf(TurnFile("a/x.kt", 4, 0, false), TurnFile("y.go", 0, 3, false))
+        assertEquals(listOf(4, 0), turnChanges(items, false, mapOf("u" to whole), mapOf("u" to "cp"), mapOf("b1" to listOf(x, y))).getValue("r").map { it.added })
+    }
 }

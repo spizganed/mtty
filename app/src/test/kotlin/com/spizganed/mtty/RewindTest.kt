@@ -27,7 +27,8 @@ class RewindTest {
     @Test fun theAnswersOfMttydLandInTheirChat() {
         val link = Mttyd("ws://127.0.0.1:1")
         link.wanted.value = "s"
-        link.handle(JSONObject("""{"t":"checkpoints","session":"s","items":{"u1":"c1"}}"""))
+        link.handle(JSONObject("""{"t":"checkpoints","session":"s","items":{"u1":"c1"},"steps":{"t1":[{"path":"a","added":2,"removed":1}]}}"""))
+        assertEquals("s" to mapOf("t1" to listOf(TurnFile("a", 2, 1, false))), link.rewind.steps.value)
         assertEquals("s" to mapOf("u1" to "c1"), link.rewind.marks.value)
         link.handle(JSONObject("""{"t":"checkpoints","session":"other","items":{}}"""))
         assertEquals("s", link.rewind.marks.value?.first)

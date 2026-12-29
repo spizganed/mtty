@@ -6,9 +6,9 @@ import { REVEAL } from "./gen"
 import { Hello } from "./home"
 import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, show, startHere } from "./state"
+import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
-import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
+import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, lineFacts, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
@@ -306,6 +306,8 @@ function State(p: { on: boolean; bad: boolean; held?: boolean }) {
 
 const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t === (data.rows[current()!] ?? []).findLast(r => r.kind === "tool")
 
+const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
+
 /** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
 function StepLine(p: { t: Row }) {
   const head = createMemo(() => stepHead(p.t, look.words !== "Tool names"))
@@ -313,7 +315,7 @@ function StepLine(p: { t: Row }) {
     <span class="step-line">
       <span class="tag" classList={{ warm: running(p.t), bad: !running(p.t) && !!p.t.error }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span>
       <span class="subject"><span classList={{ mono: head().code }}>{head().subject}</span><Show when={head().more}><small>{head().more}</small></Show></span>
-      <Facts list={stepNews(p.t).facts} />
+      <Facts list={stepNews(p.t, changedBy(p.t)).facts} />
     </span>
   )
 }
@@ -338,7 +340,7 @@ function Step(p: { t: Row; flat?: boolean }) {
 function Run(p: { tools: Row[] }) {
   const [open, setOpen] = createSignal(false)
   const now = () => p.tools.findLast(running)
-  const facts = (): Fact[] => [...(now() ? [{ text: `${p.tools.length} steps` }] : []), ...(look.words === "Tool names" ? [{ text: runNames(p.tools) }] : runFacts(p.tools))]
+  const facts = (): Fact[] => [...(now() ? [{ text: `${p.tools.length} steps` }] : []), ...(look.words === "Tool names" ? [{ text: runNames(p.tools) }] : runFacts(p.tools, data.steps[current()!]))]
   // The pictures that the steps read are under the strip, as the pictures of a message.
   const pics = () => p.tools.flatMap(t => t.images ?? [])
   return (<>
@@ -365,8 +367,20 @@ function Details(p: { t: Row }) {
         <Match when={isEdit(p.t) && editTexts(p.t)[1]}><p class="path-line">{filePath(p.t)}</p><Diff before={editTexts(p.t)[0]} after={editTexts(p.t)[1]} /></Match>
       </Switch>
       <Show when={p.t.result?.trim()}><pre class="result" classList={{ bad: p.t.error }} tabindex="0">{p.t.result!.trim()}</pre></Show>
+      <For each={changedBy(p.t)}>{f => <ChangedFile id={`step:${p.t.id}`} f={f} open={changedBy(p.t).length === 1} />}</For>
     </div>
   )
+}
+
+/** A file that a command changed. Its text comes when it opens. */
+function ChangedFile(p: { id: string; f: StepFile; open: boolean }) {
+  const [open, setOpen] = createSignal(p.open)
+  const name = current()!, text = () => data.texts[stepText(name, p.id, p.f.path)]
+  createEffect(() => { if (open() && !text()) send("turn-diff", { session: name, id: p.id, path: p.f.path }) })
+  return (<>
+    <button type="button" class="path-line" aria-expanded={open()} onClick={() => setOpen(!open())}>{p.f.path} <Facts list={lineFacts([], [p.f])} /></button>
+    <Show when={open() && text()}>{t => <Show when={!t().error} fallback={<p class="path-line">{t().error}</p>}><Diff whole before={t().before ?? ""} after={t().after ?? ""} /></Show>}</Show>
+  </>)
 }
 
 function Alone(p: { t: Row }) {

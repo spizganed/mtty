@@ -111,19 +111,20 @@ func (h *Hub) sweepCheckpoint(ctx context.Context, store string) {
 	}
 	now := time.Now().UnixMilli()
 	keep, gone := splitOldCheckpoints(meta.List, now)
+	steps, old := splitOldSteps(p.steps(), now)
 	switch {
-	case len(keep) == 0 && !pathExists(p.offFile()): // one that is off stays off
+	case len(keep)+len(steps) == 0 && !pathExists(p.offFile()) && p.looks.last.Load()+baseAge.Milliseconds() < now: // one that is off stays off
 		if err := os.RemoveAll(store); err != nil {
 			h.logError("file checkpoints", err.Error())
 		}
-	case len(gone) > 0 && isDir(p.top): // git needs a folder that exists
-		if err := p.save(keep); err != nil {
+	case len(gone)+len(old) > 0 && isDir(p.top): // git needs a folder that exists
+		if err := cmp.Or(p.save(keep), p.saveSteps(steps)); err != nil {
 			h.logError("file checkpoints", err.Error())
 			return
 		}
 		ctx, cancel := context.WithTimeout(ctx, checkpointPatient)
 		defer cancel()
-		p.prune(ctx, gone, now)
+		p.prune(ctx, append(gone, old...), now)
 	}
 }
 
