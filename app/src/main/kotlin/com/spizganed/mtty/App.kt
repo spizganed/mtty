@@ -562,6 +562,7 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     fun openBubble(context: Context, s: Session) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        dismissed -= s.name
         post(nm, bubbleOf(nm, s.name)?.tag, s.name.hashCode(), quietBubble(context, s, chatStatus(s, false), expand = true))
     }
 
@@ -586,9 +587,11 @@ object Notify {
 
     /**
      * The lock screen can hide silent entries, and Android removes a bubble whose entry changes while it is hidden
-     * ("no longer a bubble"). So no quiet bubble is posted then: the next [sync] is after the unlock.
+     * ("no longer a bubble"). So no quiet bubble is posted then: the next [sync] is after the unlock. The lock comes up to a second
+     * after the screen went off, and the unfolded bubble stops in between: a screen that is off counts too.
      */
-    private fun locked(context: Context) = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+    private fun locked(context: Context) = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+        !context.getSystemService(android.os.PowerManager::class.java).isInteractive
 
     /** The extra of a notification that names the [ChatStatus] it shows. */
     private const val STATE = "mtty.state"
@@ -633,8 +636,14 @@ object Notify {
     /** Takes a notification away. Every one that can be a bubble goes through here. */
     fun drop(nm: NotificationManager, tag: String?, id: Int) { droppedAt[id] = android.os.SystemClock.elapsedRealtime(); nm.cancel(tag, id) }
 
-    /** The user dragged the bubble of [session] away: it stays away until the chat has news. */
-    fun dismissed(session: String) { dismissed += session }
+    /**
+     * The user dragged the bubble of [session] away: it stays away until the chat has news or the user opens it. Android says the same when
+     * it takes a bubble away itself behind the lock screen, where nobody can drag one: that bubble comes back after the unlock.
+     */
+    fun dismissed(context: Context, session: String) {
+        droppedAt[session.hashCode()] = android.os.SystemClock.elapsedRealtime()
+        if (!locked(context)) dismissed += session
+    }
 
     fun appOnScreen(context: Context, on: Boolean) {
         appShows = on
