@@ -192,7 +192,6 @@ object UiTokens {
     /** Ours: the fill and edge of a chat that needs you, and the dimmed inks of past chats in the side menu. */
     const val NEEDS_FILL = 0.09f
     const val NEEDS_EDGE = 0.24f
-    const val PAST_MARK = 0.55f
     const val PAST_TITLE = 0.72f
     /** Font scale from which chat titles wrap to two lines and terminal pills take a full row. */
     const val LARGE_FONT_SCALE = 1.3f

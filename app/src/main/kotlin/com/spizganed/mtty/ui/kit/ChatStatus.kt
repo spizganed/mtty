@@ -221,21 +221,24 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
 }
 
 /**
- * A closed chat: quiet, with its time at the end, or [note] in its place. [detail]: a line under the title. One that runs outside mtty
+ * A closed chat: a quiet title, the mark of its agent in its color, and its time at the end (today's in the accent), or [note] in its place. [detail]: a line under the title. One that runs outside mtty
  * ([HistoryEntry.external]) looks open.
  */
 @Composable
 internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note: String?, onLongClick: () -> Unit, onClick: () -> Unit) {
     val p = uiPaletteOf()
     ChatRow(
-        { AgentMark(e.harness, if (e.external) p.secondary else p.secondary.copy(alpha = UiTokens.PAST_MARK), if (e.external) UiTokens.menuMark else UiTokens.pastMark, useTint = true) },
+        { AgentMark(e.harness, p.label, if (e.external) UiTokens.menuMark else UiTokens.pastMark) },
         e.title.ifBlank { "Chat" }, if (e.external) UiTokens.chatRow else UiTokens.subhead, if (e.external) p.label else p.label.copy(alpha = UiTokens.PAST_TITLE), pinned,
         Modifier.glass(Corners.row), onLongClick, onClick,
         line = { (if (e.external) "${e.whenText()} · ${historyFolder(e.cwd)}" else detail)?.let { QuietLine(it) } },
         end = {
             if (e.external) StatusMark(ChatStatus.Idle, external = true)
             else if (e.failed != null) Text(e.whenText(), style = UiTokens.caption1, color = MaterialTheme.colorScheme.error)
-            else Text(note ?: groupTime(e.modified, System.currentTimeMillis()), style = UiTokens.caption1, color = p.secondary, maxLines = 1)
+            else {
+                val now = System.currentTimeMillis()
+                Text(note ?: groupTime(e.modified, now), style = UiTokens.caption1, color = if (note == null && sameDay(e.modified, now)) p.accentText else p.secondary, maxLines = 1)
+            }
         },
     )
 }

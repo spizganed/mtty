@@ -90,7 +90,7 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 .face.on::after { border-color: var(--edge); border-top-color: var(--accent); animation: turn 1200ms linear infinite; }
 .st-needs { color: var(--accent-text); } .end.st-needs { color: var(--accent); } .st-limit { color: var(--secondary); } .st-working { color: var(--blue); } .st-done { color: var(--green); } .st-failed { color: var(--error); } .face { color: var(--label); }
 .past { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 var(--row-inset); border-radius: var(--r-row); border: 1px solid var(--edge); color: color-mix(in srgb, var(--label) var(--past-title), transparent); font: var(--t-subhead) system-ui, sans-serif; transition: background var(--fade), scale var(--press); }
-.past small { flex: none; } .past .mark { fill: var(--secondary); opacity: var(--past-mark); } .past.more { border-color: transparent; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; } [aria-expanded="true"] .slot .turn { rotate: 180deg; }
+.past small { flex: none; } .past small.today { color: var(--accent-text); } .past.more { border-color: transparent; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; } [aria-expanded="true"] .slot .turn { rotate: 180deg; }
 .past:active { scale: var(--press-card); }
 @media (hover: hover) { .past:hover { background: color-mix(in srgb, var(--label) 8%, transparent); color: var(--label); } }
 .drawer footer { display: flex; align-items: center; gap: 8px; padding: 8px var(--margin); }  .drawer footer .round { width: var(--hit); height: var(--hit); }

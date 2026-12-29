@@ -44,7 +44,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Show when={closed().length}>
           <Show when={open().length || terminals().length || past().length > closed().length}><h2 class="past-head"><Icon name="History" size={14} />History</h2></Show>
           <For each={all() || needle() ? closed() : closed().slice(0, SHORT)}>{h => (
-            <button type="button" class="past" onClick={() => pick(h)}><span class="slot"><Mark agent={h.harness} size={15} /></span><span class="grow">{h.title}</span><small>{when(h.modified)}</small></button>
+            <button type="button" class="past" onClick={() => pick(h)}><span class="slot"><Mark agent={h.harness} size={15} /></span><span class="grow">{h.title}</span><small classList={{ today: new Date(h.modified).toDateString() === new Date().toDateString() }}>{when(h.modified)}</small></button>
           )}</For>
           <Show when={!needle() && closed().length > SHORT}><button type="button" class="past more" aria-expanded={all()} onClick={() => setAll(!all())}><span class="slot"><Icon name="Down" size={16} class="turn" /></span><span>{all() ? "Show Less" : `Show All ${closed().length}`}</span></button></Show>
         </Show>

@@ -18,6 +18,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - New phone: the first page restores a backup, with Ubuntu, your files and your programs.
 - Restore: the programs come back also when the new system has other users and groups.
 - Backup: about 3 times faster. The small backup leaves out settings of your projects that hold a key.
+- Side menu: the agents have their colors in History too, and today's times stand out.
 - Chats stay where you read when you come back, and the app and the bubble show the same place.
 - Small moving marks slow down when you do not touch the screen: less load while a long command runs.
 - Terminal: up to 18 times less work for each key, and a faster search.

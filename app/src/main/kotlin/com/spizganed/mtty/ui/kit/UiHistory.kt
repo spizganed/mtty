@@ -115,6 +115,9 @@ internal fun MoreRow(text: String, open: Boolean, modifier: Modifier, onClick: (
     }
 }
 
+internal fun sameDay(a: Long, b: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
+    java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
+
 /** The time of a row in a list with no day headers: the hour today, "Yesterday", then as [historyTime]. */
 internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
