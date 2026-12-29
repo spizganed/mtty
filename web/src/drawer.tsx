@@ -21,7 +21,7 @@ const pinKey = (s: Session) => s.chat || s.name
 const usageWords = (u: UsageBar | null) => (u ? `Usage: ${u.label} ${Math.floor(u.percent)}%` : "Usage")
 type Hit = Past & { snippet?: string; count?: number }
 type Menu = { at: HTMLElement; cwd: string; pin: { key: string; on: boolean }; unread?: string; past?: Past; close?: { words: string; session: string } }
-const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["keys", "Keys", "Key"], ["look", "Look", "Look"]] as const
+const PAGES = [["usage", "Usage", "Usage"], ["servers", "Servers", "Servers"], ["keys", "Keys", "Key"], ["settings", "Settings", "Settings"]] as const
 
 export function Drawer(p: { onDone: () => void; close: () => void }) {
   const [q, setQ] = createSignal("")
@@ -131,7 +131,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <For each={PAGES}>{([id, text, icon]) => (
           <button
             type="button"
-            aria-current={page() === id ? "page" : undefined}
+            aria-current={page() === id || (id === "settings" && page() === "look") ? "page" : undefined}
             aria-label={id === "usage" ? usageWords(firstUsage()) : undefined}
             title={id === "usage" ? usageWords(firstUsage()) : undefined}
             onClick={() => { show(id); p.onDone() }}

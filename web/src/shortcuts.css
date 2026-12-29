@@ -1,0 +1,12 @@
+/* The list of keyboard shortcuts (shortcuts.tsx). Two columns where the window has room. */
+.dialog:has(.sc-list) { max-height: calc(100dvh / var(--zoom, 1) - 32px); }
+.sc-list { min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; margin: 0; }
+.sc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font: var(--t-subhead) system-ui, sans-serif; }
+.sc-row dd { display: flex; gap: 10px; margin: 0; }
+.sc-keys { display: flex; gap: 3px; }
+.sc-key { min-width: 24px; padding: 3px 6px; border-radius: var(--r-small); border: 1px solid var(--edge); background: color-mix(in srgb, var(--label) 9%, transparent); font: var(--t-caption1) system-ui, sans-serif; text-align: center; white-space: nowrap; }
+.dialog .sc-note { font: var(--t-footnote) system-ui, sans-serif; text-align: center; }
+@media (min-width: 900px) {
+  .dialog:has(.sc-list) { width: min(720px, 100vw / var(--zoom, 1) - 32px); }
+  .sc-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

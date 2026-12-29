@@ -56,7 +56,7 @@ interface Item { id: string; kind: string; [k: string]: any }
 
 const [link, setLink] = createSignal<Link>("checking")
 const [current, setCurrent] = createSignal<string | null>(null)
-const PAGES = ["usage", "servers", "keys", "look"] as const
+const PAGES = ["usage", "servers", "keys", "look", "settings"] as const
 export type PageName = (typeof PAGES)[number]
 /** A page that is no chat. Its address has a slash, which no name of a session has. */
 const [page, setPage] = createSignal<PageName | null>(null)
@@ -338,6 +338,7 @@ function handle(m: any) {
     case "usage-history": set("usageHistory", { days: m.days, models: m.models ?? {}, projects: m.projects ?? {}, hours: m.hours ?? {} }); break
     case "svc-res": answered?.(m); break
     case "key-res": case "key-news": void import("./keys").then(k => k.take(m)); break
+    case "settings": case "settings-res": void import("./settings").then(s => s.take(m)); break
     case "error": setStarting(null); shell = false; forChat = null; setToast({ text: m.error, error: true }); break
   }
 }

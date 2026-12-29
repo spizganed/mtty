@@ -780,6 +780,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** The calls of `mtty-api` (see [ApiCommand]): the command, its text, who asks and the chat of the caller (blank: none) in, the answer out. Set by the app. */
     var onApi: ((String, String, String, String) -> JSONObject)? = null
+    /** A PC set how long a request of a subagent waits: the app keeps it too. Set by the app. */
+    var onSubagentTimeout: ((Int) -> Unit)? = null
     /** The state of the sound of the Linux system (LinuxSound). */
     var onSound: ((JSONObject) -> Unit)? = null
 
@@ -1268,6 +1270,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     list!!.getJSONObject(i).let { o -> McpServer(o.getString("name"), o.optString("transport", "stdio"), o.optBoolean("enabled", true), o.optBoolean("builtin"), o.text("command"), strs(o, "args"), o.text("url"), strs(o, "env"), strs(o, "headers"), o.optString("from").ifEmpty { null }) }
                 }, m.text("error"))
             }
+            "subagent-timeout" -> onSubagentTimeout?.invoke(m.optInt("minutes"))
             "agent_config" -> {
                 fun plain(v: Any?): Any? = when (v) {
                     is JSONArray -> (0 until v.length()).map { plain(v.get(it)) }

@@ -48,6 +48,14 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		h.ceHandleAnswer(c, m)
 	case "chat-prefs":
 		h.ceHandleChatPrefs(c, m)
+	case "settings":
+		if c.isPC {
+			_ = c.SendJSON(h.pcSettingsState())
+		}
+	case "settings-set":
+		if c.isPC {
+			h.pcSet(c, m)
+		}
 	case "look":
 		h.handleLook(c, m)
 	case "chat-pins":
@@ -60,7 +68,7 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		h.embedScreen(c, m.Str("session"), m.Str("provider"), m.Str("token"), m.Str("was"))
 	case "set-subagent-timeout":
 		mins, _ := ceAsUint64(m["minutes"])
-		if err := writeAtomicFile(h.helperAskFile(), []byte(strconv.FormatUint(mins, 10)), 0o600); err != nil {
+		if err := h.setHelperAskLimit(mins); err != nil {
 			h.logError("helper timeout", err.Error())
 		}
 	case "unqueue":
@@ -403,6 +411,17 @@ func (h *Hub) ceHandleAnswer(c *Client, m Msg) {
 // ---- chat-prefs ----
 
 func (h *Hub) ceHandleChatPrefs(c *Client, m Msg) {
+	out, err := h.ceSetChatPrefs(m)
+	if err != nil {
+		c.SendError(err.Error())
+		return
+	}
+	out["t"] = "chat-prefs"
+	_ = c.SendJSON(out)
+}
+
+// ceSetChatPrefs changes what m names and gives all of chat-prefs.json.
+func (h *Hub) ceSetChatPrefs(m Msg) (Msg, error) {
 	cePrefsMu.Lock()
 	defer cePrefsMu.Unlock()
 
@@ -434,12 +453,20 @@ func (h *Hub) ceHandleChatPrefs(c *Client, m Msg) {
 	}
 	if changed {
 		if err := ceWriteJSONAtomic(path, out); err != nil {
-			c.SendError(err.Error())
-			return
+			return nil, err
 		}
+		h.tellPCSettings()
 	}
-	out["t"] = "chat-prefs"
-	_ = c.SendJSON(out)
+	return out, nil
+}
+
+// setHelperAskLimit is how long a request of a helper waits, in minutes, 0: for ever.
+func (h *Hub) setHelperAskLimit(mins uint64) error {
+	if err := writeAtomicFile(h.helperAskFile(), []byte(strconv.FormatUint(mins, 10)), 0o600); err != nil {
+		return err
+	}
+	h.tellPCSettings()
+	return nil
 }
 
 // ---- image & upload ----

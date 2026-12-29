@@ -57,6 +57,7 @@ class App : Application() {
 
     /** What the pages of paired PCs ask of the keys. */
     val pcKeys by lazy { com.spizganed.mtty.keys.PcKeys(keys, scope, answer = mttyd::answerKey) }
+    val pcSettings by lazy { com.spizganed.mtty.ui.settings.PcSettings(scope, mttyd::answerKey) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Mttyd("ws://127.0.0.1") { userland.installed.value?.let(userland::mttydSocket) }
@@ -267,16 +268,29 @@ class App : Application() {
         getSharedPreferences("mtty", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(lookChanged)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
-        mttyd.keys.onAsk = { if (it.optString("what").startsWith("pc-")) pcKeys.take(it) else keys.take(it) }
+        mttyd.keys.onAsk = {
+            val what = it.optString("what")
+            if (what == "pc-setting" || what == "pc-gone") pcSettings.take(it)
+            if (what != "pc-setting") if (what.startsWith("pc-")) pcKeys.take(it) else keys.take(it)
+        }
+        mttyd.onSubagentTimeout = { getSharedPreferences("mtty", MODE_PRIVATE).edit().putInt("subagent_perm_timeout_mins", it).apply() }
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             keys.sweep()
-            launch { mttyd.connected.collect { if (it) mttyd.keys.news() else { keys.drop(); pcKeys.drop() } } }
+            launch { mttyd.connected.collect { if (it) mttyd.keys.news() else { keys.drop(); pcKeys.drop(); pcSettings.drop() } } }
             launch { kotlinx.coroutines.flow.combine(keys.vault.keys, keys.asks) { a, b -> a to b }.collect { mttyd.keys.news() } }
             launch {
                 var old = emptyList<com.spizganed.mtty.keys.PcAsk>()
                 pcKeys.asks.collect { now ->
                     (old - now.toSet()).forEach { Notify.keyDone(this@App, it.req) }
                     (now - old.toSet()).forEach { a -> launch { kotlinx.coroutines.delay(KEY_ALERT_MS); if (!a.seen && a in pcKeys.asks.value) Notify.pcKeyAsk(this@App, a) } }
+                    old = now
+                }
+            }
+            launch {
+                var old = emptyList<com.spizganed.mtty.ui.settings.PcSettingAsk>()
+                pcSettings.asks.collect { now ->
+                    (old - now.toSet()).forEach { Notify.keyDone(this@App, it.req) }
+                    (now - old.toSet()).forEach { a -> launch { kotlinx.coroutines.delay(KEY_ALERT_MS); if (!a.seen && a in pcSettings.asks.value) Notify.pcSettingAsk(this@App, a) } }
                     old = now
                 }
             }
@@ -513,6 +527,9 @@ object Notify {
 
     /** The page of a PC wants something with a key: the card is on the page Keys. */
     fun pcKeyAsk(context: Context, a: com.spizganed.mtty.keys.PcAsk) = post(context, a.req, builder(context, ALERTS).setContentTitle(a.title).setContentText("${a.pc}. Tap to answer.").setContentIntent(keysPage(context)).setAutoCancel(true), KEY_TAG)
+
+    /** The page of a PC wants a setting that lets an agent do more: the app shows the question on any screen. */
+    fun pcSettingAsk(context: Context, a: com.spizganed.mtty.ui.settings.PcSettingAsk) = post(context, a.req, builder(context, ALERTS).setContentTitle(com.spizganed.mtty.ui.settings.pcSettingTitle(a)).setContentText("${a.pc}. Tap to answer.").setContentIntent(open(context, null)).setAutoCancel(true), KEY_TAG)
 
     fun keyDone(context: Context, a: com.spizganed.mtty.keys.KeyAsk) = keyDone(context, a.req)
     fun keyDone(context: Context, req: Int) = context.getSystemService(NotificationManager::class.java).cancel(KEY_TAG, req)

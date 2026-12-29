@@ -202,3 +202,31 @@ test("usage of a chat: the bars of the app, the forecast of a limit and the cach
   const bad = { kind: "tool", name: "Bash", error: true, result: "spawn sh ENOENT" }
   assert.deepEqual([shellBroken([bad]), shellBroken([bad, bad])], [false, true])
 })
+
+test("keyboard shortcuts: what each place keeps for itself", async () => {
+  const { action } = await load("keymap.ts")
+  const press = (code, mods = "", at = "", more = {}) => {
+    const key = code.startsWith("Key") ? code.slice(3).toLowerCase() : code.startsWith("Digit") ? code.slice(5) : code
+    const r = action({ key, code, altKey: mods.includes("alt"), ctrlKey: mods.includes("ctrl"), metaKey: mods.includes("meta"), shiftKey: mods.includes("shift"), isComposing: false, keyCode: 0, repeat: false, defaultPrevented: false, getModifierState: m => m === "AltGraph" && mods.includes("graph"), ...more },
+      { mac: at.includes("mac"), terminal: at.includes("terminal"), field: at.includes("field"), dialog: at.includes("dialog") })
+    return r && [r.do, r.by ?? r.n].filter(x => x !== undefined).join(" ")
+  }
+  assert.deepEqual([press("KeyK", "ctrl"), press("KeyN", "alt"), press("Escape"), press("ArrowUp", "alt"), press("ArrowDown", "alt"), press("Digit3", "alt")], ["search", "new", "escape", "step -1", "step 1", "pick 3"])
+  assert.deepEqual(["KeyT", "KeyC", "KeyU", "KeyB"].map(k => press(k, "alt", "field")), ["terminal", "changes", "usage", "list"])
+  assert.deepEqual([press("Slash", "", "", { key: "/" }), press("Slash", "shift", "", { key: "?" })], ["box", "help"])
+  // The keys of the browser.
+  for (const [code, mods] of [["KeyT", "ctrl"], ["KeyW", "ctrl"], ["KeyL", "ctrl"], ["KeyR", "ctrl"], ["Tab", ""], ["Tab", "ctrl"], ["ArrowLeft", "alt"], ["ArrowRight", "alt"], ["KeyD", "alt"], ["KeyU", "meta alt"], ["KeyK", "ctrl shift"], ["Digit1", "ctrl"]]) assert.equal(press(code, mods), null, `${mods} ${code}`)
+  assert.equal(action({ key: "3", code: "Digit3", altKey: true, getModifierState: () => false }, { mac: false, tabs: true, terminal: false, field: false, dialog: false }), null)
+  // AltGr: AltGraph, or Ctrl+Alt as Windows sends it.
+  for (const k of ["KeyN", "KeyC", "KeyU"]) assert.deepEqual([press(k, "ctrl alt"), press(k, "alt graph"), press(k, "ctrl alt graph", "field")], [null, null, null])
+  // A terminal: only with Shift. No Ctrl+K, no Escape, no "/".
+  assert.deepEqual([press("KeyC", "alt", "terminal"), press("KeyB", "alt", "terminal"), press("KeyK", "ctrl", "terminal"), press("Escape", "", "terminal"), press("Slash", "", "terminal", { key: "/" })], [null, null, null, null, null])
+  assert.deepEqual([press("KeyC", "alt shift", "terminal"), press("ArrowDown", "alt shift", "terminal"), press("KeyK", "meta", "mac terminal")], ["changes", "step 1", "search"])
+  // A field keeps what it types.
+  assert.deepEqual([press("Slash", "", "field", { key: "/" }), press("Slash", "shift", "field", { key: "?" }), press("Escape", "", "field"), press("KeyK", "ctrl", "field")], [null, null, "escape", "search"])
+  // A dialog, an input method, a key that a part of the page took.
+  assert.deepEqual([press("KeyN", "alt", "dialog"), press("KeyK", "ctrl", "dialog"), press("Escape", "", "dialog")], [null, null, null])
+  assert.deepEqual([press("Escape", "", "", { isComposing: true }), press("KeyN", "alt", "", { keyCode: 229 }), press("Escape", "", "", { defaultPrevented: true }), press("KeyN", "alt", "", { repeat: true })], [null, null, null, null])
+  // Mac: Cmd+K, and Option types characters in a field.
+  assert.deepEqual([press("KeyK", "meta", "mac"), press("KeyK", "ctrl", "mac field"), press("KeyN", "alt", "mac"), press("KeyN", "alt", "mac field"), press("Digit2", "alt", "mac field")], ["search", null, "new", null, null])
+})

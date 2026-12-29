@@ -23,6 +23,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - mtty Remote: pinned chats are the same on the phone and the PC. "Continue with…", Mark as Read, "@" for files, Skip and Run Again on steps, and drafts that survive a reload.
 - mtty Remote: the usage buttons show their number, and you pick what they show in Customize of the usage of a chat.
 - mtty Remote: an approval that takes the place of another shows its own words. It could show those of the one before.
+- mtty Remote: Settings, for the look, the chats, the agent tools, Claude Code and Antigravity. What takes a protection away needs a tap on the phone.
+- mtty Remote: keyboard shortcuts. "?" lists them.
 - mtty Remote: an image opens in full screen where you are. The chat jumped to its start before.
 - An agent that works longer than a minute for Claude Code shows in the chat again. Its card stayed empty.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.

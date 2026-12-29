@@ -71,11 +71,15 @@ func (h *Hub) handleSettingsMsg(c *Client, t string, m Msg) bool {
 			h.sendErrorID(c, m["id"], err.Error())
 		} else {
 			h.Broadcast(h.agentToolsState())
+			h.tellPCSettings()
 		}
 	case "agent_config":
 		r := h.agentConfigRequest(m)
 		r["t"] = "agent_config"
 		_ = c.SendJSON(r)
+		if len(plainObj(m["set"])) > 0 {
+			h.tellPCSettings()
+		}
 	case "providers":
 		r, err := h.apProviderList()
 		if err != nil {

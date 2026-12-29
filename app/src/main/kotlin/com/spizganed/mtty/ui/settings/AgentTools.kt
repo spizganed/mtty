@@ -39,7 +39,7 @@ import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.MarkdownDocument
 
 /** The title, the icon and, where the title does not tell, the info of a group of tools. A group that this app does not know shows its id. */
-private fun groupLook(id: String) = when (id) {
+internal fun groupLook(id: String) = when (id) {
     "alerts" -> Triple("Alerts & questions", Icons.Rounded.Notifications, null)
     "clipboard" -> Triple("Clipboard", Icons.Rounded.ContentPaste, null)
     "device" -> Triple("Battery & network", Icons.Rounded.BatteryFull, null)

@@ -1,0 +1,118 @@
+/* Settings (settings.tsx): PC split board (section list on the left, section on the right), stacked under 900 px. */
+.sheet-in.wide:has(.st-page) { max-width: 1720px; padding-bottom: 20px; }
+.st-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--margin); align-items: start; min-width: 0; }
+
+.st-nav { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.st-nav-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--row-height);
+  padding: 6px var(--margin); color: var(--label); font: var(--t-body) system-ui, sans-serif;
+  transition: background var(--fade), color var(--fade), scale var(--press);
+}
+.st-nav-item:active { scale: var(--press-card); }
+.st-nav-item > .icon, .st-nav-item > .st-mark { flex: none; color: var(--secondary); transition: color var(--fade); }
+.st-nav-item > .st-mark .mark { display: block; fill: currentColor; }
+.st-nav-item > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.st-nav-val { flex: none; color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; white-space: nowrap; }
+.st-nav-chev { flex: none; color: var(--secondary); opacity: 0.7; }
+@media (hover: hover) {
+  .st-nav-item:not([aria-current="page"]):hover { background: color-mix(in srgb, var(--label) 7%, transparent); }
+}
+.st-nav-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--label) 11%, transparent);
+  color: var(--label);
+}
+.st-nav-item[aria-current="page"] > .grow { font-weight: 600; }
+.st-nav-item[aria-current="page"] > .icon, .st-nav-item[aria-current="page"] > .st-mark { color: var(--accent-text); }
+
+.st-pane { min-width: 0; container-type: inline-size; container-name: stpane; }
+.st-head { display: flex; align-items: center; gap: 10px; padding: 2px 6px 12px; }
+.st-head > .icon, .st-head > .st-mark { flex: none; color: var(--secondary); }
+.st-head > .st-mark .mark { display: block; fill: currentColor; }
+.sheet-in .st-head h2 { padding: 0; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); }
+
+.st-card { max-width: 820px; }
+.st-card-wide { max-width: 1120px; }
+.st-card .set-row { min-height: 52px; padding-block: 8px; }
+.st-card .set-row > .icon { flex: none; color: var(--secondary); }
+.st-card .set-row > .grow { min-width: 0; }
+
+.st-title-line { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.st-title-line > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.st-info-btn {
+  flex: none; display: grid; place-items: center; width: 32px; height: 28px; border-radius: 99px;
+  color: var(--secondary); transition: color var(--fade), background var(--fade), scale var(--press);
+}
+.st-info-btn:active { scale: var(--press-button); }
+@media (hover: hover) {
+  .st-info-btn:hover { color: var(--label); background: color-mix(in srgb, var(--label) 10%, transparent); }
+}
+
+.st-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font: var(--t-caption1) system-ui, sans-serif; }
+.st-wait .spin { width: 12px; height: 12px; border-width: 1.5px; }
+.st-detail { display: block; color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; }
+.st-row-btn {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px var(--margin);
+  text-align: start; transition: background var(--fade), scale var(--press);
+}
+.st-row-btn b { font-weight: 500; }
+.st-row-btn:active { scale: var(--press-card); }
+.st-row-btn:disabled { opacity: 0.55; cursor: default; scale: 1; }
+@media (hover: hover) { .st-row-btn:not(:disabled):hover { background: color-mix(in srgb, var(--label) 6%, transparent); } }
+.st-row-val { flex: none; color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row-btn .turn { color: var(--secondary); }
+.st-row-btn[aria-expanded="true"] .turn { rotate: 180deg; }
+
+.st-pick-body { background: color-mix(in srgb, var(--content) 30%, transparent); border-top: 1px solid var(--separator); }
+.st-pick-search { padding: 8px var(--margin) 4px; }
+.st-pick-search .search { height: 38px; }
+.st-pick-opt {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px;
+  padding: 6px var(--margin) 6px 28px; font: var(--t-subhead) system-ui, sans-serif;
+  transition: background var(--fade);
+}
+.st-pick-opt + .st-pick-opt { border-top: 1px solid var(--separator); }
+@media (hover: hover) { .st-pick-opt:hover { background: color-mix(in srgb, var(--label) 6%, transparent); } }
+.st-pick-opt[aria-checked="true"] { font-weight: 600; }
+.st-pick-opt .st-check { flex: none; color: var(--accent-text); }
+.st-pick-more {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px;
+  padding: 4px var(--margin) 4px 28px; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif;
+  border-top: 1px solid var(--separator);
+}
+@media (hover: hover) { .st-pick-more:hover { background: color-mix(in srgb, var(--label) 6%, transparent); color: var(--label); } }
+
+.st-skel { display: flex; flex-direction: column; }
+.st-skel-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 var(--margin); }
+.st-skel-row + .st-skel-row { border-top: 1px solid var(--separator); }
+.st-skel-icon { flex: none; width: 22px; height: 22px; border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 8%, transparent); }
+.st-skel-line { flex: 0 1 180px; height: 12px; border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 8%, transparent); }
+.st-skel-pill { margin-left: auto; flex: none; width: 48px; height: 26px; border-radius: 99px; background: color-mix(in srgb, var(--label) 8%, transparent); }
+
+.st-empty { padding: 24px var(--margin); color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; text-align: center; }
+.st-field-note { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
+
+/* PC layout: left section nav + right section body fitting on one screen. */
+@media (min-width: 900px) {
+  .st-page { grid-template-columns: clamp(204px, 18%, 260px) minmax(0, 1fr); gap: 24px; }
+  .st-nav { position: sticky; top: 8px; }
+  .st-nav-chev { display: none; }
+}
+
+/* Narrow containers: wrap segments cleanly under the row label. */
+@container stpane (max-width: 520px) {
+  .st-card .set-row:has(.segments) { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .st-card .set-row:has(.segments) > .segments { flex: 1 0 100%; justify-content: space-between; }
+  .st-card .set-row:has(.segments) > .segments button { flex: 1; text-align: center; padding-inline: 8px; }
+}
+
+/* Wide Agent Tools grid: fits all 11 tools on one screen without scrolling. */
+@container stpane (min-width: 740px) {
+  .st-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-tools-grid > * { border-top: 1px solid var(--separator); margin-top: -1px; }
+  .st-tools-grid > *:nth-child(odd) { border-right: 1px solid var(--separator); }
+  .st-tools-grid > *:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
+}
+
+@media (max-width: 899px) {
+  .st-pane { scroll-margin-top: 12px; }
+}

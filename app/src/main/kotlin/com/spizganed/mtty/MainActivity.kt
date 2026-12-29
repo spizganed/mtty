@@ -248,6 +248,7 @@ class MainActivity : ComponentActivity() {
                 val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                     CrashDialog()
+                    com.spizganed.mtty.ui.settings.PcSettingAlert()
                     when {
                         installed != null && !setupRestore.value -> {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}

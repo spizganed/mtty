@@ -214,6 +214,15 @@ The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen acros
         - Behind the screen lock of the phone, 120 s at most, one yes for one answer: `show`, `remove`, `ask` off, and an `edit` that ends "Ask each time", empties or drops a field, or gives a kept secret another service, address or variable or makes it clear. A phone with no screen lock asks only for the tap, as in the app. A PC cannot allow the use of a key: that card stays on the phone.
         - The page keeps a shown value 30 s at most and drops it when it is hidden.
 
+## Settings on the page of a PC
+
+`pcsettings.go`, `PcSettings.kt`. Only a PC sends these; the messages of the app (`chat-prefs`, `agent-tools-set`, `agent_config`, `set-subagent-timeout`) stay forbidden for it.
+
+- `settings` -> `settings`: `chat` (`checkpoints`, `stepLimit`, `guard`, `askMinutes`), `tools` (as in `agent-tools`), `agents` (`claude`, `antigravity`: `supported`, `values`, `options`). Every PC gets it again after a change, also one made in the app.
+- `settings-set` (`id`, `what`: `chat`, `tool` or `agent`, `harness` for `agent`, `key`, `value`) -> `settings-res` (`id`, `ok`, `error`). `chat`: `checkpoints`, `guard` (boolean), `stepLimit` (0 to 10000), `askMinutes` (0 to 1440; needs the app connected). `tool`: an id of `agent-tools`, boolean. `agent`: Claude Code `model`, `effortLevel`, `autoMemoryEnabled`, `theme`; Antigravity `model`, `queuedMessages`, `showTips`; a string is one of `options`, `null` is the default of the agent. All other keys are refused.
+- `guard` off, `checkpoints` off and a tool turned on wait for a tap on the phone: `settings-res` with `wait: true` comes first. mttyd to app: `key-ask` with `what: pc-setting`, `pc`, `set` (`guard`, `checkpoints`, `tool`), `tool` and `tag`; the answer, `pc-gone` and the limits are those of "Keys". mttyd applies only what it asked.
+- A change by a PC reaches the app as `chat-prefs`, `agent-tools` or `subagent-timeout` (`minutes`).
+
 ## The link of a PC
 
 `web.go` listens on port 7777 (the Dev app 17777; any other mttyd: its own port + 1) on every network, only while the switch of mtty Remote is on. When that port is taken it uses its own port + 1 (8768, 18768); `port` of `web` is the real one. It answers only peers of a private network or of the tailnet. Behind a proxy on the phone each address in `X-Forwarded-For` counts too, and a request with `Tailscale-Funnel-Request` gets 403.

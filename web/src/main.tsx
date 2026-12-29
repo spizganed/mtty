@@ -4,8 +4,9 @@ import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
 import { qr } from "./qr"
+import { Shortcuts } from "./shortcuts"
 import { Side } from "./side"
-import { askPair, askedPair, connect, current, data, go, link, listed, look, page, pair, review, rewindChat, roomy, side, send, setLook, setToast, starting, terminal, toast } from "./state"
+import { askPair, askedPair, connect, current, data, link, listed, look, page, pair, review, rewindChat, roomy, side, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { MOTION } from "./gen"
 import { type Place, ghost, glideSegments, placeOf } from "./motion"
 import { Button, Dialog, Icon, Shimmer, TOUCH, Wave, enter, leaving, move, reduced, still } from "./ui"
@@ -15,7 +16,7 @@ import "./style.css"
 /** The terminal library is as large as the rest of the page: it loads with the first terminal. */
 const Terminal = lazy(() => import("./term"))
 const Review = lazy(() => import("./review"))
-const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), keys: lazy(() => import("./keys")), look: LookPage }
+const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), keys: lazy(() => import("./keys")), look: LookPage, settings: lazy(() => import("./settings")) }
 
 const ASK_MS = 1500
 function Pair() {
@@ -126,11 +127,6 @@ function App() {
   WIDE.addEventListener("change", e => { setWide(e.matches); setShown(e.matches) })
   // The chat takes its new width once, then it slides to its place: a width that moves would lay out the whole chat for each frame.
   const show = (on: boolean) => { if (wide() && on !== shown()) move(page_, [{ transform: `translateX(${on ? -DRAWER / 2 : DRAWER / 2}px)` }, { transform: "none" }], on ? "push" : "drawerClose"); setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
-  document.addEventListener("keydown", e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }
-    else if (e.altKey && e.key === "n") { e.preventDefault(); go(null) }
-    else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) { e.preventDefault(); show(false) }
-  })
   let page_!: HTMLDivElement
   /** Review, subagents or a terminal stand beside the chat. The chat takes its new width once and slides, as with the drawer. */
   const split = createMemo(() => roomy() && !page() && !!current() && !terminal() && (!!review() || !!side()))
@@ -166,6 +162,7 @@ function App() {
       </main>
       <Show when={starting()}><div class="starting" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade); leaving(el, fadeOut) }} role="status"><Wave size={48} /><p><Shimmer text={starting()!} /></p></div></Show>
       <RewindDialog />
+      <Shortcuts list={() => show(!shown())} search={() => { show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }} escape={() => { if (wide() || !shown()) return false; show(false); return true }} />
     </div>
   )
 }

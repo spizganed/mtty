@@ -33,14 +33,22 @@
   .look-sec .set-row:has(.segments) > .segments button { flex: 1; text-align: center; padding-inline: 8px; }
 }
 
-@container look (min-width: 880px) {
-  .look-wrap .look { grid-template-columns: minmax(340px, 0.85fr) minmax(0, 1.15fr); gap: 24px; }
-  .look-wrap .look-chat { position: sticky; top: 8px; min-height: clamp(360px, 48dvh / var(--zoom, 1), 520px); }
+@container look (min-width: 760px) {
+  .look-wrap .look { grid-template-columns: minmax(270px, 0.72fr) minmax(0, 1.28fr); gap: 20px; }
+  .look-wrap .look-chat { position: sticky; top: 8px; min-height: clamp(360px, 52dvh / var(--zoom, 1), 540px); }
+}
+@container look (min-width: 760px) and (max-width: 1119px) {
+  .look-rows .group.apart { margin-top: 10px; }
+  .look-rows .set-row { min-height: 42px; padding-block: 4px; }
+  .look-sec > h2 { padding: 8px 14px 4px; }
+  .look-rows .accent-row { flex-wrap: nowrap; }
+  .look-rows .accent-row .accents { flex: none; gap: 6px; padding: 0; }
+  .look-rows .accent-row .accents button { width: 24px; height: 24px; }
 }
 
 /* Wide PC board: arrange groups into two balanced columns so all controls fit on one screen. */
-@container look (min-width: 1180px) {
-  .look-wrap .look { grid-template-columns: minmax(350px, 0.56fr) minmax(0, 1.55fr); gap: 28px; }
+@container look (min-width: 1120px) {
+  .look-wrap .look { grid-template-columns: minmax(330px, 0.54fr) minmax(0, 1.56fr); gap: 24px; }
   .look-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
   .look-rows .group.apart { margin-top: 0; }
   .look-sec > h2 { padding: 0 14px 6px; }
