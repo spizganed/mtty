@@ -17,11 +17,11 @@ internal inline fun TermCore.find(query: String, part: (compare: () -> Unit) -> 
     if (query.isEmpty()) return out
     val q = query.lowercase()
     val end = scrolledRows + rows
-    var line = 0L
+    var line = scrolledRows - historySize // below 0 when a resize made more rows than ever scrolled
     while (true) {
-        // Output between two parts can push old rows out of the history. A line keeps its text.
+        // Output between two parts can push old rows out of the history, and a resize can take rows away. A line keeps its text.
         line = maxOf(line, scrolledRows - historySize)
-        val count = minOf(end - line, FIND_ROWS.toLong()).toInt()
+        val count = minOf(minOf(end, scrolledRows + rows) - line, FIND_ROWS.toLong()).toInt()
         if (count <= 0) return out
         val from = line
         val width = columns

@@ -478,7 +478,9 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         @Volatile private var voiceReload: (() -> Unit)? = null
 
         /** Releases the native Doosha TTS engine immediately if voice mode is off. */
-        fun releaseIfIdle() { idleRelease?.invoke(); DooshaSpeaker.releaseIfIdle() }
+        fun releaseIfIdle() { releaseVoice(); DooshaSpeaker.releaseIfIdle() }
+        /** Only the engine of voice mode: the speaker button loads one of its own. */
+        internal fun releaseVoice() { idleRelease?.invoke() }
 
         /** Reloads the Doosha engine after a voice model update. */
         fun reloadVoice() { voiceReload?.invoke(); DooshaSpeaker.reload() }
@@ -547,7 +549,7 @@ object DooshaSpeaker {
             return
         }
         idleJob?.cancel(); idleJob = null
-        val p = player ?: DooshaStreamPlayer(context.applicationContext).also { player = it }
+        val p = player ?: DooshaStreamPlayer(context.applicationContext).also { VoiceMode.releaseVoice(); player = it }
         p.bargeIn()
         speakingId.value = id
         watchJob?.cancel()

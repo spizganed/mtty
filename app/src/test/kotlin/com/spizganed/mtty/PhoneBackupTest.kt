@@ -404,6 +404,12 @@ class PhoneBackupTest {
         ".claude/projects/-root-x/a.json" to """{"token":"in-a-chat-0"}""",
     )
 
+    @Test fun aSwitchIsNoKeyAndAnEnvrcCanHoldOne() {
+        for (t in listOf("""{"show_token":false}""", """{"a":[{"require_password":true}]}""", """{"use_api_key":null}""")) assertFalse(t, BackupRules.holdsKey(t))
+        assertTrue(BackupRules.holdsKey("""{"password":"falsework"}"""))
+        assertTrue(BackupRules.mayHoldKey("root/projects/app/.envrc"))
+    }
+
     @Test fun aSettingsFileWithAKeyStaysOutAndIsListed() {
         val root = tmp.newFolder()
         (settingsWithAKey + settingsWithNoKey).forEach { (p, text) -> put(root, "root/$p", text) }
@@ -436,9 +442,22 @@ class PhoneBackupTest {
         val skip = SmallBackup.skipped(root, ::stat)
         assertFalse(skip.any { it.startsWith("other") || it == ".cache" })
         File(work, "skip.txt").writeText((skip + ".cache/mtty-small/skip.txt").joinToString("\n", postfix = "\n"))
-        val p = ProcessBuilder("bash", "-c", SmallBackup.SCRIPT).directory(home).redirectErrorStream(true).apply { environment()["HOME"] = home.path }.start()
-        val said = p.inputStream.bufferedReader().readText()
-        assertEquals(said, 0, p.waitFor())
+        fun bash(script: String): String {
+            val p = ProcessBuilder("bash", "-c", script).directory(home).redirectErrorStream(true).apply { environment()["HOME"] = home.path }.start()
+            return p.inputStream.bufferedReader().readText().also { assertEquals(it, 0, p.waitFor()) }
+        }
+        // New files of a repo, also one in a folder: a settings file with a key stays out, one with none stays.
+        for (repo in listOf("app", "group/other app")) {
+            put(home, "projects/$repo/.mcp.json", settingsWithAKey.getValue(".claude/settings.json"))
+            put(home, "projects/$repo/sub/.mcp.json", "{}")
+            put(home, "projects/$repo/new.txt")
+            bash("git init -q 'projects/$repo'")
+        }
+        val keys = bash(SmallBackup.ASK).lines().filter { it.isNotEmpty() && SmallBackup.holdsKey(home, it) }
+        assertEquals(setOf("projects/app/.mcp.json", "projects/group/other app/.mcp.json"), keys.toSet())
+        File(work, "keys.txt").writeText(keys.joinToString("") { "$it\n" })
+        bash(SmallBackup.SCRIPT)
+        for (n in listOf("app", "group__other app")) assertEquals(setOf("sub/.mcp.json", "new.txt"), names(File(work, "git/$n.new.tar.gz").readBytes()).toSet())
         val got = names(File(work, "backup.tar.gz").readBytes())
         for (f in stay + ".cache/mtty-small/RESTORE.txt") assertTrue(f, f in got)
         for (f in out + ".claude/settings.json" + ".cache/mtty-small/skip.txt") assertFalse(f, f in got)

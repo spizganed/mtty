@@ -188,7 +188,10 @@ class GhosttyTerminal(
         val rowBytes = 4 + columns * CELL
         val buf = ByteBuffer.allocateDirect(bufferSize(columns, count)).order(ByteOrder.nativeOrder())
         GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ALL, info[6] + first, count, buf)
-        return IntArray(count * columns) { buf.getInt(it / columns * rowBytes + 4 + it % columns * CELL) }
+        val out = IntArray(count * columns)
+        var i = 0
+        for (y in 0 until count) for (x in 0 until columns) out[i++] = buf.getInt(y * rowBytes + 4 + x * CELL)
+        return out
     }
 
     override fun hyperlink(id: Int): String? = if (id == 0) null else GhosttyNative.nLink(handle, id)

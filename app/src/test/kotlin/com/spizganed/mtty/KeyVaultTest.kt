@@ -48,7 +48,8 @@ class KeyVaultTest {
         private val key = KeyGenerator.getInstance("AES").generateKey()
         private fun aes(mode: Int, iv: GCMParameterSpec?) = Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, iv) }
         override fun seal(plain: ByteArray) = aes(Cipher.ENCRYPT_MODE, null).let { it.iv + it.doFinal(plain) }
-        override fun open(sealed: ByteArray): ByteArray = aes(Cipher.DECRYPT_MODE, GCMParameterSpec(128, sealed, 0, 12)).doFinal(sealed, 12, sealed.size - 12)
+        var opens = 0
+        override fun open(sealed: ByteArray): ByteArray = aes(Cipher.DECRYPT_MODE, GCMParameterSpec(128, sealed, 0, 12)).doFinal(sealed, 12, sealed.size - 12).also { opens++ }
     }
 
     private val secret = "sk-very-secret-value-1234567890"
@@ -418,5 +419,14 @@ class KeyVaultTest {
     @Test fun aSecondBrokenFileKeepsTheFirst() {
         for (text in listOf("first {", "second {")) { file.writeText(text); assertEquals(0, KeyVault(file, phone).keys.value.size) }
         assertEquals("first {" to "second {", File(tmp.root, "keys.json.broken").readText() to File(tmp.root, "keys.json.broken-2").readText())
+    }
+
+    /** The key store of the phone is slow: a new key opens each other one once, and never itself. */
+    @Test fun aNewKeyOpensEachOtherKeyOnce() {
+        val v = KeyVault(file, phone)
+        repeat(5) { v.add("KEY$it", false, "made-up-value-$it") }
+        phone.opens = 0
+        v.add("ONE_MORE", false, "made-up-value-x")
+        assertEquals(5, phone.opens)
     }
 }

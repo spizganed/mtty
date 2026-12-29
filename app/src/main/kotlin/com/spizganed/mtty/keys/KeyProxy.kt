@@ -631,10 +631,10 @@ class KeyProxy internal constructor(
             }
         }
 
-        /** The IPv4 address that the IPv6 address [b] leads to: mapped (::ffff:), compatible (::), NAT64 (64:ff9b::) or 6to4 (2002:). */
+        /** The IPv4 address that the IPv6 address [b] leads to: mapped (::ffff:), translated (::ffff:0:), compatible (::), NAT64 (64:ff9b::, 64:ff9b:1::) or 6to4 (2002:). */
         private fun embeddedIpv4(b: ByteArray): InetAddress? {
             val head = b.take(12).joinToString("") { "%02x".format(it) }
-            val at = if (head.startsWith("2002")) 2 else if (head == "0".repeat(24) || head == "0".repeat(20) + "ffff" || head == "0064ff9b" + "0".repeat(16)) 12 else return null
+            val at = if (head.startsWith("2002")) 2 else if (head == "0".repeat(24) || head == "0".repeat(20) + "ffff" || head == "0".repeat(16) + "ffff0000" || head == "0064ff9b" + "0".repeat(16) || head.startsWith("0064ff9b0001")) 12 else return null
             return InetAddress.getByAddress(b.copyOfRange(at, at + 4))
         }
 
@@ -955,6 +955,11 @@ class KeyProxy internal constructor(
                 emit(buf, off, len)
                 return
             }
+            // Nearly every part holds no start of a value: it goes out as it is, with no copy.
+            if (pending.size() == 0 && (off until off + len).none { first[buf[it].toInt() and 0xFF] && patterns.any { p -> startsAt(buf, it, p.first, off + len) || matchesAt(buf, it, p.first, off + len) } }) {
+                emit(buf, off, len)
+                return
+            }
             pending.write(buf, off, len)
             drain(final = false)
         }
@@ -1008,13 +1013,13 @@ class KeyProxy internal constructor(
         }
 
         /** The data ends inside [pat]. */
-        private fun startsAt(data: ByteArray, pos: Int, pat: ByteArray): Boolean {
-            val n = data.size - pos
+        private fun startsAt(data: ByteArray, pos: Int, pat: ByteArray, end: Int = data.size): Boolean {
+            val n = end - pos
             return n < pat.size && (0 until n).all { data[pos + it] == pat[it] }
         }
 
-        private fun matchesAt(data: ByteArray, pos: Int, pat: ByteArray): Boolean {
-            if (pos + pat.size > data.size) return false
+        private fun matchesAt(data: ByteArray, pos: Int, pat: ByteArray, end: Int = data.size): Boolean {
+            if (pos + pat.size > end) return false
             for (j in pat.indices) if (data[pos + j] != pat[j]) return false
             return true
         }

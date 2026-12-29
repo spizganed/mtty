@@ -155,7 +155,7 @@ final class Numbers {
     private static String time(Matcher m) {
         int h = Integer.parseInt(m.group(1)), min = Integer.parseInt(m.group(2)); String ap = m.group(4);
         if (h > 24 || h == 24 && min > 0) return null;
-        if (m.group(3) != null) return say(h) + (min == 0 ? ap == null ? " o'clock" : "" : (min < 10 ? " oh " : " ") + say(min)) + " and " + say(Integer.parseInt(m.group(3))) + " seconds" + (ap == null ? "" : " " + ap.toLowerCase(Locale.ROOT) + ".m.");
+        if (m.group(3) != null) return say(h) + (min == 0 ? ap == null ? " o'clock" : "" : (min < 10 ? " oh " : " ") + say(min)) + " and " + say(Integer.parseInt(m.group(3))) + (Integer.parseInt(m.group(3)) == 1 ? " second" : " seconds") + (ap == null ? "" : " " + ap.toLowerCase(Locale.ROOT) + ".m.");
         String end = ap != null ? " " + ap.toLowerCase(Locale.ROOT) + ".m." : h > 12 && h < 24 ? " p.m." : h == 0 || h == 24 ? " a.m." : "";
         return say(h % 12 == 0 ? 12 : h % 12) + (min == 0 ? end.isEmpty() ? " o'clock" : "" : (min < 10 ? " oh " : " ") + say(min)) + end;
     }

@@ -186,7 +186,7 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         /** Settings, also a copy of them ("config.toml.bak"), and what a shell reads at its start. */
         private val SETTINGS = Regex("""(.+\.)?(json[c5]?|toml|ya?ml|ini|cfg|conf|config|properties|fish)([.~-].*)?|\.(bash(rc|_profile|_login|_aliases)|profile|zsh(rc|env)|zprofile|zlogin|envrc)([.~-].*)?""")
         /** The settings of an agent in a project. */
-        private val AGENT_SETTINGS = setOf(".mcp.json", "opencode.json", "opencode.jsonc", "mcp.json", "settings.json", "settings.local.json", "config.toml")
+        internal val AGENT_SETTINGS = setOf(".mcp.json", "opencode.json", "opencode.jsonc", "mcp.json", "settings.json", "settings.local.json", "config.toml", ".envrc")
 
         /** True when [rel] is a settings file, where a person or a tool can put a key: [holdsKey] looks into it. Chats and the code of projects are not asked. */
         internal fun mayHoldKey(rel: String): Boolean {

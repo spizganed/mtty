@@ -84,4 +84,28 @@ class AutoRecognizerTest {
         go.countDown(); ended.await()
         assertEquals(emptySet<String>(), wrong.toSet())
     }
+
+    @Test(timeout = 10_000) fun aLineThatEndsWhileItLooksForTheLanguageIsCut() {
+        val go = CountDownLatch(1)
+        val cuts = AtomicInteger()
+        val auto = AutoRecognizer(heard, { it.last() }, { _, _ -> go.await()
+            object : SpeechRecognizerEngine { override fun feed(frame: FloatArray) {}; override fun cut() { cuts.incrementAndGet() }; override fun close() {} }
+        }) {}
+        repeat(60) { auto.feed(frame(0.9f)) }
+        repeat(60) { auto.feed(frame(0.1f)) } // the user stopped, the language is not known yet
+        go.countDown()
+        while (cuts.get() == 0) { auto.feed(frame(0.1f)); Thread.sleep(1) }
+        auto.close()
+        assertEquals(1, cuts.get())
+    }
+
+    @Test(timeout = 10_000) fun aFailedLanguageFailsOnceForEachLine() {
+        val tries = AtomicInteger()
+        val auto = AutoRecognizer(heard, { it.last() }, { _, _ -> tries.incrementAndGet(); error("no model") }) {}
+        repeat(50) { auto.feed(frame(0.9f)) }
+        while (wrong.isEmpty()) Thread.sleep(1)
+        repeat(200) { auto.feed(frame(0.1f)); Thread.sleep(1) }
+        assertEquals(1, tries.get())
+        auto.close()
+    }
 }

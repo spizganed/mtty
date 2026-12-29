@@ -317,7 +317,8 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
         return s
     }
 
-    fun walk(on: Visit, left: (String, Why) -> Unit, folder: (String, Long) -> Unit = { _, _ -> }) {
+    /** [etc]: also the changed files of /etc. */
+    fun walk(on: Visit, left: (String, Why) -> Unit, folder: (String, Long) -> Unit = { _, _ -> }, etc: Boolean = true) {
         class Later(val rel: String, val siblings: Set<String>, val repo: String)
         /** The folders that git must judge. They wait, so one start of git answers for all of them. */
         var later = ArrayList<Later>()
@@ -359,7 +360,7 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
             }
         }
         sums.forEach(folder)
-        for (rel in BackupRules.changedEtc(root)) {
+        if (etc) for (rel in BackupRules.changedEtc(root)) {
             val f = File(root, rel)
             val st = stat(f) ?: continue
             if (st.type != FILE && st.type != LINK) continue

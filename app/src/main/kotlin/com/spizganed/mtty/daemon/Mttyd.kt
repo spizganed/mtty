@@ -727,6 +727,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
      */
     var onRun: ((JSONObject, (JSONObject) -> Unit, (() -> Unit) -> Unit) -> Unit)? = null
     private val runs = java.util.concurrent.ConcurrentHashMap<Pair<WebSocket, Int>, () -> Unit>()
+    /** The requests that were cancelled, and the links that are down: a command that still waits in [runLane] must not start. */
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<WebSocket, Int>>()
+    private val downLinks = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebSocket, Boolean>()))
+    private fun gone(key: Pair<WebSocket, Int>) = key in cancelled || key.first in downLinks
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -749,16 +753,20 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     internal fun run(m: JSONObject, from: WebSocket) {
         val req = m.optInt("req", -1)
         val key = from to req
-        if (m.optBoolean("cancel")) { runs.remove(key)?.invoke(); return }
+        if (m.optBoolean("cancel")) { cancelled += key; runs.remove(key)?.invoke(); return }
         fun out(j: JSONObject) { from.send(j.put("t", "run").put("req", req).toString()) }
         // mttyd sends the command to every link of the app. Only the main link has a handler; a bubble link stays
         // silent, or its answer would come first and fail the command.
         val handler = onRun ?: return
-        handler(m, { j -> if (j.optBoolean("done")) runs.remove(key); out(j) }, { runs[key] = it })
+        // The link went down, or the cancel came, while this waited in the lane or before the command could be stopped.
+        if (gone(key)) return
+        try {
+            handler(m, { j -> if (j.optBoolean("done")) runs.remove(key); out(j) }, { runs[key] = it; if (gone(key)) runs.remove(key)?.invoke() })
+        } catch (e: Exception) { runs.remove(key); throw e }
     }
 
     /** The link [from] is down: nobody reads the output of its commands. */
-    internal fun stopRuns(from: WebSocket) { runs.keys.filter { it.first === from }.forEach { runs.remove(it)?.invoke() } }
+    internal fun stopRuns(from: WebSocket) { downLinks += from; cancelled.removeIf { it.first === from }; runs.keys.filter { it.first === from }.forEach { runs.remove(it)?.invoke() } }
 
     /** The calls of `mtty-api` (see [ApiCommand]): the command, its text, who asks and the chat of the caller (blank: none) in, the answer out. Set by the app. */
     var onApi: ((String, String, String, String) -> JSONObject)? = null

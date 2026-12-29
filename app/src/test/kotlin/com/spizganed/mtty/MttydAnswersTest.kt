@@ -48,4 +48,17 @@ class MttydAnswersTest {
         assertEquals(listOf("one", "two"), stopped)
         assertEquals(1 to 0, old.got.size to new.got.size)
     }
+
+    @Test fun aCommandThatWaitedDoesNotStartForNobody() {
+        val ran = ArrayList<String>()
+        val stopped = ArrayList<String>()
+        mttyd.onRun = { m, _, stop -> ran += m.getString("text"); if (m.getString("text") == "late") mttyd.stopRuns(new); stop { stopped += m.getString("text") } }
+        mttyd.stopRuns(old)
+        mttyd.run(ask("on a dead link"), old)
+        mttyd.run(JSONObject().put("req", 7).put("cancel", true), new)
+        mttyd.run(ask("cancelled").put("req", 7), new)
+        assertEquals(emptyList<String>(), ran)
+        mttyd.run(ask("late"), new) // the link goes while the command starts
+        assertEquals(listOf("late"), stopped)
+    }
 }

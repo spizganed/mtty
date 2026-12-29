@@ -136,7 +136,8 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         // The page knows a key by its time: no two have the same one.
         val added = maxOf(System.currentTimeMillis(), (entries.maxOfOrNull { it.key.added } ?: 0) + 1)
         val e = entry(d, added, (System.currentTimeMillis() + ONLY_NOW_MS).takeIf { onlyNow }) { free(it) }
-        entries.firstOrNull { same(it, e) }?.let { old ->
+        val values = d.fields.map { it.second }.filter { it.isNotEmpty() }
+        entries.firstOrNull { same(it, e.key, values) }?.let { old ->
             // "Keep" for one that was only for now, and what the form adds: "Ask each time", and a note where there was none.
             val had = open(old)?.takeIf { it.note.isEmpty() && d.note.isNotBlank() }
             val key = old.key.copy(until = old.key.until.takeIf { onlyNow }, ask = old.key.ask || d.ask)
@@ -197,14 +198,13 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
     }
 
     /** The same key under another name: one SSH key, or the same values in the same variables. */
-    private fun same(a: Entry, b: Entry): Boolean {
-        if (a.key.ssh != b.key.ssh || a.key.fields.size != b.key.fields.size || a.key.provider != b.key.provider) return false
-        if (a.key.ssh && a.key.fields.size == 1) return a.key.fingerprint == b.key.fingerprint
+    private fun same(a: Entry, b: StoredKey, values: List<ByteArray>): Boolean {
+        if (a.key.ssh != b.ssh || a.key.fields.size != b.fields.size || a.key.provider != b.provider) return false
+        if (a.key.ssh && a.key.fields.size == 1) return a.key.fingerprint == b.fingerprint
         // One token is the same token also when its variable has another name.
-        if (a.key.fields.size > 1 && a.key.fields.map { it.variable } != b.key.fields.map { it.variable }) return false
+        if (a.key.fields.size > 1 && a.key.fields.map { it.variable } != b.fields.map { it.variable }) return false
         val x = open(a) ?: return false
-        val y = open(b) ?: return false
-        return x.values.indices.all { x.values[it].contentEquals(y.values[it]) }
+        return x.values.indices.all { x.values[it].contentEquals(values[it]) }
     }
 
     /**

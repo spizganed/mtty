@@ -634,7 +634,7 @@ internal class AutoRecognizer(
             turn = t
             probe.forEach(t.engine::feed)
             if (cutAfter) t.engine.cut()
-        }
+        } ?: edges.reset() // no engine: the next start of speech is a new turn
         probe.clear()
         cutAfter = false
     }
@@ -657,7 +657,8 @@ internal class AutoRecognizer(
         }
         probe.add(frame)
         val end = edge == SpeechEdges.Edge.END
-        if (!detecting && (probe.size * FRAME >= DETECT_SAMPLES || end)) detect(end)
+        if (!detecting) { if (end || probe.size * FRAME >= DETECT_SAMPLES) detect(end) }
+        else if (end) cutAfter = true // the engine gets frames of a line that is over: it hears no end of its own
     }
 
     override fun cut() {

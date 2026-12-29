@@ -36,7 +36,8 @@ FAST=$(for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do c
 # process, so a loop raises the new threads, all with one renice.
 ( seen=' '; while kill -0 $$ 2>/dev/null && sleep 4; do now=' '; new=''
     for p in $(pgrep -x 'firefox-bin|vlc') $(pgrep -f 'Xvfb|libmtty-xvfb'); do for t in /proc/$p/task/*; do
-      t=${t##*/}; now="$now$t "; case $seen in *" $t "*) ;; *) new="$new $t";; esac; done; done
+      t=${t##*/}; [ "$t" = '*' ] && continue # the program is gone
+      now="$now$t "; case $seen in *" $t "*) ;; *) new="$new $t";; esac; done; done
     [ -n "$new" ] && renice -n -8 -p $new >/dev/null 2>&1; seen=$now; done ) &
 W=${MTTY_W:-2400}; H=${MTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a mtty window: PATH, IS_SANDBOX and the shell (mttyd writes mtty-shell).

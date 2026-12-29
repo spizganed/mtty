@@ -14,6 +14,7 @@ class NumbersTest {
         assertEquals("three and five seconds p.m.", Numbers.words("3:00:05 pm"))
         assertEquals("twelve oh four and five seconds", Numbers.words("12:04:05"))
         assertEquals("twelve thirty and five seconds", Numbers.words("12:30:05"))
+        assertEquals("twelve thirty and one second", Numbers.words("12:30:01"))
     }
 
     @Test fun oneCoinWithNoSmallCoin() {

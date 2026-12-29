@@ -73,13 +73,28 @@ object SmallBackup {
     /** The paths of the home in the system [root] that the new backup leaves out with its sign-ins off: programs, caches, and settings files with a key. */
     internal fun skipped(root: File, stat: (File) -> Stat?): List<String> {
         val tops = PACKED.mapTo(HashSet()) { it.substringBefore('/') } - ".cache" // our own work folder is in it
-        val rest = File(root, "root").list().orEmpty().filter { it !in tops }.mapTo(HashSet()) { "root/$it" } + "home"
+        val home = File(root, "root")
+        val rest = home.list().orEmpty().filter { it !in tops }.mapTo(hashSetOf("home")) { "root/$it" }
+        // Of .config and .local only some folders are packed: the walk reads no others.
+        fun others(dir: String) { for (n in File(home, dir).list().orEmpty()) { val p = "$dir/$n"; if (p !in PACKED) if (PACKED.any { it.startsWith("$p/") }) others(p) else rest += "root/$p" } }
+        for (t in tops) if (t !in PACKED) others(t)
         val out = ArrayList<String>()
-        BackupWalk(root, BackupRules(false, rest), stat).walk({ _, _, _, _ -> }, { rel, why -> if (why != Why.You && rel.startsWith("root/")) out += rel.removePrefix("root/") })
+        BackupWalk(root, BackupRules(false, rest), stat).walk({ _, _, _, _ -> }, { rel, why -> if (why != Why.You && rel.startsWith("root/")) out += rel.removePrefix("root/") }, etc = false)
         return out
     }
 
-    /** It finds the list of [skipped] in skip.txt of its work folder. */
+    /** Prints the settings files of agents that git does not track in the repos of the user, below the home. [holdsKey] picks those for keys.txt. */
+    internal val ASK = """
+        cd "${'$'}HOME/projects" 2>/dev/null || exit 0
+        for d in */ */*/; do
+          [ -d "${'$'}d.git" ] && git -C "${'$'}d" -c core.quotePath=false ls-files -o --exclude-standard -- ${BackupRules.AGENT_SETTINGS.joinToString(" ") { "':(glob)**/$it'" }} 2>/dev/null | while IFS= read -r f; do printf '%s\n' "projects/${'$'}d${'$'}f"; done
+        done; true
+    """.trimIndent()
+
+    /** True when the settings file [rel] of [ASK] stays out: a key is in it, or it cannot be read. */
+    internal fun holdsKey(home: File, rel: String) = runCatching { BackupRules.holdsKey(File(home, rel)) }.getOrDefault(true)
+
+    /** It finds the list of [skipped] in skip.txt of its work folder, and the new files of repos that hold a key in keys.txt. */
     internal val SCRIPT = """
         cd "${'$'}HOME" || exit 1
         out="${'$'}HOME/.cache/mtty-small"
@@ -95,8 +110,11 @@ object SmallBackup {
           [ -s "${'$'}out/git/${'$'}n.patch" ] || rm -f "${'$'}out/git/${'$'}n.patch"
           # New files that git does not track yet, up to 10 MB each.
           (cd "${'$'}d" && git ls-files -o --exclude-standard -z | find -files0-from - -maxdepth 0 -type f -size -10M -print0 2>/dev/null > "${'$'}out/new"
+            r=${'$'}{d#"${'$'}HOME"/}
+            while IFS= read -r k; do case ${'$'}k in "${'$'}r"*) printf '%s\n' "${'$'}{k#"${'$'}r"}" ;; esac; done < "${'$'}out/keys.txt" > "${'$'}out/drop"
+            [ ! -s "${'$'}out/drop" ] || { grep -zvxF -f "${'$'}out/drop" "${'$'}out/new" > "${'$'}out/new2"; mv "${'$'}out/new2" "${'$'}out/new"; }
             [ ! -s "${'$'}out/new" ] || tar -czf "${'$'}out/git/${'$'}n.new.tar.gz" --ignore-case ${SECRETS.joinToString(" ") { "--exclude='$it'" }} --null -T "${'$'}out/new" 2>/dev/null)
-          rm -f "${'$'}out/new"
+          rm -f "${'$'}out/new" "${'$'}out/drop"
         done
         cat > "${'$'}out/RESTORE.txt" <<'NOTE'
         mtty small backup. Restore: tar -xzf <this file> -C /root
@@ -135,7 +153,10 @@ object SmallBackup {
         val home = File(userland.root(distro), "root")
         val work = File(home, ".cache/mtty-small").apply { deleteRecursively(); mkdirs() }
         File(work, "run.sh").writeText(SCRIPT + "\n")
-        File(work, "skip.txt").writeText((skipped(userland.root(distro), PhoneBackup::stat) + listOf("run.sh", "skip.txt").map { ".cache/mtty-small/$it" }).joinToString("\n", postfix = "\n"))
+        File(work, "skip.txt").writeText((skipped(userland.root(distro), PhoneBackup::stat) + listOf("run.sh", "skip.txt", "keys.txt").map { ".cache/mtty-small/$it" }).joinToString("\n", postfix = "\n"))
+        val keys = ArrayList<String>()
+        if (userland.runIn(distro, ASK) { if (holdsKey(home, it)) keys += it } != 0) return null to "The pack failed: git gave no list of the new files."
+        File(work, "keys.txt").writeText(keys.joinToString("") { "$it\n" })
         var tail = ""
         val code = userland.runIn(distro, "bash ~/.cache/mtty-small/run.sh") { tail = it }
         val archive = File(home, ".cache/mtty-small/backup.tar.gz")

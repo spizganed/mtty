@@ -91,7 +91,7 @@ internal object Logs {
         Regex("""(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"""),
         Regex("""(?i)(://[^/\s:@]+:)[^/\s@]{3,}(?=@)"""), // a password in a link: https://user:password@host
         Regex("""(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{12,}"""),
-        Regex("""(?i)((?:token|password|passphrase|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}"""),
+        Regex("""(?i)((?:token|password|passphrase|secret|api[_-]?key)["']?\s*[:=]\s*["']?)(?!(?:true|false|null)\b)[^\s"',;]{6,}"""),
     )
 
     /** [text] with keys and tokens removed. Pure, for tests. */
