@@ -1,8 +1,0 @@
-libfastroot.so
-fastroot-launch
-fastroot-launch-pie
-*.o
-debug/*
-!debug/*.c
-!debug/README.md
-bench/results/

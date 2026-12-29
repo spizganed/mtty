@@ -33,7 +33,7 @@ The installed Linux userland: Ubuntu. A phone can hold an older one (Debian, Fed
 _Avoid_: distro, userland, container
 
 **Engine**:
-The program that runs a Linux system on Android: fastroot.
+The program that runs a Linux system on Android: sidepod.
 _Avoid_: runtime, emulator
 
 **Terminal core**:

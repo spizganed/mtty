@@ -81,7 +81,7 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 
 **Antigravity** (`agy`): runs as a plain terminal (`agy.sh` / `agy --conversation`) or chat only through the ACP bridge (`mttyd acp-bridge`). Details: `docs/ANTIGRAVITY.md`.
 
-**Codex** (`codex`): runs as a plain terminal (`codex`) or chat only through `@agentclientprotocol/codex-acp` in the ACP bridge (`acpPresets`). Sets `INITIAL_AGENT_MODE=agent-full-access` because bubblewrap cannot run under fastroot, and `CODEX_PATH` to the Codex of Settings, Agents (`codex-acp` runs `codex app-server`). mttyd installs `codex-acp` when it is missing.
+**Codex** (`codex`): runs as a plain terminal (`codex`) or chat only through `@agentclientprotocol/codex-acp` in the ACP bridge (`acpPresets`). Sets `INITIAL_AGENT_MODE=agent-full-access` because bubblewrap cannot run under sidepod, and `CODEX_PATH` to the Codex of Settings, Agents (`codex-acp` runs `codex app-server`). mttyd installs `codex-acp` when it is missing.
 
 **OpenCode** (`opencode`): runs as a plain terminal (`opencode`) or chat only through `opencode acp` in the ACP bridge (`acpPresets`).
 - Subagents (`acp_opencode.go`): the updates of a subagent come in the session of the parent with `_meta["opencode/child-session"]`. The bridge writes them to `<chat>/subagents/agent-<id>.jsonl`, as Claude Code does, and keeps them out of the parent. ACP sends no end of a background subagent, and none of its steps after the turn of the parent. The bridge reads those in `opencode.db` every 3 s while one works. With no answer there, a turn that the parent starts by itself ends the subagent. A Stop, `/new` and the end of the bridge end it as stopped.
@@ -90,7 +90,7 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 
 **Grok** (`grok`, `@xai-official/grok`): runs as a plain terminal (`grok`) or chat only via `grok agent stdio` in the ACP bridge. Runs shell commands through bridge `terminal/create` calls.
 
-**DeepSeek Harness** (`deepseek`, `dsh`, `@deepseek-ai/dsh`): chat only (`dsh --profile acp`), no terminal mode. Loads `omp.env` and `opencode.env` and sets `DSH_PERMISSION_MODE=danger-full-access` for fastroot compatibility.
+**DeepSeek Harness** (`deepseek`, `dsh`, `@deepseek-ai/dsh`): chat only (`dsh --profile acp`), no terminal mode. Loads `omp.env` and `opencode.env` and sets `DSH_PERMISSION_MODE=danger-full-access` for sidepod compatibility.
 
 ## How to keep the agents level
 

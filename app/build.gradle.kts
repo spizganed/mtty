@@ -121,7 +121,7 @@ android {
         resValues = true
     }
 
-    // fastroot and the X server run from the native lib folder: Android must unpack the libs to files.
+    // sidepod and the X server run from the native lib folder: Android must unpack the libs to files.
     packaging { jniLibs { useLegacyPackaging = true; excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**") } }
     // The texts and tables of the other parts of BouncyCastle: R8 takes out classes, not files.
     packaging { resources { excludes += listOf("org/bouncycastle/**", "META-INF/versions/*/OSGI-INF/**") } }

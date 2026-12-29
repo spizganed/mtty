@@ -1021,8 +1021,8 @@ func TestCoreGuard(t *testing.T) {
 		}
 	}
 
-	_ = os.WriteFile(filepath.Join(h.configDir, "harness.json"), []byte(`{"probe":"echo \"in=$FR_GUARD\""}`), 0o600)
-	t.Setenv("FR_GUARD", "/outer")
+	_ = os.WriteFile(filepath.Join(h.configDir, "harness.json"), []byte(`{"probe":"echo \"in=$POD_GUARD\""}`), 0o600)
+	t.Setenv("POD_GUARD", "/outer")
 	start := func(m Msg) *SessionInfo {
 		t.Helper()
 		m["harness"], m["cwd"] = "probe", sub
@@ -1047,7 +1047,7 @@ func TestCoreGuard(t *testing.T) {
 	}
 	guarded := start(Msg{"guard": true, "shell": "bash"}) // fish can drop what is typed while it starts
 	check(guarded, repo)
-	h.pty.WriteSession(guarded.Name, []byte("echo \"after=[$FR_GUARD]\"\r"))
+	h.pty.WriteSession(guarded.Name, []byte("echo \"after=[$POD_GUARD]\"\r"))
 	coreWait(t, "the shell after it has no guard", func() bool { out, _ := h.pty.ScreenText(guarded.Name); return strings.Contains(out, "after=[]") })
 	check(start(Msg{}), "")
 	_ = os.WriteFile(filepath.Join(h.configDir, "chat-prefs.json"), []byte(`{"guard":true}`), 0o600)
@@ -1056,7 +1056,7 @@ func TestCoreGuard(t *testing.T) {
 
 	for _, harness := range []string{"claude", "codex", "pi"} {
 		for _, headless := range []bool{false, true} {
-			if cmd, err := h.harnessCommand(harness, newOpts{guard: "/it's", headless: headless}); err != nil || !strings.HasPrefix(cmd, `export FR_GUARD='/it'\''s'; `) {
+			if cmd, err := h.harnessCommand(harness, newOpts{guard: "/it's", headless: headless}); err != nil || !strings.HasPrefix(cmd, `export POD_GUARD='/it'\''s'; `) {
 				t.Errorf("%s: %v %s", harness, err, cmd)
 			}
 		}

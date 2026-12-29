@@ -147,7 +147,7 @@ func runRun(args []string) int {
 
 // ---- mtty-browser: headless Chromium through Playwright, in ~/.local/share/mtty/browser. ----
 
-// Playwright 1.56: tested under fastroot.
+// Playwright 1.56: tested under sidepod.
 const browserMCPVersion = "0.0.40"
 
 // The libraries of Chromium (the list that Playwright asks for) and one font. Debian 13 and Ubuntu 26.04 use these names.

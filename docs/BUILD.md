@@ -18,7 +18,7 @@ This guide builds the app from a clean clone. The build runs on arm64 Linux: an 
 git clone https://github.com/spizganed/mtty.git
 cd mtty
 bash tools/libghostty/build.sh android   # the terminal core: app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
-make -C packages/fastroot CC=gcc install-app # fastroot: libfastroot.so and the launcher
+make -C packages/sidepod CC=gcc install-app # sidepod: libsidepod.so and the launcher
 sh tools/fetch-speech.sh                  # the voice and the speech library of voice mode (checks their hashes)
 sh tools/fetch-xvfb.sh                    # the X server of the desktop (checks SHA256SUMS)
 sh setup/pack-mttyd.sh                    # builds mttyd (Go, static) and packs it into the app assets
@@ -27,7 +27,7 @@ sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-deb
 
 With the cross compiler (`aarch64-linux-gnu-gcc`, the Makefile default), leave out `CC=gcc`.
 
-Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-go/`, `mttyd/` or `web/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `packages/fastroot`.
+Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-go/`, `mttyd/` or `web/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the sidepod step again after a change in `packages/sidepod`.
 
 ## Install
 

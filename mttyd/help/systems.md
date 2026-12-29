@@ -1,6 +1,6 @@
 # systems: Ubuntu, other systems, modules
 
-- You run in the Ubuntu of the app (26.04; an older phone can have Debian, Fedora or Arch, see `/etc/os-release`) under fastroot: root without real root. No systemd, no Docker, no kernel modules, no x86 programs.
+- You run in the Ubuntu of the app (26.04; an older phone can have Debian, Fedora or Arch, see `/etc/os-release`) under sidepod: root without real root. No systemd, no Docker, no kernel modules, no x86 programs.
 - Your commands run in bash. The terminal windows of the user run fish.
 - `command -v <program>` tells if a program is there. Install packages with the package manager of the system (apt; dnf on Fedora, pacman on Arch).
 - `mtty-as-user <program>`: runs a program that refuses root (makepkg, Homebrew, a browser, PostgreSQL) as the user "user". sudo works there with no password.

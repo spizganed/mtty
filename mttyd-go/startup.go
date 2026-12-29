@@ -221,7 +221,7 @@ func fastScript() string {
 	return text + "exec \"$@\"\n"
 }
 
-// ensureGitDefaults sets defaults that the user did not set. git makes objects with link(), and fastroot turns a hard link
+// ensureGitDefaults sets defaults that the user did not set. git makes objects with link(), and sidepod turns a hard link
 // into a symlink and hidden files, which break sync tools: createObject=rename avoids it. untrackedCache: each stat is slow.
 func ensureGitDefaults(ctx context.Context) {
 	for _, kv := range [][2]string{{"core.createObject", "rename"}, {"core.untrackedCache", "true"}} {

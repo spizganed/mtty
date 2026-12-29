@@ -394,7 +394,7 @@ func (h *Hub) chatEnv(session string) []string {
 	env = append(env, "MTTY_SESSION="+session)
 	if s := h.sessionByName(session); s != nil && s.StatusFile != "" {
 		if g, err := os.ReadFile(s.StatusFile + ".guard"); err == nil && len(g) > 0 {
-			env = append(env, "FR_GUARD="+string(g))
+			env = append(env, "POD_GUARD="+string(g))
 		}
 	}
 	return env

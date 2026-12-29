@@ -69,7 +69,13 @@ data class Step(val name: String, val state: State = State.Waiting, val progress
 }
 
 /**
- * The Linux userland under fastroot: install (download, check, unpack, set up, packages, Claude Code) and mttyd.
+ * Each Linux program has this in its command line: the shim (libsidepod.so) and the launcher (libsidepod-launch.so). libfastroot is the
+ * name up to 3.9.0: a program of the old build can still run after an app update.
+ */
+internal const val ENGINE_PATTERN = "lib(sidepod|fastroot)"
+
+/**
+ * The Linux userland under sidepod: install (download, check, unpack, set up, packages, Claude Code) and mttyd.
  * The distro lives in files/<distro>; its /root is the user's home. Each finished step leaves a mark file, so a
  * new start after a failure goes on from the failed step.
  */
@@ -213,8 +219,8 @@ class Userland(internal val context: Context) {
               fi
             done
             echo "Copying: ${'$'}*"
-            # --hard-dereference stores each hard link as a file, symlinks stay links. fastroot keeps a hard link as a symlink
-            # to a hidden .l2s.* file (packages/fastroot/docs/GAPS.md): those helper files stay out.
+            # --hard-dereference stores each hard link as a file, symlinks stay links. sidepod keeps a hard link as a symlink
+            # to a hidden .l2s.* file (packages/sidepod/docs/GAPS.md): those helper files stay out.
             if [ ${'$'}# -gt 0 ]; then
               # tar exits 1 when a file changed while it read it (an agent writes): the copy is still good. 2 and more fail.
               { r=0; tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/mtty-to
@@ -358,12 +364,12 @@ class Userland(internal val context: Context) {
     fun voiceLog(): File? = installed.value?.let { File(root(it), com.spizganed.mtty.platform.VoiceLog.PATH) }
 
     /**
-     * The sweep of fastroot in the hard link store of [d] (packages/fastroot/sweep.c), in the log. "counts" does nothing while a Linux program runs.
+     * The sweep of sidepod in the hard link store of [d] (packages/sidepod/sweep.c), in the log. "counts" does nothing while a Linux program runs.
      * [mode] "due": files that no name leads to go aside, and the next sweep some days later deletes them. "counts": gives the files their link counts back.
      */
     internal fun sweep(d: Distro, mode: String) = Logs.tryLog("Userland", "sweep of the hard link store") {
         sweeping?.run { destroyForcibly(); waitFor() } // it counts as a program that runs
-        val p = ProcessBuilder("$nld/libfastroot-launch.so", "--sweep", root(d).canonicalPath, File(context.applicationInfo.dataDir).canonicalPath, mode).redirectErrorStream(true).start()
+        val p = ProcessBuilder("$nld/libsidepod-launch.so", "--sweep", root(d).canonicalPath, File(context.applicationInfo.dataDir).canonicalPath, mode).redirectErrorStream(true).start()
         sweeping = p
         p.outputStream.close()
         val text = p.inputStream.bufferedReader().readText().trim()
@@ -384,7 +390,7 @@ class Userland(internal val context: Context) {
         val shm = File(files, "shm")
         // rm, not deleteRecursively: that one follows symbolic links out of the folder. pgrep gives 1 when no Linux program runs.
         if (used.size == 1 && shm.list()?.isNotEmpty() == true) Logs.tryLog("Userland", "empty /dev/shm") {
-            if (ProcessBuilder("/system/bin/pgrep", "-f", "libfastroot").start().run { inputStream.readBytes(); waitFor() } == 1) {
+            if (ProcessBuilder("/system/bin/pgrep", "-f", ENGINE_PATTERN).start().run { inputStream.readBytes(); waitFor() } == 1) {
                 ProcessBuilder("/system/bin/rm", "-rf", shm.path).start().waitFor()
                 shm.mkdirs()
                 android.system.Os.chmod(shm.path, 1023) // 1777: the fake users write there too
@@ -404,14 +410,14 @@ class Userland(internal val context: Context) {
     }
 
     /**
-     * The command line that runs [cmd] in [d] under fastroot (packages/fastroot, packages/fastroot/docs/ARCHITECTURE.md).
+     * The command line that runs [cmd] in [d] under sidepod (packages/sidepod, packages/sidepod/docs/ARCHITECTURE.md).
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
         if (!halted) beforeFirst(d)
         if (halted) return listOf("/system/bin/sh", "-c", "echo 'Ubuntu is stopped. Restart the app.'; exit 1")
         val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Restore a backup.")
-        val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
+        val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: sidepod compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
         // The main library folder: usr/lib/aarch64-linux-gnu (Debian, Ubuntu) or usr/lib64 (Fedora).
@@ -422,16 +428,16 @@ class Userland(internal val context: Context) {
                 ?.map { it.path }?.sorted().orEmpty()
             (mains + sub).joinToString(":")
         }
-        val shim = "$nld/libfastroot.so"
+        val shim = "$nld/libsidepod.so"
         val binds = listOf("/dev/shm=${files.canonicalPath}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
-            .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest"; the host path is canonical: the kernel shows canonical paths and fastroot compares strings
-        return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
-            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_LOG=${Logs.file(context, "fastroot.log").canonicalPath}", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
-            "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
-            "$nld/libfastroot-launch.so", "$r/$ld", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
+            .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest"; the host path is canonical: the kernel shows canonical paths and sidepod compares strings
+        return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "POD_ROOT=$r", "POD_SHIM=$shim", "POD_LIBPATH=$lib", "POD_BINDS=$binds",
+            "POD_LAUNCH=$nld/libsidepod-launch.so", "POD_EXE=/usr/bin/env", "POD_LOG=${Logs.file(context, "sidepod.log").canonicalPath}", "POD_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
+            "/system/bin/sh", "-c", "cd \"\$POD_ROOT/root\" && exec \"\$@\"", "sh",
+            "$nld/libsidepod-launch.so", "$r/$ld", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
 
     /** True when Ubuntu came from an old unpack, which made each file without an x bit 0600. The fix needs its tarball, so an old system has none. */
@@ -440,7 +446,7 @@ class Userland(internal val context: Context) {
     /**
      * Downloads the tarball of Ubuntu again and gives each file that the old unpack left at 0600
      * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
-     * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
+     * system is marked (Owners.modesFile), and sidepod checks the rights of fake users there. Returns the number of files.
      */
     suspend fun fixModes(): Int? = installer.fixModes().also { invalidateLibCache(Distro.Ubuntu) }
 
@@ -504,7 +510,7 @@ class Userland(internal val context: Context) {
     /** Runs `tailscale up`. [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
     suspend fun tailscaleLogin(onUrl: (String) -> Unit): String? = tailscale.login(onUrl)
 
-    // Background services (services.toml): the same fastroot start that Tailscale uses --------------------------
+    // Background services (services.toml): the same sidepod start that Tailscale uses --------------------------
 
     /**
      * Starts [s] in the Linux system. Its environment is clean plus the entry's own variables, and MTTY_SVC

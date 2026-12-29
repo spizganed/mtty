@@ -42,11 +42,16 @@ DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 printf '%s\n' "$NOTES" > app/build/release-notes.md
 # shellcheck disable=SC2086 # DMS holds one path a line, with no spaces
 gh release create "$TAG" "$APK" $DMS --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
-# fastroot and agentADB live in this repo; their own repos are read-only mirrors of the folders. Pushed after the release, so a mirror problem cannot stop it.
+# sidepod and agentADB live in this repo; their own repos are read-only mirrors of the folders. Pushed after the release, so a mirror problem cannot stop it.
 if [ -z "$DRAFT" ]; then
-  for m in packages/fastroot:fastroot packages/agentADB:agentADB; do
+  export GIT_TERMINAL_PROMPT=0 # GitHub asks for a password when a repo does not exist
+  for m in packages/agentADB:agentADB packages/sidepod:sidepod; do
+    url="https://github.com/spizganed/${m#*:}.git"
+    git fetch -q "$url" main || { echo "Release $TAG is made, but the mirror ${m#*:} is not pushed: cannot read $url. Does the repo exist? (sidepod is the repo fastroot with a new name: docs/RELEASES.md, Mirrors)" >&2; exit 1; }
     sha=$(git subtree split -q --prefix="${m%%:*}" HEAD) && [ -n "$sha" ] || { echo "subtree split of ${m%%:*} failed: mirror ${m#*:} not pushed" >&2; exit 1; }
-    git push -q "https://github.com/spizganed/${m#*:}.git" "$sha:refs/heads/main"
+    # The split of a folder that was renamed starts at the rename and does not follow the mirror: then one commit with the new files goes on top.
+    git merge-base --is-ancestor FETCH_HEAD "$sha" || sha=$(git commit-tree "$sha^{tree}" -p FETCH_HEAD -m "mtty $V")
+    git push -q "$url" "$sha:refs/heads/main"
   done
 fi
 echo "Release $TAG made${DRAFT:+ as a draft}. Raise VERSION and add a CHANGELOG.md section for the next one."

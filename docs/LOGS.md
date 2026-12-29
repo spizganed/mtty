@@ -1,6 +1,6 @@
 # Logs
 
-The app, mttyd and fastroot write their logs to one folder of the app: `files/logs` (`/data/data/<package>/files/logs`).
+The app, mttyd and sidepod write their logs to one folder of the app: `files/logs` (`/data/data/<package>/files/logs`).
 The folder is outside the Linux system, so the logs stay when the system is broken.
 
 ## Files
@@ -9,7 +9,7 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 |---|---|---|
 | `app.log` | the app (`Logs.kt`: `Logs.e`, `Logs.w`, `Logs.i`) | errors of the app, uncaught exceptions (with `Crashes.kt`), mttyd start and end |
 | `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `DaemonProcess.startMttydOnce`) | everything mttyd prints: the start line and errors (also those of the faster node, `fast node: ...`), as plain lines with no level |
-| `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `packages/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
+| `sidepod.log` | sidepod (`POD_LOG`, `pod_log` in `packages/sidepod/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch. Up to 3.9.0: `fastroot.log`; the app renames it (`Logs.init`) |
 
 Settings, Check & logs, Logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd writes to it what a user must be able to report: a panic, a settings file that does not parse, a failed start (`logError` in `mttyd-go/hub.go`).
 
@@ -32,16 +32,16 @@ Settings, Check & logs, Logs also reads `~/.config/mtty/errors.log` of the Linux
 ```text
 <UTC time, ISO 8601> <E|W|I> <part>: <text>
 2026-11-23T10:15:02.114Z E Mttyd: mttyd did not start: java.io.IOException: ...
-2026-11-23T10:15:04.020Z E fastroot: python3 4711 ENOSYS for syscall 104
+2026-11-23T10:15:04.020Z E sidepod: python3 4711 ENOSYS for syscall 104
 ```
 
 - `E` is an error, `W` a warning, `I` a fact. A stack follows its line, each frame indented by 4 spaces.
-- `mttyd.log` has no level. An error line starts with the date and time of the Go `log` package (for example `2026/12/01 10:15:02 npm move: ...`). Only `app.log` and `fastroot.log` have the line format above.
-- fastroot adds the program name and the process id. It writes at most 20 lines for each process, so a program in a loop cannot fill the disk.
+- `mttyd.log` has no level. An error line starts with the date and time of the Go `log` package (for example `2026/12/01 10:15:02 npm move: ...`). Only `app.log` and `sidepod.log` have the line format above.
+- sidepod adds the program name and the process id. It writes at most 20 lines for each process, so a program in a loop cannot fill the disk.
 
 ## Size
 
-A file over 1 MB becomes `<name>.1` at the next line of `app.log` or at the next app start. One old copy stays. The app copies and empties `mttyd.log` and `fastroot.log` in place, because the running mttyd keeps its log open (`Logs.empty`).
+A file over 1 MB becomes `<name>.1` at the next line of `app.log` or at the next app start. One old copy stays. The app copies and empties `mttyd.log` and `sidepod.log` in place, because the running mttyd keeps its log open (`Logs.empty`).
 
 ## Share logs
 

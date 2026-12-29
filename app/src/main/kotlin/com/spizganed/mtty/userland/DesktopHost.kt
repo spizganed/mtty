@@ -149,7 +149,7 @@ internal class DesktopHost(private val u: Userland) {
             u.killService("desktop")
             for (i in 0 until 20) { if (!running()) break; Thread.sleep(250) }
         }
-        // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under fastroot: a stand-in runs the loader with no sandbox.
+        // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under sidepod: a stand-in runs the loader with no sandbox.
         File(u.root(d), "usr/local/bin").mkdirs()
         File(u.root(d), "usr/local/bin/bwrap").apply { writeBytes(u.context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
         File(u.root(d), "root/.local/share/mtty").mkdirs()
@@ -186,8 +186,8 @@ internal class DesktopHost(private val u: Userland) {
 
     /**
      * Starts the native X server of the APK (`libmtty-xvfb.so`, built by spizganed/mtty-xvfb) on display :$DESKTOP_DISPLAY (:2 in the release app), outside
-     * fastroot (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
-     * in the /tmp of the Linux system, where the clients under fastroot find them. It has MTTY_SVC=desktop, so a stop of
+     * sidepod (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
+     * in the /tmp of the Linux system, where the clients under sidepod find them. It has MTTY_SVC=desktop, so a stop of
      * the desktop service ends it too. False when the APK has no server or it does not start in 10 s.
      */
     private fun startNativeX(d: Distro, w: Int, h: Int): Boolean {
@@ -225,7 +225,7 @@ internal class DesktopHost(private val u: Userland) {
                 runCatching { server.close() }
             }, "xbuf").apply { isDaemon = true }.start()
         }
-        // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through fastroot. The server
+        // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through sidepod. The server
         // gives paths of this side (the root folder of the system in front): they lose that part.
         val xkbcomp = File(u.files, "xkbcomp.sh")
         xkbcomp.writeText(

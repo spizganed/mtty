@@ -348,7 +348,7 @@ internal fun replaceFile(f: File, text: String) {
 }
 
 /**
- * The services of services.toml and their processes. The app starts each one in the Linux system with fastroot, the
+ * The services of services.toml and their processes. The app starts each one in the Linux system with sidepod, the
  * same way it starts Tailscale. The file is the list: a change there reloads this screen at once.
  */
 class Services(private val context: Context, private val userland: Userland) {

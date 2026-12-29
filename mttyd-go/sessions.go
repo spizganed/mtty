@@ -455,7 +455,7 @@ func stripEnv(k string) bool {
 			return true
 		}
 	}
-	return k == "MTTY_STATUS" || k == "MTTY_SESSION" || k == "MTTY_TRANSCRIPT_DIR" || k == "FR_GUARD" || k == pp.AgentEnv
+	return k == "MTTY_STATUS" || k == "MTTY_SESSION" || k == "MTTY_TRANSCRIPT_DIR" || k == "POD_GUARD" || k == "FR_GUARD" || k == pp.AgentEnv
 }
 
 func (h *Hub) sessionEnv(name, statusFile string) []string {
@@ -465,7 +465,7 @@ func (h *Hub) sessionEnv(name, statusFile string) []string {
 			env = append(env, kv)
 		}
 	}
-	// uv and pnpm copy files: a hard link in fastroot is an absolute symlink. Root here is a sandbox.
+	// uv and pnpm copy files: a hard link in sidepod is an absolute symlink. Root here is a sandbox.
 	if os.Getuid() == 0 {
 		env = append(env, "IS_SANDBOX=1")
 	}
@@ -760,9 +760,9 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	return info.Name, nil
 }
 
-// guardFolders gives the folders that a guarded agent may change, for FR_GUARD of fastroot: the git top folder of cwd (else
+// guardFolders gives the folders that a guarded agent may change, for POD_GUARD of sidepod: the git top folder of cwd (else
 // cwd), and the .git folder outside it that a worktree writes to. The home as a whole is no project: a chat there may change
-// none of its folders. fastroot compares real paths. It stops accidents; it is no security boundary.
+// none of its folders. sidepod compares real paths. It stops accidents; it is no security boundary.
 func guardFolders(home, cwd string) (string, error) {
 	home, cwd = pgRealPath(home), pgRealPath(cwd)
 	inside := func(p, dir string) bool { return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") }
@@ -813,7 +813,7 @@ func guarded(cmd, guard string) string {
 	if guard == "" {
 		return cmd
 	}
-	return "export FR_GUARD=" + shellQuote(guard) + "; " + cmd + "; unset FR_GUARD"
+	return "export POD_GUARD=" + shellQuote(guard) + "; " + cmd + "; unset POD_GUARD"
 }
 
 // chatPrefs is chat-prefs.json: checkpoints (on, unless false), stepLimit and guard.

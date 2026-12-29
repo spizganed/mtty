@@ -101,15 +101,15 @@ footer { color: var(--muted); font-size: 13px; }
     <div class="why" id="why"></div>
   </section>
 
-  <footer>Facts from <code>docs/ARCHITECTURE.md</code>, checked against the code on 2026-12-03. The terminal core and fastroot have their own architecture files in <code>packages/term/docs</code> and <code>packages/fastroot/docs</code>.</footer>
+  <footer>Facts from <code>docs/ARCHITECTURE.md</code>, checked against the code on 2026-12-03. The terminal core and sidepod have their own architecture files in <code>packages/term/docs</code> and <code>packages/sidepod/docs</code>.</footer>
 </div>
 
 <script>
 const LAYERS = [
   { id: 'app', name: 'Android app', note: 'Kotlin, Compose · com.spizganed.mtty', nodes: ['ui', 'link', 'userland', 'term', 'services', 'api', 'home'] },
   { wire: 'ws', label: 'WebSocket on 127.0.0.1:8767 (Dev 18767) · text frames = JSON · binary frames = terminal bytes' },
-  { wire: 'launch', label: 'ProcessBuilder → libfastroot-launch.so → mttyd' },
-  { id: 'engine', name: 'Engine', note: 'no root, no ptrace', nodes: ['fastroot'] },
+  { wire: 'launch', label: 'ProcessBuilder → libsidepod-launch.so → mttyd' },
+  { id: 'engine', name: 'Engine', note: 'no root, no ptrace', nodes: ['sidepod'] },
   { wire: 'sys', label: 'the distro’s own glibc loader · files/<distro>/' },
   { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
   { wire: 'net', label: 'each agent CLI talks to its own servers with its own login' },
@@ -119,12 +119,12 @@ const LAYERS = [
 const NODES = {
   ui: { name: 'Screens', files: 'MainActivity.kt · ui/settings/Screens.kt · ui/kit/Chat.kt · ui/kit/UiChat.kt', text: 'The chat, the terminal and Settings. Glass is the only style. UiChat.kt draws the chat; Chat.kt has Markdown, the image viewer and the usage bars.' },
   link: { name: 'Mttyd link', files: 'daemon/Mttyd.kt · OkHttp', text: 'One WebSocket to mttyd. It turns mttyd messages into state flows (chat, usage, sessions, working). A dropped link connects again after 2 s.' },
-  userland: { name: 'Userland', files: 'userland/Userland.kt · Pgp.kt · TarExtract.kt · platform/Owners.kt', text: 'Downloads the Ubuntu image, checks its signature and hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under fastroot.' },
+  userland: { name: 'Userland', files: 'userland/Userland.kt · Pgp.kt · TarExtract.kt · platform/Owners.kt', text: 'Downloads the Ubuntu image, checks its signature and hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under sidepod.' },
   term: { name: 'Terminal', files: 'ui/kit/Term.kt · packages/term/ (GhosttyTerminal, libghostty-vt)', text: 'Our own terminal view. The VT core is libghostty-vt through a JNI shim. It gets the bytes of its PTY host session over the link.' },
   services: { name: 'Services, backup', files: 'ui/settings/Services.kt · backup/PhoneBackup.kt', text: 'Runs the entries of ~/.config/mtty/services.toml in the Linux system; Tailscale is an app feature. Backup writes one archive, mtty-backup.tar.gz or with a password mtty-backup.zip.' },
   api: { name: 'Phone tools', files: 'daemon/ApiCommand.kt', text: 'Answers mtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so mttyd passes these requests to it.' },
   home: { name: 'Home screen and service', files: 'ServicesWidget.kt · ScriptsWidget.kt · LinkService.kt', text: 'The services widget and the scripts widget for ~/.shortcuts. There is no start at boot (Play Protect). LinkService is the foreground service with a wakelock that keeps it all alive.' },
-  fastroot: { name: 'fastroot', files: 'packages/fastroot · libfastroot.so', text: 'Makes the Linux system think it is a normal computer. It patches the system call sites instead of tracing them: up to 86 times faster than proot at searches in many files, 4 to 8 times with git.' },
+  sidepod: { name: 'sidepod', files: 'packages/sidepod · libsidepod.so', text: 'Makes the Linux system think it is a normal computer. It patches the system call sites instead of tracing them: up to 86 times faster than proot at searches in many files, 4 to 8 times with git.' },
   mttyd: { name: 'mttyd', files: 'mttyd-go/ (Go, one static binary)', text: 'The one server in the Linux system. It owns the agent sessions, reads their stores and streams, and sends chat, usage and alerts to the app. The token is in ~/.config/mtty/token. The same binary runs the mtty-* commands and the ACP bridge.' },
   ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · mtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or mttyd restarts. mttyd talks to it through ptyhost.go.' },
   harness: { name: 'Agent windows', files: 'claude · codex · opencode · pi · omp · agy · hermes · cursor · grok · shell', text: 'The real, unchanged agent CLIs. A terminal window is a plain terminal: keys go straight to the PTY and mttyd reads no screen.' },
@@ -136,10 +136,10 @@ const NODES = {
 };
 
 const FLOWS = [
-  { id: 'start', name: 'App start', nodes: ['home', 'userland', 'fastroot', 'mttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
+  { id: 'start', name: 'App start', nodes: ['home', 'userland', 'sidepod', 'mttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
     'App.kt starts LinkService. With no Linux system installed, the setup screen shows first.',
     'Userland.startMttyd() (DaemonProcess.kt) hashes assets/mttyd.tar with the overlay in ~/.config/mtty/mttyd. A new hash stops the old mttyd.',
-    'It unpacks mttyd to /opt/mtty/mttyd and runs the mttyd binary under fastroot.',
+    'It unpacks mttyd to /opt/mtty/mttyd and runs the mttyd binary under sidepod.',
     'It waits up to 15 s for the port and the token file. Then Mttyd.kt connects.',
     'mttyd opens the port, sets git defaults and installs missing tools for agents.' ] },
   { id: 'session', name: 'New session', nodes: ['ui', 'link', 'mttyd', 'ptyhost', 'harness', 'hooks'], wires: ['ws'], steps: [
@@ -176,8 +176,8 @@ const FLOWS = [
 ];
 
 const WHY = [
-  { t: 'No root, no kernel module', p: 'fastroot runs a normal Linux system as an app. The app has no Termux code.' },
-  { t: 'fastroot is the only engine', p: 'proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites. The app ships no proot.' },
+  { t: 'No root, no kernel module', p: 'sidepod runs a normal Linux system as an app. The app has no Termux code.' },
+  { t: 'sidepod is the only engine', p: 'proot stops at each system call with ptrace, which is slow on many files. sidepod patches the call sites. The app ships no proot.' },
   { t: 'mttyd inside the Linux system', p: 'The agents and their files are there. The server reads them where they are, and the app only draws.' },
   { t: 'mttyd in Go', p: 'One static binary needs no node. Commands, hooks and bridges are subcommands of it and start at once.' },
   { t: 'A PTY host for every session', p: 'A session lives on when the app closes or mttyd restarts. You can open the real terminal of any chat.' },
@@ -241,7 +241,7 @@ function showNode(id) {
 }
 
 function intro() {
-  panel.replaceChildren(el('h3', {}, 'Start here'), el('p', {}, 'The app on top draws. mttyd in the Linux system does the work. fastroot between them makes the Linux system run with no root. Pick “A message” to follow one request from the chat box to the agent.'));
+  panel.replaceChildren(el('h3', {}, 'Start here'), el('p', {}, 'The app on top draws. mttyd in the Linux system does the work. sidepod between them makes the Linux system run with no root. Pick “A message” to follow one request from the chat box to the agent.'));
 }
 
 const why = $('#why');

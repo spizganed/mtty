@@ -19,7 +19,7 @@ if ! ruled; then
     if command -v sudo >/dev/null 2>&1 && ! ruled; then
       chmod 4755 "$(readlink -f "$(command -v sudo)")" 2>/dev/null
       # One line for each user: another MTTY_USER takes no line away.
-      # use_pty: sudo cannot make a terminal of its own under fastroot ("unable to allocate pty"), and it needs none here.
+      # use_pty: sudo cannot make a terminal of its own under sidepod ("unable to allocate pty"), and it needs none here.
       { if [ -s $F ]; then cat $F; else echo 'Defaults !use_pty'; fi; echo "$U ALL=(ALL) NOPASSWD:ALL"; } > $F.new && chmod 440 $F.new && mv -f $F.new $F
     fi
     :

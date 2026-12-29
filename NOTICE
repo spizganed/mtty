@@ -32,7 +32,7 @@ service marks, or logos.
 
 Third-party parts
 
-packages/term/ (mtty-term) and packages/fastroot/ (fastroot) are under the Apache
+packages/term/ (mtty-term) and packages/sidepod/ (sidepod) are under the Apache
 License 2.0. Each has its own LICENSE and NOTICE file.
 
 packages/term/src/main/kotlin/com/spizganed/mtty/term/BoxTable.kt is made from the Unicode Character Database, under the Unicode License v3

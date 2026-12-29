@@ -27,7 +27,7 @@ go build -C mttyd-go -ldflags="-X main.buildVersion=$(cat VERSION)" -o "$BIN/mtt
 quiet env MTTYD_BIN="$BIN/mttyd" node packages/agentADB/mtty/tests/run.mjs
 sh tools/fetch-xvfb.sh
 sh tools/fetch-speech.sh
-make -C packages/fastroot install-app
+make -C packages/sidepod install-app
 sh setup/pack-mttyd.sh
 quiet npm test --prefix web
 sh gradlew -q :app:testDebugUnitTest :term:testDebugUnitTest

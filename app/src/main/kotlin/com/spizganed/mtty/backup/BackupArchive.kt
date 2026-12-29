@@ -27,7 +27,7 @@ import javax.crypto.spec.SecretKeySpec
  * No password: a .tar.gz. With one: a ZIP with that .tar.gz in it, stored and encrypted with AES-256 (WinZip AE-2).
  */
 
-/** What the walk reads of a file. [mode]: all of st_mode. [node]: the same for all names of one hard link, null for a file with one name. [owner]: the "uid:gid" that fastroot stored. */
+/** What the walk reads of a file. [mode]: all of st_mode. [node]: the same for all names of one hard link, null for a file with one name. [owner]: the "uid:gid" that sidepod stored. */
 class Stat(val mode: Int, val size: Long, val mtime: Long, val node: Any? = null, val owner: String? = null) {
     val type get() = mode and 0xF000
 }
@@ -326,7 +326,7 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
         fun visit(rel: String, siblings: Set<String>, repo: String?): Long {
             var f = File(root, rel)
             var st = stat(f) ?: run { left(rel, Why.Unread); return 0 }
-            if (st.type == LINK) store(Files.readSymbolicLink(f.toPath()).toString(), f.parentFile!!)?.let { real -> // fastroot keeps a hard link as a link to its store
+            if (st.type == LINK) store(Files.readSymbolicLink(f.toPath()).toString(), f.parentFile!!)?.let { real -> // sidepod keeps a hard link as a link to its store
                 f = real; st = stat(real)?.let { Stat(it.mode, it.size, it.mtime, real.path, it.owner) } ?: run { left(rel, Why.Unread); return 0 }
             }
             if (st.type != FOLDER && st.type != FILE && st.type != LINK) return 0 // a socket or a pipe lives only while its program runs
@@ -377,12 +377,12 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
         const val FOLDER = 0x4000
         const val LINK = 0xA000
         const val BIG = 200L shl 20
-        /** The list that Owners.restore reads. */
+        /** The list that Owners.restore reads. It has the old name of the engine, and that stays. Old backups have it, and older versions of the app look for it. */
         const val OWNERS = "var/lib/fastroot/owners"
         private val DB = setOf("db", "sqlite", "sqlite3", "db3", "vscdb")
         val JOURNALS = listOf("-wal", "-shm", "-journal")
 
-        /** The file in the store of fastroot (/.l2s) that a link in [folder] with the text [to] stands for, or null for a real symbolic link. */
+        /** The file in the store of sidepod (/.l2s) that a link in [folder] with the text [to] stands for, or null for a real symbolic link. */
         internal fun store(to: String, folder: File): File? =
             if (!to.substringAfterLast('/').startsWith(".l2s.")) null else (if (to.startsWith("/")) File(to) else File(folder, to)).normalize()
     }

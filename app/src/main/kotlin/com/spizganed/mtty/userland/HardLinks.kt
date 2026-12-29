@@ -8,13 +8,13 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 
 /**
- * Hard links as fastroot keeps them (packages/fastroot/docs/ARCHITECTURE.md, "Hard links"): Android forbids link() to an app, so the file is in
+ * Hard links as sidepod keeps them (packages/sidepod/docs/ARCHITECTURE.md, "Hard links"): Android forbids link() to an app, so the file is in
  * the store of its Linux system and each name is a symbolic link to it. For the app side, while no program of that system runs.
  */
 object HardLinks {
     /** A test gives it another name: a test run in the Linux system of mtty must not make links into the real store. */
     internal var store = ".l2s"
-    private const val COUNT = "user.fr.nlink"
+    private const val COUNT = "user.fr.nlink" // the old name of the engine: it stays (Owners)
 
     /** Makes [to], which does not exist, a second name of the file [src]. Both are in the Linux system [root]. */
     fun link(root: File, src: File, to: File) {
@@ -22,7 +22,7 @@ object HardLinks {
         val hidden = if (isLink(src)) File(dir, target(src)) else {
             if (!dir.isDirectory) { dir.mkdirs(); Os.chmod(dir.path, 448) }
             val inode = "$store.i" + java.lang.Long.toHexString(Files.getAttribute(src.toPath(), "unix:ino") as Long)
-            // A restore brings names of other inodes: the first free one, as fastroot does.
+            // A restore brings names of other inodes: the first free one, as sidepod does.
             val free = generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) inode else inode + "_%02d".format(it)) }.first { !Files.exists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
             setCount(src, 1)
             Files.move(src.toPath(), free.toPath())

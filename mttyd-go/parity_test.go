@@ -162,7 +162,7 @@ func TestParityNotes(t *testing.T) {
 	h := chatHub(t)
 	f := noteFacts{distro: "Ubuntu 26.04 LTS", missing: []string{"gcc", "make"}}
 	n := envNotes(f, "claude", viewChat)
-	for _, want := range []string{"Ubuntu 26.04 LTS under fastroot", "Not installed: gcc, make.", "no terminal", "`help`", "@Agent"} {
+	for _, want := range []string{"Ubuntu 26.04 LTS under sidepod", "Not installed: gcc, make.", "no terminal", "`help`", "@Agent"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("the notes have no %q", want)
 		}

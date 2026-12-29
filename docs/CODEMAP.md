@@ -60,7 +60,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `DaemonProcess.kt`: `mttyd` start, stop, `selfTest` and `phantomKill`.
   - `DesktopHost.kt`: desktop install, X/Xvfb start and stop.
   - `TailscaleHost.kt`: Tailscale install, daemon and `status`.
-  - `Distros.kt` (older systems on the Update Ubuntu page), `TarExtract.kt`, `HardLinks.kt` (hard links in the store of fastroot, for a restore), `Pgp.kt`, `Migration.kt` (renames earlier app folders once).
+  - `Distros.kt` (older systems on the Update Ubuntu page), `TarExtract.kt`, `HardLinks.kt` (hard links in the store of sidepod, for a restore), `Pgp.kt`, `Migration.kt` (renames earlier app folders once).
 - **`backup/`**:
   - `PhoneBackup.kt` (the main backup): settings, the place of the file, the run, the nightly `tick`, the copies to a PC and Google Drive, the restore of every form, the packages after it.
   - `BackupRules.kt` (what stays out and why, sign-ins by name, changed files of `/etc`), `BackupArchive.kt` (`TarWriter`, `AesZipOutput`, `AesZipInput`, `Manifest`, `BackupWalk`, the check of the finished file). Both run without Android: `PhoneBackupTest`.
@@ -68,7 +68,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 - **`keys/`** (the keys of the user; `ARCHITECTURE.md`, Keys):
   - `KeyVault.kt` (the encrypted store), `KeyDesk.kt` (answers the key questions of mttyd), `KeyKinds.kt`, `KeyReader.kt` (a paste or a file to an entry), `KeyImport.kt` and `Kdbx.kt` (password manager files), `KeyProxy.kt` (puts the real key into a web request), `KeyFiles.kt` (hands a value to `mtty-key run`), `PastedKeys.kt`, `SshKeys.kt`.
 - **`platform/`**:
-  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `LocalName.kt` (mDNS/LLMNR name for mtty Remote on the LAN), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `TinyAsr.kt` (speech to text in the languages beside English; `packages/tinyasr/` builds its library), `Microphones.kt` (lists phone, wired, USB and Bluetooth mics), `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `LinuxSound.kt` (sound of the Linux system), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `VoiceMeter.kt` (voice loudness meter), `VoicePrefs.kt` (what Settings, Voice sets), `VoiceLog.kt` (the log of spoken turns), `Ears.kt` (`turnWaitMs`, `VoiceGate`), `Recognizer.kt` (`Heard`, `SharedModel`), `Stt.kt`, `Parakeet.kt`, `SpeechModel.kt`, `ScreenSurfaces.kt` (gives a view of the chat to a hidden screen).
+  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `LocalName.kt` (mDNS/LLMNR name for mtty Remote on the LAN), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `TinyAsr.kt` (speech to text in the languages beside English; `packages/tinyasr/` builds its library), `Microphones.kt` (lists phone, wired, USB and Bluetooth mics), `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (sidepod file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `LinuxSound.kt` (sound of the Linux system), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `VoiceMeter.kt` (voice loudness meter), `VoicePrefs.kt` (what Settings, Voice sets), `VoiceLog.kt` (the log of spoken turns), `Ears.kt` (`turnWaitMs`, `VoiceGate`), `Recognizer.kt` (`Heard`, `SharedModel`), `Stt.kt`, `Parakeet.kt`, `SpeechModel.kt`, `ScreenSurfaces.kt` (gives a view of the chat to a hidden screen).
 
 ## mttyd (`mttyd-go/`, Go)
 
@@ -145,7 +145,7 @@ Files that stay in `mttyd/`: `mtty-as-user.sh`, `modules/` (module install scrip
 
 ## Other parts
 
-`packages/term/` (Gradle module `:term`): `packages/term/docs/ARCHITECTURE.md`. `packages/fastroot/`: `packages/fastroot/docs/ARCHITECTURE.md`. `packages/agentADB/`: `pp` (phone driver, `bin/pp`) and `pt` (mttyd test client, `mtty/`). `packages/xvfb/`: source of the native X server; `tools/fetch-xvfb.sh` downloads its built release. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).
+`packages/term/` (Gradle module `:term`): `packages/term/docs/ARCHITECTURE.md`. `packages/sidepod/`: `packages/sidepod/docs/ARCHITECTURE.md`. `packages/agentADB/`: `pp` (phone driver, `bin/pp`) and `pt` (mttyd test client, `mtty/`). `packages/xvfb/`: source of the native X server; `tools/fetch-xvfb.sh` downloads its built release. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).
 
 ## The page for the browser of a PC (`web/`)
 

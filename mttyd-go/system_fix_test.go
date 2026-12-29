@@ -299,7 +299,7 @@ func TestSystemSwitchInThePTYHost(t *testing.T) {
 func testSwitch(t *testing.T, h *Hub) {
 	args, refuse := filepath.Join(h.home, "args"), filepath.Join(h.home, "refuse")
 	bin := filepath.Join(h.home, ".local/bin/claude")
-	writeText(t, bin, "#!/bin/sh\necho \"$CLAUDE_CONFIG_DIR|$FR_GUARD| $*\" >> "+args+`
+	writeText(t, bin, "#!/bin/sh\necho \"$CLAUDE_CONFIG_DIR|$POD_GUARD| $*\" >> "+args+`
 if [ -n "$CLAUDE_CONFIG_DIR" ] && [ -f `+refuse+` ]; then echo "Failed to resume session: no" >&2; exit 1; fi
 echo '{"type":"system","subtype":"init","session_id":"chat1","model":"claude-opus-5-5","permissionMode":"plan"}'
 exec cat

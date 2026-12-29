@@ -69,7 +69,7 @@ object Backup {
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("mtty", Context.MODE_PRIVATE), all = true).toString())
         try {
             keysOf((context.applicationContext as App).keys.vault, passphrase, PhoneBackup.providerKeys(context))?.let(keysFile::writeBytes)
-            // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
+            // toybox tar keeps no xattrs: the stored owners of sidepod go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
             val skip = mutableListOf("./shm", "./restore-unfinished", "./speech") // speech: a download
             skip += downloads()
@@ -78,7 +78,7 @@ object Backup {
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
                 val r = "./${d.name.lowercase()}"
-                // storage and sdcard: the mount points of the phone storage (fastroot binds), not files of the system.
+                // storage and sdcard: the mount points of the phone storage (sidepod binds), not files of the system.
                 skip += listOf("$r/tmp", "$r/var/cache", "$r/var/tmp", "$r/root/.cache", "$r/root/.npm", "$r/storage", "$r/sdcard") +
                     listOf(".config/mtty/token", ".config/mtty/mttyd.port").map { "$r/root/$it" }
             }

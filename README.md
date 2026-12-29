@@ -44,7 +44,7 @@
 
 **Linux**
 
-*   **Real Ubuntu, no root:** `apt`, `git`, `node`, compilers and a full terminal with your own key rows, on [`fastroot`](https://github.com/spizganed/fastroot). Update its packages with one button.
+*   **Real Ubuntu, no root:** `apt`, `git`, `node`, compilers and a full terminal with your own key rows, on [`sidepod`](https://github.com/spizganed/sidepod). Update its packages with one button.
 *   **Servers:** A website, a bot or an API that keeps running. Start, stop and open it from its page or right in the chat. See [below](#servers).
 *   **KDE Plasma desktop** with one tap, sound of Linux programs, and Tailscale.
 *   **Backup:** One file with your projects, chats and settings, encrypted if you set a password. Every night if you like, with copies to your PC or Google Drive. No PC is needed to restore it.
@@ -136,7 +136,7 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
 | **Android App** | Kotlin, Jetpack Compose (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
 | **Daemon (`mttyd`)** | Go (`mttyd-go/`) | One static program: agent processes, ACP bridge, cross-harness delegation, usage/cache tracking, the page for your PC |
 | **PTY host** | C, libghostty (`tools/ptyhost/`) | Owns the terminals, so they go on when the daemon restarts or updates |
-| **Linux Userland** | `fastroot` | ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
+| **Linux Userland** | `sidepod` | ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 
 ---
 
@@ -147,7 +147,7 @@ The build runs on arm64 Linux. `docs/BUILD.md` has the full guide. The short seq
 ```bash
 git clone https://github.com/spizganed/mtty && cd mtty
 bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
-make -C packages/fastroot CC=gcc install-app # fastroot libraries
+make -C packages/sidepod CC=gcc install-app # sidepod libraries
 sh tools/fetch-speech.sh                    # the speech engine of voice mode
 sh tools/fetch-xvfb.sh                      # the X server of the desktop
 sh setup/pack-mttyd.sh                      # builds mttyd (Go, static) and packs it

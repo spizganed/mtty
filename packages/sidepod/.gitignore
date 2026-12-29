@@ -1,0 +1,8 @@
+libsidepod.so
+sidepod-launch
+sidepod-launch-pie
+*.o
+debug/*
+!debug/*.c
+!debug/README.md
+bench/results/

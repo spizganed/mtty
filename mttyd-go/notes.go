@@ -58,7 +58,7 @@ func envNotes(f noteFacts, kind, view string) string {
 	var lines []string
 	add := func(s string) { lines = append(lines, s) }
 	add("You run inside mtty, an Android app, on the user's ARM64 phone. The user reads you " + view + ".")
-	add("- System: " + cmp.Or(f.distro, "Linux") + " under fastroot (chroot-like). You are root only in here: the phone is not rooted. No systemd, Docker, kernel modules or x86 programs. Ports from 1024 up.")
+	add("- System: " + cmp.Or(f.distro, "Linux") + " under sidepod (chroot-like). You are root only in here: the phone is not rooted. No systemd, Docker, kernel modules or x86 programs. Ports from 1024 up.")
 	system := "- You have network access, and `apt install` works: you are not sandboxed or offline. Projects are in ~/projects."
 	if len(f.missing) > 0 {
 		system += " Not installed: " + strings.Join(f.missing, ", ") + "."

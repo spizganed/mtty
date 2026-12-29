@@ -478,7 +478,7 @@ private fun Main(
         text = { Text("The phone ran low on memory and closed the app. Your open chats reopen from saved history. Close other apps to avoid this.") },
         confirmButton = { UiAlertButton("OK", main = true) { killedNotice = false } },
     )
-    // Linux does not start on this phone (the fastroot self test, Userland.selfTest): say why, and how to get the logs.
+    // Linux does not start on this phone (the sidepod self test, Userland.selfTest): say why, and how to get the logs.
     val userland = (appContext as App).userland
     val startProblem by userland.startProblem.collectAsState()
     startProblem?.let { problem ->

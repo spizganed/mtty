@@ -1,6 +1,6 @@
 # Antigravity CLI (agy): notes for the chat view
 
-How mtty drives `agy`: the two ways to talk to it, sign-in and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`packages/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
+How mtty drives `agy`: the two ways to talk to it, sign-in and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on sidepod (`packages/sidepod/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
 
 ## Two ways to drive it
 
@@ -22,7 +22,7 @@ mttyd writes `agy.sh` (`agyScript` in `startup.go`): it runs `agy` with the Goog
   Changing the model updates `thought_level` and emits `system.status` with `model`, `effort` and `permissionMode`.
 - Mid-turn steering: sending a message while an Antigravity turn runs dispatches `session/prompt` right away so `agy acp` injects it after the active step instead of holding until turn end.
 - `session/request_permission` becomes a `can_use_tool` card. Tests: `mttyd-go/chat_bridges_test.go` with `mttyd/fixtures/fake-acp.mjs`.
-- Modes: default, accept-edits, plan and bypass (`bypassPermissions`). Bypass switches the underlying ACP mode to `default` (avoiding the Linux sandbox of `auto`, which does not run under fastroot) and auto-approves every permission request.
+- Modes: default, accept-edits, plan and bypass (`bypassPermissions`). Bypass switches the underlying ACP mode to `default` (avoiding the Linux sandbox of `auto`, which does not run under sidepod) and auto-approves every permission request.
 - Questions: agy sends `ask_question` as a tool call that stays pending, writes the question as text and ends the turn.
   The bridge makes it an `AskUserQuestion` card and, after the result, opens the question form of the app (`ask-<call id>`).
   An answer in the form ends the card and goes to agy as the next message. A typed message closes the open forms. agy marks the call done later; the bridge drops that update.

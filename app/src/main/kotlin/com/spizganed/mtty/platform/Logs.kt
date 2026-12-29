@@ -16,7 +16,7 @@ import java.time.Instant
 
 /**
  * The logs of the app (docs/LOGS.md). Each part writes its own file in `files/logs`: `app.log` (this object), `mttyd.log`
- * (the output of mttyd, see Userland) and `fastroot.log` (FR_LOG). The folder is outside the Linux system, so the logs
+ * (the output of mttyd, see Userland) and `sidepod.log` (POD_LOG). The folder is outside the Linux system, so the logs
  * stay when the system is broken. One line: "<UTC time> <E|W|I> <part>: <text>". A file over [MAX] bytes becomes
  * `<name>.1` (one old copy) at the next line of `app.log` or app start.
  */
@@ -32,7 +32,9 @@ internal object Logs {
     fun init(context: Context) {
         val d = File(context.filesDir, "logs").apply { mkdirs() }
         dir = d
-        for (name in listOf("app.log", "mttyd.log", "fastroot.log")) rotate(File(d, name))
+        // The name up to 3.9.0. The old text goes on in the new file.
+        for (end in listOf("", ".1")) { val old = File(d, "fastroot.log$end"); val new = File(d, "sidepod.log$end"); if (old.exists() && (new.exists() || !old.renameTo(new))) old.delete() }
+        for (name in listOf("app.log", "mttyd.log", "sidepod.log")) rotate(File(d, name))
     }
 
     fun file(context: Context, name: String) = File(File(context.filesDir, "logs").apply { mkdirs() }, name)
@@ -62,7 +64,7 @@ internal object Logs {
         val prio = when (level) { 'E' -> android.util.Log.ERROR; 'W' -> android.util.Log.WARN; else -> android.util.Log.INFO }
         android.util.Log.println(prio, part, if (t != null) "$text\n${t.stackTraceToString()}" else text)
         val f = File(dir ?: return, "app.log")
-        runCatching { for (name in listOf("mttyd.log", "fastroot.log")) empty(File(f.parentFile, name)) }
+        runCatching { for (name in listOf("mttyd.log", "sidepod.log")) empty(File(f.parentFile, name)) }
         runCatching { rotate(f); f.appendText(line(level, part, text, t, System.currentTimeMillis())) }
     }
 
@@ -120,7 +122,7 @@ internal object Logs {
             appendLine("App: ${context.packageName} ${com.spizganed.mtty.buildName} ${BuildConfig.BUILD_TYPE}")
             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Ubuntu: ${distro ?: "none"}")
-            val parts = listOf("app.log", "mttyd.log", "fastroot.log").flatMap { listOf(File(d, "$it.1"), File(d, it)) } +
+            val parts = listOf("app.log", "mttyd.log", "sidepod.log").flatMap { listOf(File(d, "$it.1"), File(d, it)) } +
                 listOfNotNull(systemErrors) + Crashes.reports(context).take(3)
             for (f in parts) {
                 val body = tail(f)

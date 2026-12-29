@@ -5,8 +5,8 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 ## Shape
 
 - One app. It needs no other app. The terminal is our own (`com.spizganed.mtty.term`), written from public specs, with no Termux code.
-- The userland is Ubuntu, run by fastroot (`docs/DISTROS.md`).
-  - The APK ships `libfastroot-launch.so` and `libfastroot.so` in the native lib folder (`lib*.so`), because Android starts programs only from there.
+- The userland is Ubuntu, run by sidepod (`docs/DISTROS.md`).
+  - The APK ships `libsidepod-launch.so` and `libsidepod.so` in the native lib folder (`lib*.so`), because Android starts programs only from there.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
 - `mttyd` runs inside the userland; the UI talks to it with WebSocket messages over a socket file that only the app can reach.

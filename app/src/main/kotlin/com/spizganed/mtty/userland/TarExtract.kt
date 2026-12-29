@@ -23,12 +23,12 @@ import java.util.zip.ZipException
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls of the app. No program of the
  * Linux system runs, so the unpack works before the system exists.
  * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time and its mode (with u+rw).
- * A hard link becomes one in the store of fastroot ([HardLinks]) when [system] gives the Linux system of its place, else a copy with the same time.
+ * A hard link becomes one in the store of sidepod ([HardLinks]) when [system] gives the Linux system of its place, else a copy with the same time.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
  * [linkTarget] maps the target of each symlink (a restore from the other app moves absolute links to its own folder).
- * [owners]: a file or folder whose owner in the archive is not root gets it as a stored owner of fastroot (the tarball of a
+ * [owners]: a file or folder whose owner in the archive is not root gets it as a stored owner of sidepod (the tarball of a
  * new system: /etc/shadow belongs to the group shadow). Not for a backup: its archive holds the uid of the app.
  * [fixModes]: writes no file. A file at mode 0600 gets the mode of the archive, and its owner when [owners]. A folder gets its
  * owner. [onFixed] gets true for each file it fixed, and false for a fixed file that differs from the archive in size or time

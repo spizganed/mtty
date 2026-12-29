@@ -14,7 +14,7 @@ The workflow builds it for Ubuntu 26.04 and Debian 13 (arm64) at each `v*` tag a
 
 ## Android
 
-`build-android.sh` builds the same Xvfb for Android (arm64, bionic, API 28), with all its libraries from their release tarballs, linked in statically. The mtty app runs it natively, outside fastroot; the clients in the Linux system connect through its socket. `patch-android.py` makes the changes that an app process needs:
+`build-android.sh` builds the same Xvfb for Android (arm64, bionic, API 28), with all its libraries from their release tarballs, linked in statically. The mtty app runs it natively, outside sidepod; the clients in the Linux system connect through its socket. `patch-android.py` makes the changes that an app process needs:
 
 - `-nolock` works for any user (an app is no root, and has no hard links).
 - `MTTY_XKBCOMP`: the command that compiles the keymap, for example a script that runs `xkbcomp` in the Linux system. `MTTY_XKM_DIR`: an absolute folder for its output.

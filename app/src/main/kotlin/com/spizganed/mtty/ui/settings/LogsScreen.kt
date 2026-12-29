@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
 internal data class LogEntry(val at: String, val level: Char, val source: String, val file: String, val text: String, val seq: Int)
 
 /** The log files the screen reads, in the filter order: the name on the pill, and the file of the app's `files/logs`. */
-private val LOG_FILES = listOf("App" to "app.log", "mttyd" to "mttyd.log", "fastroot" to "fastroot.log")
+private val LOG_FILES = listOf("App" to "app.log", "mttyd" to "mttyd.log", "sidepod" to "sidepod.log")
 private const val ERRORS = "Errors"
 private const val LEVEL_ALL = "All"
 private val LEVELS = listOf(LEVEL_ALL, "Error", "Warn", "Info")
@@ -138,7 +138,7 @@ internal fun LogsScreen(onBack: () -> Unit) {
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false },
         title = { Text("Delete Logs?") },
-        text = { Text("Deletes app, mttyd, and fastroot logs.") },
+        text = { Text("Deletes app, mttyd, and sidepod logs.") },
         confirmButton = {
             UiAlertButton("Delete", destructive = true) {
                 clearing = false

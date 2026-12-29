@@ -18,7 +18,7 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
 /**
- * Downloads, checks, unpacks, and sets up Ubuntu under fastroot, and fixes the file modes of an older install.
+ * Downloads, checks, unpacks, and sets up Ubuntu under sidepod, and fixes the file modes of an older install.
  */
 internal class DistroInstaller(private val u: Userland) {
     /** The one system that mtty installs. */
@@ -223,7 +223,7 @@ internal class DistroInstaller(private val u: Userland) {
     /**
      * Downloads the tarball again and gives each file that the old unpack left at 0600
      * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
-     * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
+     * system is marked (Owners.modesFile), and sidepod checks the rights of fake users there. Returns the number of files.
      */
     suspend fun fixModes(): Int? = withContext(Dispatchers.IO) {
         u.steps.value = listOf(Step("Download ${d.label}"), Step("Fix the file modes"))

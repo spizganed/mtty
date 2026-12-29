@@ -27,12 +27,12 @@ private const val DAEMON_PATTERN = "$DAEMON$"
 internal class DaemonProcess(private val u: Userland) {
     private var mttyd: Process? = null
     /** The mttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
-    /** Why Linux does not start on this phone (the fastroot self test failed), or null. The main screen shows it. */
+    /** Why Linux does not start on this phone (the sidepod self test failed), or null. The main screen shows it. */
     val startProblem = MutableStateFlow<String?>(null)
     private var selfTested = false
 
     /**
-     * Runs /bin/true under fastroot, once in each app process and before the first mttyd start. An Android update can change
+     * Runs /bin/true under sidepod, once in each app process and before the first mttyd start. An Android update can change
      * SELinux or seccomp so that the launcher cannot run: mttyd then never listens, and the app waited 15 s and named no cause.
      * Null: Linux runs. Else the reason, also in [startProblem].
      */
@@ -49,7 +49,7 @@ internal class DaemonProcess(private val u: Userland) {
             if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); "Linux did not answer in 5 s." }
             else { reader.join(500); if (p.exitValue() == 0) null else "Linux stopped with code ${p.exitValue()}. ${out.toString().trim().lineSequence().lastOrNull().orEmpty()}".trim() }
         } catch (e: Exception) { "Linux did not start: ${e.message}" }
-        if (problem != null) { Logs.e("Userland", "fastroot self test failed: $problem"); mark.delete() }
+        if (problem != null) { Logs.e("Userland", "sidepod self test failed: $problem"); mark.delete() }
         else { selfTested = true; Logs.tryLog("Userland", "self test mark") { mark.writeText(Build.FINGERPRINT) } }
         startProblem.value = problem
         return problem
@@ -258,11 +258,10 @@ internal class DaemonProcess(private val u: Userland) {
         mttyd = null
         // The native X server is no Linux program: the patterns below do not match it.
         u.killService("desktop")
-        // Every Linux program runs under fastroot: "libfastroot" matches the shim (libfastroot.so) and the launcher
-        // (libfastroot-launch.so), so programs whose parent is gone (a dbus-daemon of the desktop) end too. pkill reaches
+        // Every Linux program runs under sidepod: ENGINE_PATTERN matches the shim and the launcher, so programs whose parent is gone (a dbus-daemon of the desktop) end too. pkill reaches
         // only the processes of this app. A program that ignores SIGTERM gets SIGKILL after the wait.
-        for (pattern in listOf(DAEMON_PATTERN, "libfastroot")) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in listOf(DAEMON_PATTERN, ENGINE_PATTERN)) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
-        Logs.tryLog("Userland", "pkill -9 of libfastroot") { ProcessBuilder("/system/bin/pkill", "-9", "-f", "libfastroot").start().waitFor() }
+        Logs.tryLog("Userland", "pkill -9 of $ENGINE_PATTERN") { ProcessBuilder("/system/bin/pkill", "-9", "-f", ENGINE_PATTERN).start().waitFor() }
     }
 }

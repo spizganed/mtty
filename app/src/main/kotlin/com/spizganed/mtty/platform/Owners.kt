@@ -18,16 +18,17 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 /**
- * The stored owners of fastroot and the mark of a system that keeps the modes of its files (packages/fastroot/docs/GAPS.md).
- * fastroot keeps the owner that chown sets in the xattr user.fr.owner. A file with one has the shared group of the app
+ * The stored owners of sidepod and the mark of a system that keeps the modes of its files (packages/sidepod/docs/GAPS.md).
+ * sidepod keeps the owner that chown sets in the xattr user.fr.owner. A file with one has the shared group of the app
  * (all_aNNN) as its group. toybox tar keeps no xattrs, and TarExtract leaves owners out: a backup writes the stored owners
  * to a list in the system, and a restore puts them back.
  */
 object Owners {
+    // The names on disk are those of fastroot, as the engine had until 0.2: files of old systems and backups have them. Never rename them.
     private const val XATTR = "user.fr.owner"
     private val markGid get() = 50000 + android.os.Process.myUid() % 100000 - 10000
 
-    /** This file exists when the unpack kept the modes. fastroot then checks the rights of fake users (FR_DAC=1). */
+    /** This file exists when the unpack kept the modes. sidepod then checks the rights of fake users (POD_DAC=1). */
     fun modesFile(root: File) = File(root, "var/lib/fastroot/modes-kept")
     private fun listFile(root: File) = File(root, "var/lib/fastroot/owners")
 

@@ -507,7 +507,7 @@ func TestChatContainsFold(t *testing.T) {
 	for _, c := range []struct {
 		s, q string
 		want bool
-	}{{"Ünïcode FastRoot here", "fastroot", true}, {"fast root", "fastroot", false}, {"ab", "abc", false}, {"xXxab", "xab", true}, {"FFFfa", "fa", true}} {
+	}{{"Ünïcode SidePod here", "sidepod", true}, {"fast root", "sidepod", false}, {"ab", "abc", false}, {"xXxab", "xab", true}, {"FFFfa", "fa", true}} {
 		if containsFold([]byte(c.s), []byte(c.q)) != c.want {
 			t.Errorf("%q in %q is not %v", c.q, c.s, c.want)
 		}

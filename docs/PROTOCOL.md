@@ -156,7 +156,7 @@ The status line command of a terminal window saves the status JSON to `~/.cache/
 
 `harnessCommand` in `mttyd-go/sessions.go` maps harness names to commands. `~/.config/mtty/harness.json` adds or overrides names.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: own login and chats, shared `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
-mttyd removes `SSH_*`, `CLAUDE*`, `TMUX*`, its own `MTTY_*` variables and `FR_GUARD` from the window environment (`stripEnv`).
+mttyd removes `SSH_*`, `CLAUDE*`, `TMUX*`, its own `MTTY_*` variables and `POD_GUARD` (also its old name `FR_GUARD`) from the window environment (`stripEnv`).
 
 ## Shell hooks and the command log
 

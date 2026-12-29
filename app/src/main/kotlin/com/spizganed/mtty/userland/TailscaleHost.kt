@@ -66,7 +66,7 @@ internal class TailscaleHost(private val u: Userland) {
      * the SOCKS5 proxy on 127.0.0.1:[TS_SOCKS]. Other apps do not use it: the Tailscale app does that.
      */
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
-    // The watchdog: tailscaled hung for ever in a netlink read under proot. fastroot fakes netlink in its own way
+    // The watchdog: tailscaled hung for ever in a netlink read under proot. sidepod fakes netlink in its own way
     // (translate.c), so the watchdog is only a guard now. When `tailscale status` gives no answer 2 times in a row, the watchdog ends
     // tailscaled. The shell then exits, and Services starts the service again (restart = true). The sleep outlives the watchdog, so it
     // must not hold the output: Services waits for the end of it.

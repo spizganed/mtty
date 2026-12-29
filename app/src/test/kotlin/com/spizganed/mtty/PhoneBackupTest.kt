@@ -347,8 +347,8 @@ class PhoneBackupTest {
         assertTrue("ubuntu/$db-wal" in names(make(root).bytes))
     }
 
-    @Test fun aHardLinkOfFastrootIsAFile() {
-        // Only the text of the link: when the tests run under fastroot itself, it hides such links.
+    @Test fun aHardLinkOfSidepodIsAFile() {
+        // Only the text of the link: when the tests run under sidepod itself, it hides such links.
         assertEquals(File("/u/.l2s/.l2s.i42"), BackupWalk.store("../../.l2s/.l2s.i42", File("/u/root/projects")))
         assertEquals(File("/data/x/.l2s.a0001"), BackupWalk.store("/data/x/.l2s.a0001", File("/u/root")))
         assertNull(BackupWalk.store("../lib/tool.js", File("/u/root")))

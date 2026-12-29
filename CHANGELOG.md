@@ -6,16 +6,20 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Keys: every service and Linux key has a fitting icon and a clear name (including SSH hosts, Android keystores, rclone remotes, Cloudflare Wrangler, `.dev.vars`, Python keyring, webhooks, and more CLI logins).
 - mtty Remote: the files a turn changed stand under its last reply, and Review Changes steps through them to keep or undo each change.
 - A command that changes files (a script, `sed`, a formatter) shows the lines it added and removed, and each file with its diff.
 - Linux: 1 GB or more of dead files from deleted hard links goes away by itself, some days after the update.
 - Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).
 - Linux: looking up files is up to 6 times faster in deep folders.
+- Linux: the engine has a new name, sidepod (it was fastroot). Your Linux system and your backups stay as they are. Its variables are `POD_...` now; the old `FR_...` names still work when you set them.
 - Restore: hard links stay links, and a restore that does not fit stops before it changes anything.
 - Linux: everyday commands (`cat`, `ls`, `sort` and more) start up to 3 times faster.
 - New phone: the first page restores a backup, with Ubuntu, your files and your programs.
 - Restore: the programs come back also when the new system has other users and groups.
 - Backup: about 3 times faster. The small backup leaves out settings of your projects that hold a key.
+- Chats stay where you read when you come back, and the app and the bubble show the same place.
+- Small moving marks slow down when you do not touch the screen: less load while a long command runs.
 - Terminal: up to 18 times less work for each key, and a faster search.
 - Voice: in languages other than English a line ends 1 to 1.5 seconds sooner, and nothing runs while nobody talks. Dictation with automatic language no longer hangs.
 - Helpers: Oh My Pi works as a helper again and has all your tools. A helper that still works in the background is not cut off.

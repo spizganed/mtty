@@ -43,7 +43,7 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 `gh workflow run release.yml --ref main -f publish=true` (or Actions -> `release` -> Run workflow).
 
-Runs only on `main`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `libmtty-tinyasr.so` (`packages/tinyasr/build.sh`) and `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), and publishes `v<VERSION>` with the APK and `.dm` files (or creates a draft when `publish=false`). Like `release.sh`, it stops at an APK of 40 MB or more.
+Runs only on `main`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `libmtty-tinyasr.so` (`packages/tinyasr/build.sh`) and `sidepod`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), and publishes `v<VERSION>` with the APK and `.dm` files (or creates a draft when `publish=false`). Like `release.sh`, it stops at an APK of 40 MB or more.
 
 ## scripts/release.sh
 
@@ -53,7 +53,9 @@ Local fallback on `main`. Takes the version from `VERSION` and the notes from it
 
 ## Mirrors
 
-`packages/fastroot/` and `packages/agentADB/` live in this repo. The repos `spizganed/fastroot` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `packages/term/` has no mirror: `spizganed/mtty-term` is archived. `packages/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
+`packages/sidepod/` and `packages/agentADB/` live in this repo. The repos `spizganed/sidepod` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. The history of `packages/sidepod/` starts at its rename (the folder was fastroot), so its mirror gets one commit with all changes on top of what it has. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `packages/term/` has no mirror: `spizganed/mtty-term` is archived. `packages/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
+
+The repo `spizganed/sidepod` is `spizganed/fastroot` with a new name. Rename it on GitHub before the first release with this folder: GitHub forwards the old address, and with it the old install address of Termux. While there is no such repo, the script makes the release and then stops with "the mirror sidepod is not pushed". After the rename, run the lines of its loop for `packages/sidepod:sidepod`.
 
 ## Smoke test before a release
 
