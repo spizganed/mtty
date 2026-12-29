@@ -47,7 +47,7 @@ internal fun turnWaitMs(words: String): Long {
     return when {
         t.endsWith("...") || t.lastOrNull() in setOf('…', ',', '-', ':') || last in OPEN_WORDS -> 2_600L
         last in NUMBER_WORDS || last.any { it.isDigit() } || last.length == 1 || SPELLED.matches(last) -> 1_800L // a phone number, a name letter by letter
-        t.lastOrNull() !in setOf('.', '!', '?') -> 1_400L
+        t.lastOrNull() !in setOf('.', '!', '?', '。', '！', '？') -> 1_400L
         t.split(SENTENCE_END).last().split(' ').size <= 2 -> 1_500L // "Yes.", "Sure.": often only the start
         else -> 1_300L
     }

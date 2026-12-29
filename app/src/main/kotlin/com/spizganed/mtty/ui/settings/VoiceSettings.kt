@@ -45,6 +45,8 @@ import com.spizganed.mtty.platform.Ears
 import com.spizganed.mtty.platform.Microphones
 import com.spizganed.mtty.platform.Patience
 import com.spizganed.mtty.platform.SpeechModel
+import com.spizganed.mtty.platform.Stt
+import com.spizganed.mtty.platform.TinyAsr
 import com.spizganed.mtty.platform.VoiceHear
 import com.spizganed.mtty.platform.VoiceMode
 import com.spizganed.mtty.platform.VoicePrefs
@@ -108,7 +110,12 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
             UiToggleRow("Say when working", null, filler, icon = Icons.Rounded.RecordVoiceOver, info = "If the agent starts on a task without a word, voice mode says a short phrase. So you know that it heard you.") { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
+    var openLanguage by remember { mutableStateOf(false) }
+    val langFlow by Stt.languageFlow(context).collectAsState()
+    val langTick by TinyAsr.installedTick.collectAsState()
+    val currentLang = remember(langFlow, langTick) { Stt.languageLabel(context) }
     UiGroup(header = "Listening") {
+        row { UiRow("Language", icon = Icons.Rounded.Public, value = currentLang, chevron = true, copy = false) { openLanguage = true } }
         row { MicrophoneRow() }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
@@ -133,6 +140,7 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
             UiActionRow("Delete Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
         }
     }
+    if (openLanguage) SpeechLanguagePage(app) { openLanguage = false }
 }
 
 /** The models on the phone: a newer voice, and the way to get the space back. */

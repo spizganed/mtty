@@ -120,7 +120,7 @@ object SpeechModel {
         }
     }
 
-    private class UserError(message: String) : java.io.IOException(message)
+    internal class UserError(message: String) : java.io.IOException(message)
 
     fun download(app: App) {
         if (job?.isActive == true) return
@@ -175,13 +175,14 @@ object SpeechModel {
 
     fun remove(context: Context) {
         job?.cancel(); updateJob?.cancel()
+        TinyAsr.onAllRemoved(context)
         File(context.filesDir, "speech").deleteRecursively()
         voiceUpdate.value = null; voiceUpdating.value = null; voiceVersion.value = null
         state.value = State.Missing
     }
 
     /** Goes on where an earlier download stopped. */
-    private fun fetch(p: Part, dir: File, forceReplace: Boolean, onBytes: (Long) -> Unit) {
+    internal fun fetch(p: Part, dir: File, forceReplace: Boolean, onBytes: (Long) -> Unit) {
         val target = File(dir, p.name)
         if (!forceReplace && target.length() == p.bytes) return
         val part = File(dir, p.name + ".part")
