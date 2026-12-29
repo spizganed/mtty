@@ -75,7 +75,7 @@ internal object Crashes {
         val dir = dir(context).apply { mkdirs() }
         val now = System.currentTimeMillis()
         val android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}"
-        val version = "${BuildConfig.VERSION_NAME} ${BuildConfig.BUILD_TYPE}"
+        val version = "${com.spizganed.mtty.buildName} ${BuildConfig.BUILD_TYPE}"
         File(dir, "$PREFIX$now$NEW").writeText(report(thread, e, context.packageName, version, android, now))
         reports(context).drop(KEEP).forEach { it.delete() }
     }

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build libghostty-vt and the JNI shim. Usage: build.sh android|host [WORKDIR]
 #   android: libmtty-vt.so for arm64 Android, into app/src/main/jniLibs/arm64-v8a (the app loads it).
+#   Zig crashes in a Linux of fastroot before 0.3.0 ("Segmentation fault at address 0x9c"): build in one with a newer engine.
 #   host:    libmtty-vt-host.so for arm64 glibc, into packages/term/build/native (the JVM unit tests load it).
 # Runs on the phone (arm64 Linux). Needs curl, tar, unzip, python3, strip. About 700 MB download, 7 min for each target.
 set -euo pipefail

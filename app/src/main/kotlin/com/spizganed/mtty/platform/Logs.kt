@@ -117,7 +117,7 @@ internal object Logs {
         val d = File(context.filesDir, "logs")
         val text = buildString {
             appendLine("mtty logs, ${Instant.now()}")
-            appendLine("App: ${context.packageName} ${BuildConfig.VERSION_NAME} ${BuildConfig.BUILD_TYPE}")
+            appendLine("App: ${context.packageName} ${com.spizganed.mtty.buildName} ${BuildConfig.BUILD_TYPE}")
             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Ubuntu: ${distro ?: "none"}")
             val parts = listOf("app.log", "mttyd.log", "fastroot.log").flatMap { listOf(File(d, "$it.1"), File(d, it)) } +

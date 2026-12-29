@@ -86,7 +86,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                         UiGroup(footer = footer) {
                             if (shownBars.isEmpty()) row { UiRow("No limits reported", copy = false) }
-                            shownBars.forEach { b -> row { if (b.key in live) LimitRow(b, now) else LoadingLimitRow(b) } }
+                            shownBars.forEach { b -> row { if (b.key in live) LimitRow(b, now) else LoadingLimitRow(b, a.oldSignIn) } }
                         }
                     }
                 }
@@ -104,12 +104,13 @@ internal fun Usage.live(now: Long) = copy(
     windows = windows.filter { it.limit.resetsAt == 0L || it.limit.resetsAt > now },
 )
 
-/** A limit whose window ended, until its new numbers come. An account that gives none in time says so. */
+/** A limit whose window ended, until its new numbers come. An account that gives none in time says so. [oldSignIn]: none come before a chat renews the login. */
 @Composable
-private fun LoadingLimitRow(b: UsageBar) {
+private fun LoadingLimitRow(b: UsageBar, oldSignIn: Boolean) {
     var late by remember(b.key) { mutableStateOf(false) }
+    val waits = !late && !oldSignIn
     LaunchedEffect(b.key) { kotlinx.coroutines.delay(LOADING_MS); late = true }
-    UiRow(b.label, detail = if (late) "No new numbers yet" else "Loading", leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = uiPaletteOf().secondary) }, trailing = { if (!late) UiSpinner() })
+    UiRow(b.label, detail = if (waits) "Loading" else if (oldSignIn) "Has reset" else "No new numbers yet", leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = uiPaletteOf().secondary) }, trailing = { if (waits) UiSpinner() })
 }
 
 /** Ours: longer than mttyd waits for the answers of the accounts (8 s). */

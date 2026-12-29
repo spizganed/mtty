@@ -9,9 +9,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The About page shows when and from which commit the build came.
+// Each build shows when and from which commit it came. A "+": with changes that are not committed.
 val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
+val buildCommit = providers.exec { commandLine("git", "describe", "--always", "--exclude=*", "--dirty=+") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 val mttydTarSha = providers.fileContents(layout.projectDirectory.file("src/main/assets/mttyd.tar")).asBytes.orNull?.let { bytes ->
     MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }

@@ -28,6 +28,9 @@ import kotlinx.coroutines.launch
 /** The Dev app, whatever its build: with -PmttyProfile it runs at release speed and BuildConfig.DEBUG is false. */
 val devApp = BuildConfig.APPLICATION_ID.endsWith(".dev")
 
+/** The version, the commit and the day of the build: two builds of one version look different. */
+val buildName = "${BuildConfig.VERSION_NAME} · ${BuildConfig.COMMIT} · ${java.time.LocalDate.parse(BuildConfig.BUILD_DATE).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))}"
+
 /** Owns the mttyd link and the userland, so they live on while the app is in the background. */
 /** How long the link of a closed bubble stays open. */
 private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L

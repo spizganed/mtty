@@ -187,7 +187,7 @@ private fun SafetyPage(mttyd: Mttyd) {
     UiGroup {
         rewindPrefs?.let { now ->
             row { UiToggleRow("Protect other folders", null, now.guard, icon = UiIcons.Lock, info = "In new chats the agent can change its own project, but not your other folders or phone storage. It stops accidents, not a program that tries to get out.") { mttyd.rewind.setGuard(it) } }
-            row { UiToggleRow("File checkpoints", null, now.checkpoints, icon = UiIcons.Rewind, info = "mtty keeps copies of your files during a chat, so a rewind can bring them back. It works only in git folders, and copies stay for 14 days.") { mttyd.rewind.setCheckpoints(it) } }
+            row { UiToggleRow("File checkpoints", null, now.checkpoints, icon = UiIcons.Rewind, info = "mtty keeps copies of your files during a chat, so a rewind can bring them back. It works only in git folders, and copies stay for 14 days. When it is off, only the files that a command changed are kept, to show what changed.") { mttyd.rewind.setCheckpoints(it) } }
             row {
                 UiChoiceRow("Step limit", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
                     detail = "Not in terminal chats.".takeIf { now.stepLimit > 0 }) { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
@@ -588,13 +588,10 @@ fun SettingsScreen(
     }
 }
 
-/** The version, the date, the commit and the size of the installed build. */
+/** The number and the size of the installed build. */
 private class BuildInfo(context: Context) {
     private val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
-    val version = info?.versionName ?: ""
     val code = info?.longVersionCode ?: 0L
-    val date = BuildConfig.BUILD_DATE
-    val commit = BuildConfig.COMMIT
     /** The APK, and the split APKs when the install has them. */
     val size = runCatching {
         val dirs = listOfNotNull(info?.applicationInfo?.sourceDir) + (info?.applicationInfo?.splitSourceDirs?.toList() ?: emptyList())
@@ -625,16 +622,14 @@ fun AboutScreen(onBack: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.splash_head), null, Modifier.fillMaxSize()) }
             Text("mtty", style = UiTokens.title2, color = p.label)
-            Text("Version ${build.version} (${build.code})", color = muted)
-            // A beta says so, with its commit: a bug report then names the exact code.
-            if (BuildConfig.CHANNEL == "beta") Text("Beta build of commit ${build.commit}", color = muted)
+            Text(com.spizganed.mtty.buildName, color = muted)
             Text(
                 "A Linux computer in your pocket, with a chat for AI coding agents.",
                 Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = p.label,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(Space.xl))
-            UiGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
+            UiGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuild ${build.code} · ${build.size}") {
                 row { UiRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
                 row { UiRow("Licenses", icon = androidx.compose.material.icons.Icons.Rounded.Description, chevron = true) { licenses = true } }
                 row { UiRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }

@@ -36,7 +36,7 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 - Test of the install session on the phone (Dev build): build with `-PmttyProfile` (a debuggable build is never compiled ahead of time and gets no `.dm`), push an APK and its `.dm` to `/sdcard/Android/data/com.spizganed.mtty.dev/files/`, then `adb shell am broadcast -n com.spizganed.mtty.dev/com.spizganed.mtty.DebugInstall --es apk <name> --es dm <name>`, confirm, and check `dumpsys package dexopt` for `status=speed-profile`.
 - Stable offers the newest stable release. Beta offers the newest of both channels, by version code: a new stable release wins over an older beta.
 - The updater compares version codes, not names. A phone on a beta that moves back to Stable gets no offer of an older stable release: Android refuses a downgrade. Check Now says so, and the next stable release comes as a normal update.
-- About shows "Beta build of commit <hash>" in a beta build (`BuildConfig.CHANNEL`).
+- About, the reports and the logs of each build show the version, the commit and the day (`buildName`); a "+" means changes that were not committed.
 - The notes of a beta are the commit subjects since the release before it, and the SHA-256 of the APK.
 
 ## GitHub Actions release (`.github/workflows/release.yml`)
