@@ -4,7 +4,7 @@ import com.spizganed.mtty.platform.VoiceLevels
 import com.spizganed.mtty.platform.VoiceState
 import com.spizganed.mtty.ui.kit.VoiceFloor
 import com.spizganed.mtty.ui.kit.VoiceVisualEngine
-import com.spizganed.mtty.ui.kit.targetHorizonOf
+import com.spizganed.mtty.ui.kit.pixelTone
 import com.spizganed.mtty.ui.kit.voiceBarHalf
 import com.spizganed.mtty.ui.kit.voiceFloorOf
 import com.spizganed.mtty.ui.kit.voiceWaveDescription
@@ -29,30 +29,24 @@ class VoiceVisualizerTest {
         assertEquals(VoiceFloor.LOADING, voiceFloorOf(VoiceState.LOADING, 0f, 0f, micOff = false))
     }
 
-    @Test fun horizonShiftsForSpeakerTalkOverAndHandOver() {
+    @Test fun eachVoiceShowsAloneInTalkOverAndAfterTheHandOver() {
         val engine = VoiceVisualEngine()
-        // Silence stays centred.
         repeat(20) { engine.step(0.016f, VoiceState.LISTENING, 0f, 0f, micOff = false) }
-        assertEquals(0.50f, engine.horizon, 0.01f)
 
-        // Doosha speaking pushes horizon down so upper bars get headroom.
         repeat(40) { engine.step(0.016f, VoiceState.SPEAKING, 0f, 0.7f, micOff = false) }
         assertEquals(VoiceFloor.DOOSHA, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon > 0.65f)
         assertTrue(engine.dooshaBar(0, 12) > 0.4f)
         assertTrue(engine.userBar(0, 12) < 0.02f)
 
-        // User talks over Doosha: both bars active, horizon pulls back toward middle.
+        // User talks over Doosha: both are there.
         repeat(12) { engine.step(0.016f, VoiceState.SPEAKING, 0.65f, 0.65f, micOff = false) }
         assertEquals(VoiceFloor.BOTH, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon in 0.42f..0.62f)
         assertTrue(engine.dooshaBar(0, 12) > 0.3f)
         assertTrue(engine.userBar(0, 12) > 0.3f)
 
-        // Hand-over completes to user: Doosha fades, horizon glides up to give user headroom.
+        // Hand-over completes to user: Doosha fades.
         repeat(45) { engine.step(0.016f, VoiceState.HEARING, 0.7f, 0f, micOff = false) }
         assertEquals(VoiceFloor.USER, engine.floor)
-        assertTrue("horizon=${engine.horizon}", engine.horizon < 0.35f)
         assertTrue(engine.userBar(0, 12) > 0.4f)
         assertTrue(engine.dooshaBar(0, 12) < 0.05f)
     }
@@ -88,28 +82,32 @@ class VoiceVisualizerTest {
         val engine = VoiceVisualEngine()
         engine.setReduced(VoiceState.HEARING, micOff = false)
         assertEquals(VoiceFloor.USER, engine.floor)
-        assertTrue(engine.horizon < 0.35f)
         assertTrue(engine.userBar(0, 10) > 0.35f)
         assertEquals(0f, engine.dooshaBar(0, 10), 0.001f)
 
         engine.setReduced(VoiceState.SPEAKING, micOff = false)
         assertEquals(VoiceFloor.DOOSHA, engine.floor)
-        assertTrue(engine.horizon > 0.65f)
         assertTrue(engine.dooshaBar(0, 10) > 0.35f)
         assertEquals(0f, engine.userBar(0, 10), 0.001f)
 
         engine.setReduced(VoiceState.THINKING, micOff = false)
         assertEquals(VoiceFloor.THINKING, engine.floor)
-        assertEquals(0.50f, engine.horizon, 0.001f)
         assertTrue((-10..10).maxOf { engine.dooshaBar(it, 10) } > 0.3f)
+    }
+
+    @Test fun aLoudVoiceFillsTheColumnFromTheMiddle() {
+        fun column(h: Float) = (0 until 11).map { pixelTone(h, it, 5f, 0.5f) }
+        assertEquals(List(11) { 0 }, column(0f))
+        val loud = column(1f)
+        assertEquals(3, loud[5]); assertTrue(loud.all { it > 0 }); assertEquals(loud, loud.reversed())
+        val soft = column(0.3f)
+        assertEquals(2, soft[5]); assertEquals(0, soft[0]); assertTrue(soft.count { it > 0 } in 3..5)
     }
 
     @Test fun gridAndAccessibilityHelpersHandleEdgeCases() {
         assertEquals(1, voiceBarHalf(0f, 8f))
         assertEquals(1, voiceBarHalf(200f, 0f))
         assertTrue(voiceBarHalf(320f, 8f) >= 15)
-        assertEquals(0.50f, targetHorizonOf(VoiceFloor.BOTH, 0.5f, 0.5f), 0.001f)
-        assertTrue(targetHorizonOf(VoiceFloor.BOTH, 0.1f, 0.9f) in 0.50f..0.62f)
         assertEquals("Microphone muted", voiceWaveDescription(VoiceState.LISTENING, micOff = true, quiet = false))
         assertEquals("Doosha speaking, talk to interrupt", voiceWaveDescription(VoiceState.SPEAKING, micOff = false, quiet = false))
         val levels = VoiceLevels(0.2f, 0.8f)

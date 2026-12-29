@@ -49,14 +49,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -455,9 +455,9 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * Two-way bar visualizer over the whole width of the card: Doosha rises above the horizon in the text colour, the user rises
- * below it in the accent. The horizon shifts toward the quiet side so whoever has the floor gets room, centres during talk-over,
- * and flows into a travelling crest while thinking or loading. Draw-phase only, zero per-frame allocations, stops when hidden.
+ * A grid of dim pixels over the whole width of the card. A voice lights them as one shape that grows out of the middle row: Doosha in the
+ * text colour with a core in the accent, the user in the accent with a core in the text colour. A crest travels through it while the agent
+ * thinks. `web/src/voice/pixels.ts` draws the same. Draw-phase only, zero per-frame allocations, stops when hidden.
  */
 @Composable
 internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear: VoiceHear) {
@@ -467,6 +467,7 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
     val waveHeight = if (compact) UiTokens.voiceWaveCompact else UiTokens.voiceWave
     val engine = remember { VoiceVisualEngine() }
     val levels = remember { VoiceLevels() }
+    val pixels = remember { PixelField() }
     val tick = remember { mutableLongStateOf(0L) }
     val latestState by rememberUpdatedState(state)
     val latestMicOff by rememberUpdatedState(micOff)
@@ -501,39 +502,71 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
         // Reading tick here invalidates only the draw phase; composition never re-runs per frame.
         @Suppress("UNUSED_VARIABLE")
         val frame = tick.longValue
-        val w = UiTokens.voiceBarWidth.toPx()
-        val step = w + UiTokens.voiceBarGap.toPx()
-        val halfGap = UiTokens.voiceHorizonGap.toPx() / 2f
+        val dot = UiTokens.voicePixel.toPx()
+        val step = dot + UiTokens.voicePixelGap.toPx()
         val half = voiceBarHalf(size.width, step)
-        val minH = w * 0.75f
-        val horizonY = (size.height * engine.horizon).coerceIn(minH + halfGap, size.height - minH - halfGap)
-        val topRoom = (horizonY - halfGap - minH).coerceAtLeast(0f)
-        val bottomRoom = (size.height - horizonY - halfGap - minH).coerceAtLeast(0f)
-        val centerX = size.width / 2f
-        val radius = CornerRadius(w / 2f)
-
-        val dooshaInk = if (engine.loadBlend > 0.5f || (quiet && engine.dooshaLevel < ACTIVE_FLOOR)) p.secondary else p.label
-        val userInk = lerp(p.accent, p.secondary, engine.muteBlend)
-        val mute = engine.muteBlend
-
+        val rows = (size.height / step).toInt().coerceAtLeast(3)
+        val mid = (rows - 1) / 2f
+        val left = size.width / 2f - half * step
+        val top = (size.height - (rows - 1) * step) / 2f
+        val grain = (engine.clock * GRAIN_RATE).toInt()
+        pixels.begin((2 * half + 1) * rows)
         for (i in -half..half) {
-            val x = centerX + i * step - w / 2f
-
-            // Upper bar: Doosha (and thinking / loading waves).
-            val dh = engine.dooshaBar(i, half)
-            val dBarH = minH + topRoom * dh
-            val dAlpha = if (quiet && dh < 0.01f) 0.16f else 0.24f + 0.76f * (dh * 2.4f).coerceAtMost(1f)
-            drawRoundRect(dooshaInk.copy(alpha = dAlpha), Offset(x, horizonY - halfGap - dBarH), Size(w, dBarH), radius)
-
-            // Lower bar: the user (dashed dim baseline when muted).
-            val uh = engine.userBar(i, half)
-            val uBarH = minH + bottomRoom * uh
-            val liveAlpha = 0.30f + 0.70f * (uh * 2.4f).coerceAtMost(1f)
-            var uAlpha = if (mute > 0.01f) liveAlpha + (0.18f - liveAlpha) * mute else liveAlpha
-            if (mute > 0.01f && (i and 1) != 0) uAlpha *= (1f - mute * 0.78f)
-            drawRoundRect(userInk.copy(alpha = uAlpha), Offset(x, horizonY + halfGap), Size(w, uBarH), radius)
+            val far = abs(i) / half.toFloat()
+            val taper = 1f - far * far * far
+            val dh = engine.dooshaBar(i, half) * taper
+            val uh = engine.userBar(i, half) * taper
+            val mine = uh > dh
+            val h = if (mine) uh else dh
+            for (row in 0 until rows) {
+                val tone = pixelTone(h, row, mid, pixelHash(i, row, grain))
+                pixels.add(if (tone == 0) 0 else if (mine) tone + 3 else tone, left + (i + half) * step, top + row * step)
+            }
         }
+        val muted = engine.muteBlend
+        val talks = !(quiet && engine.dooshaLevel < ACTIVE_FLOOR)
+        val inks = pixels.inks
+        inks[0] = p.label.copy(alpha = 0.13f - 0.06f * muted).toArgb()
+        inks[1] = p.secondary.copy(alpha = 0.55f).toArgb()
+        inks[2] = (if (talks) p.label else p.secondary).toArgb()
+        inks[3] = (if (talks) p.accent else p.secondary).toArgb()
+        inks[4] = p.accent.copy(alpha = 0.4f).toArgb()
+        inks[5] = p.accent.toArgb()
+        inks[6] = p.label.toArgb()
+        drawIntoCanvas { pixels.draw(it.nativeCanvas, dot) }
     }
+}
+
+/** The pixels of one frame, by ink: 0 rest, 1 to 3 the rim, the body and the core of Doosha, 4 to 6 those of the user. */
+private class PixelField {
+    val inks = IntArray(7)
+    private var points = Array(7) { FloatArray(0) }
+    private val counts = IntArray(7)
+    private val paint = android.graphics.Paint().apply { strokeCap = android.graphics.Paint.Cap.SQUARE }
+    fun begin(most: Int) {
+        if (points[0].size < most * 2) points = Array(7) { FloatArray(most * 2) }
+        counts.fill(0)
+    }
+    fun add(ink: Int, x: Float, y: Float) { val n = counts[ink]; points[ink][n] = x; points[ink][n + 1] = y; counts[ink] = n + 2 }
+    fun draw(canvas: android.graphics.Canvas, dot: Float) {
+        paint.strokeWidth = dot
+        for (k in inks.indices) if (counts[k] > 0) { paint.color = inks[k]; canvas.drawPoints(points[k], 0, counts[k], paint) }
+    }
+}
+
+/** The tone of a pixel in a column of height [h] (0..1) around the row [mid]: 0 rest, 1 rim, 2 body, 3 core. [grain] (0..1) frays the edge. */
+internal fun pixelTone(h: Float, row: Int, mid: Float, grain: Float): Int {
+    if (h < 0.05f) return 0
+    val off = abs(row - mid)
+    val v = (h * (mid + 0.9f) - off + 0.45f) / 1.1f + (grain - 0.5f) * 0.3f * (h * 3f).coerceAtMost(1f)
+    return when { v >= 0.55f -> if (off < 0.8f && h >= 0.42f) 3 else 2; v >= 0.15f -> 1; else -> 0 }
+}
+
+/** Always the same 0..1 for the same pixel and moment. */
+internal fun pixelHash(x: Int, y: Int, t: Int): Float {
+    var n = x * 73_856_093 xor y * 19_349_663 xor t * 83_492_791
+    n = (n xor (n ushr 15)) * 668_265_263
+    return ((n xor (n ushr 13)) and 0xffff) / 65_535f
 }
 
 /** Who holds the conversational floor in the two-way visualizer. */
@@ -553,15 +586,7 @@ internal fun voiceFloorOf(state: VoiceState, user: Float, doosha: Float, micOff:
     }
 }
 
-/** Target vertical horizon fraction (0 = top, 1 = bottom) for the active floor. */
-internal fun targetHorizonOf(floor: VoiceFloor, user: Float, doosha: Float): Float = when (floor) {
-    VoiceFloor.DOOSHA -> HORIZON_DOOSHA
-    VoiceFloor.USER -> HORIZON_USER
-    VoiceFloor.BOTH -> (0.50f + (doosha - user) * 0.14f).coerceIn(0.38f, 0.62f)
-    VoiceFloor.QUIET, VoiceFloor.THINKING, VoiceFloor.LOADING -> 0.50f
-}
-
-/** Odd bar grid half-count across [widthPx] at column pitch [stepPx]. */
+/** The columns on each side of the middle one, across [widthPx] at the pitch [stepPx]. */
 internal fun voiceBarHalf(widthPx: Float, stepPx: Float): Int =
     if (stepPx <= 0f) 1 else ((widthPx / stepPx - 1f) / 2f).toInt().coerceAtLeast(1)
 
@@ -580,7 +605,7 @@ internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boo
 
 /**
  * Pure, zero-allocation state machine and bar shaper for the two-way visualizer.
- * Holds 0.25 s loudness trails for both voices, smooth horizon hand-over, and thinking/loading/reduced-motion shapes.
+ * Holds 0.25 s loudness trails for both voices, and thinking/loading/reduced-motion shapes.
  */
 internal class VoiceVisualEngine {
     private val userTrail = FloatArray(TRAIL)
@@ -589,7 +614,6 @@ internal class VoiceVisualEngine {
 
     var userLevel = 0f; private set
     var dooshaLevel = 0f; private set
-    var horizon = 0.50f; private set
     var thinkBlend = 0f; private set
     var loadBlend = 0f; private set
     var muteBlend = 0f; private set
@@ -613,8 +637,6 @@ internal class VoiceVisualEngine {
         }
 
         floor = voiceFloorOf(state, userLevel, dooshaLevel, micOff)
-        val targetH = targetHorizonOf(floor, userLevel, dooshaLevel)
-        horizon += (targetH - horizon) * (1f - exp(-stepDt * UiMotion.VOICE_HORIZON_RATE))
 
         val blendRate = 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE)
         thinkBlend += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - thinkBlend) * blendRate
@@ -632,14 +654,13 @@ internal class VoiceVisualEngine {
         userTrail.fill(u)
         dooshaTrail.fill(d)
         floor = voiceFloorOf(state, u, d, micOff)
-        horizon = targetHorizonOf(floor, u, d)
         thinkBlend = if (floor == VoiceFloor.THINKING) 1f else 0f
         loadBlend = if (floor == VoiceFloor.LOADING) 1f else 0f
         muteBlend = if (micOff) 1f else 0f
         clock = REDUCED_CLOCK
     }
 
-    /** Normalized height (0..1) of Doosha's upper bar at column [i] in -[half]..[half]. */
+    /** Normalized height (0..1) of Doosha at column [i] in -[half]..[half]. */
     fun dooshaBar(i: Int, half: Int): Float {
         val safeHalf = half.coerceAtLeast(1)
         val far = abs(i) / safeHalf.toFloat()
@@ -667,7 +688,7 @@ internal class VoiceVisualEngine {
         return maxOf(voiceH, thinkH, loadH).coerceIn(0f, 1f)
     }
 
-    /** Normalized height (0..1) of the user's lower bar at column [i] in -[half]..[half]. */
+    /** Normalized height (0..1) of the user at column [i] in -[half]..[half]. */
     fun userBar(i: Int, half: Int): Float {
         val safeHalf = half.coerceAtLeast(1)
         val far = abs(i) / safeHalf.toFloat()
@@ -694,8 +715,8 @@ internal class VoiceVisualEngine {
 private const val TRAIL = 20
 private const val TRAIL_STEP = 0.0125f
 private const val ACTIVE_FLOOR = 0.06f
-private const val HORIZON_DOOSHA = 0.70f
-private const val HORIZON_USER = 0.30f
+/** How often a second the edge of the shape frays anew. */
+private const val GRAIN_RATE = 9f
 private const val COMPACT_HEIGHT_DP = 520
 private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f

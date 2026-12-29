@@ -163,9 +163,8 @@ object UiTokens {
     val voiceWave = 116.dp
     val voiceWaveCompact = 76.dp
     val voiceButton = 48.dp
-    val voiceBarWidth = 4.dp
-    val voiceBarGap = 4.dp
-    val voiceHorizonGap = 3.dp
+    val voicePixel = 5.dp
+    val voicePixelGap = 2.dp
     val voiceLogo = 72.dp
     const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */
@@ -379,7 +378,6 @@ object UiMotion {
     const val VOICE_ATTACK = 36f
     const val VOICE_USER_ATTACK = 42f
     const val VOICE_DECAY = 11f
-    const val VOICE_HORIZON_RATE = 7.5f
     const val VOICE_BLEND_RATE = 9f
 
     /** The spring that moves the tab pages when a tab is tapped. */

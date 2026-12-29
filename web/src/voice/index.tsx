@@ -3,6 +3,8 @@ import "./voice.css"
 import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { current, data, say, setTalking, setToast } from "../state"
 import { Button, Dialog, Icon, Popup, Swap, reduced } from "../ui"
+import { look } from "../prefs"
+import { Pixels } from "./pixels"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
 import { DOOSHA, type ModelFile, download, missing } from "./models"
@@ -160,25 +162,17 @@ export function Panel() {
   let at!: HTMLButtonElement, canvas!: HTMLCanvasElement, end_!: HTMLButtonElement
   onMount(() => {
     end_.focus({ preventScroll: true })
-    const g = canvas.getContext("2d")!, bars = 48, line = new Float32Array(bars), who = new Uint8Array(bars)
-    let frame = 0, last = 0
+    const g = canvas.getContext("2d")!, pixels = new Pixels()
+    let frame = 0, last = performance.now()
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw)
-      if (now - last < (reduced() ? 200 : 33)) return
+      if (now - last < (reduced() ? 200 : 30)) return
+      const dt = Math.min(0.05, (now - last) / 1000), by = devicePixelRatio * look.ui_scale, wide = Math.round(canvas.clientWidth * by), high = Math.round(canvas.clientHeight * by)
       last = now
-      const mine = micOff() ? 0 : ears?.loud ?? 0, hers = voice?.speaking ? voice.loudness : 0
-      line.copyWithin(0, 1); who.copyWithin(0, 1)
-      line[bars - 1] = Math.max(mine, hers); who[bars - 1] = hers > 0 ? 1 : 0
-      const wide = canvas.clientWidth, high = canvas.clientHeight, by = devicePixelRatio
-      if (canvas.width !== Math.round(wide * by)) { canvas.width = Math.round(wide * by); canvas.height = Math.round(high * by) }
-      const css = getComputedStyle(canvas), step = canvas.width / bars, w = step * 0.5
-      g.clearRect(0, 0, canvas.width, canvas.height)
-      for (let i = 0; i < bars; i++) {
-        const h = Math.max(w, line[i] * canvas.height)
-        g.fillStyle = css.getPropertyValue(who[i] ? "--accent" : "--label")
-        g.globalAlpha = line[i] > 0.02 ? 1 : 0.3
-        g.beginPath(); g.roundRect(i * step + (step - w) / 2, (canvas.height - h) / 2, w, h, w / 2); g.fill()
-      }
+      pixels.step(reduced() ? 0.05 : dt, state() === "loading" || state() === "thinking" ? state() as "loading" | "thinking" : "voice", ears?.loud ?? 0, voice?.speaking ? voice.loudness : 0, micOff())
+      if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high }
+      const css = getComputedStyle(canvas), ink = (name: string) => css.getPropertyValue(name)
+      pixels.draw(g, wide, high, by, { label: ink("--label"), secondary: ink("--secondary"), accent: ink("--accent") })
     }
     frame = requestAnimationFrame(draw)
     onCleanup(() => cancelAnimationFrame(frame))
