@@ -117,3 +117,45 @@ test("qr: the code of a pairing has its marks, and the same text gives the same 
   assert.ok(code.every(r => r.length === 29 && r.every(c => typeof c === "boolean")))
   assert.throws(() => qr("x".repeat(43)))
 })
+
+test("run times: the form of the app, the threshold, and the end of a wait that is known", async () => {
+  const { taskElapsed, runTime, workTime, taskClock, sleepMs, cronNext, backgroundTasks } = await load("words.ts")
+  assert.deepEqual([0, 42_900, 725_000, 3_900_000].map(taskElapsed), ["0 s", "42 s", "12:05", "1 h 05 min"])
+  assert.equal(taskElapsed(-5000), "0 s")
+  assert.deepEqual([18, 125].map(runTime), ["18 s", "2 min 5 s"])
+  assert.deepEqual(workTime([{ ts: 1000, end: 1999 }]), [])
+  // Steps side by side count once.
+  assert.deepEqual(workTime([{ ts: 1000, end: 41_000 }, { ts: 21_000, end: 71_000 }]), [{ text: "1:10" }])
+  const bash = (command, more) => ({ id: "b", kind: "tool", name: "Bash", ts: 1000, input: { command, ...more } })
+  assert.deepEqual(["sleep 30", "cd /x && sleep 2m", "sleep 5; make", "make; sleep 30"].map(sleepMs), [30_000, 120_000, undefined, undefined])
+  assert.equal(taskClock(bash("sleep 30"), 21_000), "20/30s")
+  assert.equal(taskClock(bash("npm test", { timeout: 600_000 }), 71_000), "1m10s/10m")
+  assert.equal(taskClock(bash("sleep 30"), 41_000), "40 s")
+  assert.equal(new Date(cronNext("7 * * * *", new Date(2026, 0, 1, 10, 30).getTime())).getHours(), 11)
+  assert.equal(cronNext("bad", 0), undefined)
+  const session = { busy: true, prompt: null }, rows = [bash("make")]
+  assert.equal(backgroundTasks(rows, session, 10_999).length, 0)
+  assert.equal(backgroundTasks(rows, session, 11_000).length, 1)
+})
+
+test("a delegate and its row: each call takes its own run, a known id wins, a run with no call stays", async () => {
+  const { pairDelegates, subagents, subagentTitle, subagentLine } = await load("words.ts")
+  const call = (id, more) => ({ key: id, id, kind: "tool", name: "Bash", ts: 100_000, subagent: true, harness: "opencode", input: { command: `mtty-delegate opencode --model x "Task ${id}"` }, ...more })
+  const run = (id, startedAt, more) => ({ id, harness: "opencode", role: "", done: false, startedAt, ...more })
+  const delegates = [run("old", 50_000), run("two", 102_000), run("one", 101_000), run("other", 101_000, { harness: "codex" })]
+  const got = pairDelegates([call("a"), call("b")], delegates)
+  assert.deepEqual([got.get("a").id, got.get("b").id], ["one", "two"])
+  // The id that the result names wins, and no other call takes that run.
+  const known = pairDelegates([call("a"), call("b", { delegateId: "one" })], delegates)
+  assert.deepEqual([known.get("a").id, known.get("b").id], ["two", "one"])
+  // The MCP tool, as Claude Code names it.
+  assert.equal(pairDelegates([call("m", { name: "mcp__mtty__delegate", input: {} })], delegates).get("m").id, "one")
+  // A call with a result that names a run works until that run ends, not until the call does.
+  const done = run("one", 101_000, { done: true, endedAt: 176_000, model: "claude-sonnet-5-5", effort: "medium" })
+  const [a] = subagents([call("a", { result: "started", delegateId: "one" })], [done])
+  assert.deepEqual([a.working, a.failed, subagentLine(a)], [false, false, "Sonnet 5.5 · medium · 1 min 15 s"])
+  assert.equal(subagents([call("a", { result: "x" })], [run("one", 101_000)])[0].working, true)
+  const stopped = subagents([], [run("one", 1, { done: true, error: "Stopped by user", endedAt: 2 })])[0]
+  assert.deepEqual([stopped.t.id, stopped.stopped, stopped.failed], ["one", true, false])
+  assert.equal(subagentTitle(call("a")), "Task a")
+})

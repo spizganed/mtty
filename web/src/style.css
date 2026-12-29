@@ -215,7 +215,7 @@ input[type="range"] { height: 28px; accent-color: var(--accent); cursor: pointer
 /* the terminal */
 .term { background: #000; color: #dedede; } .term .bar { color: #dedede; } .term .bar-title p { color: #a8a8a8; } .term-box { flex: 1; min-height: 0; margin: 0 6px 8px 14px; overflow: hidden; } .letter { font-size: 18px; font-weight: 600; } .letter small { font-size: 13px; color: inherit; }
 :root[data-bubbles] .reply { width: auto; max-width: 100%; padding: 12px 18px; border-radius: var(--r-box); background: var(--group); border: 1px solid var(--edge); }
-.tag { padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--label) 12%, transparent); text-transform: capitalize; }
+.tag { padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--label) 12%, transparent); }
 
 /* the pages: usage, servers, look */
 .places { display: flex; padding: 4px var(--margin); border-top: 1px solid var(--separator); } .places button { flex: 1; min-height: var(--row-height); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: var(--r-row); color: var(--secondary); font: var(--t-caption2) system-ui, sans-serif; transition: color var(--fade), scale var(--press); } .places .icon { color: var(--label); } .places button:active { scale: var(--press-pill); } .places [aria-current], .places [aria-current] .icon { color: var(--accent-text); }

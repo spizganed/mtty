@@ -1,5 +1,6 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
-import type { Models, Row, Session, StepFile } from "./state"
+import { createEffect, createSignal, onCleanup } from "solid-js"
+import type { DelegateRun, Models, Row, Session, StepFile } from "./state"
 import { diff } from "./diff"
 import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
@@ -152,6 +153,19 @@ export function lineFacts(edits: Tool[], files: StepFile[] = []): Fact[] {
   return [...(added ? [{ text: `+${added}${cut ? " or more" : ""}`, kind: "+" as const }] : []), ...(removed ? [{ text: `−${removed}`, kind: "-" as const }] : [])]
 }
 
+// ---- run times (TaskClock.kt)
+
+/** A step that runs this long shows its time. */
+export const LONG_TOOL_MS = 10_000
+const two = (n: number) => String(n).padStart(2, "0")
+/** "42 s", "12:05", "1 h 05 min". */
+export function taskElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)} h ${two(Math.floor((s % 3600) / 60))} min`
+}
+/** The total of a subagent: "18 s", "2 min 5 s". */
+export const runTime = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`)
+
 /** How long the steps worked. Steps side by side count once. Under a second says nothing. */
 export function workTime(tools: Pick<Tool, "ts" | "end">[]): Fact[] {
   let at = 0, sum = 0
@@ -159,9 +173,222 @@ export function workTime(tools: Pick<Tool, "ts" | "end">[]): Fact[] {
     sum += Math.max(0, t.end! - Math.max(t.ts!, at))
     at = Math.max(at, t.end!)
   }
-  const s = Math.floor(sum / 1000)
-  return s < 1 ? [] : [{ text: s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min` }]
+  return sum < 1000 ? [] : [{ text: taskElapsed(sum) }]
 }
+
+const LEADING_CD = /^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&]+)\s*(?:;|&&)\s*/
+const SLEEP = /(?:^|[;&|(\n]\s*)sleep\s+(\d+(?:\.\d+)?)\s*([smhd]?)(?=\s|[;&|)]|$)/
+const TIMEOUT = /(?:^|[;&|(\n]\s*)timeout\s+(?:-[a-zA-Z]+\s+)*(\d+(?:\.\d+)?)\s*([smhd]?)(?=\s|[;&|)]|$)/
+/** How long a command that starts with a wait takes, in ms. */
+export function sleepMs(run: string): number | undefined {
+  const c = run.replace(LEADING_CD, "").trim()
+  if (!/^(?:(?:sleep|timeout)\b|python[0-9.]*\s+-c\b)|^time\.sleep/.test(c)) return
+  const m = c.match(SLEEP) ?? c.match(TIMEOUT)
+  if (m) {
+    const ms = Number(m[1]) * { "": 1e3, s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[m[2] as "" | "s" | "m" | "h" | "d"]
+    // "sleep 5; make": a short pause before the work, not a wait.
+    return ms > 0 && !(ms < LONG_TOOL_MS && /^sleep\s+\S+?\s*(?:;|&&|\|\||\n)\s*\S/.test(c)) ? ms : undefined
+  }
+  const py = c.match(/time\.sleep\(\s*(\d+(?:\.\d+)?)\s*\)/)
+  return py ? Number(py[1]) * 1000 || undefined : undefined
+}
+export const isMonitor = (t: Tool) => t.name === "Monitor" || t.name === "ScheduleWakeup" || (t.name === "Bash" && sleepMs(command(t)) !== undefined)
+
+/** One field of a cron line, or null when it does not read. */
+function cronField(s: string, lo: number, hi: number): Set<number> | null {
+  const out = new Set<number>()
+  for (const part of s.split(",")) {
+    const [range, by] = part.split("/"), step = by === undefined ? 1 : Number(by)
+    const [from, to] = range === "*" ? [lo, hi] : range.includes("-") ? range.split("-").map(Number) : [Number(range), by === undefined ? Number(range) : hi]
+    if (!range || !(step >= 1) || !(from >= lo && to <= hi && from <= to)) return null
+    for (let n = from; n <= to; n += step) out.add(n)
+  }
+  return out
+}
+/** The next time after `from` that a 5-field cron line fires, within a year. When both day fields are set, either one matches. */
+export function cronNext(expr: string, from: number): number | undefined {
+  const f = expr.trim().split(/\s+/)
+  if (f.length !== 5) return
+  const [min, hour, dom, month, dow] = ([[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] as const).map(([lo, hi], i) => cronField(f[i], lo, hi))
+  if (!min || !hour || !dom || !month || !dow) return
+  if (dow.has(7)) dow.add(0)
+  const t = new Date(from)
+  t.setSeconds(0, 0)
+  t.setMinutes(t.getMinutes() + 1)
+  while (t.getTime() < from + 366 * 864e5) {
+    const day = f[2] === "*" ? dow.has(t.getDay()) || f[4] === "*" : f[4] === "*" ? dom.has(t.getDate()) : dom.has(t.getDate()) || dow.has(t.getDay())
+    if (!month.has(t.getMonth() + 1)) { t.setMonth(t.getMonth() + 1, 1); t.setHours(0, 0) }
+    else if (!day) { t.setDate(t.getDate() + 1); t.setHours(0, 0) }
+    else if (!hour.has(t.getHours())) t.setHours(t.getHours() + 1, 0)
+    else if (!min.has(t.getMinutes())) t.setMinutes(t.getMinutes() + 1)
+    else return t.getTime()
+  }
+}
+
+/** When a task ends by its arguments, in ms. */
+export function taskExpiry(t: Tool, now: number): number | undefined {
+  const num = (k: string) => { const n = Number(t.input?.[k]); return n > 0 ? n : undefined }
+  const after = (ms?: number) => (t.ts && ms ? t.ts + ms : undefined)
+  switch (t.name) {
+    case "Monitor": return after(num("timeout_ms"))
+    case "ScheduleWakeup": return after((num("delaySeconds") ?? num("delay_seconds") ?? 0) * 1000)
+    case "Bash": return after(sleepMs(command(t)) ?? num("timeout"))
+    case "CronCreate": { const c = input(t, "cron"); return num("next") ?? (c ? cronNext(c, now) : undefined) }
+  }
+}
+
+const shortTime = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? (s % 60 ? `${Math.floor(s / 60)}m${s % 60}s` : `${s / 60}m`) : s % 3600 ? `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m` : `${s / 3600}h`)
+function compactPair(elapsed: number, total: number): string {
+  const e = Math.max(0, Math.floor(elapsed / 1000)), t = Math.max(0, Math.floor(total / 1000))
+  return e < 60 && t < 60 ? `${e}/${t}s` : `${shortTime(e)}/${shortTime(t)}`
+}
+const hm = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`
+const weekday = (d: Date) => d.toLocaleDateString("en", { weekday: "short" })
+/** The time of a running task: elapsed, or "20/30s" when its end is known. A scheduled job that repeats shows its next run. */
+export function taskClock(t: Tool, now: number): string | null {
+  const end = taskExpiry(t, now)
+  if (t.name === "CronCreate") {
+    if (!end) return null
+    const repeats = String(t.input?.recurring) === "true" || (String(t.input?.recurring) !== "false" && !!input(t, "cron")?.trim())
+    if (t.ts && !repeats && end > t.ts) return compactPair(now - t.ts, end - t.ts)
+    const min = Math.floor((end - now + 59_999) / 60_000), at = new Date(end)
+    return min <= 1 ? "in 1 min" : min < 60 ? `in ${min} min` : at.toDateString() === new Date(now).toDateString() ? `at ${hm(at)}` : `${weekday(at)} ${hm(at)}`
+  }
+  if (!t.ts) return null
+  // Past its stated end it does something else ("sleep 60; make"): only the time so far is true then.
+  return end && end > t.ts && now <= end ? compactPair(now - t.ts, end - t.ts) : taskElapsed(now - t.ts)
+}
+/** "ends 14:05:09" within an hour, "ends 17:00" today, else "Mon 09:00". */
+export function expiryWords(end: number, now: number): string {
+  const at = new Date(end)
+  return at.toDateString() !== new Date(now).toDateString() ? `${weekday(at)} ${hm(at)}` : end - now < 36e5 ? `ends ${hm(at)}:${two(at.getSeconds())}` : `ends ${hm(at)}`
+}
+
+/** One clock for the page: it ticks only while something asks for it and the page is on screen. */
+const [time, setTime] = createSignal(Date.now())
+let users = 0, ticking: ReturnType<typeof setInterval> | undefined, watched = false
+function beat() {
+  clearInterval(ticking)
+  ticking = undefined
+  if (!users || document.hidden) return
+  setTime(Date.now())
+  ticking = setInterval(() => setTime(Date.now()), 1000)
+}
+export function holdClock(): () => void {
+  if (!watched) { watched = true; document.addEventListener("visibilitychange", beat) }
+  if (!users++) beat()
+  return () => { if (!--users) beat() }
+}
+/** The time now, which changes each second while `on`. */
+export function useNow(on: () => boolean = () => true): () => number {
+  createEffect(() => { if (on()) onCleanup(holdClock()) })
+  return () => (on() ? time() : Date.now())
+}
+
+// ---- subagents and background tasks (Subagent.kt, UiToolCards.kt)
+
+const DELEGATE_TASK = /^mtty-delegate\s+\S+\s+(?:--\w+(?:\s+(?!["'])\S+)?\s+)*["'](.+?)["']?$/
+/** The name of a subagent: its role or description, else the task of the hand-over. */
+export function subagentTitle(t: Tool): string {
+  const named = ["role", "label", "title", "description", "prompt", "task"].map(k => input(t, k)?.split("\n")[0].trim()).find(Boolean)
+  const line = summary(t).trim(), text = named ?? line.match(DELEGATE_TASK)?.[1].trim() ?? line
+  return text.startsWith("/") ? base(text) ?? "Subagent" : text || "Subagent"
+}
+
+/**
+ * The run of each hand-over, by the id of its call. A call learns the id of its run only when the run ends: until then it takes
+ * the oldest run of the same agent that no other call has and that started after it.
+ */
+export function pairDelegates(rows: Row[], delegates: DelegateRun[]): Map<string, DelegateRun> {
+  const out = new Map<string, DelegateRun>(), calls = rows.filter(r => r.kind === "tool" && isHelper(r))
+  const seen = new Set(calls.flatMap(t => (t.delegateId ? [t.delegateId] : [])))
+  for (const t of calls) {
+    let d = t.delegateId ? delegates.find(d => d.id === t.delegateId) : undefined
+    if (!t.delegateId && (t.name === "Bash" || t.name?.endsWith("delegate"))) {
+      d = delegates.filter(d => !seen.has(d.id) && d.harness === t.harness && (!t.ts || d.startedAt >= t.ts - 10_000)).sort((a, b) => a.startedAt - b.startedAt)[0]
+      if (d) seen.add(d.id)
+    }
+    if (d) out.set(t.id, d)
+  }
+  return out
+}
+
+export const STOPPED_BY_USER = "Stopped by user"
+/** `took`: the run time in ms, once it ended and when it is known. */
+export type Sub = { t: Row; d?: DelegateRun; working: boolean; failed: boolean; stopped: boolean; waiting: boolean; took?: number }
+/** All subagents of a chat, in the order of its rows. A run with no call (started elsewhere) comes last. */
+export function subagents(rows: Row[], delegates: DelegateRun[], s?: Pick<Session, "waitingHelpers" | "runningHelpers">): Sub[] {
+  const notices = rows.filter(r => r.kind === "notice")
+  const ended = new Set(notices.map(n => n.tool)), killed = new Set(notices.filter(n => n.status === "killed" || n.status === "stopped").map(n => n.tool))
+  const paired = pairDelegates(rows, delegates)
+  const ofRun = (t: Row, d: DelegateRun): Sub => {
+    const stopped = d.error === STOPPED_BY_USER
+    return { t, d, working: !d.done, failed: d.done && !!d.error && !stopped, stopped, waiting: false, took: d.endedAt ? d.endedAt - d.startedAt : undefined }
+  }
+  const out = rows.filter(r => r.kind === "tool" && isHelper(r)).map((t): Sub => {
+    const d = paired.get(t.id)
+    if (d) return ofRun(t, d)
+    const waiting = !!s?.waitingHelpers?.includes(t.id)
+    const working = waiting || !!s?.runningHelpers?.includes(t.id) || t.result === undefined || (!!t.live && !ended.has(t.id))
+    const stopped = !working && killed.has(t.id)
+    // The answer to the call of a background subagent only says that it started.
+    return { t, working, failed: !working && !!t.error && !stopped, stopped, waiting, took: !t.live && !working && t.ts && t.end ? t.end - t.ts : undefined }
+  })
+  const used = new Set([...[...paired.values()].map(d => d.id), ...out.map(x => x.t.delegateId)])
+  for (const d of delegates) if (!used.has(d.id)) out.push(ofRun({ key: d.id, id: d.id, kind: "tool", name: "Task", input: { description: d.role || agentName(d.harness) }, subagent: true, harness: d.harness, delegateId: d.id, ts: d.startedAt }, d))
+  return out
+}
+/** "Sonnet 5.5 · medium", only what is known. */
+export const modelLine = (model?: string | null, effort?: string | null) => [model && modelName(model), effort !== "default" && effort].filter(Boolean).join(" · ")
+/** The grey line of a subagent card: model, effort and the total time. While it runs, its clock follows. */
+export const subagentLine = (x: Sub) => (x.waiting ? "Waiting for a job" : [modelLine(x.d?.model ?? x.t.model, x.d?.effort ?? x.t.effort), !x.working && x.took && x.took >= 1000 ? runTime(Math.floor(x.took / 1000)) : ""].filter(Boolean).join(" · "))
+
+/** Tools that wait for the user: their card says it, they are no task that runs. */
+const asksUser = (t: Tool) => t.name === "AskUserQuestion" || !!t.name?.startsWith("mcp__mtty__ask_")
+export const OWNER = "_subagent"
+/** What runs for long beside the turn: background shells, monitors, scheduled jobs, and a step that runs over 10 s. */
+export function backgroundTasks(rows: Row[], s: Session, now: number): Row[] {
+  const ids = new Set([...(s.shellTools ?? []), ...(s.cronTools ?? [])])
+  const said = (r: Row) => r.kind === "reply" && !!r.text?.trim()
+  const lastTurn = rows.findLastIndex(r => r.kind === "user" || said(r))
+  // A message that still waits does not end a call that runs.
+  const lastCall = rows.findLastIndex(r => (r.kind === "user" && !r.id.startsWith("mine-")) || said(r))
+  const out = rows.filter((t, i) => {
+    if (t.kind !== "tool") return false
+    const fg = s.busy && !s.prompt && !t.subagent && !asksUser(t) && running(t) && String(t.input?.run_in_background) !== "true"
+    return ids.has(t.id) || (fg && isMonitor(t)) || (fg && i > lastCall && !!t.ts && now - t.ts >= LONG_TOOL_MS)
+      || (t.name === "ScheduleWakeup" && i > lastTurn && (taskExpiry(t, now) ?? 0) > now)
+  })
+  const seen = new Set(out.map(t => t.id))
+  for (const sh of s.subagentShells ?? []) {
+    const id = sh.tool || sh.task
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const parent = rows.find(r => r.kind === "tool" && r.id === sh.parentTool)
+    const owner = sh.parent?.trim() || (parent ? subagentTitle(parent) : "Subagent")
+    out.push({ key: id, id, kind: "tool", name: "Bash", input: { ...(sh.desc ? { description: sh.desc } : {}), run_in_background: true, [OWNER]: owner }, ts: sh.startedAt })
+  }
+  return out
+}
+const firstOf = (s?: string) => s?.split("\n")[0].trim() || undefined
+/** The name of a background task in one line. */
+export function taskTitle(t: Tool): string {
+  switch (t.name) {
+    case "Monitor": return firstOf(input(t, "description")) ?? "Monitor"
+    case "ScheduleWakeup": return firstOf(input(t, "reason")) ?? "Monitor"
+    case "CronCreate": return (t.result?.match(/job \w+ \(([^)]*)\)/)?.[1] ?? input(t, "cron")) || "Scheduled job"
+    case "Bash": return firstOf(input(t, "description") ?? command(t).replace(LEADING_CD, "")) ?? "Bash"
+    default: return upper((t.name?.split("__").pop() ?? "Tool").replaceAll("_", " "))
+  }
+}
+/** A shell command split into the folder of a leading `cd DIR &&` and the rest. */
+export function shellParts(run: string): [string | undefined, string] {
+  const m = run.match(LEADING_CD)
+  return m ? [m[1].replace(/^["']|["']$/g, ""), run.slice(m[0].length).trim()] : [undefined, run.trim()]
+}
+
+/** The folder of a chat in its bar (folderName in MainActivity.kt). */
+export const folderName = (p?: string) => (!p ? "" : p === "/root" ? "~" : base(p) ?? "/")
 
 /** What a search found, when its answer says it. */
 function hits(t: Tool): string | undefined {

@@ -1,9 +1,8 @@
 // The panel beside a chat on a wide window: its subagents, or a terminal in its folder. Review docks in the same place.
 import { For, Show, Suspense, createMemo, lazy } from "solid-js"
-import { Helper } from "./chat"
+import { Helper, helpers } from "./chat"
 import { beside, current, data, newTerminal, openSide, session, side } from "./state"
 import { Button, Icon } from "./ui"
-import { isHelper } from "./words"
 
 const Terminal = lazy(() => import("./term"))
 
@@ -16,8 +15,8 @@ const Head = (p: { title: string }) => (
 )
 
 function Agents() {
-  /** The newest is on top. */
-  const list = createMemo(() => (data.rows[current()!] ?? []).filter(isHelper).reverse())
+  /** The ones that work are on top, the newest first in each part. */
+  const list = createMemo(() => { const all = helpers().reverse(); return [...all.filter(x => x.working), ...all.filter(x => !x.working)].map(x => x.t) })
   return (<>
     <Head title="Subagents" />
     <div class="side-list"><For each={list()} fallback={<p class="note">No subagents in this chat.</p>}>{t => <Helper t={t} />}</For></div>

@@ -1,6 +1,7 @@
 // The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
+import "./chat.css"
 import { Portal } from "solid-js/web"
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
+import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { type FileChange, turnChanges } from "./changes"
 import { Composer } from "./composer"
@@ -10,7 +11,7 @@ import { look } from "./prefs"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
-import { agentName, askLabel, askPhrase, chatStatus, clock, command, editTexts, filePath, isEdit, isHelper, isService, lineFacts, runFacts, runNames, runTitle, running, statusWords, modelName, stepHead, stepNews, workTime, limitWords, tokens, type Fact } from "./words"
+import { LONG_TOOL_MS, OWNER, type Sub, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, limitWords, tokens, type Fact } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
@@ -26,6 +27,9 @@ export function Chat(p: { menu: () => void }) {
   )
 }
 
+/** The subagents of the chat on screen. */
+export const helpers = () => subagents(data.rows[current()!] ?? [], data.delegates[current()!] ?? [], session())
+
 function Bar(p: { menu: () => void }) {
   const s = session
   const status = () => (s() ? chatStatus(s()!, false) : "idle")
@@ -34,9 +38,9 @@ function Bar(p: { menu: () => void }) {
       <Button kind="bar" label="Open menu" onClick={p.menu}><Icon name="Menu" /></Button>
       <Show when={current()}>
         <div class="bar-title">
-          <h1><Swap text={s()?.title || s()?.name || current() || ""} /></h1>
+          <h1><Swap text={s() ? s()!.title || "New Chat" : current() ?? ""} /></h1>
           <Show when={s()}>
-            <p><Mark agent={s()!.window} size={14} /><span>{agentName(s()!.window)} · {s()!.project ?? s()!.path}</span><Show when={status() !== "idle"}><span class={`st st-${status()}`}> · <Swap text={statusWords(s()!, status())} /></span></Show></p>
+            <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span></p>
           </Show>
         </div>
         <Show when={roomy() && s()}><SideButtons /></Show>
@@ -51,7 +55,7 @@ function Bar(p: { menu: () => void }) {
 function SideButtons() {
   const rows = () => data.rows[current()!] ?? []
   const changed = createMemo(() => rows().some(r => r.kind === "tool" && (isEdit(r) || !!changedBy(r).length)) || Object.values(data.changes[current()!] ?? {}).some(l => l.length))
-  const agents = createMemo(() => rows().some(isHelper))
+  const agents = createMemo(() => rows().some(isHelper) || !!data.delegates[current()!]?.length)
   const pick = (name: "agents" | "terminal") => () => {
     const on = side() !== name || !!review()
     closeReview()
@@ -152,8 +156,6 @@ function Rows(p: { name: string; rows: Row[] }) {
   }
   const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
   const changes = createMemo(() => !look["chat.diffSummary"] ? new Map<string, FileChange[]>() : turnChanges(p.rows, busy(), data.changes[p.name], data.marks[p.name], data.steps[p.name]))
-  const last = () => p.rows[p.rows.length - 1]
-  const silent = () => busy() && !(last()?.id === "live") && !(last()?.kind === "tool" && running(last()!) && !last()!.subagent)
 
   const down = (smooth = false) => box.scrollTo({ top: box.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "instant" })
   onMount(() => {
@@ -177,16 +179,148 @@ function Rows(p: { name: string; rows: Row[] }) {
   }
   return (
     <div class="rows-wrap">
+      <Tasks name={p.name} rows={p.rows} />
       <div ref={box} class="rows" onScroll={scrolled} tabindex="-1">
         <div ref={inner} class="rows-in" role="log" aria-live="polite" aria-busy={busy()}>
           <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Loading</p>}>
             <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} files={changes().get(key)} />}</For>
           </Show>
-          <Show when={silent()}><div ref={rise} class="working"><Wave size={22} /><Swap text={data.working[p.name] || "Thinking"} /></div></Show>
+          <Working name={p.name} rows={p.rows} />
         </div>
       </div>
       <Show when={away()}><button type="button" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")} class="b b-latest" onClick={() => { setAway(false); down(true) }}><Icon name="Down" size={18} />Latest</button></Show>
     </div>
+  )
+}
+
+/** Seconds of a turn before the working row shows its time, and seconds with no sign before it says so. */
+const TIME_AFTER_S = 10, QUIET_S = 60
+
+/** What the chat does while no card says it: the mark, the words and the time of the turn (UiWorkingRow). */
+function Working(p: { name: string; rows: Row[] }) {
+  const s = session
+  const turn = () => p.rows.findLastIndex(r => r.kind === "user" && !r.id.startsWith("mine-"))
+  const since = () => p.rows.slice(Math.max(0, turn()))
+  const spins = () => since().some(r => r.kind === "tool" && r.result === undefined)
+  const agents = createMemo(() => helpers().filter(x => x.working).length)
+  const detail = () => data.working[p.name] || null
+  const asks = () => !!s()?.prompt
+  const shown = () => !asks() && ((agents() > 0 && !spins()) || ((typeof data.working[p.name] === "string" || !!s()?.busy) && (!spins() || !!detail())))
+  const many = () => !asks() && agents() > 0 && !spins()
+  const waiting = () => !detail() && !many() && since().some(r => r.kind === "tool" && isMonitor(r))
+  // The last sign of life: a new row, more text or another state.
+  const sign = createMemo(() => { p.rows.length; p.rows[p.rows.length - 1]?.text; data.working[p.name]; return Date.now() })
+  const now = useNow(() => shown() && !detail() && !many())
+  const words = () => {
+    if (detail()) return detail()!
+    if (many()) return agents() === 1 ? "1 subagent working" : `${agents()} subagents working`
+    if (waiting()) return "Waiting"
+    const quiet = Math.floor((now() - sign()) / 1000)
+    return quiet >= QUIET_S ? `Still working, last sign ${Math.floor(quiet / 60)} min ago` : "Thinking"
+  }
+  const took = () => {
+    const ts = p.rows[turn()]?.ts, sec = ts ? Math.floor((now() - ts) / 1000) : 0
+    return !detail() && !many() && !waiting() && sec >= TIME_AFTER_S && sec < 86_400 ? (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`) : ""
+  }
+  return (
+    <Show when={shown()}>
+      <div ref={rise} class="working">
+        <Show when={waiting()} fallback={<Wave size={22} />}><Hourglass /></Show>
+        <span class="grow" classList={{ bad: !!detail(), "ch-many": many() }}><Swap text={words()} /></span>
+        <Show when={took()}><small class="ch-clock">{took()}</small></Show>
+      </div>
+    </Show>
+  )
+}
+
+/** Icons of the Material set that only the chat has. */
+const GLYPHS = {
+  shield: ["M12 3.5l7 2.5v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6z"],
+  bell: ["M6 17v-6a6 6 0 0 1 12 0v6z", "M4.5 17h15M10.5 20h3"],
+  done: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M8.5 12.2l2.4 2.4 4.6-4.8"],
+  now: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z"],
+  todo: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z"],
+  failed: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 8v5M12 16h.01"],
+  eye: ["M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z", "M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z"],
+}
+const Glyph = (p: { name: keyof typeof GLYPHS; size?: number; class?: string }) => (
+  <svg class={`icon ${p.class ?? ""}`} width={p.size ?? 18} height={p.size ?? 18} viewBox="0 0 24 24" aria-hidden="true"><For each={GLYPHS[p.name]}>{d => <path d={d} />}</For></svg>
+)
+
+/** The mark of a step that runs (HourglassMark): the sand runs, then the glass turns. */
+const Hourglass = () => (
+  <svg class="ch-hourglass" width="20" height="20" viewBox="0 0 24 24" role="img" aria-label="Running step">
+    <path class="ch-glass" d="M5.25 3H18.75L12 12ZM12 12L18.75 21H5.25Z" />
+    <path class="ch-sand-top" d="M5.25 3H18.75L12 12Z" /><path class="ch-sand-low" d="M12 12L18.75 21H5.25Z" />
+    <path class="ch-ends" d="M5.25 3H18.75M5.25 21H18.75" />
+  </svg>
+)
+
+/** The time of a step or a task that runs. Only this text changes each second. */
+function Clock(p: { t: Row }) {
+  const now = useNow()
+  return <small class="ch-clock">{taskClock(p.t, now())}</small>
+}
+
+/** What runs for long, over the start of the chat (RunningPill), and the list of it (UiShells). */
+function Tasks(p: { name: string; rows: Row[] }) {
+  const [open, setOpen] = createSignal(false)
+  let at!: HTMLButtonElement
+  const s = session
+  const may = () => { const x = s(); return !!x && (x.busy || !!x.shellTools?.length || !!x.cronTools?.length || !!x.subagentShells?.length || p.rows.some(r => r.name === "ScheduleWakeup" && (taskExpiry(r, Date.now()) ?? 0) > Date.now())) }
+  const now = useNow(may)
+  const list = createMemo<Row[]>(old => {
+    const next = may() ? backgroundTasks(p.rows, s()!, now()) : []
+    return next.length === old.length && next.every((t, i) => t === old[i] || (t.id === old[i].id && !!t.input?.[OWNER])) ? old : next
+  }, [])
+  const label = () => (list().length === 1 ? taskTitle(list()[0]) : list().every(isMonitor) ? `${list().length} monitors` : `${list().length} tasks`)
+  const oldest = () => [...list()].filter(t => t.ts).sort((a, b) => a.ts! - b.ts!)[0] ?? list()[0]
+  createEffect(() => { if (!list().length) setOpen(false) })
+  return (
+    <Show when={list().length}>
+      <button ref={at} type="button" class="ch-pill" aria-label="Running tasks" onClick={() => setOpen(true)}>
+        <TaskMark t={list()[0]} /><b>{label()}</b><Clock t={oldest()} />
+      </button>
+      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Running tasks" width={420}>
+        <div class="ch-tasks"><For each={list()}>{t => <Task t={t} />}</For></div>
+      </Popup>
+    </Show>
+  )
+}
+
+const TaskMark = (p: { t: Row }) => (
+  <span class="ch-mark" classList={{ blue: p.t.name === "CronCreate" || p.t.name === "ScheduleWakeup", violet: p.t.name !== "ScheduleWakeup" && isMonitor(p.t), still: p.t.name === "CronCreate" }}>
+    <Show when={p.t.name === "CronCreate" || p.t.name === "ScheduleWakeup"} fallback={<Show when={isMonitor(p.t)} fallback={<Icon name="Terminal" size={16} />}><Glyph name="eye" size={16} /></Show>}><Icon name="Clock" size={16} /></Show>
+  </span>
+)
+
+function Task(p: { t: Row }) {
+  const [open, setOpen] = createSignal(false)
+  const now = useNow()
+  const cron = () => p.t.name === "CronCreate"
+  const parts = () => (cron() ? [undefined, String(p.t.input?.prompt ?? "")] as const : shellParts(command(p.t)))
+  const file = () => (cron() ? undefined : p.t.result?.match(/Output is being written to: (\S+?)\.?(?:\s|$)/)?.[1])
+  const output = () => (p.t.name === "Bash" && !file() && p.t.result?.trim()) || ""
+  const job = () => p.t.result?.match(/Scheduled (recurring |one-shot )?job (\w+)/)
+  const what = () => {
+    const owner = p.t.input?.[OWNER], [dir] = parts()
+    if (owner) return `${owner} · running`
+    if (p.t.name === "Monitor") return "Monitor · watches the output"
+    if (p.t.name === "ScheduleWakeup") return "Monitor · scheduled wakeup"
+    if (isMonitor(p.t)) return "Monitor · waiting"
+    if (cron()) return job()?.[1] === "one-shot " ? "Scheduled once" : "Scheduled job · repeats"
+    if (p.t.name === "Bash") return [dir && (folderName(dir) || dir), "Shell · running"].filter(Boolean).join(" · ")
+    return "Tool · running"
+  }
+  const facts = () => [["Folder", parts()[0]], ["Expires", open() ? (end => end && expiryWords(end, now()))(taskExpiry(p.t, now())) : undefined], ["Output file", file()], ["Job", job()?.[2]], ["Output", output() && output().split("\n").slice(-12).join("\n")]] as const
+  return (
+    <button type="button" class="ch-task" aria-expanded={open()} onClick={() => setOpen(!open())}>
+      <span class="ch-task-head"><TaskMark t={p.t} /><span class="grow"><b>{taskTitle(p.t)}</b><small>{what()}</small></span><Clock t={p.t} /><Hourglass /></span>
+      <Show when={parts()[1].trim()}><Show when={open()}><small>{cron() ? "Prompt" : "Command"}</small></Show><pre classList={{ cut: !open() }}>{parts()[1]}</pre></Show>
+      <Show when={open()} fallback={<Show when={output()}><pre class="cut">{output().trim().split("\n").at(-1)}</pre></Show>}>
+        <For each={facts()}>{([k, v]) => <Show when={v}><small>{k}</small><pre>{v}</pre></Show>}</For>
+      </Show>
+    </button>
   )
 }
 
@@ -331,12 +465,13 @@ function Thinking(p: { r: Row }) {
   )
 }
 
-/** The state of a step: it works, it is done (the check draws itself), or it failed (the cross shakes). */
-function State(p: { on: boolean; bad: boolean; held?: boolean }) {
+/** The state of a step or a subagent: the hourglass while it runs, then the check, the cross or, stopped, a square. */
+function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean }) {
   return (
     <Switch fallback={<Icon name="Check" size={18} class="draw good" />}>
       <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
-      <Match when={p.on}><span class="spin" /></Match>
+      <Match when={p.on}><Hourglass /></Match>
+      <Match when={p.stopped}><span class="stop-mark dim" role="img" aria-label="Stopped" /></Match>
       <Match when={p.bad}><Icon name="Close" size={16} class="shake bad" /></Match>
     </Switch>
   )
@@ -349,11 +484,17 @@ const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
 /** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
 function StepLine(p: { t: Row }) {
   const head = createMemo(() => stepHead(p.t, look["chat.stepWords"] !== "Tools"))
+  const timed = () => isMonitor(p.t) || p.t.name === "CronCreate"
+  // A call that lost its agent has no result: with no turn and no job there is no time to count.
+  const alive = () => { const s = session(); return !!s && (s.busy || !!s.helpers || !!s.shells) }
+  const now = useNow(() => running(p.t) && !!p.t.ts && alive())
+  const clocked = () => !held(p.t) && running(p.t) && !!p.t.ts && alive() && (timed() || now() - p.t.ts! >= LONG_TOOL_MS)
   return (
     <span class="step-line">
       <span class="tag" classList={{ warm: running(p.t), bad: !running(p.t) && !!p.t.error }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span>
       <span class="subject"><span classList={{ mono: head().code }}>{head().subject}</span><Show when={head().more}><small>{head().more}</small></Show></span>
       <Facts list={stepNews(p.t, changedBy(p.t)).facts} />
+      <Show when={clocked()}><small class="ch-clock">{taskClock(p.t, now())}</small></Show>
     </span>
   )
 }
@@ -405,9 +546,16 @@ function Details(p: { t: Row }) {
         <Match when={isEdit(p.t) && editTexts(p.t)[1]}><p class="path-line">{filePath(p.t)}</p><Diff before={editTexts(p.t)[0]} after={editTexts(p.t)[1]} /></Match>
       </Switch>
       <Show when={p.t.result?.trim()}><pre class="result" classList={{ bad: p.t.error }} tabindex="0">{p.t.result!.trim()}</pre></Show>
+      <Show when={toolFacts(p.t)}>{f => <small class="ch-facts">{f()}</small>}</Show>
       <For each={changedBy(p.t)}>{f => <ChangedFile id={`step:${p.t.id}`} f={f} open={changedBy(p.t).length === 1} />}</For>
     </div>
   )
+}
+
+/** The facts under an open step, the most useful first. */
+function toolFacts(t: Row): string {
+  const lines = isEdit(t) ? 0 : t.result?.replace(/^\n+|\n+$/g, "").split("\n").length ?? 0
+  return [t.error && "Failed", t.ts && clock(t.ts), t.ts && t.end && t.end - t.ts >= 1000 && `took ${taskElapsed(t.end - t.ts)}`, lines > 1 && `${lines} lines`].filter(Boolean).join(" · ")
 }
 
 /** A file that a command changed. Its text comes when it opens. */
@@ -432,52 +580,37 @@ function Alone(p: { t: Row }) {
 }
 
 function Todos(p: { t: Row }) {
-  const list = () => (Array.isArray(p.t.input?.todos) ? (p.t.input.todos as { content: string; status: string }[]) : [])
+  const list = () => (Array.isArray(p.t.input?.todos) ? (p.t.input.todos as { content?: string; status?: string }[]) : []).filter(t => t.content?.trim())
   return (
-    <div class="card todos">
-      <p><Icon name="Plan" size={20} /><b>Plan</b><small>{list().filter(t => t.status === "completed").length} of {list().length}</small></p>
-      <ul><For each={list()}>{t => <li class={t.status}><span class="box" classList={{ on: t.status === "completed", now: t.status === "in_progress" }} />{t.content}</li>}</For></ul>
+    <div class="card todos ch-plan">
+      <p><b>Plan</b><small>{list().filter(t => t.status === "completed").length} of {list().length} done</small></p>
+      <ul><For each={list()}>{t => <li class={t.status}><span role="img" aria-label={t.status === "completed" ? "Done" : t.status === "in_progress" ? "Running" : "To do"}><Glyph name={t.status === "completed" ? "done" : t.status === "in_progress" ? "now" : "todo"} class={t.status === "completed" ? "good" : t.status === "in_progress" ? "held" : "dim"} /></span>{t.content}</li>}</For></ul>
     </div>
   )
 }
 
-/** Work that the agent handed over: the mark, the task, the answer, Stop, and inline reply while it runs. */
+/** Work that the agent handed over: the mark, the task, its model and time, Stop, and inline reply while it runs. */
 export function Helper(p: { t: Row }) {
   const [open, setOpen] = createSignal(false)
   const [reply, setReply] = createSignal("")
   const [sent, setSent] = createSignal(false)
   let sentTimer = 0
   onCleanup(() => clearTimeout(sentTimer))
-  const delegate = () => {
-    const list = data.delegates[current()!] ?? []
-    if (!list.length) return undefined
-    if (p.t.delegateId) return list.find(d => d.id === p.t.delegateId)
-    if (!(p.t.name === "Bash" || p.t.name?.endsWith("delegate"))) return undefined
-    const claimed = new Set((data.rows[current()!] ?? []).filter(r => r.kind === "tool" && r.delegateId).map(r => r.delegateId!))
-    return list.filter(d => !claimed.has(d.id) && d.harness === p.t.harness && (!p.t.ts || d.startedAt >= p.t.ts - 10_000)).sort((a, b) => a.startedAt - b.startedAt)[0]
-  }
-  const waiting = () => !!session()?.waitingHelpers?.includes(p.t.id)
-  const liveHelper = () => !!session()?.runningHelpers?.includes(p.t.id)
-  const active = () => waiting() || liveHelper() || (delegate() ? !delegate()!.done : running(p.t))
-  const stopped = () => !active() && !!delegate()?.done && delegate()!.error === "Stopped by user"
-  const failed = () => (delegate() ? delegate()!.done && !!delegate()!.error && !stopped() : !active() && !!p.t.error)
-  const delegateId = () => delegate()?.id ?? p.t.delegateId
-  const isClaude = () => { const h = p.t.harness ?? session()?.window ?? ""; return !h || h === "claude" || h.startsWith("claude_") }
+  const all = createMemo(helpers)
+  const x = createMemo<Sub>(() => all().find(x => x.t.id === p.t.id) ?? { t: p.t, working: running(p.t), failed: !running(p.t) && !!p.t.error, stopped: false, waiting: false })
+  const active = () => x().working
+  const delegateId = () => x().d?.id ?? p.t.delegateId
+  const harness = () => x().d?.harness ?? p.t.harness ?? session()?.window ?? ""
+  const isClaude = () => !harness() || harness() === "claude" || harness().startsWith("claude_")
   const stopId = () => delegateId() ?? (isClaude() ? p.t.id : undefined)
-  const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "Subagent")
-  /** Its model, effort and run time, only what is known. */
-  const facts = () => {
-    const d = delegate(), model = d?.model ?? p.t.model
-    return [model && modelName(model), d?.effort ?? p.t.effort, ...workTime(d ? [{ ts: d.startedAt, end: d.endedAt ?? undefined }] : p.t.live ? [] : [p.t]).map(f => f.text)].filter(Boolean).join(" · ")
-  }
-  const preview = () => p.t.result?.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("[mtty-delegate:") && !l.startsWith("Async agent launched"))
+  const line = () => subagentLine(x())
   return (
-    <div class="card helper" classList={{ open: open() }}>
+    <div class="card helper" classList={{ open: open(), "ch-failed": x().failed }}>
       <div class="helper-bar">
         <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-          <span class="face" classList={{ on: active() }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
-          <span class="grow"><b>{task().split("\n")[0]}</b><small>{stopped() ? "Stopped" : waiting() ? "Waiting for a job" : failed() ? delegate()?.error || preview() || "Failed" : facts() || (active() ? "Working" : preview() || "Done")}</small></span>
-          <Show when={!stopped()} fallback={<span class="stop-mark dim" />}><State on={active()} bad={failed()} /></Show><Icon name="Down" size={16} class="turn" />
+          <span class="face" classList={{ on: active() }}><SubMark agent={harness()} /></span>
+          <span class="grow"><b>{subagentTitle(p.t)}</b><Show when={line() || (active() && p.t.ts)}><small>{line()}<Show when={active() && p.t.ts}>{line() ? " · " : ""}<Clock t={p.t} /></Show></small></Show></span>
+          <State on={active()} bad={x().failed} stopped={x().stopped} /><Icon name="Down" size={16} class="turn" />
         </button>
         <Show when={active() && stopId()}>
           <Button kind="stop" class="round helper-stop" label="Stop subagent" onClick={() => send("subagent-stop", { session: current(), id: stopId() })}><span class="stop-mark" /></Button>
@@ -499,8 +632,37 @@ export function Helper(p: { t: Row }) {
         </form>
         <Show when={sent()}><small class="helper-sent">Sent. It will read this after its current step.</small></Show>
       </Show>
-      <Fold open={open()}><div class="details"><Show when={p.t.input?.prompt}><p class="thinking-text">{String(p.t.input!.prompt)}</p></Show><Show when={p.t.result?.trim()}><Markdown text={p.t.result!.trim()} /></Show></div></Fold>
+      <Fold open={open()}><div class="details"><Show when={p.t.input?.prompt}><p class="thinking-text">{String(p.t.input!.prompt)}</p></Show><Show when={p.t.result?.trim()}><Markdown text={p.t.result!.trim()} /></Show><Show when={x().failed && x().d?.error}><p class="bad">{x().d!.error}</p></Show></div></Fold>
     </div>
+  )
+}
+
+const SubMark = (p: { agent: string }) => <Show when={p.agent} fallback={<Icon name="Helper" size={20} />}><Mark agent={p.agent} size={20} /></Show>
+
+/** The note of Claude Code itself for one of its subagents: `Agent "Look around" failed: <why>`. */
+const AGENT_SUMMARY = /^Agent "(.*)" (?:finished|completed|was stopped|failed)(?:[^:]*: (.+))?/
+
+/** The end of a helper as the card that started it (HelperEndCard). Any other notice draws as `children`. */
+function HelperEnd(p: { r: Row; children: JSX.Element }) {
+  const all = createMemo(helpers)
+  const entry = () => (!p.r.status ? undefined : p.r.tool ? all().find(x => x.t.id === p.r.tool) : all().find(x => x.d && x.d.id === p.r.delegateId))
+  const own = () => (p.r.status && !p.r.delegateId ? p.r.text?.match(AGENT_SUMMARY) : null)
+  const line = () => {
+    const x = entry()
+    if (!x) return ""
+    const ms = x.d ? x.took : x.t.ts && p.r.ts ? p.r.ts - x.t.ts : undefined
+    return subagentLine({ ...x, waiting: false, working: false, took: ms })
+  }
+  return (
+    <Show when={entry() || own()} fallback={p.children}>
+      <div class="card helper ch-end" classList={{ "ch-failed": p.r.status === "failed" }}>
+        <div class="helper-head">
+          <span class="face"><SubMark agent={entry()?.d?.harness ?? entry()?.t.harness ?? session()?.window ?? ""} /></span>
+          <span class="grow"><b>{entry() ? subagentTitle(entry()!.t) : own()![1]}</b><Show when={own()?.[2] || line()}><small>{own()?.[2] || line()}</small></Show></span>
+          <State on={false} bad={p.r.status === "failed"} stopped={p.r.status !== "failed" && p.r.status !== "completed"} />
+        </div>
+      </div>
+    </Show>
   )
 }
 
@@ -516,7 +678,14 @@ function Notice(p: { r: Row }) {
   return (
     <Show when={!interim()}>
       <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
-        <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "stopped"}><span class="stop-mark" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
+        <HelperEnd r={p.r}>
+          <div class="notice ch-notice">
+            <span role="img" aria-label={!p.r.status ? "Event" : p.r.status === "completed" ? "Done" : p.r.status === "failed" ? "Failed" : "Stopped"}>
+              <Switch fallback={<span class="stop-mark dim" />}><Match when={!p.r.status}><Glyph name="bell" size={16} class="held" /></Match><Match when={p.r.status === "completed"}><Glyph name="done" size={16} class="good" /></Match><Match when={p.r.status === "failed"}><Glyph name="failed" size={16} class="bad" /></Match></Switch>
+            </span>
+            <div><p>{p.r.text}</p><Show when={p.r.event}><pre>{p.r.event}</pre></Show></div>
+          </div>
+        </HelperEnd>
       </Show>
     </Show>
   )
@@ -554,9 +723,23 @@ function Ask(p: { prompt: Prompt }) {
   const typed = (o: string) => /^type something/i.test(o)
   const pick = (i: number) => (typed(p.prompt.options[i]) ? setTyping(i) : answer(i))
   const last = p.prompt.options.length - 1
+  const permission = p.prompt.kind === "permission" || p.prompt.agent != null || p.prompt.tool != null || p.prompt.expiresAt != null
+  const now = useNow(() => p.prompt.expiresAt != null)
+  const left = () => {
+    const at = p.prompt.expiresAt
+    if (at == null) return ""
+    const sec = Math.max(0, (at < 1e10 ? at : Math.floor(at / 1000)) - Math.floor(now() / 1000))
+    return sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : `${sec}s`
+  }
   return (
     <div ref={rise} class="ask" role="group" aria-label={form ? "Question" : "Approval"}>
-      <p class="ask-tag"><Icon name={form ? "Chat" : "Ask"} size={14} />{p.prompt.agent ? `${p.prompt.agent} subagent` : form ? "Question" : "Approval needed"}</p>
+      <Show when={permission}>
+        <div class="ch-ask-head">
+          <p class="ask-tag"><Show when={p.prompt.agent} fallback={<Glyph name="shield" size={13} />}><Icon name="Helper" size={13} /></Show>{p.prompt.agent ? `${p.prompt.agent} subagent` : form ? "Question" : "Approval needed"}</p>
+          <Show when={look.detail !== "Simple" && p.prompt.tool}><span class="ch-tool">{p.prompt.tool}</span></Show>
+          <Show when={left()}><span class="ch-clock ch-left"><Icon name="Clock" size={13} />{left()}</span></Show>
+        </div>
+      </Show>
       <Show when={title}><h2>{title}</h2></Show>
       <Show when={p.prompt.reason}><p class="reason">{p.prompt.reason}</p></Show>
       <Show when={p.prompt.detail}><Show when={whole()} fallback={<button type="button" class="ask-detail mono cut" onClick={() => setWhole(true)}>{p.prompt.detail.trim().replace(/\s*\n\s*/g, " ")}</button>}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show></Show>
