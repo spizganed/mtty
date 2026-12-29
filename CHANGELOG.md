@@ -99,6 +99,15 @@ Fixed
 - A job that a subagent runs in the background shows in the running tasks, and the subagent says that it waits. It looked done before.
 - A delegate shows in the list while it runs, also when its agent waits for it.
 - A delegate that ends its turn while a command still runs in the background goes on when the command ends. Before, mtty stopped it and said that it was done.
+- A delegate that cannot start says why. It said "Started" before.
+- Idle chats and terminals use far less CPU: mtty waits for a file and no longer looks at it 10 times a second.
+- Usage counts a chat once after a rewind or a switch of the account. Your old totals can go down.
+- A schedule for once whose time is over no longer starts a chat when you switch it on.
+- Files that you attached go from the temporary folder after a day, and pictures of old chats take 1 GB at most.
+- Search in other alphabets is much faster, and a new search ends the old one.
+- A new Linux system gets the real `adb`. An agent that needs Node.js takes the one of the system when it is new enough, which saves 200 MB.
+- An update of OpenCode or Oh My Pi no longer hangs when its download stops.
+- Linux desktop: no key stays pressed when the link ends, and a very long copied text no longer ends the link.
 - The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
 - Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
 - Usage says why an account shows old numbers, and its lines fit on the screen.

@@ -18,6 +18,10 @@ function __mt_json
     set s (string replace -a '\\' '\\\\' -- $s)
     set s (string replace -a '"' '\\"' -- $s)
     set s (string replace -a \t '\\t' -- $s)
+    # Esc and its like: raw, they make the line no JSON. A newline splits the list and goes in with the join below.
+    for c in (string match -ra '[[:cntrl:]]' -- $s | sort -u)
+        set s (string replace -a -- $c (printf '\\\\u%04x' "'$c") $s)
+    end
     printf '"%s"' (string join '\\n' -- $s)
 end
 
@@ -25,10 +29,11 @@ function __mt_preexec --on-event fish_preexec
     printf '\e]133;C\a'
     set -g __mt_running 1
     if set -q MTTY_STATUS
+        set -g __mt_start (date +%s) # fish has no clock of its own: one `date`, the end counts on from it
         # A space in front keeps a command out of the history of fish: its text stays out of this log too.
         set -l cmd $argv[1]
         string match -qr '^\s' -- $cmd; and set cmd "(hidden)"
-        printf '{"start":-1,"cmd":%s,"time":%s}\n' (__mt_json $cmd) (date +%s) >>$MTTY_STATUS.cmds
+        printf '{"start":-1,"cmd":%s,"time":%s}\n' (__mt_json $cmd) $__mt_start >>$MTTY_STATUS.cmds
     end
 end
 
@@ -37,7 +42,7 @@ function __mt_postexec --on-event fish_postexec
     set -g __mt_running 0
     printf '\e]133;D;%s\a' $ec
     if set -q MTTY_STATUS
-        printf '{"end":-1,"exit":%s,"time":%s}\n' $ec (date +%s) >>$MTTY_STATUS.cmds
+        printf '{"end":-1,"exit":%s,"time":%s}\n' $ec (math "$__mt_start + floor($CMD_DURATION / 1000)") >>$MTTY_STATUS.cmds
     end
 end
 

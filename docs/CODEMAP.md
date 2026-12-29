@@ -140,7 +140,7 @@ Commands:
 - `cli_extra.go`: `mtty-run`, `mtty-browser`, `mtty-api mcp` (stdio to the MCP server of mttyd), `mtty-svc`, `systemctl` and `journalctl`, the `mtty-delegate` engine.
 - `svc.go`: `services.toml` entries and systemd unit files.
 
-Files that stay in `mttyd/`: `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`). Tests of the Node parts: `node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js`.
+Files that stay in `mttyd/`: `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`). Tests of the Node parts: `node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js mttyd/shell.test.js`.
 
 ## Other parts
 
@@ -153,5 +153,5 @@ SolidJS, TypeScript, Vite. `npm run dev` talks to the mttyd of mtty dev; `npm ru
 - `gen.mjs`: writes `src/gen.css` and `src/gen.ts` (not in git) from the Kotlin files: colors, sizes, corners, springs as `linear()` curves, `UiIcons`, agent marks, greetings, permission modes. It stops the build when a value is not where it was.
 - `src/state.ts`: pairing, the WebSocket link, all state from mttyd, the merge of chat items (`ChatMerge.kt` is the model), sending, uploads. The other end is `mttyd-go/web.go`.
 - `src/words.ts`: the words of steps, approvals, states and agents (`ToolWords.kt`, `ChatStatus.kt`, `ModelName.kt`, `Handoff.kt`). A change there changes here too.
-- `src/ui.tsx`: icons, buttons, popups, folds, `Swap`, `Wave`. `src/md.tsx`: Markdown as elements (never HTML text), code colors, diffs.
+- `src/ui.tsx`: icons, buttons, popups, folds, `Swap`, `Wave`. `src/md.tsx`: Markdown as elements (never HTML text), diffs. `src/paint.ts`: code colors. `npm test` (`web/test.mjs`): the logic of the page.
 - `src/chat.tsx` (bar, rows, steps, approval, form), `src/composer.tsx` (message box, model and mode), `src/home.tsx`, `src/drawer.tsx`, `src/page.tsx` with `src/usage.tsx`, `src/servers.tsx` and `src/look.tsx` (the pages Usage, Servers and Look; `look.tsx` also holds the look of the page), `src/term.tsx` (the terminal, xterm.js, loaded with the first one), `src/main.tsx` (frame, pairing, dialogs), `src/style.css`.

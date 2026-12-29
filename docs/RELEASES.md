@@ -43,7 +43,7 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 `gh workflow run release.yml --ref main -f publish=true` (or Actions -> `release` -> Run workflow).
 
-Runs only on `main`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `libmtty-tinyasr.so` (`packages/tinyasr/build.sh`) and `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), and publishes `v<VERSION>` with the APK and `.dm` files (or creates a draft when `publish=false`).
+Runs only on `main`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `libmtty-tinyasr.so` (`packages/tinyasr/build.sh`) and `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), and publishes `v<VERSION>` with the APK and `.dm` files (or creates a draft when `publish=false`). Like `release.sh`, it stops at an APK of 40 MB or more.
 
 ## scripts/release.sh
 

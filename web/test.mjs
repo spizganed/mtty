@@ -1,0 +1,72 @@
+// The logic of the page that no type check sees: npm test. Vite loads the sources, as for the build.
+import { after, test } from "node:test"
+import assert from "node:assert/strict"
+import { fileURLToPath } from "node:url"
+import { createServer } from "vite"
+
+const vite = await createServer({ configFile: false, logLevel: "silent", root: fileURLToPath(new URL(".", import.meta.url)), server: { middlewareMode: true, ws: false, watch: null } })
+after(() => vite.close())
+const load = f => vite.ssrLoadModule(`/src/${f}`)
+
+test("paint: a growing block gives the same parts as the whole text, and its start stays", async () => {
+  const { paint } = await load("paint.ts")
+  const text = 'const a = "x" // one\n/* two\n three */ let b = `four\n five` + 6 # seven\n<!-- eight\n --> return /* open\nif (a) x = \'9\'\n */ end `\nfor x in y\n` done\n'.repeat(3)
+  for (const size of [1, 7, 40]) {
+    let old = { text: "", parts: [] }
+    for (let n = size; n < text.length + size; n += size) {
+      const now = text.slice(0, n)
+      old = { text: now, parts: paint(now, old) }
+      assert.deepEqual(old.parts, paint(now), `${size}: ${JSON.stringify(now.slice(-60))}`)
+    }
+  }
+  const lines = "let a = 1\n".repeat(100), first = paint(lines)
+  // A part that stays is not read again: a wrong one in the old result stays too.
+  first[0] = ["mark", first[0][1]]
+  assert.equal(paint(lines + "let b", { text: lines, parts: first })[0], first[0])
+})
+
+test("a step: one diff for the same texts, a new one for other texts", async () => {
+  const { stepNews } = await load("words.ts")
+  const t = { id: "1", name: "Edit", input: { file_path: "a", old_string: "a\nb", new_string: "a\nc" }, end: 1 }
+  let reads = 0
+  const split = String.prototype.split
+  String.prototype.split = function (...a) { if (this.valueOf() === "a\nb") reads++; return split.apply(this, a) }
+  try {
+    assert.deepEqual(stepNews(t).peek, [["-", "b"], ["+", "c"]])
+    stepNews(t)
+    assert.equal(reads, 1)
+    t.input = { ...t.input, new_string: "a\nd" }
+    assert.deepEqual(stepNews(t).peek, [["-", "b"], ["+", "d"]])
+  } finally { String.prototype.split = split }
+})
+
+test("wake: of two idle chats the last pick opens", async () => {
+  const sent = []
+  let socket
+  Object.assign(globalThis, {
+    addEventListener() {},
+    location: { protocol: "http:", host: "h", hash: "", pathname: "/", search: "" },
+    history: { pushState() {}, replaceState() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { hidden: false, addEventListener() {} },
+    fetch: async () => ({ ok: true, status: 200 }),
+    WebSocket: class { static OPEN = 1; readyState = 1; constructor() { socket = this } send(s) { sent.push(JSON.parse(s)) } close() {} },
+  })
+  const { connect, wake } = await load("state.ts")
+  await connect()
+  const past = id => ({ id, harness: "claude", cwd: "/", title: id, modified: 0, project: null })
+  const answer = (id, tokens) => socket.onmessage({ data: JSON.stringify({ t: "chat-size", id, tokens }) })
+  const opened = () => sent.splice(0).filter(m => m.t === "new").map(m => m.resume)
+  const asked = []
+  wake(past("A"), () => asked.push("A"))
+  wake(past("B"), () => asked.push("B"))
+  answer("A", 1)
+  answer("B", 1)
+  await new Promise(r => setTimeout(r, 2100))
+  assert.deepEqual(opened(), ["B"])
+  wake(past("A"), () => asked.push("A"))
+  wake(past("B"), () => asked.push("B"))
+  answer("B", 200_000)
+  await new Promise(r => setTimeout(r, 2100))
+  assert.deepEqual([opened(), asked], [[], ["B"]])
+})

@@ -41,7 +41,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `keys-scan` | `found`: at most 100 of `{ path, service, what, names }`, sorted by service. `service`: `ssh`, `gpg`, `android`, `apple`, `google`, `github`, `gitlab`, `huggingface`, `npm`, `pypi`, `docker`, `aws`, `kubernetes`, `rclone`, `cloudflare`, for variables their first word in small letters (`openai`), or empty. `names`: hosts, profiles, variables; for SSH the comment, the type and the fingerprint |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
-| `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |
+| `agent-login` | `id`, `kind` (`terminal`), `session`: the app opens that sign-in terminal |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
 | `storage-safe` | `items`: `{ id, label, detail, count, bytes, paths? }` (`paths`: what `empty` and `temp` would delete, 1000 at most), `done` |

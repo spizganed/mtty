@@ -1,6 +1,6 @@
 # PTY host
 
-The PTY host (`mtty-ptyhost`) is a small C program that owns the terminals of the sessions, apart from mttyd. Every session runs in it: mtty has no tmux.
+The PTY host (`mtty-ptyhost`) is a small C program that owns the terminals of the sessions, apart from mttyd. Every session runs in it: mtty does not use tmux.
 For developers who change mttyd or the terminal. The idea comes from Rex (Superlogical, 2026): the host owns the terminals and sends their bytes, and each client parses them with libghostty and keeps its own view.
 
 ## Why

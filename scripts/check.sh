@@ -20,13 +20,14 @@ quiet go vet -C mttyd-go ./...
 quiet go vet -C packages/agentADB ./...
 quiet go test -C packages/agentADB -count=1 ./...
 quiet go test -C mttyd-go -count=1 ./...
-quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
+quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js mttyd/shell.test.js
 BIN=$(mktemp -d)
+trap 'rm -rf "$BIN"' EXIT
 go build -C mttyd-go -ldflags="-X main.buildVersion=$(cat VERSION)" -o "$BIN/mttyd" .
 quiet env MTTYD_BIN="$BIN/mttyd" node packages/agentADB/mtty/tests/run.mjs
-rm -rf "$BIN"
 sh tools/fetch-xvfb.sh
 sh tools/fetch-speech.sh
 make -C packages/fastroot install-app
 sh setup/pack-mttyd.sh
+quiet npm test --prefix web
 sh gradlew -q :app:testDebugUnitTest :term:testDebugUnitTest

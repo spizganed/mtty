@@ -143,6 +143,8 @@ jobs:
           V=$(tr -d ' \n' < VERSION)
           TAG="v$V"
           APK="app/build/outputs/apk/release/mtty-$V.apk"
+          # As scripts/release.sh: a file that does not belong in the APK shows in its size.
+          [ "$(wc -c < "app/build/outputs/apk/release/mtty-release.apk")" -lt 40000000 ] || { echo "The APK is over 40 MB" >&2; exit 1; }
           cp app/build/outputs/apk/release/mtty-release.apk "$APK"
           DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
           awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d' > app/build/release-notes.md

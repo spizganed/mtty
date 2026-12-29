@@ -44,6 +44,46 @@ class SpareKeys:
         return code
 
 
+class Held:
+    """The keys and the buttons that the client holds down in X. They go up when it goes: else they stay pressed for good."""
+    def __init__(self, fake, shift):
+        self.fake, self.shift = fake, shift  # fake(event type, keycode or button)
+        self.keys, self.buttons = {}, set()  # keysym -> (keycode, with Shift)
+
+    def key(self, sym, down, keycode_for):
+        if down:
+            code, sh = self.keys[sym] = keycode_for(sym)
+            if sh:
+                self.fake(X.KeyPress, self.shift)
+            self.fake(X.KeyPress, code)
+        else:
+            code, sh = self.keys.pop(sym, None) or keycode_for(sym)
+            self.fake(X.KeyRelease, code)
+            # Shift stays down while another key needs it, and while the client holds it itself.
+            if sh and not any(c == self.shift or s for c, s in self.keys.values()):
+                self.fake(X.KeyRelease, self.shift)
+
+    def button(self, b, down):
+        (self.buttons.add if down else self.buttons.discard)(b)
+        self.fake(X.ButtonPress if down else X.ButtonRelease, b)
+
+    def release(self):
+        for sym in list(self.keys):
+            self.key(sym, False, None)
+        for b in list(self.buttons):
+            self.button(b, False)
+
+
+def copied(win, prop, incr):
+    """The message for the text that a program in X copied, None for no text or a text over CLIP_MAX (the app ends the link)."""
+    # No more than CLIP_MAX is read: get_full_property would take a property of any size.
+    p = win.get_property(prop, X.AnyPropertyType, 0, CLIP_MAX // 4 + 1)  # in units of 4 bytes
+    if not p or p.property_type == incr or p.format != 8 or p.bytes_after:
+        return None
+    v = p.value if isinstance(p.value, bytes) else p.value.encode()
+    return b'P' + struct.pack('<I', len(v)) + v if len(v) <= CLIP_MAX else None
+
+
 def main():
     try:
         token = fbauth.read_token()
@@ -81,15 +121,22 @@ def main():
     due = 0.0
     spare = None  # SpareKeys, made for the first sign that no key has
 
-    def send(b):
+    def drop():
         nonlocal conn
+        if conn is None:
+            return
+        conn.close()
+        conn = None
+        held.release()
+        d.flush()
+
+    def send(b):
         if conn is None:
             return
         try:
             conn.sendall(b)
         except OSError:
-            conn.close()
-            conn = None
+            drop()
 
     def send_cursor():
         try:
@@ -115,8 +162,7 @@ def main():
             spare = SpareKeys([lo + i for i, syms in enumerate(m) if not any(syms)] or [hi], put_key)
         return spare.code(sym), False
 
-    shift = d.keysym_to_keycode(XK.XK_Shift_L)
-    down_with_shift = {}
+    held = Held(lambda kind, code: xtest.fake_input(d, kind, code), d.keysym_to_keycode(XK.XK_Shift_L))
 
     while True:
         timeout = max(0.0, due - time.monotonic()) if box else None
@@ -146,8 +192,7 @@ def main():
                 p.close()
                 continue
             # A logged-in client replaces the old one. A probe that sends no secret never reaches this point.
-            if conn:
-                conn.close()
+            drop()
             conn = p
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(10)  # an app that reads nothing must not hold this one thread: send() drops it
@@ -166,8 +211,7 @@ def main():
                 except OSError:
                     data = b''
             if data == b'':
-                conn.close()
-                conn = None
+                drop()
                 buf.clear()
                 pos = 0
             else:
@@ -186,27 +230,14 @@ def main():
                         xtest.fake_input(d, X.MotionNotify, 1, x=dx, y=dy)
                     elif t == 66 and avail >= 3:  # 'B'
                         b, down = buf[pos + 1], buf[pos + 2]; pos += 3
-                        xtest.fake_input(d, X.ButtonPress if down else X.ButtonRelease, b)
+                        held.button(b, down)
                     elif t == 75 and avail >= 6:  # 'K'
                         sym, = struct.unpack_from('<I', buf, pos + 1); down = buf[pos + 5]; pos += 6
-                        if down:
-                            code, sh = keycode_for(sym)
-                            down_with_shift[sym] = (code, sh)
-                            if sh:
-                                xtest.fake_input(d, X.KeyPress, shift)
-                            xtest.fake_input(d, X.KeyPress, code)
-                        else:
-                            code, sh = down_with_shift.pop(sym, (None, False))
-                            if code is None:
-                                code, sh = keycode_for(sym)
-                            xtest.fake_input(d, X.KeyRelease, code)
-                            if sh:
-                                xtest.fake_input(d, X.KeyRelease, shift)
+                        held.key(sym, down, keycode_for)
                     elif t == 80 and avail >= 5:  # 'P'
                         n, = struct.unpack_from('<I', buf, pos + 1)
                         if n > CLIP_MAX:  # a text no X program could take: a bad peer, so end the link
-                            conn.close()
-                            conn = None
+                            drop()
                             buf.clear()
                             pos = 0
                             break
@@ -252,11 +283,10 @@ def main():
             elif kind == 'SetSelectionOwnerNotify' and getattr(e.owner, 'id', e.owner) not in (0, win.id):
                 win.convert_selection(CLIPBOARD, UTF8, PROP, e.timestamp)
             elif kind == 'SelectionNotify' and getattr(e.requestor, 'id', e.requestor) == win.id and e.property:
-                p = win.get_full_property(PROP, X.AnyPropertyType, CLIP_MAX)
+                msg = copied(win, PROP, INCR)
                 win.delete_property(PROP)
-                if p and p.property_type != INCR and p.format == 8:
-                    v = p.value if isinstance(p.value, bytes) else p.value.encode()
-                    send(b'P' + struct.pack('<I', len(v)) + v)
+                if msg:
+                    send(msg)
             elif kind == 'SelectionRequest':
                 prop = e.property or e.target  # an old client gives no property: use the target
                 if e.target == TARGETS:

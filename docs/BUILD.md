@@ -43,14 +43,15 @@ The debug build is the app `com.spizganed.mtty.dev` ("mtty dev"). It installs be
 CGO_ENABLED=0 go vet -C mttyd-go ./...   # mttyd (Go)
 CGO_ENABLED=0 go test -C mttyd-go ./...
 CGO_ENABLED=0 go build -C mttyd-go -o /tmp/mttyd . && MTTYD_BIN=/tmp/mttyd node packages/agentADB/mtty/tests/run.mjs   # protocol tests (once: npm ci in packages/agentADB/mtty)
-node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js   # the Node parts of mttyd
+node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js mttyd/shell.test.js   # the Node parts and the shell scripts of mttyd
+npm test --prefix web                    # the page for PCs (after setup/pack-mttyd.sh installed its modules)
 bash tools/libghostty/build.sh host       # once: the host library that the terminal tests load
 sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists
 sh gradlew :app:connectedDebugAndroidTest # smoke tests of the mttyd client on the phone (app/src/androidTest); needs the Dev app's Linux system set up, else they skip
 ```
 
-The check workflow (`.github/workflows/check.yml`) runs the Go vet and tests of mttyd and agentADB, the protocol tests, the Node tests, the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, on x64: the terminal tests that need the arm64 host library from `tools/libghostty/build.sh host` skip there) on each push and pull request.
+The check workflow (`.github/workflows/check.yml`) runs the Go vet and tests of mttyd and agentADB, the protocol tests, the Node tests (not those of `web/`), the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, on x64: the terminal tests that need the arm64 host library from `tools/libghostty/build.sh host` skip there) on each push and pull request.
 
 ## Release build
 

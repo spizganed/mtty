@@ -13,7 +13,8 @@ if grep -q '^[[:space:]]*\[service\.sound\]' "$f" 2>/dev/null; then
     { held = "" }
     END { printf "%s", held }
   ' "$f")
-  printf '%s\n' "$new" > "$f"
+  # A copy takes the mode (and a link stays a link); a full disk leaves the old file.
+  cp -p "$f" "$f.new" && printf '%s\n' "$new" > "$f.new" && mv -f "$f.new" "$(readlink -f "$f")" || { rm -f "$f.new"; exit 1; }
 fi
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive

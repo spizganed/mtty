@@ -3,6 +3,7 @@ import { For, Index, type JSX, Match, Show, Switch, createMemo } from "solid-js"
 import { type Token, type Tokens, lexer } from "marked"
 import { CopyButton } from "./ui"
 import { diff } from "./diff"
+import { PLAIN, paint } from "./paint"
 
 type List = Token[] | undefined
 /** marked reads these texts as a whole: a link by name can be far from its address, and it drops carriage returns. */
@@ -52,29 +53,14 @@ function Items(p: { t: Tokens.List; picture?: P["picture"] }) {
 
 export function Code(p: { text: string; lang?: string }) {
   const plain = () => p.text.length >= 60_000 || PLAIN.test(p.lang ?? "text")
-  // The same part stays the same object: only the end of a growing block changes on screen.
-  const parts = createMemo<[string, string][]>(old => (plain() ? [] : paint(p.text).map((t, i) => (old[i]?.[0] === t[0] && old[i][1] === t[1] ? old[i] : t))), [])
+  const all = createMemo<{ text: string; parts: [string, string][] }>(old => (plain() ? { text: "", parts: [] } : { text: p.text, parts: paint(p.text, old) }), { text: "", parts: [] })
+  const parts = () => all().parts
   return (
     <figure class="code">
       <figcaption><span>{p.lang || "text"}</span><CopyButton text={() => p.text} label="Copy code" /></figcaption>
       <pre tabindex="0"><code><Show when={!plain()} fallback={p.text}><Index each={parts()}>{t => <span class={t()[0]}>{t()[1]}</span>}</Index></Show></code></pre>
     </figure>
   )
-}
-
-const PLAIN = /^(text|txt|plain|output|log|markdown|md)?$/i
-// Comments, strings, numbers and the words of most languages, the four kinds that the app colors. Not a parser: it colors what a reader looks for.
-const PARTS = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?:^|(?<=\s))#(?!\[|include|define)[^\n]*|<!--[\s\S]*?-->)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d[\w.]*)\b|\b(as|async|await|break|case|catch|class|const|continue|def|defer|do|done|elif|else|enum|esac|export|extends|fi|finally|fn|for|from|fun|func|function|if|impl|import|in|interface|internal|is|let|loop|match|mod|mut|new|not|null|nil|None|object|of|or|and|override|package|private|protected|pub|public|raise|return|self|static|struct|suspend|super|switch|then|this|throw|trait|true|false|True|False|try|type|typeof|undefined|unsafe|use|using|val|var|void|when|where|while|with|yield|select|from|where|insert|update|delete)\b/gm
-function paint(text: string): [string, string][] {
-  const out: [string, string][] = []
-  let at = 0
-  for (const m of text.matchAll(PARTS)) {
-    if (m.index > at) out.push(["", text.slice(at, m.index)])
-    out.push([["c-comment", "c-string", "c-number", "c-word"][m.slice(1).findIndex(x => x !== undefined)], m[0]])
-    at = m.index + m[0].length
-  }
-  out.push(["", text.slice(at)])
-  return out
 }
 
 function Table(p: { t: Tokens.Table }) {

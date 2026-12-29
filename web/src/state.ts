@@ -499,16 +499,18 @@ export async function listServices(): Promise<string | null> {
   return r.ok ? null : r.error ?? "The phone did not answer."
 }
 
-let sized: ((m: { id: string; tokens: number | null }) => void) | undefined
+let sized: ((m: { id: string; tokens: number | null }) => void) | undefined, late: ReturnType<typeof setTimeout> | undefined
 const BIG = 100_000, CACHE_MS = 300_000
 /** Wakes an earlier chat. `ask`: a big one whose cache is cold sends all of its context again, so it asks first. */
 export function wake(p: Past, ask: (tokens: number) => void, sure = false) {
+  // The last pick wins: a chat that still waits for its size does not open over this one.
+  if (sized) { clearTimeout(late); sized = undefined; setStarting(null) }
   const open = data.sessions.find(s => s.chat === p.id)
   if (open) return go(open.name)
   const run = () => start({ cwd: p.cwd, harness: p.harness, resume: p.id }, `Opening ${p.title}`)
   if (sure || Date.now() - p.modified < CACHE_MS) return run()
   setStarting(p.title)
-  const late = setTimeout(() => { sized = undefined; run() }, 2000)
+  late = setTimeout(() => { sized = undefined; run() }, 2000)
   sized = m => {
     if (m.id !== p.id) return
     clearTimeout(late)

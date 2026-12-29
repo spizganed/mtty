@@ -29,7 +29,7 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 ## Run one program as a normal user
 
 `mtty-as-user [program]` (`mttyd/mtty-as-user.sh`, installed by mttyd). Root stays the default.
-It makes `/` 0755, adds the user `user` (uid 1000), gives `sudo` its setuid bit back and a `NOPASSWD` rule, then runs the program
+It makes `/` 0755, adds the user `user` (uid 1000), gives `sudo` its setuid bit back and a `NOPASSWD` rule (one for each user name it ran with), then runs the program
 with `runuser`. With no program: a login shell of the user. fastroot honors the setuid bit at `execve` and gives the loader the
 `RUNPATH` folders, so `sudo` works (it failed before, also for root). Seen in the Dev app with the test shim.
 

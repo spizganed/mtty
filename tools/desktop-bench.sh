@@ -34,6 +34,7 @@ else export LIBGL_ALWAYS_SOFTWARE=1; fi'
 
 # The "fb N frames/s" lines of the app while a test runs. The log buffer of the phone is small: record it as it comes.
 LOG=$(mktemp)
+trap 'rm -f "$LOG"' EXIT
 mark() { adb logcat -T 1 -s Desktop >"$LOG" 2>/dev/null & echo $!; }
 # The median of the lines, with the lowest and the highest.
 appfps() { kill "$1" 2>/dev/null; sed -n 's/.*fb \([0-9.]*\) frames.*/\1/p' "$LOG" | sort -n |

@@ -9,6 +9,13 @@ __mt_run="${MTTY_STATUS:-${TMPDIR:-/tmp}/mtty-si.$$}.run"
 __mt_json() {
   local s=${1//\\/\\\\}
   s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}
+  # A typed Ctrl+V Esc and its like: raw, they make the line no JSON, and mttyd leaves the command out.
+  local c u
+  while [[ $s =~ [[:cntrl:]] ]]; do
+    c=${BASH_REMATCH[0]}
+    printf -v u '\\u%04x' "'$c"
+    s=${s//"$c"/"$u"}
+  done
   __mt_j="\"$s\""
 }
 

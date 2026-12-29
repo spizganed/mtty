@@ -3,6 +3,7 @@
 package pp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -570,7 +571,7 @@ func (a *app) shot(args []string) {
 	if err != nil {
 		usage(err.Error())
 	}
-	m, err := png.Decode(strings.NewReader(string(data)))
+	m, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		usage("the phone gave no picture: " + cut(oneLine(string(data)), 200))
 	}
