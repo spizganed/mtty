@@ -1,15 +1,25 @@
 /* The message box and the new chat screen. The mode hues are the Hue colors that gen.css has as effort colors (modeHue in UiComposer.kt). */
-.co-mode { color: var(--effort0); }
+.co-mode { color: var(--effort0); transition: scale var(--press), background var(--fade), color var(--fade); }
 .co-full { color: var(--effort4); }
 .co-edits { color: var(--effort3); }
 .co-plan { color: var(--effort6); }
 .co-auto { color: var(--effort2); }
 .co-mode .b-row, .co-mode .b-row[aria-pressed], .co-mode .b-row .on { color: inherit; }
 /* Send comes and goes with what there is to send. */
-.send.co-send { transition: scale var(--press), background var(--settle), color var(--fade), opacity var(--fade), display var(--fade) allow-discrete; }
-.send.co-off { display: none; opacity: 0; scale: 0.6; }
+.send.co-send { transition: scale var(--settle), background var(--fade), color var(--fade), opacity var(--fade), display var(--fade) allow-discrete; } .send.co-send:active { transition: scale var(--press); }
+/* Out of the row at once: what stands beside it glides to its place. */
+.send.co-off { display: none; opacity: 0; scale: 0.6; position: absolute; right: 13px; bottom: 13px; }
 @starting-style { .send.co-send { opacity: 0; scale: 0.6; } }
 .co-hints b { flex: none; font: 600 var(--t-subhead) ui-monospace, Consolas, monospace; color: var(--accent-text); }
+.co-hints .co-file-name { font: 600 var(--t-subhead) system-ui, sans-serif; color: var(--label); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-hints .co-file-dir { font: var(--t-caption1) system-ui, sans-serif; color: var(--secondary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-helpers { display: flex; align-items: center; gap: 6px; padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.co-helpers::-webkit-scrollbar { display: none; }
+.co-hints button.co-helper { display: inline-flex; align-items: center; gap: 6px; flex: none; width: auto; min-height: var(--chip); padding: 0 var(--gap); border-radius: 99px; background: color-mix(in srgb, var(--label) 12%, transparent); font: 600 var(--t-subhead) system-ui, sans-serif; color: var(--label); white-space: nowrap; transition: scale var(--press), background var(--fade); }
+.co-hints button.co-helper[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-text); }
+.co-hints-files { display: flex; flex-direction: column; }
+.co-hints-files > button { align-items: center; text-align: left; }
+.co-hints-files > button + button { border-top: 1px solid var(--separator); border-top-left-radius: 0; border-top-right-radius: 0; }
 .chip.co-image { position: relative; padding: 0; border-radius: var(--r-row); overflow: visible; }
 .co-image img { display: block; width: 56px; height: 56px; border-radius: var(--r-row); object-fit: cover; }
 .co-image button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--content); color: var(--label); }

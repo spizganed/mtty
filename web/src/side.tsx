@@ -1,13 +1,21 @@
-// The panel beside a chat on a wide window: its subagents, or a terminal in its folder. Review docks in the same place.
-import { For, Show, Suspense, createMemo, lazy } from "solid-js"
+// The panel beside a chat on a wide window: its subagents, its usage, or a terminal in its folder. Review docks in the same place.
+import { For, Match, Show, Suspense, Switch, createMemo, lazy } from "solid-js"
 import { Helper, helpers } from "./chat"
+import { ChatUsage } from "./chatusage"
 import { beside, current, data, newTerminal, openSide, session, side } from "./state"
-import { Button, Icon } from "./ui"
+import { Button, Icon, flow } from "./ui"
 
 const Terminal = lazy(() => import("./term"))
 
 export function Side() {
-  return <section class="side chat" aria-label={side() === "agents" ? "Subagents" : "Terminal"}><Show when={side() === "agents"} fallback={<Shell />}><Agents /></Show></section>
+  return (
+    <section class="side chat" aria-label={side() === "agents" ? "Subagents" : side() === "usage" ? "Usage" : "Terminal"}>
+      <Switch fallback={<Shell />}>
+        <Match when={side() === "agents"}><Agents /></Match>
+        <Match when={side() === "usage"}><Head title="Usage" /><Show when={current()} keyed>{_ => <div class="side-list cu-side"><ChatUsage /></div>}</Show></Match>
+      </Switch>
+    </section>
+  )
 }
 
 const Head = (p: { title: string }) => (
@@ -19,7 +27,7 @@ function Agents() {
   const list = createMemo(() => { const all = helpers().reverse(); return [...all.filter(x => x.working), ...all.filter(x => !x.working)].map(x => x.t) })
   return (<>
     <Head title="Subagents" />
-    <div class="side-list"><For each={list()} fallback={<p class="note">No subagents in this chat.</p>}>{t => <Helper t={t} />}</For></div>
+    <div class="side-list" ref={flow}><For each={list()} fallback={<p class="note">No subagents in this chat.</p>}>{t => <Helper t={t} />}</For></div>
   </>)
 }
 

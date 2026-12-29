@@ -3,7 +3,7 @@
 import { For, Index, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { MARKS } from "./gen"
 import { Page } from "./page"
-import { type Account, type Limit, type Totals, data, send } from "./state"
+import { type Account, type Limit, type Totals, data, link, send } from "./state"
 import { Button, Icon, Mark } from "./ui"
 import { agentName, limitWords, modelName, tokens, uiTitle } from "./words"
 import "./usage.css"
@@ -28,7 +28,8 @@ export default function UsagePage(p: { menu: () => void }) {
     document.addEventListener("visibilitychange", ask)
     onCleanup(() => { clearInterval(poll); clearInterval(tick); document.removeEventListener("visibilitychange", ask) })
   })
-  createEffect(() => send("usage-history", { days: RANGES.find(r => r[0] === range())![1] }))
+  createEffect(on(link, l => { if (l === "open") ask() }, { defer: true }))
+  createEffect(() => link() === "open" && send("usage-history", { days: RANGES.find(r => r[0] === range())![1] }))
   // A limit whose window ended: ask for the new numbers at that moment, once for each such end.
   const ended = createMemo(() => (data.accounts ?? []).flatMap(a => [a.fiveHour, a.sevenDay, ...a.windows].filter(l => l?.resets_at && l.resets_at <= now()).map(l => `${a.harness} ${l!.resets_at}`)).join())
   createEffect(on(ended, e => { if (e) ask() }, { defer: true }))

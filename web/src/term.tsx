@@ -3,8 +3,9 @@ import { FitAddon } from "@xterm/addon-fit"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { Terminal } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
 import { TERM } from "./gen"
+import { look } from "./prefs"
 import { data, openSide, screen, send, setToast, type } from "./state"
 import { Button, Icon, Swap, copy, focusSelf, move } from "./ui"
 import { agentName } from "./words"
@@ -15,7 +16,7 @@ export default function Term(p: { name: string; menu?: () => void }) {
   const [size, setSize] = createSignal(Number(localStorage.getItem("mtty.term")) || 14)
   let grow = (_: number) => {}
   onMount(() => {
-    const term = new Terminal({ fontFamily: "ui-monospace, Consolas, monospace", fontSize: size(), theme: TERM, cursorBlink: true, scrollback: 10_000, macOptionIsMeta: true, rightClickSelectsWord: true })
+    const term = new Terminal({ fontFamily: "ui-monospace, Consolas, monospace", fontSize: size() * look.ui_scale, theme: TERM, cursorBlink: true, scrollback: 10_000, macOptionIsMeta: true, rightClickSelectsWord: true })
     const fit = new FitAddon(), text = new TextEncoder()
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon((e, url) => { if (/^https?:/i.test(url)) { e.preventDefault(); window.open(url, "_blank", "noopener,noreferrer") } }))
@@ -42,10 +43,11 @@ export default function Term(p: { name: string; menu?: () => void }) {
     grow = by => {
       setSize(Math.min(SIZES[1], Math.max(SIZES[0], size() + by)))
       localStorage.setItem("mtty.term", String(size()))
-      term.options.fontSize = size()
+      term.options.fontSize = size() * look.ui_scale
       fit.fit()
       focusSelf(term)
     }
+    createEffect(on(() => look.ui_scale, z => { term.options.fontSize = size() * z; fit.fit() }, { defer: true }))
     // The phone gave the session its own size: a click here takes it back.
     const take = () => send("scroll-end")
     box.addEventListener("pointerdown", take)

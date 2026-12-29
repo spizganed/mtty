@@ -1,9 +1,13 @@
 // The shared parts: icons, marks, buttons, popups, folds, text that changes. Look and motion: docs/DESIGN.md and gen.css.
-import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
+import { For, Index, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
 import { Portal } from "solid-js/web"
-import { ICONS, MARKS, RISE, SPRING } from "./gen"
+import { ICONS, MARKS, MOTION } from "./gen"
+import { CheckMark } from "./marks"
+import { ghost, hide, move, show, still } from "./motion"
 import { look } from "./prefs"
 import { ROUND } from "./round"
+export { enter, flow, glideToEnd, glides, leaving, move, reduced, rise, still } from "./motion"
+export { CheckMark, CrossMark, Shimmer } from "./marks"
 
 /** A phone or a tablet: a field that the page focuses by itself would open the keyboard, so only a tap on it does. */
 export const TOUCH = matchMedia("(pointer: coarse)").matches
@@ -48,54 +52,55 @@ export function Button(props: ButtonProps) {
   return <button type="button" class={`b b-${p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest} />
 }
 
-/** Motion Off (Settings, Look) or Reduce Motion of the PC: nothing moves. */
-export const still = () => look.motion === "Off" || matchMedia("(prefers-reduced-motion: reduce)").matches
-/** Less: fades stay, nothing slides, grows or bounces. */
-export const reduced = () => look.motion !== "Full" || still()
-/** The chat has the speed of the user, all else 1 (LocalMotionSpeed). */
-const speed = (el: Element) => (reduced() || !el.closest(".rows, .dock") ? 1 : look["chat.speed"])
-type Spring = keyof typeof SPRING
-/** Moves an element with a spring of the app. */
-export function move(el: Element, frames: Keyframe[], spring: Spring | KeyframeAnimationOptions | number, fill: FillMode = "none") {
-  const time = typeof spring === "number" ? { duration: spring, easing: "ease" } : typeof spring === "string" ? SPRING[spring] : spring
-  const calm = reduced() ? frames.map(({ transform: _, scale: __, ...rest }) => rest) : frames
-  return el.animate(calm, { ...time, duration: still() || !Object.keys(calm[0]).length ? 0 : Number(time.duration) / speed(el), fill })
-}
-
-/** The same for a `ref`: it runs before the element is on the page, where an animation never starts. */
-export const enter = (el: Element, frames: Keyframe[], spring: Spring | KeyframeAnimationOptions | number) => queueMicrotask(() => { if (el.isConnected) move(el, frames, spring) })
-
-/** A row or a card that arrives: it rises and fades in (`rise` in UiMotion: full speed at first, a soft stop). */
-export const rise = (el: Element) => enter(el, [{ opacity: 0, transform: `translateY(${RISE.y}px) scale(${RISE.scale})` }, { opacity: 1, transform: "none" }], { duration: RISE.ms, easing: "cubic-bezier(.215, .61, .355, 1)" })
-
-/** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. */
+/** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. A tap in the middle goes on from there. */
 export function Fold(p: { open: boolean; children: JSX.Element }) {
   const [there, setThere] = createSignal(p.open)
   let box!: HTMLDivElement
   createEffect(on(() => p.open, open => {
+    const was = box.offsetHeight
+    box.getAnimations().forEach(a => a.cancel())
     if (open) {
       setThere(true)
-      const h = box.scrollHeight
-      move(box, [{ height: "0px", opacity: 0 }, { height: `${h}px`, opacity: 1 }], "settle")
-    } else if (there()) move(box, [{ height: `${box.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], 140, "forwards").finished.then(a => { if (!p.open) setThere(false); a.cancel() }, () => {})
+      move(box, [{ height: `${was}px`, opacity: 0 }, { height: `${box.scrollHeight}px`, opacity: 1 }], "settle")
+    } else if (there()) move(box, [{ height: `${was}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: MOTION.fade, easing: "cubic-bezier(0, 0, .2, 1)" }, "forwards").finished.then(a => { if (!p.open) setThere(false); a.cancel() }, () => {})
   }, { defer: true }))
   return <div ref={box} class="fold">{<Show when={there()}>{p.children}</Show>}</div>
 }
 
-/** Words that change in place: the old rise and fade, the new follow from below. */
-export function Swap(p: { text: string; class?: string }) {
+/** Words that change in place: the old rise and fade, the new follow from below. `down`: the other way (a number that gets smaller). */
+export function Swap(p: { text: string; class?: string; down?: boolean }) {
   let box!: HTMLSpanElement, now!: HTMLSpanElement
   createEffect(on(() => p.text, (text, before) => {
-    if (before === undefined || before === text || !box.isConnected) return
-    const old = document.createElement("span")
+    if (before === undefined || before === text || !box.isConnected || still()) return
+    box.querySelectorAll(".swap-old").forEach(o => o.remove())
+    const old = document.createElement("span"), way = p.down ? -1 : 1
     old.textContent = before
     old.className = "swap-old"
     old.ariaHidden = "true"
     box.append(old)
-    move(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-50%)" }], "settle", "forwards").finished.then(() => old.remove(), () => old.remove())
-    move(now, [{ opacity: 0, transform: "translateY(50%)" }, { opacity: 1, transform: "none" }], "settle")
+    const end = () => old.remove()
+    hide(old, `translateY(${-50 * way}%)`, "settle").finished.then(end, end)
+    // A line of words cannot move, a box can: it is one while it comes.
+    now.classList.add("swap-new")
+    const done = () => { if (!now.getAnimations().length) now.classList.remove("swap-new") }
+    show(now, `translateY(${50 * way}%)`).finished.then(done, done)
   }))
   return <span ref={box} class={`swap ${p.class ?? ""}`}><span ref={now}>{p.text}</span></span>
+}
+
+/** A number that changes while it is on screen: each digit that changes rolls, up for more and down for less (UiCountText). `text` may hold a unit. */
+export function Count(p: { value: number; text?: string; class?: string }) {
+  const [down, setDown] = createSignal(false)
+  // Before the digits: they read the way in their own effects.
+  createEffect(on(() => p.value, (v, was) => { if (was !== undefined) setDown(v < was) }))
+  // From the end, so the ones stay the ones when a digit comes.
+  const digits = () => [...(p.text ?? `${p.value}`)].reverse()
+  return <span class={`count ${p.class ?? ""}`} role="img" aria-label={p.text ?? `${p.value}`}><Index each={digits()}>{c => <Swap text={c()} down={down()} />}</Index></span>
+}
+
+/** An icon that turns into another one: a short cross fade (Send and Stop, Copy and its check). */
+export function Turn(p: { on: boolean; children: JSX.Element; other: JSX.Element }) {
+  return <span class="turns" data-on={p.on || undefined}><span>{p.children}</span><span>{p.other}</span></span>
 }
 
 /** The working mark of the app: four bars with a calm crest (drawTokenWave in WorkingMark.kt). The browser moves them beside the main thread, so they stay smooth while it works. */
@@ -123,8 +128,10 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
   createEffect(() => {
     if (p.open) { back = document.activeElement; setThere(true); queueMicrotask(place) }
     else if (there() && box) {
-      move(box, [{ opacity: 1 }, { opacity: 0, transform: "scale(.97)" }], 120, "forwards").finished.then(() => { if (!p.open) setThere(false) }, () => {})
-      if (box.contains(document.activeElement)) focusSelf(back as HTMLElement | null)
+      const had = box.contains(document.activeElement)
+      box.inert = true
+      hide(box, `scale(${MOTION.menuTo})`).finished.then(() => { if (!p.open) setThere(false) }, () => {})
+      if (had) focusSelf(back as HTMLElement | null)
     }
   })
   // The keyboard and a turned phone change the room: the popup stays and takes its new place.
@@ -143,19 +150,23 @@ export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onC
     const w = Math.min(p.width ?? 280, wide - 16), up = a.top > h - a.bottom, right = a.left + w > wide - 8
     Object.assign(box.style, {
       width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : h - a.bottom) - 20}px`,
-      top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${h - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
+      top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${h - a.top + 8}px` : "auto", 
     })
+    // It grows out of the middle of its button.
+    box.style.transformOrigin = `${Math.min(w, Math.max(0, (a.left + a.right) / 2 - parseFloat(box.style.left)))}px ${up ? "100%" : "0"}`
   }
   function place() {
     if (!box) return
+    box.getAnimations().forEach(a => a.cancel())
+    box.inert = false
     position()
-    move(box, [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], "settle")
+    show(box, `scale(${MOTION.menuFrom})`, "drawerClose")
     ;(box.querySelector<HTMLElement>("[autofocus]") ?? box).focus({ preventScroll: true })
   }
   return (
     <Show when={there()}>
       <Portal>
-        <div class="scrim clear" onClick={p.onClose} />
+        <Show when={p.open}><div class="scrim clear" onClick={p.onClose} /></Show>
         <div ref={box} class="popup" role="dialog" aria-label={p.label} tabindex="-1" onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } else arrows(e) }}>{p.children}</div>
       </Portal>
     </Show>
@@ -176,13 +187,18 @@ function arrows(e: KeyboardEvent & { currentTarget: HTMLElement }) {
 
 /** A question in the middle of the page. */
 export function Dialog(p: { title: string; onClose: () => void; children: JSX.Element; buttons: JSX.Element }) {
-  let box!: HTMLDivElement
+  let box!: HTMLDivElement, scrim!: HTMLDivElement
   const back = document.activeElement as HTMLElement | null
-  onMount(() => { move(box, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], "settle"); (box.querySelector<HTMLElement>(".b-main") ?? box).focus() })
-  onCleanup(() => focusSelf(back))
+  const small = [{ opacity: 0, transform: `scale(${MOTION.dialogFrom})` }, { opacity: 1, transform: "none" }]
+  onMount(() => { move(scrim, [{ opacity: 0 }, { opacity: 1 }], "drawerClose"); move(box, small, "drawerClose"); (box.querySelector<HTMLElement>(".b-main") ?? box).focus() })
+  onCleanup(() => {
+    focusSelf(back)
+    // Its owner takes it off the page at once: what is left of it goes the way it came.
+    queueMicrotask(() => { if (!scrim.isConnected && !still()) ghost(scrim, document.body, null, el => { move(box, [...small].reverse(), "drawerClose", "forwards"); return move(el, [{ opacity: 1 }, { opacity: 0 }], "drawerClose", "forwards") }) })
+  })
   return (
     <Portal>
-      <div class="scrim" onPointerDown={e => e.target === e.currentTarget && p.onClose()} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } }}>
+      <div ref={scrim} class="scrim" onPointerDown={e => e.target === e.currentTarget && p.onClose()} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } }}>
         <div ref={box} class="dialog" role="alertdialog" aria-label={p.title} tabindex="-1"><h2>{p.title}</h2>{p.children}<div class="dialog-buttons">{p.buttons}</div></div>
       </div>
     </Portal>
@@ -218,7 +234,7 @@ export function CopyButton(p: { text: () => string; label?: string }) {
   onCleanup(() => clearTimeout(timer))
   return (
     <Button kind="bar" class="small" label={p.label ?? "Copy"} onClick={async () => { if (await copy(p.text())) { setDone(true); timer = window.setTimeout(() => setDone(false), 1400) } }}>
-      <Show when={done()} fallback={<Icon name="Copy" size={18} />}><Icon name="Check" size={18} class="draw good" /></Show>
+      <Turn on={done()} other={<Show when={done()}><CheckMark size={16} play /></Show>}><Icon name="Copy" size={18} /></Turn>
     </Button>
   )
 }

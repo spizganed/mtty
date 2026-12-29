@@ -1,0 +1,48 @@
+/* Keys (keys.tsx): the list, and beside it an entry, a form or the kinds. Under 900 px one at a time. */
+.ky-top { display: flex; justify-content: flex-end; gap: var(--gap); padding: 4px 0 var(--gap); }
+.ky-top .search { height: var(--hit); }
+.ky-list, .ky-page { display: flex; flex-direction: column; min-width: 0; gap: var(--gap); }
+.ky-side { min-width: 0; }
+.ky-in > .ky-list { display: none; }
+@media (min-width: 900px) {
+  .ky { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: calc(var(--margin) * 1.5); align-items: start; }
+  .ky-in > .ky-list { display: flex; position: sticky; top: 0; max-height: calc(100dvh / var(--zoom, 1) - 80px); overflow-y: auto; }
+  .ky-page { padding-top: 4px; }
+}
+.ky-row { width: 100%; text-align: start; transition: background var(--fade); }
+.ky-row > .icon, .ky-row > .mark { flex: none; }
+.ky-row > .icon { color: var(--secondary); }
+.ky-row.bad > .icon { color: inherit; }
+.ky-row small { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ky-row > .grow { overflow-wrap: anywhere; }
+.ky-row[aria-current] { background: color-mix(in srgb, var(--label) var(--selected), transparent); }
+@media (hover: hover) { button.ky-row:hover { background: color-mix(in srgb, var(--label) 5%, transparent); } }
+.ky-value { font-family: ui-monospace, monospace; user-select: all; }
+.ky-head { display: flex; align-items: center; gap: var(--gap); }
+.sheet-in .ky-head h2 { padding: 0; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ky-page h4 { margin: 0; padding: var(--gap) var(--margin) 0; color: var(--secondary); font: 600 var(--t-footnote) system-ui, sans-serif; }
+.ky-foot { padding: 0 var(--margin); color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; overflow-wrap: anywhere; }
+.ky-field { display: grid; gap: var(--gap); padding: 12px var(--margin); }
+.ky-field > label { display: grid; gap: 6px; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
+.ky-field .field { color: var(--label); font: var(--t-body) system-ui, sans-serif; border: 1px solid transparent; transition: border-color var(--fade); }
+.ky-field .field:focus { border-color: var(--accent); }
+.ky-field textarea { padding-block: 10px; resize: vertical; }
+.ky-field .ky-secret { font-family: ui-monospace, monospace; -webkit-text-security: disc; }
+.ky-field .ky-secret::placeholder { -webkit-text-security: none; }
+.ky-var { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }
+.ky-var .b { min-height: 28px; padding: 0 10px; border-radius: var(--r-small); font: var(--t-caption1) ui-monospace, monospace; min-width: 0; }
+.ky-var .b[aria-expanded="true"] { color: var(--accent-text); }
+.ky-options { display: grid; gap: var(--gap); }
+.ky-options .set-row { padding-inline: 0; min-height: var(--hit); }
+.ky-file { display: flex; align-items: center; gap: var(--gap); } .ky-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ky-file input { display: none; }
+.ky-empty { display: grid; justify-items: center; gap: var(--gap); padding: calc(var(--margin) * 2) var(--margin); color: var(--secondary); }
+.ky-card { display: flex; flex-direction: column; gap: var(--gap); padding: var(--margin); border-radius: var(--r-box); background: var(--group); border: 1px solid var(--edge); }
+.ky-card h2, .sheet-in .ky-card h2 { padding: 0; font: 600 var(--t-headline) system-ui, sans-serif; color: var(--label); overflow-wrap: anywhere; }
+.ky-card p { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; white-space: pre-line; overflow-wrap: anywhere; }
+.ky-card p.bad { color: var(--error); }
+.ky-card .ky-field { padding: 0; }
+.ky-card pre { max-height: 120px; overflow: auto; padding: 10px 12px; border-radius: var(--r-small); background: color-mix(in srgb, var(--content) 60%, transparent); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ky-buttons { display: flex; gap: var(--gap); } .ky-buttons .b { flex: 1; }
+.ky-stays { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: var(--control); font: var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
+.ky-phone { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font: var(--t-footnote) system-ui, sans-serif; }

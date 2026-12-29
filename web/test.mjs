@@ -164,3 +164,41 @@ test("a delegate and its row: each call takes its own run, a known id wins, a ru
   assert.deepEqual([stopped.t.id, stopped.stopped, stopped.failed], ["one", true, false])
   assert.equal(subagentTitle(call("a")), "Task a")
 })
+
+test("a call that gets no result any more: stopped when the chat is idle or a later message is there", async () => {
+  const { stoppedCalls, STOPPED_RESULT, stepNews } = await load("words.ts")
+  const bash = { key: "b", id: "b", kind: "tool", name: "Bash", ts: 1000, input: { command: "make" } }
+  const user = { key: "u", id: "u", kind: "user", text: "go" }, mine = { key: "m", id: "mine-1", kind: "user", text: "more" }
+  const one = (rows, idle, helpers = 0, now = 10_000) => stoppedCalls(rows, idle, helpers, now)
+  const busy = [user, bash]
+  assert.equal(one(busy, false), busy)
+  assert.equal(one([bash, mine], false)[0].result, undefined)
+  assert.equal(one(busy, true, 0, 2000)[1].result, undefined)
+  const [, t] = one(busy, true)
+  assert.deepEqual([t.result, t.error, t.live], [STOPPED_RESULT, true, false])
+  assert.equal(one(busy, true)[1], t)
+  assert.deepEqual(stepNews(t).peek, [["!", STOPPED_RESULT]])
+  assert.equal(one([bash, user], false)[0].error, true)
+  assert.equal(one([{ ...bash, result: "line 1", live: true }], true)[0].result, `line 1\n${STOPPED_RESULT}`)
+  const helper = { ...bash, name: "Task", subagent: true, result: "launched", live: true }
+  assert.equal(one([helper, user], false)[0].result, "launched")
+  assert.equal(one([helper], true, 1)[0].result, "launched")
+  assert.equal(one([helper], true)[0].result, STOPPED_RESULT)
+})
+
+test("usage of a chat: the bars of the app, the forecast of a limit and the cache", async () => {
+  const { usageBars, paceWords, runAgainPrompt, shellBroken } = await load("words.ts")
+  const now = 1_000_000
+  assert.deepEqual(usageBars(null, now).map(b => b.key), ["context"])
+  const u = { model: "m", context: null, fiveHour: { used_percentage: 80, resets_at: now + 9000 }, sevenDay: null, windows: [{ label: "Opus", used_percentage: 0, resets_at: 0 }], cache: { ttl: "5m", expiresAt: now + 65, hitRatio: 0.5, coldTokens: 2000 } }
+  const [five, opus, cache] = usageBars(u, now)
+  assert.equal(five.pace, 50)
+  assert.ok(five.runsOut > now && five.runsOut < now + 9000)
+  assert.match(paceWords(five, now), /^30% ahead of an even rate · runs out /)
+  assert.deepEqual([opus.key, opus.detail], ["w:Opus", "Not used yet"])
+  assert.deepEqual([cache.label, cache.value, cache.detail], ["Cache warm", "1:05", "cached rate · 50% cached"])
+  assert.equal(usageBars(u, now + 100)[2].label, "Cache cold")
+  assert.equal(runAgainPrompt(" ls "), "Run this command again:\n```sh\nls\n```")
+  const bad = { kind: "tool", name: "Bash", error: true, result: "spawn sh ENOENT" }
+  assert.deepEqual([shellBroken([bad]), shellBroken([bad, bad])], [false, true])
+})

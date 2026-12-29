@@ -5,6 +5,7 @@ import { Diff } from "./md"
 import { look } from "./prefs"
 import { askHunks, closeReview, data, hunkKey, keepHunks, link, review, roomy, send, session, setHunks, stepText } from "./state"
 import { Button, Icon, focusSelf } from "./ui"
+import "./review.css"
 
 function dirOf(path: string): string {
   const i = path.lastIndexOf("/")
@@ -145,7 +146,8 @@ export default function ReviewPage() {
     // A dialog, or the drawer of a narrow window, is over the page.
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return
     const el = e.target as HTMLElement
-    if (el.closest("input, textarea, select, aside")) return
+    // Beside the chat the keys are for Review only while it has the focus: "u" on the chat must not undo a change.
+    if (el.closest("input, textarea, select, aside") || (roomy() && !page.contains(el))) return
     const arrow = hunks().length ? e.key : "" // with no changes to step through, the arrows scroll
     if (e.key === "Escape") closeReview()
     else if (e.key === "j" || arrow === "ArrowDown") stepHunk(1)
@@ -165,7 +167,7 @@ export default function ReviewPage() {
   onCleanup(() => queueMicrotask(() => { if (back?.isConnected) focusSelf(back) }))
 
   return (
-    <section ref={page} class="chat review" tabindex="-1" aria-label="Review Changes">
+    <section ref={page} class="chat review rv-page" tabindex="-1" aria-label="Review Changes">
       <header class="bar">
         <Show when={!roomy()}><Button kind="bar" label="Back to chat" onClick={closeReview}><Icon name="Back" /></Button></Show>
         <div class="bar-title">
@@ -178,7 +180,7 @@ export default function ReviewPage() {
           </Show>
         </div>
         <Show when={turns().length > 1}>
-          <div class="turn-nav" role="group" aria-label="Turn">
+          <div class="turn-nav rv-turn-nav" role="group" aria-label="Turn">
             <Button kind="bar" class="small" label="Previous turn" disabled={turnAt() <= 0} onClick={() => { setTurnAt(i => Math.max(0, i - 1)); pickFile(0) }}><Icon name="Back" size={16} /></Button>
             <small class="mono">{turnAt() + 1} / {turns().length}</small>
             <Button kind="bar" class="small" label="Next turn" disabled={turnAt() >= turns().length - 1} onClick={() => { setTurnAt(i => Math.min(turns().length - 1, i + 1)); pickFile(0) }}><Icon name="Next" size={16} /></Button>
@@ -188,11 +190,11 @@ export default function ReviewPage() {
       </header>
 
       <Show when={files().length} fallback={<p class="note">No file changes to review.</p>}>
-        <div class="review-body">
-          <nav class="review-files" aria-label="Changed files">
-            <div class="review-list" role="listbox" aria-label="Changed files">
+        <div class="review-body rv-body">
+          <nav class="review-files rv-files" aria-label="Changed files">
+            <div class="review-list rv-list" role="listbox" aria-label="Changed files">
               <Index each={files()}>{(f, i) => (
-                <button type="button" role="option" class="review-file" title={f().path} aria-selected={i === fileAt()} onClick={() => pickFile(i)}>
+                <button type="button" role="option" class="review-file rv-file" title={f().path} aria-selected={i === fileAt()} onClick={() => pickFile(i)}>
                   <span class="grow">
                     <b>{f().name}</b>
                     <Show when={dirOf(f().path)}><small>{dirOf(f().path)}</small></Show>
@@ -205,10 +207,10 @@ export default function ReviewPage() {
             </div>
           </nav>
 
-          <div ref={mainBox} class="review-main">
+          <div ref={mainBox} class="review-main rv-main">
             <Show when={file()}>{f => (
               <>
-                <div class="review-head">
+                <div class="review-head rv-head">
                   <div class="grow">
                     <b class="mono">{f().path}</b>
                     <Counts added={f().added} removed={f().removed} binary={f().binary} deleted={f().deleted} />
@@ -224,12 +226,12 @@ export default function ReviewPage() {
                 </div>
 
                 <Show when={f().checkpoint} fallback={
-                  <div class="review-hunks">
-                    <Index each={f().edits}>{e => <article class="hunk"><Diff before={e()[0]} after={e()[1]} /></article>}</Index>
+                  <div class="review-hunks rv-hunks">
+                    <Index each={f().edits}>{e => <article class="hunk rv-hunk"><Diff before={e()[0]} after={e()[1]} /></article>}</Index>
                     <Index each={f().steps}>{step => {
                       const text = () => data.texts[stepText(s(), step()[0], step()[1].path)]
                       return (
-                        <article class="hunk">
+                        <article class="hunk rv-hunk">
                           <Show when={text()} fallback={<p class="note"><span class="spin" /> Loading…</p>}>
                             {t => <Show when={!t().error} fallback={<div class="error-row"><Icon name="Warning" size={18} /><span>{t().error}</span></div>}><Diff whole before={t().before ?? ""} after={t().after ?? ""} /></Show>}
                           </Show>
@@ -241,13 +243,13 @@ export default function ReviewPage() {
                   <Show when={res()?.error}><div class="error-row"><Icon name="Warning" size={18} /><span>{res()!.error}</span></div></Show>
                   <Show when={res()} fallback={<p class="note"><span class="spin" /> Loading…</p>}>
                     <Show when={hunks().length} fallback={<Show when={!res()?.error}><p class="note">No text changes.</p></Show>}>
-                      <div class="review-hunks">
+                      <div class="review-hunks rv-hunks">
                         <For each={hunks()}>{(h, n) => {
                           const kept = () => isKept(n())
                           const word = () => (h.state === "changed" ? "Changed since" : h.state === "out" ? "Undone" : kept() ? "Kept" : null)
                           return (
-                            <article data-hunk={n()} class="hunk" classList={{ active: n() === hunkAt(), undone: h.state === "out", kept: kept() }} onClick={() => setHunkAt(n())}>
-                              <div class="hunk-bar">
+                            <article data-hunk={n()} class="hunk rv-hunk" classList={{ active: n() === hunkAt(), undone: h.state === "out", kept: kept() }} onClick={() => setHunkAt(n())}>
+                              <div class="hunk-bar rv-hunk-bar">
                                 <small class="mono">Change {n() + 1} of {hunks().length}</small>
                                 <Show when={may()}><div class="hunk-actions">
                                   <Show when={word()} fallback={<Button title="Keep (A)" onClick={() => keepHunks(s(), f().checkpoint!, f().path, [n()])}>Keep</Button>}>

@@ -1,4 +1,4 @@
-import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Suspense, Switch, createComputed, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
 import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
@@ -6,14 +6,16 @@ import LookPage from "./look"
 import { qr } from "./qr"
 import { Side } from "./side"
 import { askPair, askedPair, connect, current, data, go, link, listed, look, page, pair, review, rewindChat, roomy, side, send, setLook, setToast, starting, terminal, toast } from "./state"
-import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
+import { MOTION } from "./gen"
+import { type Place, ghost, glideSegments, placeOf } from "./motion"
+import { Button, Dialog, Icon, Shimmer, TOUCH, Wave, enter, leaving, move, reduced, still } from "./ui"
 import "./gen.css"
 import "./style.css"
 
 /** The terminal library is as large as the rest of the page: it loads with the first terminal. */
 const Terminal = lazy(() => import("./term"))
 const Review = lazy(() => import("./review"))
-const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), look: LookPage }
+const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), keys: lazy(() => import("./keys")), look: LookPage }
 
 const ASK_MS = 1500
 function Pair() {
@@ -62,6 +64,61 @@ function Pair() {
   )
 }
 
+const fadeOut = (el: Element) => move(el, [{ opacity: 1 }, { opacity: 0 }], MOTION.fade, "forwards")
+/** The part of the page that turns with each change of the place, as it was before the change. */
+type Shot = { kind: "home" | "chat" | "terminal" | "page"; name: string | null; el: HTMLElement | null; at: Place; scroll: [Element, number][] }
+/**
+ * One place turns into the next (Shell.kt, UiChat.kt): a page slides in over the old one and back out, one chat slides to the next one, a terminal
+ * comes from under the chat, and the new chat turns into its chat in place. The old part is off the page then: it comes back as a ghost for the way out.
+ */
+function turns(root: () => HTMLElement, calm: () => boolean) {
+  const kind = (): Shot["kind"] => (page() ? "page" : terminal() ? "terminal" : current() ? "chat" : "home")
+  /** The whole page, or between two chats only what is over the message box. */
+  const part = (whole: boolean) => { const page = root().querySelector<HTMLElement>(":scope > section:not(.side, .review):not([inert])"); return whole ? page : page?.querySelector<HTMLElement>(":scope > .rows-wrap, :scope > .hello") ?? null }
+  const shot = (el: HTMLElement | null, was: Pick<Shot, "kind" | "name">): Shot =>
+    ({ ...was, el, at: el ? placeOf(el) : { left: 0, top: 0, width: 0, height: 0 }, scroll: el ? [...el.querySelectorAll(".rows, .sheet-page, .drawer .list")].map(e => [e, e.scrollTop] as [Element, number]) : [] })
+  let last: Pick<Shot, "kind" | "name"> | null = null, whole: Shot | null = null, inner: Shot | null = null
+  // Before the page changes: a computation runs ahead of what draws.
+  createComputed(on([current, page, terminal], () => {
+    const now = { kind: kind(), name: current() }
+    if (last && (last.kind !== now.kind || last.name !== now.name) && !whole) { whole = shot(part(true), last); inner = shot(part(false), last) }
+    last = now
+  }))
+  createEffect(on([current, page, terminal], () => {
+    const from = whole, to = kind(), body = inner
+    whole = inner = null
+    if (!from || still()) return
+    const chats = [from.kind, to].every(k => k === "chat" || k === "home"), old = chats ? body! : from
+    const next = part(!chats)
+    const fade = calm() || reduced() || (from.kind === "page" && to === "page") || (chats && (from.kind === "home" || to === "home"))
+    const order = data.sessions.map(s => s.name), forward = chats ? order.indexOf(current()!) >= order.indexOf(from.name!) : to === "page" || to === "terminal"
+    // Over the old place, or under it on the way back. A terminal is always under the chat.
+    const under = !chats && (to === "terminal" || (!forward && from.kind === "page"))
+    const slide = (x: string, dim = false): Keyframe => ({ transform: `translateX(${x})`, opacity: dim ? 0.6 : 1 })
+    const spring = "push"
+    if (old.el && old.el !== next && !old.el.isConnected) {
+      ghost(old.el, root(), old.at, el => {
+        el.classList.toggle("on-top", under)
+        if (fade) return move(el, [{ opacity: 1 }, { opacity: 0 }], spring, "forwards")
+        const out = chats ? slide(forward ? "-100%" : "100%") : under ? slide(to === "terminal" ? "-100%" : "100%") : slide(from.kind === "terminal" ? "0" : "-30%", from.kind !== "terminal")
+        return move(el, [slide("0"), out], spring, "forwards")
+      })
+      old.scroll.forEach(([e, y]) => { e.scrollTop = y })
+    }
+    const come = (el: HTMLElement) => {
+      if (fade) return void move(el, [{ opacity: 0 }, { opacity: 1 }], spring)
+      if (to === "terminal") return
+      if (!chats && !under) { el.classList.add("on-top"); const end = () => el.classList.remove("on-top"); move(el, [slide(from.kind === "terminal" ? "-100%" : "100%"), slide("0")], spring).finished.then(end, end); return }
+      move(el, [chats ? slide(forward ? "100%" : "-100%") : slide("-30%", true), slide("0")], spring)
+    }
+    if (next) return come(next)
+    // The first look at a page loads its code.
+    const wait = new MutationObserver(() => { const el = part(true); if (el) { wait.disconnect(); come(el) } })
+    wait.observe(root(), { childList: true })
+    setTimeout(() => wait.disconnect(), 3000)
+  }, { defer: true }))
+}
+
 const WIDE = matchMedia("(min-width: 900px)"), DRAWER = 332
 function App() {
   const [wide, setWide] = createSignal(WIDE.matches)
@@ -81,11 +138,21 @@ function App() {
     const by = (page_.querySelector(".side, .review")?.clientWidth ?? page_.clientWidth * 0.44) / 2, chat = page_.querySelector(".chat:not(.side, .review)")
     if (chat) move(chat, [{ transform: `translateX(${on ? by : -by}px)` }, { transform: "none" }], on ? "push" : "drawerClose")
   }, { defer: true }))
-  // One page turns into the next in place, on the push spring.
-  createEffect(on([current, page], () => move(page_, [{ opacity: 0.3 }, { opacity: 1 }], "push"), { defer: true }))
+  // With the menu over the page it comes back with the new place on it: one motion, not two.
+  turns(() => page_, () => !wide() && shown())
+  // What stood beside the chat goes out the way it came.
+  let beside_: Shot | null = null
+  createComputed(on([side, review, split], () => { const el = page_?.querySelector<HTMLElement>(":scope > .side, :scope > .review"); beside_ = el ? { kind: "page", name: null, el, at: placeOf(el), scroll: [...el.querySelectorAll(".side-list, .review-main")].map(e => [e, e.scrollTop] as [Element, number]) } : null }))
+  createEffect(on([side, review, split], () => {
+    const b = beside_
+    beside_ = null
+    if (!b?.el || b.el.isConnected || reduced() || page_.querySelector(":scope > :is(.side, .review)")) return
+    ghost(b.el, page_, b.at, el => { el.style.animation = "none"; return move(el, [{ transform: "none" }, { transform: "translateX(100%)" }], "drawerClose", "forwards") })
+    b.scroll.forEach(([e, y]) => { e.scrollTop = y })
+  }, { defer: true }))
   return (
     <div class="app" classList={{ open: shown() }}>
-      <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
+      <Show when={!wide() && shown()}><div class="scrim behind" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], "drawerClose"); leaving(el, x => move(x, [{ opacity: 1 }, { opacity: 0 }], "drawerClose", "forwards")) }} onPointerDown={() => show(false)} /></Show>
       <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
       <main ref={page_} class="page" classList={{ split: split() }}>
         <Show when={!page()} fallback={<Suspense><Dynamic component={PAGES[page()!]} menu={() => show(!shown())} /></Suspense>}>
@@ -95,9 +162,9 @@ function App() {
         </Show>
         <Show when={split() && side()}><Side /></Show>
         <Show when={review()}><Suspense><Review /></Suspense></Show>
-        <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
+        <Show when={link() !== "open"}><div class="offline" role="status" ref={el => { enter(el, [{ opacity: 0, transform: "translateY(-12px)" }, { opacity: 1, transform: "none" }], "settle"); leaving(el, fadeOut) }}><span class="spin" />Looking for your phone…</div></Show>
       </main>
-      <Show when={starting()}><div class="starting" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} role="status"><Wave size={48} /><p>{starting()}</p></div></Show>
+      <Show when={starting()}><div class="starting" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade); leaving(el, fadeOut) }} role="status"><Wave size={48} /><p><Shimmer text={starting()!} /></p></div></Show>
       <RewindDialog />
     </div>
   )
@@ -136,9 +203,10 @@ function RewindDialog() {
 
 function Toast() {
   createEffect(on(toast, t => { if (t) { const id = setTimeout(() => setToast(now => (now === t ? null : now)), t.action ? 9000 : 5000); onCleanup(() => clearTimeout(id)) } }))
-  return <Show when={toast()} keyed>{t => <div class="toast" classList={{ bad: t.error }} role="status" ref={el => enter(el, [{ opacity: 0, transform: "translate(-50%, 24px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], "settle")}><span>{t.text}</span><Show when={t.action}><Button class="link" onClick={() => { t.run?.(); setToast(null) }}>{t.action}</Button></Show></div>}</Show>
+  return <Show when={toast()} keyed>{t => <div class="toast" classList={{ bad: t.error }} role="status" ref={el => { enter(el, [{ opacity: 0, transform: "translate(-50%, 24px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], "settle"); leaving(el, fadeOut) }}><span>{t.text}</span><Show when={t.action}><Button class="link" onClick={() => { t.run?.(); setToast(null) }}>{t.action}</Button></Show></div>}</Show>
 }
 
+glideSegments()
 render(() => (
   <>
     <Switch>

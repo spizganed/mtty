@@ -1,6 +1,6 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
 import { createEffect, createSignal, onCleanup } from "solid-js"
-import type { DelegateRun, Models, Row, Session, StepFile } from "./state"
+import type { DelegateRun, Limit, Models, Row, Session, StepFile, Usage } from "./state"
 import { diff } from "./diff"
 import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
@@ -313,6 +313,13 @@ export function pairDelegates(rows: Row[], delegates: DelegateRun[]): Map<string
   return out
 }
 
+/** The row of a run with no call. One object for each run: a new one each time would make its card, and the text in it, again. */
+const madeRows = new Map<string, Row>()
+function rowOf(d: DelegateRun): Row {
+  let t = madeRows.get(d.id)
+  if (!t) madeRows.set(d.id, t = { key: d.id, id: d.id, kind: "tool", name: "Task", input: { description: d.role || agentName(d.harness) }, subagent: true, harness: d.harness, delegateId: d.id, ts: d.startedAt })
+  return t
+}
 export const STOPPED_BY_USER = "Stopped by user"
 /** `took`: the run time in ms, once it ended and when it is known. */
 export type Sub = { t: Row; d?: DelegateRun; working: boolean; failed: boolean; stopped: boolean; waiting: boolean; took?: number }
@@ -335,7 +342,7 @@ export function subagents(rows: Row[], delegates: DelegateRun[], s?: Pick<Sessio
     return { t, working, failed: !working && !!t.error && !stopped, stopped, waiting, took: !t.live && !working && t.ts && t.end ? t.end - t.ts : undefined }
   })
   const used = new Set([...[...paired.values()].map(d => d.id), ...out.map(x => x.t.delegateId)])
-  for (const d of delegates) if (!used.has(d.id)) out.push(ofRun({ key: d.id, id: d.id, kind: "tool", name: "Task", input: { description: d.role || agentName(d.harness) }, subagent: true, harness: d.harness, delegateId: d.id, ts: d.startedAt }, d))
+  for (const d of delegates) if (!used.has(d.id)) out.push(ofRun(rowOf(d), d))
   return out
 }
 /** "Sonnet 5.5 · medium", only what is known. */
@@ -404,7 +411,7 @@ function hits(t: Tool): string | undefined {
 function errorLine(t: Tool): string | undefined {
   const lines = (t.result ?? "").replace(/<\/?tool_use_error>/g, "").split("\n").map(l => l.trim()).filter(l => l && !EXIT.test(l)), last = lines.at(-1)
   if (t.name !== "Bash") return lines[0]
-  return last === "Stopped before it ended." ? last : lines.find(l => /error|fail|fatal|exception|cannot|can't|not found|denied|no such/i.test(l) && !/\b0 (?:errors?|fail)/i.test(l)) ?? last
+  return last === STOPPED_RESULT ? last : lines.find(l => /error|fail|fatal|exception|cannot|can't|not found|denied|no such/i.test(l) && !/\b0 (?:errors?|fail)/i.test(l)) ?? last
 }
 
 /** What a closed step shows besides its head: the facts at its end, and at most two lines under it. files: what a command changed. */
@@ -580,6 +587,87 @@ export function limitWords(l: { used_percentage: number; resets_at: number }, no
   const out = l.used_percentage >= 100 ? now : now + ((100 - l.used_percentage) * over) / l.used_percentage
   return out < l.resets_at ? `resets ${resetClock(l.resets_at, now)} · runs out ${resetClock(out, now)}` : words
 }
+/** A bar of the Usage view of one chat (UsageBar in Chat.kt). `runsOut`: when a limit is used up before its reset, in seconds. */
+export type UsageBar = { key: string; label: string; percent: number; detail: string; value?: string; warm?: boolean; pace?: number; runsOut?: number }
+export type ChatUse = Usage & { windows?: (Limit & { label: string })[]; cache?: { ttl: string; expiresAt: number; hitRatio: number | null; coldTokens: number | null } | null; tokens?: number | null }
+/** usageBars in Chat.kt, with no RAM: mttyd sends that to no PC. `now` in seconds. */
+export function usageBars(u: ChatUse | null | undefined, now: number): UsageBar[] {
+  const out: UsageBar[] = []
+  const limit = (key: string, label: string, l: Limit, length?: number) => {
+    if (!(l.resets_at > 0)) return out.push({ key, label, percent: l.used_percentage, detail: l.used_percentage > 0 ? "No reset time" : "Not used yet" })
+    const over = length ? length - (l.resets_at - now) : 0
+    const at = over >= 600 && l.used_percentage > 0 ? (l.used_percentage >= 100 ? now : now + ((100 - l.used_percentage) * over) / l.used_percentage) : undefined
+    const runsOut = at !== undefined && at < l.resets_at ? at : undefined
+    out.push({ key, label, percent: l.used_percentage, runsOut, pace: length ? Math.min(100, Math.max(0, (100 * over) / length)) : undefined,
+      detail: runsOut ? `resets ${resetClock(l.resets_at, now)}` : `resets in ${left(Math.max(0, l.resets_at - now))} · ${resetClock(l.resets_at, now)}` })
+  }
+  if (u?.fiveHour) limit("5h", "5 hours", u.fiveHour, 5 * 3600)
+  if (u?.sevenDay) limit("7d", "7 days", u.sevenDay, 7 * 86400)
+  for (const w of u?.windows ?? []) limit(`w:${w.label}`, w.label, w)
+  const c = u?.context
+  if (c || !u?.model) {
+    const size = c?.context_window_size ?? 0, used = c?.total_input_tokens ?? 0
+    out.push({ key: "context", label: "Context", percent: c?.used_percentage ?? 0, detail: `${tokens(used)} of ${tokens(size)}${size > 0 ? ` · ${tokens(Math.max(0, size - used))} free` : ""}` })
+  }
+  const k = u?.cache
+  if (k && !k.expiresAt) out.push({ key: "cache", label: "Cache", percent: 100 * (k.hitRatio ?? 0), detail: "of the context came from the cache", warm: true })
+  else if (k) {
+    const rest = Math.max(0, Math.floor(k.expiresAt - now)), warm = rest > 0
+    out.push({ key: "cache", label: warm ? "Cache warm" : "Cache cold", percent: Math.min(100, (100 * rest) / (k.ttl === "1h" ? 3600 : 300)), warm, value: `${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}`,
+      detail: warm ? `cached rate${k.hitRatio != null ? ` · ${Math.floor(k.hitRatio * 100)}% cached` : ""}` : k.coldTokens != null ? `next message re-caches ${tokens(k.coldTokens)}` : "next message re-caches" })
+  }
+  return out
+}
+/** The pace of a limit in words, with the forecast (paceWords in UiUsage.kt). */
+export function paceWords(b: UsageBar, now: number): string {
+  if (b.pace === undefined) return ""
+  const ahead = b.percent - b.pace
+  const words = [ahead > 5 ? `${Math.floor(ahead)}% ahead of an even rate` : "", b.runsOut ? `runs out ${resetClock(b.runsOut, now)}` : ""].filter(Boolean).join(" · ")
+  return words ? words[0].toUpperCase() + words.slice(1) : ""
+}
+export const forecastClock = (at: number, now: number) => resetClock(at, now)
+
+/** The result of a call whose process ended first. */
+export const STOPPED_RESULT = "Stopped before it ended."
+/** A chat is idle, and a call with no result is old, only after this time: the state and the rows come in separate messages. */
+export const IDLE_AFTER_MS = 3000
+/** One copy for each stopped call: a new one would make its card again, closed. */
+const stopped = new WeakMap<Row, { from?: string; copy: Row }>()
+/** The rows where each call that gets no result any more is stopped (stoppedCalls in UiToolCards.kt). The same list when there is none. */
+export function stoppedCalls(rows: Row[], idle: boolean, helpers: number, now = Date.now()): Row[] {
+  const ended = new Set(rows.filter(r => r.kind === "notice").map(r => r.tool))
+  const lastUser = rows.findLastIndex(r => r.kind === "user" && !r.id.startsWith("mine-"))
+  const over = (t: Row, i: number) => {
+    if (t.kind !== "tool" || !(t.subagent ? helpers === 0 && (t.result === undefined || (!!t.live && !ended.has(t.id))) : running(t))) return false
+    return (idle && now - (t.ts ?? 0) >= IDLE_AFTER_MS) || (i < lastUser && (t.result === undefined || !t.subagent))
+  }
+  let some = false
+  // The live output of a command stays; the first answer of a background helper ("launched") says nothing.
+  const out = rows.map((t, i) => {
+    if (!over(t, i)) return t
+    some = true
+    const from = t.result, old = stopped.get(t)
+    if (old && old.from === from) return old.copy
+    const copy: Row = { ...t, result: [t.subagent ? "" : from, STOPPED_RESULT].filter(Boolean).join("\n"), live: false, error: true }
+    stopped.set(t, { from, copy })
+    return copy
+  })
+  return some ? out : rows
+}
+
+const BROKEN_SHELL = /Unable to execute|\bENOENT\b/
+/** The last two commands of the chat did not start at all: the agent needs a restart. */
+export function shellBroken(rows: Row[]): boolean {
+  const last = rows.filter(t => t.kind === "tool" && t.name === "Bash" && t.result !== undefined).slice(-2)
+  return last.length === 2 && last.every(t => t.error && BROKEN_SHELL.test(t.result!))
+}
+
+/** The message that "Run Again" on a command step sends to the agent (runAgainPrompt in ChatFileActions.kt). */
+export function runAgainPrompt(cmd: string): string {
+  const clean = cmd.trim(), fence = clean.includes("```") ? "````" : "```"
+  return `Run this command again:\n${fence}sh\n${clean}\n${fence}`
+}
+
 /** A run of steps by its tools: "Edit ×2, Bash". */
 export function runNames(tools: Tool[]): string {
   const n = new Map<string, number>()

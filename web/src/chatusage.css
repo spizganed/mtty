@@ -1,0 +1,37 @@
+/* The usage of one chat. chatusage.tsx. */
+.cu-view { display: flex; flex-direction: column; flex: none; gap: 12px; padding: 4px 16px 24px; }
+.cu-view.cu-bare { padding: 6px; }
+.cu-view .group { flex: none; }
+.cu-ring { position: relative; flex: none; display: grid; place-items: center; }
+.cu-ring svg { position: absolute; inset: 0; fill: none; overflow: visible; stroke-linecap: round; }
+.cu-ring circle { stroke: var(--edge); } .cu-ring .cu-fill { stroke: var(--label); transition: stroke-dasharray var(--push); } .cu-ring .cu-mark { fill: var(--accent); stroke: var(--sheet); }
+.cu-ring b { position: relative; font: 600 var(--t-caption1) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.b .cu-ring b { font: 600 var(--t-caption2) system-ui, sans-serif; }
+.cu-ring.cu-high .cu-fill { stroke: var(--error); } .cu-ring.cu-high b { color: var(--error); }
+.cu-first { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 0; text-align: center; }
+.cu-first .cu-ring { margin-bottom: 8px; } .cu-first .cu-ring b { font: 600 var(--t-title2) system-ui, sans-serif; }
+.cu-first strong { font: 600 var(--t-headline) system-ui, sans-serif; }
+.cu-first small, .cu-tile small, .cu-line small, .cu-pace { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.cu-first .cu-out { color: var(--accent-text); }
+.cu-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--card-gap); }
+.cu-tiles:empty { display: none; }
+.cu-tile { display: flex; gap: var(--gap); min-width: 0; padding: 12px; border-radius: var(--r-box); background: var(--group); border: 1px solid var(--edge); }
+.cu-bare .cu-tile { padding: 6px; border: 0; background: none; }
+.cu-tile > span:last-child { display: grid; align-content: start; min-width: 0; } .cu-tile strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--t-subhead) system-ui, sans-serif; } .cu-tile small { font: var(--t-caption1) system-ui, sans-serif; }
+.cu-row { display: flex; flex-direction: column; gap: 8px; padding: var(--gap) 16px; }
+.cu-line { display: flex; align-items: center; gap: var(--gap); min-height: var(--row-height); } .cu-line .grow { flex: 1; display: grid; min-width: 0; font: var(--t-body) system-ui, sans-serif; }
+.cu-value { flex: none; font: 600 var(--t-headline) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.cu-high .cu-value, .cu-high .cu-line > .icon { color: var(--error); }
+.cu-bar { position: relative; height: 6px; } .cu-bar span { position: absolute; inset: 0; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--label) 12%, transparent); } .cu-bar i { display: block; height: 100%; border-radius: inherit; background: var(--label); transition: transform var(--push); } .cu-high .cu-bar i { background: var(--error); }
+.cu-bar em { position: absolute; top: -2px; width: 2px; height: 10px; margin-left: -1px; border-radius: 2px; background: var(--accent); }
+.cu-pace { color: var(--label); }
+.cu-handle { flex: none; display: grid; place-items: center; width: var(--hit); height: var(--hit); margin-left: -10px; color: var(--secondary); cursor: grab; touch-action: none; }
+.cu-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border-radius: 99px; vertical-align: 1px; background: color-mix(in srgb, var(--label) 9%, transparent); color: var(--secondary); font: normal var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
+.cu-segments { align-self: center; }
+.cu-head { padding: 4px 4px 0; color: var(--secondary); font: 600 var(--t-caption1) system-ui, sans-serif; }
+.cu-go { width: 100%; text-align: start; } .cu-go .grow { flex: 1; } .cu-go > .icon:last-child:not(:first-child) { color: var(--secondary); }
+@media (hover: hover) { .cu-go:hover { background: color-mix(in srgb, var(--label) 5%, transparent); } }
+/* The rows wobble in Customize, every other one the other way, as in the app. */
+.cu-edit { animation: cu-jiggle 140ms ease-in-out infinite alternate; } .cu-edit:nth-child(even) { animation-direction: alternate-reverse; }
+@keyframes cu-jiggle { from { transform: rotate(-.6deg); } to { transform: rotate(.6deg); } }
+.cu-side { padding: 0; } .cu-side > .cu-view { padding-top: 4px; }

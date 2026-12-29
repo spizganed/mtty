@@ -2,7 +2,7 @@
 import { For, type JSX, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore, unwrap } from "solid-js/store"
 import { Page } from "./page"
-import { type Service, data, go, listServices, setBack, svc } from "./state"
+import { askFirst, type Service, data, go, listServices, setBack, svc } from "./state"
 import "./servers.css"
 import { Button, CopyButton, Dialog, Fold, Icon, Swap, Switch, copy, enter } from "./ui"
 
@@ -75,12 +75,18 @@ export default function ServersPage(p: { menu: () => void }) {
   const [asking, setAsking] = createSignal<(() => void) | null>(null)
   let changed = () => false
   const leaveForm = (then: () => void) => (form() && changed() ? setAsking(() => then) : then())
-  const WIDE = matchMedia("(min-width: 900px)")
-  const [wide, setWide] = createSignal(WIDE.matches)
-  const turn = () => setWide(WIDE.matches)
-  WIDE.addEventListener("change", turn)
-  onCleanup(() => WIDE.removeEventListener("change", turn))
-  onMount(() => poll(async () => { setError(await listServices()) }, LIST_MS))
+  askFirst(leaveForm)
+  onCleanup(() => askFirst(null))
+  const [wide, setWide] = createSignal(false)
+  let wrapEl: HTMLDivElement | undefined
+  onMount(() => {
+    poll(async () => { setError(await listServices()) }, LIST_MS)
+    if (!wrapEl) return
+    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 820))
+    ro.observe(wrapEl)
+    setWide(wrapEl.clientWidth >= 820)
+    onCleanup(() => ro.disconnect())
+  })
 
   const order = (s: Service) => (stateOf(s) === "failed" ? 0 : live(s) ? 1 : 2)
   const list = () => (data.services ?? []).filter(s => !s.own).sort((a, b) => order(a) - order(b))
@@ -90,23 +96,31 @@ export default function ServersPage(p: { menu: () => void }) {
   // Beside the list there is always a server: the first one, until the user picks.
   createEffect(() => { if (wide() && !shown() && ids().length) setPicked(ids()[0]) })
   const open = (id: string | null) => leaveForm(() => { setForm(null); setPicked(id) })
+  const add = () => leaveForm(() => { setForm(null); setAdding(true) })
   return (
-    <Page title="Servers" wide menu={p.menu}>
+    <Page title="Servers" wide menu={p.menu} action={<Button class="sv-add-bar" onClick={add}><Icon name="Plus" size={18} />Add</Button>}>
+      <div class="sv-wrap" ref={wrapEl}>
       <Show when={error()}><p class="note bad" role="alert">{error()}</p></Show>
       <Show when={data.services} fallback={<Show when={!error()}><p class="note"><span class="spin" /> Loading</p></Show>}>
-        <div class="sv" classList={{ "sv-in": !!(form() || shown()) }}>
-          <div class="sv-list">
-            <div class="sv-top"><Button onClick={() => leaveForm(() => { setForm(null); setAdding(true) })}><Icon name="Plus" size={18} />Add</Button></div>
-            <For each={ids()}>{id => <Show when={of(id)}>{s => <Card s={s()} on={!form() && shown() === id} onOpen={() => open(id)} />}</Show>}</For>
-            <Show when={!ids().length}><p class="note">No servers yet.</p></Show>
+        <Show when={ids().length || form()} fallback={
+          <div class="sv-empty">
+            <p class="note">No servers yet.</p>
+            <div class="group"><Line icon="Plus" title="Add Server" chevron onClick={add} /></div>
           </div>
-          <div class="sv-side">
-            <Show when={form()} keyed fallback={<Show when={shown()} keyed>{id => <Show when={of(id)}>{s => <Detail s={s()} onBack={() => setPicked(null)} onEdit={() => setForm(fieldsOf(s()))}/>}</Show>}</Show>}>
-              {f => <Form editing={f} guard={c => (changed = c)} onBack={() => leaveForm(() => setForm(null))} onSaved={id => { setPicked(id); setForm(null) }} />}
-            </Show>
+        }>
+          <div class="sv" classList={{ "sv-in": !!(form() || (shown() && !wide())) }}>
+            <div class="sv-list">
+              <For each={ids()}>{id => <Show when={of(id)}>{s => <Card s={s()} on={!form() && shown() === id} onOpen={() => open(id)} />}</Show>}</For>
+            </div>
+            <div class="sv-side">
+              <Show when={form()} keyed fallback={<Show when={shown()} keyed>{id => <Show when={of(id)}>{s => <Detail s={s()} onBack={() => setPicked(null)} onEdit={() => setForm(fieldsOf(s()))}/>}</Show>}</Show>}>
+                {f => <Form editing={f} guard={c => (changed = c)} onBack={() => leaveForm(() => setForm(null))} onSaved={id => { setPicked(id); setForm(null) }} />}
+              </Show>
+            </div>
           </div>
-        </div>
+        </Show>
       </Show>
+      </div>
       <Show when={adding()}><Presets onClose={() => setAdding(false)} onPick={f => { setAdding(false); setForm({ from: f }) }} /></Show>
       <Show when={asking()}>
         <Dialog title="Discard your changes?" onClose={() => setAsking(null)} buttons={<><Button onClick={() => setAsking(null)}>Keep Editing</Button><Button kind="stop" onClick={() => { const then = asking()!; setAsking(null); then() }}>Discard</Button></>}><p>What you typed on this page is not saved.</p></Dialog>
@@ -230,9 +244,11 @@ function Detail(p: { s: Service; onBack: () => void; onEdit: () => void }) {
       <div class="group">
         <div class="sv-hero">
           <Badge kind={p.s.kind} big />
-          <h3>{p.s.label}</h3>
-          <State s={p.s} facts={p.s.up && `up ${p.s.up}`} />
-          <Show when={reason()}><small classList={{ bad: !!error() }}>{reason()}</small></Show>
+          <div class="sv-hero-info">
+            <h3>{p.s.label}</h3>
+            <State s={p.s} facts={p.s.up && `up ${p.s.up}`} />
+            <Show when={reason()}><small classList={{ bad: !!error() }}>{reason()}</small></Show>
+          </div>
           <div class="sv-actions">
             <Show when={p.s.port}><OpenButton s={p.s} caption="Open" /></Show>
             <PowerButton s={p.s} busy={busy()} caption run={run} />
@@ -241,24 +257,32 @@ function Detail(p: { s: Service; onBack: () => void; onEdit: () => void }) {
         </div>
         <Show when={p.s.fix}><Line icon="Fix" title="Fix With Agent" onClick={() => { setBack({ chat: "", text: p.s.fix! }); go(null) }} /></Show>
       </div>
-      <Show when={p.s.port}>
-        <h4>Address</h4>
-        <div class="group"><For each={addresses()}>{([name, address, info]) => <Line title={name} detail={address} info={info} onClick={() => void copy(address)}><CopyButton label={`Copy ${name} address`} text={() => address} /></Line>}</For></div>
-      </Show>
-      <Show when={log()}>
-        <h4>Log<CopyButton text={log} label="Copy log" /></h4>
-        <pre ref={el => { box = el; queueMicrotask(() => el.scrollTo(0, el.scrollHeight)) }} class="result sv-log" tabindex="0">{log()}</pre>
-      </Show>
-      <h4>Settings</h4>
-      <div class="group">
-        <Show when={p.s.startedBy}><Line icon="Chats" title="Started By" detail={p.s.startedBy} /></Show>
-        <Line icon="Terminal" title="Command" detail={p.s.command} mono chevron onClick={p.onEdit} />
-        <Line icon="Folder" title="Folder" detail={short(p.s.cwd)} info={FOLDER_INFO} chevron onClick={p.onEdit} />
-        <Toggle icon="Rocket" title="Start With App" info={AUTOSTART_INFO} on={p.s.autostart} disabled={busy()} onChange={autostart => run("save", { autostart })} />
-        <Toggle icon="Refresh" title="Restart If It Crashes" info={RESTART_INFO} on={p.s.restart} disabled={busy()} onChange={restart => run("save", { restart })} />
-        <Line icon="Tune" title="Edit Server" onClick={p.onEdit} />
+      <div class="sv-grid" classList={{ "sv-has-log": !!log(), "sv-no-log": !log() }}>
+        <Show when={p.s.port}>
+          <div class="sv-addr-col">
+            <h4>Address</h4>
+            <div class="group"><For each={addresses()}>{([name, address, info]) => <Line title={name} detail={address} info={info} onClick={() => void copy(address)}><CopyButton label={`Copy ${name} address`} text={() => address} /></Line>}</For></div>
+          </div>
+        </Show>
+        <Show when={log()}>
+          <div class="sv-log-col">
+            <h4>Log<CopyButton text={log} label="Copy log" /></h4>
+            <pre ref={el => { box = el; queueMicrotask(() => el.scrollTo(0, el.scrollHeight)) }} class="result sv-log" tabindex="0">{log()}</pre>
+          </div>
+        </Show>
+        <div class="sv-set-col">
+          <h4>Settings</h4>
+          <div class="group">
+            <Show when={p.s.startedBy}><Line icon="Chats" title="Started By" detail={p.s.startedBy} /></Show>
+            <Line icon="Terminal" title="Command" detail={p.s.command} mono chevron onClick={p.onEdit} />
+            <Line icon="Folder" title="Folder" detail={short(p.s.cwd)} info={FOLDER_INFO} chevron onClick={p.onEdit} />
+            <Toggle icon="Rocket" title="Start With App" info={AUTOSTART_INFO} on={p.s.autostart} disabled={busy()} onChange={autostart => run("save", { autostart })} />
+            <Toggle icon="Refresh" title="Restart If It Crashes" info={RESTART_INFO} on={p.s.restart} disabled={busy()} onChange={restart => run("save", { restart })} />
+            <Line icon="Tune" title="Edit Server" onClick={p.onEdit} />
+          </div>
+          <div class="group sv-gap"><Line icon="Delete" title="Remove Server" bad onClick={() => setRemoving(true)} /></div>
+        </div>
       </div>
-      <div class="group sv-gap"><Line icon="Delete" title="Remove Server" bad onClick={() => setRemoving(true)} /></div>
       <Show when={removing()}>
         <Dialog title={`Remove ${p.s.label}?`} onClose={() => setRemoving(false)} buttons={<><Button onClick={() => setRemoving(false)}>Cancel</Button><Button kind="stop" disabled={busy()} onClick={async () => { await run("remove"); setRemoving(false) }}>Remove</Button></>}><p>Stops the server and deletes its log.</p></Dialog>
       </Show>

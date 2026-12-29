@@ -27,9 +27,10 @@ export const newModes = () => data.agentModes[newAgent()] ?? []
 /** The mode of a new chat: the last pick for this agent, else undefined, and the agent starts as it does by itself (Claude Code: Auto). */
 export const newMode = () => { const m = pick.modes[newAgent()]; return newModes().some(x => x.id === m) ? m : newAgent() === "claude" ? "auto" : undefined }
 
-export function startNew(text: string, files: string[]) {
+/** False: it did not go out, so the message box keeps its text. */
+export function startNew(text: string, files: string[]): boolean {
   const agent = newAgent(), mode = newMode()
-  start({ cwd: newCwd(), harness: agent, text, files, model: newModel(), effort: newEffort(), mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
+  return start({ cwd: newCwd(), harness: agent, text, files, model: newModel(), effort: newEffort(), mode, bypass: mode === "bypassPermissions" }, text.split("\n")[0] || agentName(agent))
 }
 
 function greeting() {
@@ -69,7 +70,7 @@ export function FolderPill() {
   const [all, setAll] = createSignal(false)
   const [repos, setRepos] = createSignal("")
   let at!: HTMLButtonElement
-  const name = (cwd: string) => FOLDERS[cwd] ?? cwd.split("/").pop()!
+  const name = (cwd: string) => FOLDERS[cwd] ?? (cwd.replace(/\/+$/, "").split("/").pop() || "/")
   const icon = (cwd: string) => (cwd === "/" ? "Terminal" : cwd === "/sdcard" ? "Phone" : "Folder")
   const inside = (x: Folder) => x.path === newCwd() || !!x.repos?.some(r => r.path === newCwd())
   const list = () => {

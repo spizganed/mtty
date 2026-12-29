@@ -1,4 +1,24 @@
 /* The list of chats. The rest of it is in style.css. */
+.drawer .dr-head { gap: var(--gap); padding: var(--gap) var(--margin) 0 var(--gap); min-height: var(--hit); }
+.drawer .dr-head b { font: 600 var(--t-headline) system-ui, sans-serif; }
+.dr-cat { flex: none; color: var(--label); }
+.dr-row-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.dr-row-title > :not(.dr-pin) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-pin { flex: none; color: var(--secondary); }
 .dr-words { display: grid; }
 .dr-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .past small.bad { color: var(--error); }
+.dr-more-note { padding: var(--gap) var(--row-inset); font: var(--t-footnote) system-ui, sans-serif; color: var(--secondary); }
+.dr-skel { border-radius: var(--r-box); background: var(--group); border: 1px solid var(--edge); overflow: hidden; }
+.dr-skel-row { display: flex; align-items: center; gap: var(--gap); min-height: var(--row-height); padding: 0 var(--margin); }
+.dr-skel-row + .dr-skel-row { border-top: 1px solid var(--separator); }
+.dr-skel-icon { flex: none; width: var(--row-icon); height: var(--row-icon); border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 8%, transparent); }
+.dr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.dr-skel-bar { height: 12px; border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 8%, transparent); }
+.dr-agents { display: flex; flex-direction: column; max-height: calc(50dvh / var(--zoom, 1)); overflow-y: auto; }
+.dr-dial { position: relative; flex: none; display: grid; place-items: center; width: var(--bar-icon); height: var(--bar-icon); color: var(--accent-text); }
+.dr-dial svg { position: absolute; inset: 0; fill: none; overflow: visible; stroke-linecap: round; }
+.dr-dial circle { stroke: var(--separator); }
+.dr-dial .dr-dial-fill { stroke: currentColor; transition: stroke-dasharray var(--settle); }
+.dr-dial b { position: relative; font: 600 var(--t-caption2) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: currentColor; line-height: 1; }
+.dr-dial.dr-dial-high { color: var(--error); }

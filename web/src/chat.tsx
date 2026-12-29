@@ -1,7 +1,10 @@
 // The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
 import "./chat.css"
+import "./pc.css"
+import { KeyNeeded } from "./keys"
+import { UsageButton } from "./chatusage"
 import { Portal } from "solid-js/web"
-import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
+import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { type FileChange, turnChanges } from "./changes"
 import { Composer } from "./composer"
@@ -9,17 +12,31 @@ import { REVEAL } from "./gen"
 import { Hello } from "./home"
 import { look } from "./prefs"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, show, startHere } from "./state"
-import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter, TOUCH } from "./ui"
-import { LONG_TOOL_MS, OWNER, type Sub, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, limitWords, tokens, type Fact } from "./words"
+import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, startHere, beside, go, newTerminal, start } from "./state"
+import { hide, show } from "./motion"
+import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, copy, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
+import { LONG_TOOL_MS, OWNER, type Sub, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
+
+/** The rows of the chat on screen, with the calls that get no result any more marked as stopped. */
+const chatRows = createRoot(() => {
+  const idleNow = () => { const s = session(); return !!s && !s.busy && !s.prompt }
+  const [idle, setIdle] = createSignal(false)
+  // Idle counts after a moment, and at once when the chat opens idle.
+  createEffect(on(() => [current(), idleNow()] as const, ([name, now], before) => {
+    if (!now || before?.[0] !== name) return void setIdle(now)
+    const t = setTimeout(setIdle, IDLE_AFTER_MS, true)
+    onCleanup(() => clearTimeout(t))
+  }))
+  return createMemo(() => (current() ? stoppedCalls(data.rows[current()!] ?? [], idle() && idleNow(), session()?.helpers ?? 0) : []))
+})
 
 export function Chat(p: { menu: () => void }) {
-  const rows = () => (current() ? data.rows[current()!] ?? [] : [])
   return (
     <section class="chat" classList={{ home: !current() }} aria-label="Chat" inert={!!review() && !roomy()}>
       <Bar menu={p.menu} />
-      <Show when={current()} keyed fallback={<Hello />}>{name => <Rows name={name} rows={rows()} />}</Show>
+      <Show when={current()} keyed fallback={<Hello />}>{name => <Rows name={name} rows={chatRows()} />}</Show>
       <div class="dock">
+        <Show when={current()}><KeyNeeded session={current()!} /></Show>
         <Show when={session()?.prompt} keyed>{prompt => <Ask prompt={prompt} />}</Show>
         <Composer />
       </div>
@@ -28,32 +45,69 @@ export function Chat(p: { menu: () => void }) {
 }
 
 /** The subagents of the chat on screen. */
-export const helpers = () => subagents(data.rows[current()!] ?? [], data.delegates[current()!] ?? [], session())
+export const helpers = () => subagents(chatRows(), data.delegates[current()!] ?? [], session())
 
 function Bar(p: { menu: () => void }) {
   const s = session
   const status = () => (s() ? chatStatus(s()!, false) : "idle")
+  const [menu, setMenu] = createSignal(false)
+  let title!: HTMLDivElement
   return (
     <header class="bar">
       <Button kind="bar" label="Open menu" onClick={p.menu}><Icon name="Menu" /></Button>
       <Show when={current()}>
-        <div class="bar-title">
-          <h1><Swap text={s() ? s()!.title || "New Chat" : current() ?? ""} /></h1>
+        {/* The title opens the menu of the chat (DESIGN.md). */}
+        <div ref={title} class="bar-title ch-title" role="button" tabindex="0" aria-label="Chat options" aria-haspopup="dialog" aria-expanded={menu()}
+          onClick={() => setMenu(true)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMenu(true) } }}>
+          <h1><Swap text={s() ? s()!.title || "New Chat" : current() ?? ""} /><Icon name="Down" size={16} /></h1>
           <Show when={s()}>
             <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span></p>
           </Show>
         </div>
+        <Popup at={() => title} open={menu()} onClose={() => setMenu(false)} label="Chat" width={300}><ChatMenu close={() => setMenu(false)} /></Popup>
         <Show when={roomy() && s()}><SideButtons /></Show>
-        <UsageRing />
-        <SessionMenu />
+        <UsageButton />
       </Show>
     </header>
   )
 }
 
+/** What the menu of the app has and a PC may do, in its order (UiChat.kt). Pin and Rename are kept on the phone only. */
+function ChatMenu(p: { close: () => void }) {
+  const s = session
+  const pick = (f: () => void) => () => { p.close(); f() }
+  const canTerminal = () => { const x = s(); return !!x?.path && (x.caps?.terminal ?? x.window !== "deepseek") }
+  const canSummarize = () => chatRows().some(r => r.kind === "user" || (r.kind === "reply" && !!r.text?.trim()))
+  /** The commands of the agent no longer start: a restart fixes that and keeps the chat and its mode. */
+  const restart = () => {
+    const x = s()!
+    send("kill", { session: x.name })
+    start({ cwd: x.path, harness: x.window, resume: x.chat, name: x.name, headless: x.headless, ...(x.mode ? { mode: x.mode, bypass: x.mode === "bypassPermissions" } : {}) }, "Restarting")
+  }
+  /** The shell that is in the folder of the chat, else a new one: beside the chat on a wide window, else a page of its own. */
+  const terminalHere = () => {
+    const x = s()!, shell = data.terminals.find(t => t.name === beside[x.name]) ?? data.terminals.find(t => t.window === "shell" && t.path === x.path)
+    if (roomy()) { closeReview(); openSide("terminal") }
+    if (!shell) newTerminal(x.path, roomy() ? x.name : null)
+    else if (!roomy()) go(shell.name)
+  }
+  return (<>
+    <Show when={s() && !s()!.external && s()!.chat && shellBroken(chatRows())}><Item glyph="again" text="Restart Agent" onPick={pick(restart)} /></Show>
+    <Show when={canTerminal()}><MenuItem icon="Terminal" text="Terminal Here" onPick={pick(terminalHere)} /></Show>
+    <Show when={s() && canSummarize()}><Item glyph="spark" text="Summarize into New Chat" onPick={pick(() => start({ cwd: s()!.path, harness: s()!.window, text: handoff(agentName(s()!.window), chatRows()) }, "New chat from this one"))} /></Show>
+    <Show when={canTerminal() || canSummarize()}><hr class="ch-line" /></Show>
+    <MenuItem icon="Close" text="Close Chat" bad onPick={pick(() => send("kill", { session: current() }))} />
+  </>)
+}
+
+/** MenuItem for an icon that only the chat has. */
+const Item = (p: { glyph: keyof typeof GLYPHS; text: string; onPick: () => void }) => (
+  <Button kind="row" onClick={p.onPick}><Glyph name={p.glyph} size={20} /><span class="grow"><span>{p.text}</span></span></Button>
+)
+
 /** What can stand beside the chat: only what this chat has. */
 function SideButtons() {
-  const rows = () => data.rows[current()!] ?? []
+  const rows = chatRows
   const changed = createMemo(() => rows().some(r => r.kind === "tool" && (isEdit(r) || !!changedBy(r).length)) || Object.values(data.changes[current()!] ?? {}).some(l => l.length))
   const agents = createMemo(() => rows().some(isHelper) || !!data.delegates[current()!]?.length)
   const pick = (name: "agents" | "terminal") => () => {
@@ -67,49 +121,6 @@ function SideButtons() {
     <Show when={agents()}><Button kind="bar" label="Subagents" aria-pressed={at("agents")} onClick={pick("agents")}><Icon name="Helper" size={22} /></Button></Show>
     <Button kind="bar" label="Terminal" aria-pressed={at("terminal")} onClick={pick("terminal")}><Icon name="Terminal" size={22} /></Button>
   </>)
-}
-
-function UsageRing() {
-  const [open, setOpen] = createSignal(false)
-  let at!: HTMLButtonElement
-  const u = () => data.usage[current()!]
-  const used = () => u()?.context?.used_percentage ?? 0
-  const limits = () => {
-    const c = u()?.context, free = c && c.context_window_size - c.total_input_tokens
-    return [
-      ...(c ? [{ name: "Context", percent: c.used_percentage, words: `${tokens(c.total_input_tokens)} of ${tokens(c.context_window_size)}${free! > 0 && c.context_window_size ? ` · ${tokens(free!)} free` : ""}` }] : []),
-      ...([["5 hours", u()?.fiveHour, 5 * 3600], ["7 days", u()?.sevenDay, 7 * 86400]] as const).flatMap(([name, l, length]) => (l ? [{ name, percent: l.used_percentage, words: limitWords(l, Date.now() / 1000, length) }] : [])),
-    ]
-  }
-  return (
-    <Show when={limits().length}>
-      <Button ref={at} kind="bar" label={`Usage: Context ${Math.round(used())}%`} onClick={() => setOpen(true)}>
-        <svg class="ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray={`${Math.max(2, used())} 100`} classList={{ high: used() > 80 }} /></svg>
-      </Button>
-      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Usage" width={260}>
-        <div class="usage">
-          <For each={limits()}>{l => (
-            <div><p><b>{l.name}</b><span>{Math.round(l.percent)}%</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div><small>{l.words}</small></div>
-          )}</For>
-          <Show when={u()?.cost}><p><b>Cost of this chat</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
-          <Button onClick={() => { setOpen(false); show("usage") }}>All Agents and Accounts</Button>
-        </div>
-      </Popup>
-    </Show>
-  )
-}
-
-function SessionMenu() {
-  const [open, setOpen] = createSignal(false)
-  let at!: HTMLButtonElement
-  return (
-    <>
-      <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
-      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
-        <MenuItem icon="Close" text="Close Chat" bad onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
-      </Popup>
-    </>
-  )
 }
 
 // ---- rows
@@ -157,16 +168,17 @@ function Rows(p: { name: string; rows: Row[] }) {
   const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
   const changes = createMemo(() => !look["chat.diffSummary"] ? new Map<string, FileChange[]>() : turnChanges(p.rows, busy(), data.changes[p.name], data.marks[p.name], data.steps[p.name]))
 
-  const down = (smooth = false) => box.scrollTo({ top: box.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "instant" })
+  const down = (smooth = false) => { if (smooth) glideToEnd(box); else box.scrollTop = box.scrollHeight }
   onMount(() => {
     down()
-    let grow = 0
-    const o = new ResizeObserver(() => { if (!away()) { cancelAnimationFrame(grow); grow = requestAnimationFrame(() => down()) } })
+    // In the frame that grew, before it is drawn.
+    const o = new ResizeObserver(() => { if (!away() && !glides(box)) down() })
     o.observe(inner)
     o.observe(box)
     onCleanup(() => o.disconnect())
-    move(box, [{ opacity: 0 }, { opacity: 1 }], "push")
   })
+  // A new row glides into view; many at once (a history) are there at once.
+  createEffect(on(() => p.rows.length, (n, was = n) => { if (!away() && was && n > was && n - was <= 3) down(true) }, { defer: true }))
   // The user sent something: the end of the chat comes back.
   createEffect(on(() => p.rows.filter(r => r.sent === "sending").length, n => { if (n) { setAway(false); down(true) } }, { defer: true }))
   let before = 0
@@ -188,7 +200,7 @@ function Rows(p: { name: string; rows: Row[] }) {
           <Working name={p.name} rows={p.rows} />
         </div>
       </div>
-      <Show when={away()}><button type="button" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")} class="b b-latest" onClick={() => { setAway(false); down(true) }}><Icon name="Down" size={18} />Latest</button></Show>
+      <Show when={away()}><button type="button" ref={el => { queueMicrotask(() => show(el, "scale(.6)")); leaving(el, x => hide(x, "scale(.6)")) }} class="b b-latest" onClick={() => { setAway(false); down(true) }}><Icon name="Down" size={18} />Latest</button></Show>
     </div>
   )
 }
@@ -226,7 +238,7 @@ function Working(p: { name: string; rows: Row[] }) {
     <Show when={shown()}>
       <div ref={rise} class="working">
         <Show when={waiting()} fallback={<Wave size={22} />}><Hourglass /></Show>
-        <span class="grow" classList={{ bad: !!detail(), "ch-many": many() }}><Swap text={words()} /></span>
+        <span class="grow" classList={{ bad: !!detail(), "ch-many": many() }}><For each={[words()]}>{w => <span class="ch-words" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)}><Show when={!detail()} fallback={w}><Shimmer text={w} /></Show></span>}</For></span>
         <Show when={took()}><small class="ch-clock">{took()}</small></Show>
       </div>
     </Show>
@@ -235,6 +247,8 @@ function Working(p: { name: string; rows: Row[] }) {
 
 /** Icons of the Material set that only the chat has. */
 const GLYPHS = {
+  again: ["M19 12a7 7 0 1 1-2.3-5.2", "M17.5 3.5v4h-4"],
+  spark: ["M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8z", "M18 15v5M15.5 17.5h5"],
   shield: ["M12 3.5l7 2.5v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6z"],
   bell: ["M6 17v-6a6 6 0 0 1 12 0v6z", "M4.5 17h15M10.5 20h3"],
   done: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M8.5 12.2l2.4 2.4 4.6-4.8"],
@@ -278,7 +292,7 @@ function Tasks(p: { name: string; rows: Row[] }) {
   createEffect(() => { if (!list().length) setOpen(false) })
   return (
     <Show when={list().length}>
-      <button ref={at} type="button" class="ch-pill" aria-label="Running tasks" onClick={() => setOpen(true)}>
+      <button ref={el => { at = el; queueMicrotask(() => show(el, "scale(.8)")); leaving(el, x => hide(x, "scale(.8)")) }} type="button" class="ch-pill" aria-label="Running tasks" onClick={() => setOpen(true)}>
         <TaskMark t={list()[0]} /><b>{label()}</b><Clock t={oldest()} />
       </button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Running tasks" width={420}>
@@ -421,9 +435,9 @@ function smooth(text: () => string, live: () => boolean) {
     // Untracked: its own steps must not start the effect again, or each frame adds one more loop.
     const from = untrack(n)
     if (from >= goal || reduced()) return
-    let id = 0, last = performance.now(), at = from
+    let id = 0, last = 0, at = from
     const step = (now: number) => {
-      at += ((now - last) / 1000) * look["chat.speed"] * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
+      at += ((now - (last || now)) / 1000) * look["chat.speed"] * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
       last = now
       if (at >= goal) return void setN(live() ? goal : Infinity)
       setN(at)
@@ -469,17 +483,43 @@ function Thinking(p: { r: Row }) {
 
 /** The state of a step or a subagent: the hourglass while it runs, then the check, the cross or, stopped, a square. */
 function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean }) {
+  // Only what ends while it is on screen draws its mark: a step of the history has it.
+  let ran = false
+  createEffect(() => { if (p.on) ran = true })
   return (
-    <Switch fallback={<Icon name="Check" size={18} class="draw good" />}>
+    <Switch fallback={<span class="ch-done good"><CheckMark size={16} play={ran} /></span>}>
       <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
       <Match when={p.on}><Hourglass /></Match>
       <Match when={p.stopped}><span class="stop-mark dim" role="img" aria-label="Stopped" /></Match>
-      <Match when={p.bad}><Icon name="Close" size={16} class="shake bad" /></Match>
+      <Match when={p.bad}><span class="ch-done bad"><CrossMark size={16} play={ran} /></span></Match>
     </Switch>
   )
 }
 
-const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t === (data.rows[current()!] ?? []).findLast(r => r.kind === "tool")
+const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t.id === chatRows().findLast(r => r.kind === "tool")?.id
+
+/** A command that has run for long can be ended: mttyd names these steps in `working`. */
+const canSkip = (t: Row) => running(t) && !held(t) && !!(data as { skippable?: Record<string, string[]> }).skippable?.[current()!]?.includes(t.id)
+
+/** At the head of a step: Skip while it can be ended, else the menu of a finished command. */
+function StepTools(p: { t?: Row }) {
+  const [open, setOpen] = createSignal(false)
+  let at!: HTMLButtonElement
+  const cmd = () => (p.t && !running(p.t) && p.t.name === "Bash" ? command(p.t).trim() : "")
+  return (
+    <Show when={p.t && canSkip(p.t)} fallback={
+      <Show when={cmd()}>
+        <Button ref={at} kind="bar" class="small" label="Step actions" onClick={() => setOpen(true)}><Icon name="More" size={16} /></Button>
+        <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Step" width={220}>
+          <Item glyph="again" text="Run Again" onPick={() => { setOpen(false); say(runAgainPrompt(cmd())) }} />
+          <MenuItem icon="Copy" text="Copy Command" onPick={() => { setOpen(false); void copy(cmd()) }} />
+        </Popup>
+      </Show>
+    }>
+      <Button class="ch-skip" onClick={() => send("skip-step", { session: current(), tool: p.t!.id })}>Skip</Button>
+    </Show>
+  )
+}
 
 const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
 
@@ -510,7 +550,11 @@ function Step(p: { t: Row; flat?: boolean }) {
   const peek = createMemo(() => stepNews(p.t).peek)
   return (
     <div class="strip" classList={{ flat: p.flat, bad: !running(p.t) && !!p.t.error, held: held(p.t) }}>
-      <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
+      <div class="ch-head">
+        <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /></button>
+        <StepTools t={p.t} />
+        <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
+      </div>
       <Show when={!open() && peek().length}><div class="peeks mono" classList={{ live: running(p.t) && peek()[0][0] === " " }}><For each={peek()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : k === "!" ? "why" : ""}>{k === "+" ? "+ " : k === "-" ? "− " : ""}{l}</div>}</For></div></Show>
       <Fold open={open()}><Details t={p.t} /></Fold>
     </div>
@@ -527,10 +571,13 @@ function Run(p: { tools: Row[] }) {
   return (<>
     <Show when={p.tools.length > 1} fallback={<Step t={p.tools[0]} />}>
       <div class="strip" classList={{ held: p.tools.some(held) }}>
-        <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-          <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
-          <State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" />
-        </button>
+        <div class="ch-head">
+          <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+            <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
+          </button>
+          <StepTools t={now()} />
+          <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
+        </div>
         <Fold open={open()}><For each={p.tools}>{t => <Step t={t} flat />}</For></Fold>
       </div>
     </Show>
@@ -734,7 +781,7 @@ function Ask(p: { prompt: Prompt }) {
     return sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : `${sec}s`
   }
   return (
-    <div ref={rise} class="ask" role="group" aria-label={form ? "Question" : "Approval"}>
+    <div ref={el => { queueMicrotask(() => show(el, "translateY(50%)")); leaving(el, x => hide(x, "translateY(50%)", "settle")) }} class="ask" role="group" aria-label={form ? "Question" : "Approval"}>
       <Show when={permission}>
         <div class="ch-ask-head">
           <p class="ask-tag"><Show when={p.prompt.agent} fallback={<Glyph name="shield" size={13} />}><Icon name="Helper" size={13} /></Show>{p.prompt.agent ? `${p.prompt.agent} subagent` : form ? "Question" : "Approval needed"}</p>
@@ -746,12 +793,13 @@ function Ask(p: { prompt: Prompt }) {
       <Show when={p.prompt.reason}><p class="reason">{p.prompt.reason}</p></Show>
       <Show when={p.prompt.detail}><Show when={whole()} fallback={<button type="button" class="ask-detail mono cut" onClick={() => setWhole(true)}>{p.prompt.detail.trim().replace(/\s*\n\s*/g, " ")}</button>}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show></Show>
       <Show when={!form} fallback={<Form questions={p.prompt.form ?? []} armed={armed()} answer={a => answer(-1, a ? { answers: a } : {})} />}>
+        <div class="ask-act">
         <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}>{askLabel(o)}</Button>}</For></div>
         <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus={!TOUCH} /><Button kind="main" type="submit">Send</Button></form></Show>
         <div class="ask-buttons">
           <Show when={last > 0}><Button kind="stop" disabled={!armed()} onClick={() => pick(last)}>{askLabel(p.prompt.options[last])}</Button></Show>
           <Button kind="main" disabled={!armed()} onClick={() => pick(0)}>{askLabel(p.prompt.options[0] ?? "OK")}</Button>
-        </div>
+        </div></div>
       </Show>
     </div>
   )

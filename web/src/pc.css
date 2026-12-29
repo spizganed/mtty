@@ -1,0 +1,19 @@
+/* A mouse and a wide window: the parts of the app at the size of a PC. Touch keeps the sizes of the phone. */
+.ask-act { display: contents; }
+/* The open chat shows as open also when it needs you. */
+.chat-row.here.needs { background: color-mix(in srgb, var(--accent) 18%, var(--control)); }
+@media (hover: hover) and (pointer: fine) {
+  .popup .b-row { min-height: 36px; padding-block: 4px; border-radius: var(--r-small); font: var(--t-subhead) system-ui, sans-serif; }
+  .popup .search { height: 38px; }
+  .strip-head + .b, .strip .b-plain { min-height: 26px; padding: 0 12px; font-size: 13px; }
+  .drawer .past { min-height: 36px; } .drawer .list { gap: 4px; }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+  /* The answers stand in one row at the end, the one that allows is last. */
+  .ask-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; } .ask-act .ask-own { order: 9; flex: 1 0 100%; }
+  .ask-act :is(.ask-rules, .ask-buttons) { display: contents; }
+  .ask .ask-act :is(.ask-rules, .ask-buttons) .b { flex: none; width: auto; min-width: 104px; min-height: 36px; padding: 0 18px; border-radius: 99px; justify-content: center; font: 600 var(--t-subhead) system-ui, sans-serif; }
+  .ask-act .ask-rules .b { order: 1; background: color-mix(in srgb, var(--label) 12%, transparent); } .ask-act .ask-buttons .b-main { order: 2; }
+  /* The list beside it shows the same chats. */
+  .open .co-news { display: none; }
+}

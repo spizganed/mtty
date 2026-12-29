@@ -1,11 +1,13 @@
 // The message box of a chat and of the home, with the files, the / commands, the permission mode and the model pill.
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
-import { FolderPill, keep, newAgent, newAgents, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
+import { FolderPill, keep, newAgent, newAgents, newCwd, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
 import { look } from "./prefs"
-import { back, current, data, image, needModels, say, send, session, setBack, upload, type Mode } from "./state"
-import { Button, Icon, Mark, MenuItem, Popup, Swap, TOUCH, enter, focusSelf } from "./ui"
-import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE } from "./words"
+import { back, current, data, image, needModels, say, send, session, setBack, start, upload, type Mode, type Usage } from "./state"
+import { MOTION, SPRING } from "./gen"
+import { fluidField, hide, show } from "./motion"
+import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, Turn, flow, focusSelf, glides, leaving, move, reduced } from "./ui"
+import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE, tokens } from "./words"
 import "./composer.css"
 
 const MODE_ICON: Record<string, string> = { ask: "Ask", read: "Ask", edits: "Pen", plan: "Plan", full: "Free" }
@@ -15,36 +17,202 @@ const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
 const HELPERS = ["claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"]
 /** MODELS_SHORT in UiNewChat.kt. */
 const MODELS_SHORT = 30
+/** BIG_CHAT_TOKENS in Shell.kt, DRAFT_SAVE_MS in SessionScreen.kt. */
+const BIG_CHAT_TOKENS = 100_000
+const DRAFT_SAVE_MS = 500
+const DRAFTS_KEY = "mtty.drafts"
 /** A model of the list is the one in use also under a longer id (`selected` in Picker.kt). */
 const selected = (id: string, now: string | null) => !!now && (now === id || now.startsWith(`claude-${id}-`) || id.endsWith(`/${now}`))
 let attached = 0
 
+type ProjectFilesMsg = { cwd: string; query: string; files: string[] }
+type UsageWithCache = Usage & { cache?: { ttl?: string; expiresAt?: number; hitRatio?: number | null; coldTokens?: number | null } | null }
+type HintItem = { kind: "cmd" | "agent" | "file"; id?: string; name: string; about: string; text: string }
+
+/** Returns the trailing `@...` token of draft, or null if draft does not end with one (`atTokenOf` in ChatFileActions.kt). */
+const atToken = (d: string): string | null => {
+  const typed = d.slice(Math.max(d.lastIndexOf(" "), d.lastIndexOf("\n")) + 1)
+  return typed.startsWith("@") ? typed : null
+}
+/** Replaces the trailing `@...` token of draft with path followed by a space (`replaceAtToken` in ChatFileActions.kt). */
+const replaceAtToken = (d: string, path: string): string => {
+  const typed = atToken(d)
+  if (typed === null) return d
+  const inserted = /\s/.test(path) ? `"${path}" ` : `${path} `
+  return d.slice(0, d.length - typed.length) + inserted
+}
+/** Client-side refinement of cached project files while a fresh `project-files` response is in flight (`filterProjectFiles` in ChatFileActions.kt). */
+const filterProjectFiles = (files: string[], query: string): string[] => {
+  const q = query.trim().toLowerCase()
+  return q ? files.filter(f => f.toLowerCase().includes(q)) : files
+}
+/** The context a send re-sends at full rate when the prompt cache expired and the chat is large (`coldCacheTokens` in UiUsage.kt). */
+const coldCacheTokens = (u: Usage | null | undefined, now: number): number | null => {
+  const c = (u as UsageWithCache | null | undefined)?.cache
+  if (!c || !c.expiresAt || c.expiresAt > now) return null
+  const n = c.coldTokens ?? u?.context?.total_input_tokens ?? 0
+  return n >= BIG_CHAT_TOKENS ? n : null
+}
+
+/** Saved drafts in localStorage (text only, never files). */
+const readDrafts = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed)) if (typeof v === "string" && v) out[k] = v
+    return out
+  } catch { return {} }
+}
+const writeDrafts = (map: Record<string, string>) => {
+  try {
+    if (Object.keys(map).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(map))
+    else localStorage.removeItem(DRAFTS_KEY)
+  } catch {}
+}
+
+/** The width of Send while it is not there (composerButton). */
+const SEND = 36
+/**
+ * The box grows and shrinks with motion (animateContentSize in UiComposer.kt): it has its new size at once, and its upper edge, what is in it
+ * and what stands over it glide there from their old places. So a line more costs one layout, not one for each frame.
+ */
+function grows(box: HTMLElement, chat: () => string | undefined) {
+  const dock = box.closest<HTMLElement>(".dock")
+  if (!dock) return
+  const read = () => { const top = dock.offsetTop + box.offsetTop, hello = dock.parentElement!.querySelector<HTMLElement>(".hello"); return { top, low: top + box.offsetHeight, dock: dock.offsetTop, wide: innerWidth, high: innerHeight, zoom: look.ui_scale, hello, at: hello?.offsetTop ?? 0 } }
+  const slide = (el: Element | null | undefined, by: number) => { if (el && by) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { ...SPRING.drawerClose, composite: "add" }) }
+  let was = read(), scroller: HTMLElement | null = null, end = true
+  const place = () => {
+    const now = read(), top = was.top - now.top, low = was.low - now.low, chat = was.dock - now.dock, old = was
+    was = now
+    if ((!top && !low && !chat) || old.wide !== now.wide || old.high !== now.high || old.zoom !== now.zoom) return
+    const rows = dock.parentElement!.querySelector<HTMLElement>(".rows")
+    // The chat stands on the box: its end stays in view, also in the frame before it sees its new size.
+    if (rows && rows === scroller && end && !glides(rows)) { rows.scrollTop = rows.scrollHeight; if (!reduced()) slide(rows.parentElement, chat) }
+    if (reduced()) return
+    if (now.hello && now.hello === old.hello) slide(now.hello, old.at - now.at)
+    for (const el of dock.children) if (el !== box && el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING) slide(el, top)
+    const ground = box.querySelector(".co-ground")!, row = box.querySelector(".composer-row")
+    slide(ground, low)
+    slide(row, low)
+    slide(ground.querySelector("span > i"), top - low)
+    for (const el of box.children) if (el !== ground && el !== row) slide(el.matches(".co-clip") ? el.firstElementChild : el, top)
+  }
+  const size = new ResizeObserver(place)
+  size.observe(box)
+  size.observe(dock)
+  // Whether the end of the chat is in view, as it was before the box took its room.
+  const scrolled = (e: Event) => { const el = e.target as HTMLElement; if (el.classList?.contains("rows")) { scroller = el; end = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
+  document.addEventListener("scroll", scrolled, { capture: true, passive: true })
+  // The new chat turns into its chat: the box goes from the middle to the end of the page.
+  createEffect(on(chat, () => queueMicrotask(place), { defer: true }))
+  onCleanup(() => { size.disconnect(); document.removeEventListener("scroll", scrolled, true) })
+}
+
 /** The field, the files and Send. `left` and `right`: the pills of the caller. `agent`: the one that gets the message, for "@". It takes files that are dropped anywhere on the page or pasted. */
-export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[], chat?: string) => void; chat?: string; agent?: string; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
-  let field!: HTMLTextAreaElement, pick!: HTMLInputElement
+export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[], chat?: string) => void; chat?: string; cwd?: string; agent?: string; placeholder: string; left: any; right?: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
+  let field!: HTMLTextAreaElement, pick!: HTMLInputElement, box!: HTMLDivElement, mirror!: HTMLDivElement, layer!: HTMLDivElement, caret!: HTMLElement
   const [over, setOver] = createSignal(false)
   const [at, setAt] = createSignal(0)
   const [hidden, setHidden] = createSignal(false)
+  const [composing, setComposing] = createSignal(false)
+  const [foundFiles, setFoundFiles] = createSignal<ProjectFilesMsg | null>(null)
   const sending = () => p.files.some(f => !f.path)
   const ready = () => !sending() && (!!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty)
   const [menu, setMenu] = createSignal(false)
   let plus!: HTMLButtonElement, list: HTMLDivElement | undefined
-  /** The / commands of the chat, or the agents after "@": what the field shows, and what a pick makes of the draft. */
-  const hints = createMemo(() => {
-    if (hidden()) return []
-    const q = p.draft.match(/^\/(\S*)$/)?.[1]?.toLowerCase()
-    if (q !== undefined) return (p.commands ?? []).filter(c => c.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q))).map(c => ({ name: `/${c.name}`, about: c.description, text: `/${c.name} ` }))
-    const at = p.draft.match(/(?:^|\s)@(\S*)$/)?.[1]
-    return at === undefined ? [] : HELPERS.filter(a => a !== p.agent && data.installed[a] && agentName(a).replaceAll(" ", "").toLowerCase().startsWith(at.toLowerCase()))
-      .map(a => ({ name: `@${agentName(a)}`, about: "", text: `${p.draft.slice(0, p.draft.length - at.length)}${agentName(a).replaceAll(" ", "")} ` }))
+
+  const slashQuery = () => p.draft.match(/^\/(\S*)$/)?.[1]?.toLowerCase()
+  const typedAt = () => (p.agent === "shell" ? null : atToken(p.draft))
+  const atQuery = () => { const t = typedAt(); return t === null ? null : t.slice(1) }
+
+  // Receive `project-files` responses dispatched by state.ts (see report for the 1-line hook).
+  let fluid: ReturnType<typeof fluidField> | undefined
+  onMount(() => {
+    fluid = fluidField(field, mirror, layer, caret)
+    grows(box, () => p.chat)
+    focusSelf(field)
+    const onFilesMsg = (e: Event) => {
+      const m = (e as CustomEvent<ProjectFilesMsg>).detail
+      if (m && typeof m.cwd === "string" && typeof m.query === "string" && Array.isArray(m.files)) setFoundFiles(m)
+    }
+    window.addEventListener("mtty:project-files", onFilesMsg)
+    onCleanup(() => window.removeEventListener("mtty:project-files", onFilesMsg))
   })
-  createEffect(on(at, i => list?.children[i]?.scrollIntoView({ block: "nearest" })))
-  onMount(() => focusSelf(field))
-  createEffect(on(() => p.draft, d => { setAt(0); if (!d.startsWith("/") && !d.includes("@")) setHidden(false); field.style.height = "0"; field.style.height = `${Math.min(field.scrollHeight, 220)}px` }))
-  const add = (list: Iterable<File>) => {
+
+  // Ask mttyd for project files matching the trailing `@...` token (80ms debounce when typing).
+  createEffect(() => {
+    const cwd = p.cwd, q = atQuery()
+    if (!cwd || q === null || hidden()) return
+    const ask = () => send("project-files", { cwd, query: q, limit: 15 })
+    if (!q) { ask(); return }
+    const timer = window.setTimeout(ask, 80)
+    onCleanup(() => clearTimeout(timer))
+  })
+
+  const agentHints = createMemo<HintItem[]>(() => {
+    if (hidden()) return []
+    const q = atQuery()
+    const typed = typedAt()
+    if (q === null || typed === null) return []
+    const ql = q.toLowerCase()
+    return HELPERS
+      .filter(a => a !== p.agent && data.installed[a] && agentName(a).replaceAll(" ", "").toLowerCase().startsWith(ql))
+      .map(a => ({ kind: "agent" as const, id: a, name: agentName(a), about: "", text: `${p.draft.slice(0, p.draft.length - typed.length)}@${agentName(a).replaceAll(" ", "")} ` }))
+  })
+
+  const fileHints = createMemo<HintItem[]>(() => {
+    if (hidden() || !p.cwd) return []
+    const q = atQuery()
+    if (q === null) return []
+    const pf = foundFiles()
+    if (!pf || pf.cwd !== p.cwd) return []
+    const files = pf.query === q ? pf.files : filterProjectFiles(pf.files, q)
+    return files.map(rel => {
+      const cut = rel.lastIndexOf("/")
+      return { kind: "file" as const, name: cut >= 0 ? rel.slice(cut + 1) : rel, about: cut >= 0 ? rel.slice(0, cut) : "", text: replaceAtToken(p.draft, rel) }
+    })
+  })
+
+  const cmdHints = createMemo<HintItem[]>(() => {
+    if (hidden()) return []
+    const q = slashQuery()
+    if (q === undefined) return []
+    return (p.commands ?? [])
+      .filter(c => c.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)))
+      .map(c => ({ kind: "cmd" as const, name: `/${c.name}`, about: c.description, text: `/${c.name} ` }))
+  })
+
+  /** Unified hint order for keyboard navigation: slash commands, or agents followed by project files. */
+  const hints = createMemo<HintItem[]>(() => {
+    const cmds = cmdHints()
+    if (cmds.length) return cmds
+    return [...agentHints(), ...fileHints()]
+  })
+
+  createEffect(on(at, i => {
+    const el = list?.querySelectorAll<HTMLElement>("[role='option']")[i]
+    el?.scrollIntoView({ block: "nearest" })
+  }))
+  createEffect(on(() => p.draft, d => {
+    setAt(0)
+    if (slashQuery() === undefined && atToken(d) === null) setHidden(false)
+    fluid?.wake()
+  }))
+  createEffect(on(() => p.chat, () => fluid?.other(), { defer: true }))
+  // Keep `at` inside bounds if async project-files results shrink the list.
+  createEffect(() => {
+    const n = hints().length
+    if (n && at() >= n) setAt(n - 1)
+  })
+
+  const add = (items: Iterable<File>) => {
     // The chat of the upload: another one can be on screen when it ends.
     const chat = p.chat
-    for (const f of list) {
+    for (const f of items) {
       // By id: the store gives a proxy back, which is never the object that went in.
       const item: Attached = { id: ++attached, name: f.name || "file" }
       p.onFiles(now => [...now, item], chat)
@@ -52,35 +220,133 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
     }
   }
   const go = () => { if (ready()) { p.onSend(); focusSelf(field) } }
-  const use = (text: string) => { p.onDraft(text); focusSelf(field) }
+  const use = (text: string) => {
+    p.onDraft(text)
+    focusSelf(field)
+    queueMicrotask(() => {
+      if (field && field.value === text) field.setSelectionRange(text.length, text.length)
+    })
+  }
   const stops = () => !!p.stop && !p.draft.trim() && !p.files.length
   /** Send shows when there is something to send or to stop (sendShown in UiComposer.kt). */
-  const shown = () => stops() || !!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty
+  const shown = createMemo(() => stops() || !!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty)
+  // What stands beside Send makes room for it, or takes its room.
+  let send_!: HTMLButtonElement
+  createEffect(on(shown, on => {
+    const by = (send_.offsetWidth || SEND) + 6
+    for (let el = send_.previousElementSibling; el && !el.classList.contains("grow"); el = el.previousElementSibling) move(el, [{ transform: `translateX(${on ? by : -by}px)` }, { transform: "none" }], "settle")
+  }, { defer: true }))
   const key = (e: KeyboardEvent) => {
-    if (hints().length) {
-      const n = hints().length
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return void setAt((at() + (e.key === "ArrowDown" ? 1 : n - 1)) % n) }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && p.draft !== hints()[at()].text.trim())) { e.preventDefault(); return use(hints()[at()].text) }
-      if (e.key === "Escape") return void setHidden(true)
+    // Never intercept keys while an input method is composing a character.
+    if (composing() || e.isComposing || e.keyCode === 229) return
+    const listNow = hints()
+    if (listNow.length) {
+      const n = listNow.length
+      const idx = Math.min(at(), n - 1)
+      const picked = listNow[idx]
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return void setAt((idx + (e.key === "ArrowDown" ? 1 : n - 1)) % n) }
+      if (picked && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && p.draft !== picked.text.trim()))) { e.preventDefault(); return use(picked.text) }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return void setHidden(true) }
     }
-    // Enter sends, Shift+Enter is a new line. Not while an input method builds a character.
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go() }
+    // Enter sends, Shift+Enter is a new line.
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go() }
   }
-  const drag = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setOver(e.type !== "drop" && !(e.type === "dragleave" && !e.relatedTarget)); if (e.type === "drop") add(e.dataTransfer.files) } }
-  for (const t of ["dragover", "dragleave", "drop"] as const) { document.addEventListener(t, drag); onCleanup(() => document.removeEventListener(t, drag)) }
+  const paste = (e: ClipboardEvent) => {
+    const cd = e.clipboardData
+    if (!cd) return
+    const files: File[] = cd.files.length ? [...cd.files] : []
+    if (!files.length && cd.items) {
+      for (const item of cd.items) {
+        if (item.kind === "file") {
+          const f = item.getAsFile()
+          if (f) files.push(f)
+        }
+      }
+    }
+    if (!files.length) return
+    // Prefer plain text when a source (e.g. a spreadsheet) puts both text and a bitmap preview on the clipboard.
+    const hasText = !!cd.getData("text/plain")
+    if (hasText && files.every(f => f.type.startsWith("image/"))) return
+    e.preventDefault()
+    add(files)
+  }
+  const drag = (e: DragEvent) => {
+    if (e.type === "dragend") return void setOver(false)
+    if (!e.dataTransfer?.types.includes("Files")) return
+    e.preventDefault()
+    if (e.type === "dragover") {
+      e.dataTransfer.dropEffect = "copy"
+      setOver(true)
+    } else if (e.type === "dragleave") {
+      const rt = e.relatedTarget as Node | null
+      if (!rt || !document.documentElement.contains(rt)) setOver(false)
+    } else if (e.type === "drop") {
+      setOver(false)
+      if (!e.defaultPrevented && e.dataTransfer.files?.length) {
+        add(e.dataTransfer.files)
+        focusSelf(field)
+      }
+    }
+  }
+  for (const t of ["dragover", "dragleave", "drop", "dragend"] as const) { document.addEventListener(t, drag); onCleanup(() => document.removeEventListener(t, drag)) }
+  const hintPointerDown = (e: PointerEvent) => { if (e.button === 0) e.preventDefault() }
+  const hintHover = (i: number) => (e: PointerEvent) => { if (e.pointerType === "mouse") setAt(i) }
+  const hintLabel = () => (cmdHints().length ? "Commands" : agentHints().length && fileHints().length ? "Agents and files" : agentHints().length ? "Agents" : "Files")
   return (
-    <div class="composer" classList={{ over: over() }}>
+    <div ref={box} class="composer" classList={{ over: over() }}>
+      <div class="co-ground"><span><i /></span><i /></div>
       <Show when={hints().length}>
-        <div ref={list} class="hints co-hints" role="listbox" aria-label={p.draft.startsWith("/") ? "Commands" : "Agents"}><For each={hints()}>{(c, i) => <button type="button" role="option" aria-selected={i() === at()} onPointerDown={e => { e.preventDefault(); use(c.text) }}><b>{c.name}</b><span>{c.about}</span></button>}</For></div>
+        <div ref={el => { list = el; queueMicrotask(() => move(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade)); leaving(el, x => move(x, [{ opacity: 1 }, { opacity: 0 }], MOTION.fade, "forwards")) }} class="hints co-hints" role="listbox" aria-label={hintLabel()}>
+          <Show when={cmdHints().length} fallback={
+            <>
+              <Show when={agentHints().length}>
+                <div class="co-helpers">
+                  <For each={agentHints()}>{(c, i) => (
+                    <button type="button" class="co-helper" role="option" aria-selected={i() === at()} onPointerDown={hintPointerDown} onPointerEnter={hintHover(i())} onClick={() => use(c.text)}>
+                      <Mark agent={c.id!} size={16} />{c.name}
+                    </button>
+                  )}</For>
+                </div>
+              </Show>
+              <Show when={fileHints().length}>
+                <div class="co-hints-files">
+                  <For each={fileHints()}>{(c, i) => {
+                    const idx = () => agentHints().length + i()
+                    return (
+                      <button type="button" role="option" aria-selected={idx() === at()} onPointerDown={hintPointerDown} onPointerEnter={hintHover(idx())} onClick={() => use(c.text)}>
+                        <span class="co-file-name">{c.name}</span>
+                        <Show when={c.about}><span class="co-file-dir">{c.about}</span></Show>
+                      </button>
+                    )
+                  }}</For>
+                </div>
+              </Show>
+            </>
+          }>
+            <For each={cmdHints()}>{(c, i) => (
+              <button type="button" role="option" aria-selected={i() === at()} onPointerDown={hintPointerDown} onPointerEnter={hintHover(i())} onClick={() => use(c.text)}>
+                <b>{c.name}</b><span>{c.about}</span>
+              </button>
+            )}</For>
+          </Show>
+        </div>
       </Show>
       <Show when={p.files.length}>
-        <div class="files"><For each={p.files}>{f => <span class="chip" classList={{ "co-image": !!f.path && IMAGE.test(f.path) }} title={f.name} ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Show when={IMAGE.test(f.path!)} fallback={<><Icon name="File" size={16} />{f.name}</>}><img src={image(f.path!)} alt={f.name} /></Show></Show><Show when={!f.path}>{f.name}</Show><button type="button" aria-label={IMAGE.test(f.path ?? "") ? "Remove image" : `Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
+        <div class="files" ref={flow}><For each={p.files}>{f => <span class="chip" classList={{ "co-image": !!f.path && IMAGE.test(f.path) }} title={f.name} ref={el => { queueMicrotask(() => show(el, "scale(.8)")); leaving(el, x => hide(x, "scale(.8)")) }}><Show when={f.path} fallback={<span class="spin" />}><Show when={IMAGE.test(f.path!)} fallback={<><Icon name="File" size={16} />{f.name}</>}><img src={image(f.path!)} alt={f.name} /></Show></Show><Show when={!f.path}>{f.name}</Show><button type="button" aria-label={IMAGE.test(f.path ?? "") ? "Remove image" : `Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
       </Show>
-      <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop files here" : p.placeholder} aria-label="Message" onInput={e => p.onDraft(e.currentTarget.value)} onKeyDown={key}
-        onPaste={e => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); add(f) } }} />
+      <div class="co-clip"><div class="co-field">
+        <div ref={mirror} class="co-mirror" aria-hidden="true" />
+        <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop files here" : p.placeholder} aria-label="Message"
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onInput={e => p.onDraft(e.currentTarget.value)}
+          onKeyDown={key}
+          onPaste={paste} />
+        <div ref={layer} class="co-letters" aria-hidden="true"><i ref={caret} class="co-caret" /></div>
+      </div></div>
       <div class="composer-row">
         <input ref={pick} type="file" multiple hidden onChange={e => { add([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
-        <Button ref={plus} kind="bar" class="round dim" label={sending() ? "Attaching files" : "Attach"} onClick={() => (p.commands?.length ? setMenu(true) : pick.click())}><Icon name="Plus" size={22} /></Button>
+        <Button ref={plus} kind="bar" class="round dim" label={sending() ? "Attaching files" : "Attach"} onClick={() => (p.commands?.length ? setMenu(true) : pick.click())}><Turn on={sending()} other={<span class="spin" />}><Icon name="Plus" size={22} /></Turn></Button>
         <Popup at={() => plus} open={menu()} onClose={() => setMenu(false)} label="Attach" width={200}>
           <MenuItem icon="File" text="Files" onPick={() => { setMenu(false); pick.click() }} />
           <MenuItem icon="Tools" text="Commands" onPick={() => { setMenu(false); setHidden(false); use("/") }} />
@@ -89,47 +355,109 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
         <span class="grow" />
         {p.right}
         {/* The tap leaves the focus where it is: the keyboard of a phone stays up. */}
-        <Button onPointerDown={e => e.preventDefault()} kind={stops() ? "stop" : "main"} class={`round send co-send${shown() ? "" : " co-off"}`} label={stops() ? "Stop" : "Send"} disabled={!stops() && !ready()}
+        <Button ref={send_} onPointerDown={e => e.preventDefault()} kind={stops() ? "stop" : "main"} class={`round send co-send${shown() ? "" : " co-off"}`} label={stops() ? "Stop" : "Send"} disabled={!stops() && !ready()}
           onClick={() => (stops() ? p.onStop?.() : go())}>
-          <Show when={stops()} fallback={<Icon name="Send" size={20} />}><span class="stop-mark" /></Show>
+          <Turn on={stops()} other={<span class="stop-mark" />}><Icon name="Send" size={20} /></Turn>
         </Button>
       </div>
     </div>
   )
 }
 
-/** The draft of each chat stays while the page is open. */
+/** The draft text of each chat stays in localStorage (files do not). */
 const [drafts, setDrafts] = createStore<Record<string, string>>({})
 const [files, setFiles] = createStore<Record<string, Attached[]>>({})
+const savedDrafts = readDrafts()
+const hydrated = new Set<string>()
+let draftTimer: number | undefined
+
+const flushDrafts = () => {
+  if (draftTimer !== undefined) { clearTimeout(draftTimer); draftTimer = undefined }
+  writeDrafts(savedDrafts)
+}
+const persistDraft = (storageKey: string, text: string, now = false) => {
+  if (text) savedDrafts[storageKey] = text
+  else delete savedDrafts[storageKey]
+  if (now) { flushDrafts(); return }
+  if (draftTimer !== undefined) clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(flushDrafts, DRAFT_SAVE_MS)
+}
 
 export function Composer() {
   const s = () => session()
   const name = () => current()
   const key = () => name() ?? ""
+  const storageKey = () => (name() ? s()?.chat || name()! : "new")
   const u = () => (name() ? data.usage[name()!] : null)
   const mode = () => s()?.modes?.find(m => m.id === s()?.mode)
   const ready = () => !!s() && !s()!.external
-  createEffect(on(back, b => { if (b) { setDrafts(b.chat, d => (d?.trim() ? `${d}\n${b.text}` : b.text)); setFiles(b.chat, f => [...(f ?? []), ...(b.files ?? []).map(path => ({ id: ++attached, name: path.split("/").pop()!.replace(/^[0-9a-f]{6}-/, ""), path }))]); setBack(null) } }))
+  const [cold, setCold] = createSignal<{ tokens: number; expiresAt: number; send: () => void; text: string; files: string[] } | null>(null)
+  const [coldAsked, setColdAsked] = createSignal<Record<string, number>>({})
+
+  onMount(() => {
+    const onHide = () => flushDrafts()
+    addEventListener("pagehide", onHide)
+    addEventListener("beforeunload", onHide)
+    onCleanup(() => { removeEventListener("pagehide", onHide); removeEventListener("beforeunload", onHide); flushDrafts() })
+  })
+
+  // Hydrate each chat's saved draft text once from localStorage.
+  createEffect(() => {
+    const k = key(), sk = storageKey()
+    if (hydrated.has(sk)) return
+    hydrated.add(sk)
+    const saved = savedDrafts[sk]
+    if (!saved) return
+    const now = drafts[k] ?? ""
+    setDrafts(k, now.trim() ? `${saved}\n${now}` : saved)
+  })
+
+  const setDraft = (k: string, t: string, sk = k ? (data.sessions.find(x => x.name === k)?.chat || k) : "new", now = false) => {
+    setDrafts(k, t)
+    persistDraft(sk, t, now)
+  }
+
+  createEffect(on(back, b => {
+    if (!b) return
+    const prev = drafts[b.chat] ?? ""
+    const next = prev.trim() ? `${prev}\n${b.text}` : b.text
+    setDraft(b.chat, next)
+    setFiles(b.chat, f => [...(f ?? []), ...(b.files ?? []).map(path => ({ id: ++attached, name: path.split("/").pop()!.replace(/^[0-9a-f]{6}-/, ""), path }))])
+    setBack(null)
+  }))
+
+  const sendNow = (n: string, text: string, paths: string[]) => {
+    say(text, paths)
+    setDraft(n, "", storageKey(), true)
+    setFiles(n, [])
+  }
+
   return (
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>
     <Box
-      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} chat={key()} agent={name() ? s()?.window : newAgent()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
+      draft={drafts[key()] ?? ""} onDraft={t => setDraft(key(), t, storageKey())} files={files[key()] ?? []} chat={key()} cwd={name() ? s()?.path : newCwd()} agent={name() ? s()?.window : newAgent()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
       placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? OUTSIDE : s()!.login ? "Sign in on the phone first" : data.commands[name()!]?.length ? "Type / for commands" : "Message…"}
       commands={name() ? data.commands[name()!] : undefined}
       canSendEmpty={!name()}
       stop={!!name() && !!s()?.busy} onStop={() => name() && send("stop", { session: name() })}
       onSend={() => {
         if (!name()) {
-          startNew((drafts[""] ?? "").trim(), (files[""] ?? []).map(f => f.path!))
-          setDrafts("", "")
+          // Not connected: the message stays in the box.
+          if (!startNew((drafts[""] ?? "").trim(), (files[""] ?? []).map(f => f.path!))) return
+          setDraft("", "", "new", true)
           setFiles("", [])
           return
         }
         if (!ready()) return
-        say((drafts[name()!] ?? "").trim(), (files[name()!] ?? []).map(f => f.path!))
-        setDrafts(name()!, "")
-        setFiles(name()!, [])
+        const n = name()!, text = (drafts[n] ?? "").trim(), paths = (files[n] ?? []).map(f => f.path!)
+        const coldTokens = coldCacheTokens(u(), Math.floor(Date.now() / 1000))
+        const expiresAt = (u() as UsageWithCache | null | undefined)?.cache?.expiresAt ?? 0
+        if (coldTokens !== null && coldAsked()[n] !== expiresAt) {
+          setCold({ tokens: coldTokens, expiresAt, text, files: paths, send: () => sendNow(n, text, paths) })
+          return
+        }
+        sendNow(n, text, paths)
       }}
       left={
         <Show when={name()} fallback={<ModelPill agent={newAgent()} model={newModel() ?? null} name={newModel() ? modelName(data.models[newAgent()]?.list.find(m => m.id === newModel())?.name ?? newModel()!) : agentName(newAgent())} effort={newEffort() ?? ownEffort() ?? null} own={ownEffort()}
@@ -146,6 +474,30 @@ export function Composer() {
         </Show>
       }
     />
+    <Show when={cold()}>{c => (
+      <Dialog title="This chat went idle" onClose={() => setCold(null)} buttons={
+        <>
+          <Button onClick={() => {
+            const cur = s(), n = name()
+            setCold(null)
+            if (!cur || !n) return
+            const text = [c().text, ...c().files.map(f => `@${f}`)].filter(Boolean).join(" ")
+            start({ cwd: cur.path, harness: cur.window, text }, cur.title || agentName(cur.window))
+            setDraft(n, "", storageKey(), true)
+            setFiles(n, [])
+          }}>New Chat</Button>
+          <Button kind="main" onClick={() => {
+            const n = name()
+            if (n) setColdAsked(prev => ({ ...prev, [n]: c().expiresAt }))
+            const go = c().send
+            setCold(null)
+            go()
+          }}>Continue Here</Button>
+        </>
+      }>
+        <p>~{tokens(c().tokens)} tokens: next message uses more of your plan.</p>
+      </Dialog>
+    )}</Show>
     </>
   )
 }

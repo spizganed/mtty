@@ -8,6 +8,10 @@ const [newChat, picker, brands, agentParts] = ["UiNewChat.kt", "Picker.kt", "Bra
 const appearance = readFileSync(new URL("kotlin/com/spizganed/mtty/ui/settings/Appearance.kt", app), "utf8")
 // packages/kit: the parts with nothing of mtty in them.
 const [ui, theme, icons, motion] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "Motion.kt"].map(name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8"))
+const kitFile = name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8")
+const [fluid, marksKt, dialogKt] = ["FluidText.kt", "WorkingMark.kt", "UiDialog.kt"].map(kitFile)
+const glideKt = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Glide.kt", import.meta.url), "utf8")
+const menuKt = kit("SideMenu.kt")
 const mttyd = readFileSync(new URL("kotlin/com/spizganed/mtty/daemon/Mttyd.kt", app), "utf8")
 const find = (text, re, what) => {
   const m = text.match(re)
@@ -73,8 +77,22 @@ const springOf = name => {
   const k = Number(m[2]) || Number(find(ui, new RegExp(`const val ${m[2]} = (\\d+)f`), m[2])[1])
   return spring(Number(m[1]), k)
 }
-const springs = { press: springOf("press"), settle: springOf("settle"), push: springOf("tab"), "drawer-close": springOf("drawerClose") }
+const springs = { press: springOf("press"), settle: springOf("settle"), push: springOf("tab"), "drawer-close": springOf("drawerClose"), follow: spring(1, 1500) /* StiffnessMedium of Compose, in UiMotion.follow */ }
 const ms = name => Number(find(motion, new RegExp(`const val ${name} = (\\d+)`), name)[1])
+
+/** One number of a Kotlin file by the text before it. */
+const num = (text, before, what = before) => Number(find(text, new RegExp(`${before}([\\d.]+)`), what)[1])
+/** Times in ms, distances in px, speeds in 1/s: what motion.ts and marks.tsx move by. */
+const MOTION = {
+  fade: ms("SMALL"), screen: ms("SCREEN"), pulse: ms("PULSE"), replyLetters: ms("FADE_IN"),
+  letters: num(ui, "const val LETTERS_MS = "), lettersRise: dp("lettersRise"), gone: num(fluid, "FADE_S = ") * 1000,
+  blink: { on: num(fluid, "BLINK_ON_MS = "), off: num(fluid, "BLINK_OFF_MS = "), fade: num(fluid, "BLINK_FADE_MS = ") },
+  cursor: { front: num(glideKt, "front = Glide\\("), back: num(glideKt, "back = Glide\\("), line: num(glideKt, "line = Glide\\(") },
+  menuFrom: num(ui, "scaleIn\\(UiMotion.drawerClose\\(\\), initialScale = ", "the open of a menu"), menuTo: num(ui, "scaleOut\\(UiMotion.drawerClose\\(\\), targetScale = ", "the close of a menu"),
+  dialogFrom: num(dialogKt, "DIALOG_FROM = "), sink: num(menuKt, "PAGE_SINK = "), dim: num(menuKt, "PAGE_DIM = "), corner: num(menuKt, "PAGE_CORNER = "),
+  check: num(marksKt, "fun AnimatedCheckMark[\\s\\S]*?tween\\(", "the check"), cross: num(marksKt, "fun AnimatedErrorXMark[\\s\\S]*?tween\\(", "the cross"),
+  mark: num(marksKt, "MARK_LOOP_MS = "), shimmer: num(marksKt, "SHIMMER_MS = "), band: num(marksKt, "SHIMMER_BAND = "),
+}
 
 writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from the Kotlin files of the app. Do not edit. */
 :root { ${vars(themes.oled, errors.oled)} color-scheme: dark; }
@@ -87,7 +105,7 @@ writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from 
   ${["title2", "headline", "body", "chatRow", "subhead", "footnote", "caption1", "caption2"].map(t => `--t-${kebab(t)}: ${type(t)};`).join(" ")}
   --needs-fill: ${size("NEEDS_FILL") * 100}%; --needs-edge: ${size("NEEDS_EDGE") * 100}%; --past-title: ${size("PAST_TITLE") * 100}%; --selected: ${size("SELECTED") * 100}%;
   --press-button: ${size("PRESS_BUTTON")}; --press-pill: ${size("PRESS_PILL")}; --press-card: ${size("PRESS_CARD")};
-  --fade: ${ms("SMALL")}ms ease;
+  --fade: ${ms("SMALL")}ms ease; --spin: ${MOTION.mark / 6}ms; --check: ${MOTION.check}ms; --cross: ${MOTION.cross}ms; --shimmer: ${MOTION.shimmer}ms; --sink: ${(1 - MOTION.sink).toFixed(3)}; --dim: ${MOTION.dim}; --page-corner: ${MOTION.corner}px;
   ${Object.entries(springs).map(([k, s]) => `--${k}: ${s.ms}ms ${s.curve};`).join("\n  ")}
 }
 `)
@@ -97,6 +115,8 @@ if (Object.keys(paths).length < 20) throw new Error("gen.mjs: the icons are not 
 const all = JSON.parse(readFileSync(new URL("assets/brands.json", app), "utf8"))
 const ids = Object.fromEntries([...find(brands, /fun brandOfHarness[\s\S]*?when \(id\) \{([\s\S]*?)else/, "brandOfHarness")[1].matchAll(/"(\w+)" -> "(\w+)"/g)].map(([, h, b]) => [h, b]))
 const marks = Object.fromEntries(Object.entries(ids).filter(([, b]) => all[b]).map(([h, b]) => [h, { ...all[b], color: `#${(all[b].color >>> 0).toString(16).slice(2)}` }]))
+// The marks of the services that a key can be for.
+for (const [, b] of readFileSync(new URL("kotlin/com/spizganed/mtty/keys/KeyKinds.kt", app), "utf8").matchAll(/"(\w+)"/g)) if (all[b] && !marks[b]) marks[b] = { ...all[b], color: `#${(all[b].color >>> 0).toString(16).slice(2)}` }
 const list = name => [...find(newChat, new RegExp(`${name} = listOf\\(([\\s\\S]*?)\\n?\\)\\n`), name)[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse(`"${m[1]}"`))
 /** The arms `"a", "b" -> "words"` of the `when` of a function, as a map. */
 const arms = (text, fun) => {
@@ -129,7 +149,7 @@ const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatT
   AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   RISE: { ms: Number(find(ui, /const val ROW_MS = (\d+)/, "ROW_MS")[1]), y: dp("rowRise"), scale: size("ROW_SCALE") },
-  REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
+  MOTION, REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.
 ${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", LOOKS: " as Record<string, [string, string][]>", PREVIEW: " as { user: string; thinking: string; reply: string; pace: number; calls: { name: string; input: Record<string, string>; result: string }[] }", CHAT_TEXT: " as [string, number][]", AGENTS: " as Record<string, string>", FOLDERS: " as Record<string, string>", EFFORT_TAGS: " as Record<string, string>", EFFORT_TEXT: " as Record<string, string>" }[k] ?? ""}`).join("\n")}
 `)

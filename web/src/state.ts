@@ -56,12 +56,12 @@ interface Item { id: string; kind: string; [k: string]: any }
 
 const [link, setLink] = createSignal<Link>("checking")
 const [current, setCurrent] = createSignal<string | null>(null)
-const PAGES = ["usage", "servers", "look"] as const
+const PAGES = ["usage", "servers", "keys", "look"] as const
 export type PageName = (typeof PAGES)[number]
 /** A page that is no chat. Its address has a slash, which no name of a session has. */
 const [page, setPage] = createSignal<PageName | null>(null)
 /** What stands beside the chat on a wide window (side.tsx). */
-export type SideName = "agents" | "terminal"
+export type SideName = "agents" | "terminal" | "usage"
 const [side, setSide] = createSignal<SideName | null>((localStorage.getItem("mtty.side") || null) as SideName | null)
 export function openSide(name: SideName | null) {
   setSide(name)
@@ -81,7 +81,11 @@ export type TurnHunk = { before: string; after: string; state: "in" | "out" | "c
 export type TurnHunks = { list: TurnHunk[]; error?: string }
 export type ReviewAt = { session: string; replyKey: string }
 const [review, setReview] = createSignal<ReviewAt | null>(null)
-const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[] } | null>(null)
+export interface PeekMessage { role: string; text: string }
+export interface ChatPeek { harness: string; id: string; messages: PeekMessage[] }
+const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[]; more?: boolean } | null>(null)
+const [peek, setPeek] = createSignal<ChatPeek | null>(null)
+export const [historyLoaded, setHistoryLoaded] = createSignal(false)
 const [data, set] = createStore({
   sessions: [] as Session[],
   /** The terminals: shells, and agents that run in their own screen. */
@@ -90,12 +94,15 @@ const [data, set] = createStore({
   /** The agents that are on the phone, by id. */
   installed: {} as Record<string, boolean>,
   history: [] as Past[],
+  pins: [] as string[],
   projects: [] as Project[],
   models: {} as Record<string, Models>,
   agentModes: {} as Record<string, Mode[]>,
   rows: {} as Record<string, Row[]>,
   loaded: {} as Record<string, boolean>,
   working: {} as Record<string, string | null>,
+  /** The steps that Skip can end. */
+  skippable: {} as Record<string, string[]>,
   usage: {} as Record<string, Usage | null>,
   commands: {} as Record<string, { name: string; description: string }[]>,
   marks: {} as Record<string, Record<string, string>>,
@@ -116,7 +123,12 @@ const [data, set] = createStore({
   usageHistory: null as History | null,
   services: null as Service[] | null,
 })
-export { page, roomy, side, current, data, found, link, look, review, setFound, setLook, setToast, starting, toast }
+export { page, roomy, side, current, data, found, link, look, peek, review, setFound, setLook, setPeek, setToast, starting, toast }
+export const markRead = (name: string) => set("unread", name, false)
+export const togglePin = (key: string) => {
+  set("pins", list => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]))
+  send("pins", { toggle: key })
+}
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -161,7 +173,9 @@ export function send(t: string, fields: Record<string, unknown> = {}): boolean {
   return true
 }
 
-onPick(f => send("look", { set: f }))
+/** Picks of the look that did not go out: the link was down. */
+let picks: object = {}
+onPick(f => { if (!send("look", { set: f })) picks = { ...picks, ...f } })
 
 /** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired. */
 export async function connect(): Promise<void> {
@@ -177,7 +191,10 @@ export async function connect(): Promise<void> {
   s.onopen = () => {
     wait = 500
     setLink("open")
-    for (const t of ["look", "list", "history", "projects", "agents"]) send(t)
+    if (Object.keys(picks).length) { send("look", { set: picks }); picks = {} }
+    for (const src of asked) if (!data.images[src]) asked.delete(src)
+    setWaits(n => n + 1)
+    for (const t of ["look", "pins", "list", "history", "projects", "agents"]) send(t)
     send("visible", { on: !document.hidden })
     if (current() && !terminal()) follow(current()!)
     reopen?.()
@@ -187,6 +204,8 @@ export async function connect(): Promise<void> {
   s.onclose = again
 }
 function again() {
+  // What waited for an answer over the old link gets none.
+  if (link() === "open") { setStarting(null); shell = false; forChat = null; answered?.({ ok: false, error: "The phone is not connected." }) }
   setLink("connecting")
   clearTimeout(retry)
   retry = setTimeout(connect, wait)
@@ -220,6 +239,12 @@ function pcName() {
   return `${browser} on ${find([[/Windows/, "Windows"], [/Android/, "Android"], [/iPhone|iPad/, "iOS"], [/Mac OS/, "Mac"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]], "a PC")}`
 }
 
+/** A question that takes the place of another is a new object: a merge would leave the old words on the card with the new command. */
+function newPrompt(x: Session) {
+  const i = data.sessions.findIndex(o => o.name === x.name), old = data.sessions[i]?.prompt
+  if (old && (old.id !== x.prompt?.id || old.detail !== x.prompt?.detail || old.question !== x.prompt?.question)) set("sessions", i, "prompt", null)
+}
+
 function handle(m: any) {
   const s: string = m.session
   switch (m.t) {
@@ -229,6 +254,7 @@ function handle(m: any) {
       const before = new Map(data.sessions.map(x => [x.name, x.busy]))
       const gone = [...before.keys()].some(n => !m.list.some((x: Session) => x.name === n))
       setListed(true)
+      for (const x of m.list as Session[]) newPrompt(x)
       set("sessions", reconcile(m.list.filter((x: Session) => !isTerm(x)), { key: "name" }))
       set("harness", m.harness)
       for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
@@ -239,18 +265,23 @@ function handle(m: any) {
       const i = data.sessions.findIndex(x => x.name === m.session?.name)
       if (i >= 0) {
         if (data.sessions[i].busy && !m.session.busy && !seen(m.session.name)) set("unread", m.session.name, true)
+        newPrompt(m.session)
         set("sessions", i, reconcile(m.session))
       }
       break
     }
-    case "history": set("history", reconcile(m.list, { key: "id" })); break
+    case "history": set("history", reconcile(m.list, { key: "id" })); setHistoryLoaded(true); break
+    case "pins": set("pins", Array.isArray(m.list) ? m.list : []); break
     case "look": takeLook(m.look); break
-    case "history-search": setFound({ q: m.q, list: m.list }); break
+    case "history-search": setFound({ q: m.q, list: m.list, more: !!m.more }); break
+    case "history-peek": setPeek({ harness: m.harness, id: m.id, messages: m.messages ?? [] }); break
+    case "project-files": dispatchEvent(new CustomEvent("mtty:project-files", { detail: m })); break
     case "projects": set("projects", reconcile(m.list, { key: "path" })); break
     case "agents": set("agentModes", Object.fromEntries(m.list.map((a: { id: string; modes?: Mode[] }) => [a.id, a.modes ?? []]))); set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
     case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready, defaultEffort: m.defaultEffort }); break
     case "commands": if (s) set("commands", s, m.list); break
     case "working":
+      set("skippable", s, m.working?.skippable ?? [])
       set("working", s, m.working ? (m.working.detail ?? "") : null)
       if (!m.working) settle(s)
       break
@@ -306,6 +337,7 @@ function handle(m: any) {
     case "usage-all": set("accounts", reconcile(m.list, { key: "harness" })); break
     case "usage-history": set("usageHistory", { days: m.days, models: m.models ?? {}, projects: m.projects ?? {}, hours: m.hours ?? {} }); break
     case "svc-res": answered?.(m); break
+    case "key-res": case "key-news": void import("./keys").then(k => k.take(m)); break
     case "error": setStarting(null); shell = false; forChat = null; setToast({ text: m.error, error: true }); break
   }
 }
@@ -499,13 +531,18 @@ function queue(s: string, list: { id: string; text: string; cid?: string; failed
 const follow = (name: string) => { send("follow", { session: name }); send("commands", { session: name }) }
 
 /** Shows a chat, or the home (null). The address keeps it, so Back and a reload work. */
+/** A page with a form that is not saved asks first: it gets what the user wanted to do. The browser's own Back does not ask. */
+let guard: ((then: () => void) => void) | null = null
+export const askFirst = (f: typeof guard) => { guard = f }
 export function go(name: string | null, push = true) {
+  if (guard && push) return guard(() => { guard = null; go(name) })
   unwake()
   to(name, push)
 }
 /** go() with no pick of the user: a chat that still wakes goes on. */
 function to(name: string | null, push = true) {
   setReview(null)
+  if (name !== current()) setLook(null)
   if (name === current() && !page()) return
   if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
   batch(() => { setPage(null); setCurrent(name); if (name) set("unread", name, false) })
@@ -515,7 +552,9 @@ function to(name: string | null, push = true) {
 /** The chat that a page covers: closing the page goes back to it. */
 let under: string | null = null
 export function show(name: PageName, push = true) {
+  if (guard && push && name !== page()) return guard(() => { guard = null; show(name) })
   unwake()
+  setLook(null)
   setReview(null)
   if (name === page()) return
   if (!page()) under = current()
@@ -563,10 +602,15 @@ export function forget(r: Row) {
   set("rows", s, rows => rows.filter(x => x.key !== r.key))
 }
 
-export function start(fields: Record<string, unknown>, title = "Starting") {
+export function start(fields: Record<string, unknown>, title = "Starting"): boolean {
   unwake()
   setStarting(title)
-  if (!send("new", { headless: true, ...fields })) { setStarting(null); setToast({ text: "The phone is not connected.", error: true }) }
+  if (send("new", { headless: true, ...fields })) return true
+  setStarting(null)
+  shell = false
+  forChat = null
+  setToast({ text: "The phone is not connected.", error: true })
+  return false
 }
 
 /** True while a new terminal starts: its name is a terminal before the list says so. */
@@ -654,7 +698,10 @@ export async function upload(file: File): Promise<string | null> {
 }
 
 const asked = new Set<string>()
+/** Goes up with each new link: a picture that got no answer is asked for again. */
+const [waits, setWaits] = createSignal(0)
 export function image(src: string): string | undefined {
+  waits()
   if (!asked.has(src)) { asked.add(src); send("image", { src, session: current() }) }
   return data.images[src]
 }

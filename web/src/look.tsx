@@ -79,40 +79,48 @@ export default function LookPage(p: { menu: () => void }) {
   const scale = () => LOOKS.scale.find(([k]) => Math.abs(Number(k) - look.ui_scale) < 0.005)?.[1] ?? ""
   return (
     <Page title="Look" menu={p.menu} wide>
-      <div class="look">
-        <Preview />
-        <div class="look-rows">
-          <div class="group"><div class="set-row"><Icon name="Globe" size={22} class="dim" /><span class="grow"><b>Separate Look for This Browser</b></span><Switch label="Separate look for this browser" on={own()} onChange={separate} /></div></div>
-          <div class="group apart">
-            {choice("detail", "Detail", "Detail level", LOOKS.detail, d => ({ collapse_thinking: d === "Simple", "chat.toolSteps": d === "Simple" ? "Compact" : "Full", "chat.stepWords": d === "Simple" ? "Plain" : "Tools" }))}
+      <div class="look-wrap">
+        <div class="look">
+          <Preview />
+          <div class="look-rows">
+            <div class="group"><div class="set-row"><Icon name="Globe" size={22} class="dim" /><span class="grow"><b>Separate Look for This Browser</b></span><Switch label="Separate look for this browser" on={own()} onChange={separate} /></div></div>
+            <div class="group apart">
+              {choice("detail", "Detail", "Detail level", LOOKS.detail, d => ({ collapse_thinking: d === "Simple", "chat.toolSteps": d === "Simple" ? "Compact" : "Full", "chat.stepWords": d === "Simple" ? "Plain" : "Tools" }))}
+            </div>
+            <div class="look-sec">
+              <h2>Colors</h2>
+              <div class="group">
+                {choice("theme.mode", "Contrast", "Theme", LOOKS.theme)}
+                <Fold open={black()}>{toggle("theme.softBlack", "SoftBlack", "Soft black")}{toggle("theme.outlines", "Outlines", "Outlines")}</Fold>
+                <Accent />
+              </div>
+            </div>
+            <div class="look-sec">
+              <h2>Text</h2>
+              <div class="group">
+                {choice("chat.text", "TextSize", "Chat text", LOOKS.text)}
+                <Choice icon="Zoom" title="UI scale" list={LOOKS.scale.map(x => x[1])} now={scale()} onPick={v => pick({ ui_scale: Number(LOOKS.scale.find(x => x[1] === v)![0]) })} />
+              </div>
+            </div>
+            <div class="look-sec look-sec-chat">
+              <h2>Chat</h2>
+              <div class="group">
+                {choice("chat.replyStyle", "Chat", "Replies", LOOKS.replies)}
+                {choice("chat.toolSteps", "Steps", "Steps", LOOKS.steps)}
+                {choice("chat.stepWords", "TextFields", "Step names", LOOKS.words)}
+                {toggle("collapse_thinking", "Mind", "Collapse thinking")}
+                {choice("effort_style", "Effort", "Effort style", [...LOOKS.effort].sort((a, b) => Number(b[0] === "bars") - Number(a[0] === "bars")))}
+                {toggle("chat.diffSummary", "Difference", "Changed files")}
+                <Fold open={look.effort_style === "bars"}>
+                  {choice("effort_colors", "Palette", "Effort colors", LOOKS.effortColors)}
+                  <div class="rings"><For each={[1, 2, 3, 4, 5, 6]}>{n => <Ring full={n} parts={6} label={String(n)} />}</For></div>
+                </Fold>
+                <Fold open={look["chat.diffSummary"]}>{toggle("chat.reviewChanges", "Checklist", "Review changes")}</Fold>
+                <div class="look-chat-wide"><Speed /></div>
+              </div>
+            </div>
+            <div class="group apart look-sec-motion">{choice("motion", "Motion", "Motion", LOOKS.motion)}</div>
           </div>
-          <h2>Colors</h2>
-          <div class="group">
-            {choice("theme.mode", "Contrast", "Theme", LOOKS.theme)}
-            <Fold open={black()}>{toggle("theme.softBlack", "SoftBlack", "Soft black")}{toggle("theme.outlines", "Outlines", "Outlines")}</Fold>
-            <Accent />
-          </div>
-          <h2>Text</h2>
-          <div class="group">
-            {choice("chat.text", "TextSize", "Chat text", LOOKS.text)}
-            <Choice icon="Zoom" title="UI scale" list={LOOKS.scale.map(x => x[1])} now={scale()} onPick={v => pick({ ui_scale: Number(LOOKS.scale.find(x => x[1] === v)![0]) })} />
-          </div>
-          <h2>Chat</h2>
-          <div class="group">
-            {choice("chat.replyStyle", "Chat", "Replies", LOOKS.replies)}
-            {choice("chat.toolSteps", "Steps", "Steps", LOOKS.steps)}
-            {choice("chat.stepWords", "TextFields", "Step names", LOOKS.words)}
-            {toggle("collapse_thinking", "Mind", "Collapse thinking")}
-            {choice("effort_style", "Effort", "Effort style", [...LOOKS.effort].sort((a, b) => Number(b[0] === "bars") - Number(a[0] === "bars")))}
-            <Fold open={look.effort_style === "bars"}>
-              {choice("effort_colors", "Palette", "Effort colors", LOOKS.effortColors)}
-              <div class="rings"><For each={[1, 2, 3, 4, 5, 6]}>{n => <Ring full={n} parts={6} label={String(n)} />}</For></div>
-            </Fold>
-            {toggle("chat.diffSummary", "Difference", "Changed files")}
-            <Fold open={look["chat.diffSummary"]}>{toggle("chat.reviewChanges", "Checklist", "Review changes")}</Fold>
-            <Speed />
-          </div>
-          <div class="group apart">{choice("motion", "Motion", "Motion", LOOKS.motion)}</div>
         </div>
       </div>
     </Page>

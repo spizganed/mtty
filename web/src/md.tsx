@@ -1,6 +1,7 @@
 // Markdown as elements, never as HTML text: what an agent writes cannot run in the page.
-import { For, Index, type JSX, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
+import { For, Index, type JSX, Match, Show, Switch, createEffect, createMemo, createSignal, on, onMount } from "solid-js"
 import { type Token, type Tokens, lexer } from "marked"
+import { risingText } from "./motion"
 import { CopyButton } from "./ui"
 import { diff, hunks } from "./diff"
 import { PLAIN, paint } from "./paint"
@@ -26,7 +27,9 @@ export function Markdown(p: { text: string; picture?: (href: string) => JSX.Elem
     return { text, list: lexer(text), whole: WHOLE.test(text) }
   }, { text: "", list: [], whole: false })
   const tokens = createMemo(() => all().list.filter(t => t.type !== "space" && t.type !== "def"))
-  return <div class="md"><Index each={tokens()}>{t => <Block t={t()} picture={p.picture} />}</Index></div>
+  let root!: HTMLDivElement
+  onMount(() => { const rise = risingText(root); rise(); createEffect(on(() => p.text, rise, { defer: true })) })
+  return <div ref={root} class="md"><Index each={tokens()}>{t => <Block t={t()} picture={p.picture} />}</Index></div>
 }
 
 type P = { t: Token; picture?: (href: string) => JSX.Element }

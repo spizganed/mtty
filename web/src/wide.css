@@ -1,8 +1,57 @@
-/* What only a wide window does. */
+/* What only a wide window does: Home centering and Look PC board. */
 @media (min-width: 900px) and (min-height: 620px) {
   /* New chat: the greeting and the message box are one group in the middle, a little above it. No thumb has to reach the box. */
   .chat.home { justify-content: center; padding-bottom: calc(12dvh / var(--zoom, 1)); }
   .chat.home > .bar { position: absolute; inset: 0 0 auto; }
   .chat.home > .hello { flex: none; padding-bottom: 28px; }
   .chat.home > .dock { max-width: 760px; }
+}
+
+/* Look (look.tsx): container-aware board so drawer & UI scale never crush or clip labels/segments. */
+.sheet-in.wide:has(.look-wrap) { max-width: 1720px; }
+.look-wrap { container-type: inline-size; container-name: look; }
+.look-wrap .look { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.look-wrap .look-chat { position: relative; top: 0; display: flex; flex-direction: column; height: auto; min-height: clamp(320px, 44dvh / var(--zoom, 1), 460px); max-height: calc(100dvh / var(--zoom, 1) - 110px); }
+.look-wrap .look-chat .rows { flex: 1; min-height: 0; overflow-y: auto; }
+.look-wrap .look-chat .composer-row { flex: none; padding: 10px 14px; border-top: 1px solid var(--separator); }
+.look-rows { display: flex; flex-direction: column; gap: 0; min-width: 0; container-type: inline-size; container-name: lookrows; }
+.look-rows .group.apart { margin-top: 16px; }
+.look-rows .set-row { min-height: 48px; padding-block: 6px; }
+.look-rows .set-row > .grow { min-width: 96px; }
+.look-sec { display: flex; flex-direction: column; min-width: 0; container-type: inline-size; container-name: lookcard; }
+.look-sec > h2 { padding: 14px 14px 6px; }
+
+/* Wrap segments under labels whenever a settings column or card is too narrow for one line. */
+@container lookrows (max-width: 500px) {
+  .look-rows .set-row:has(.segments, .accents) { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .look-rows .set-row:has(.segments) > .segments { flex: 1 0 100%; justify-content: space-between; }
+  .look-rows .set-row:has(.segments) > .segments button { flex: 1; text-align: center; padding-inline: 8px; }
+}
+@container lookcard (max-width: 500px) {
+  .look-sec .set-row:has(.segments) { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .look-sec .set-row:has(.segments) > .segments { flex: 1 0 100%; justify-content: space-between; }
+  .look-sec .set-row:has(.segments) > .segments button { flex: 1; text-align: center; padding-inline: 8px; }
+}
+
+@container look (min-width: 880px) {
+  .look-wrap .look { grid-template-columns: minmax(340px, 0.85fr) minmax(0, 1.15fr); gap: 24px; }
+  .look-wrap .look-chat { position: sticky; top: 8px; min-height: clamp(360px, 48dvh / var(--zoom, 1), 520px); }
+}
+
+/* Wide PC board: arrange groups into two balanced columns so all controls fit on one screen. */
+@container look (min-width: 1180px) {
+  .look-wrap .look { grid-template-columns: minmax(350px, 0.56fr) minmax(0, 1.55fr); gap: 28px; }
+  .look-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .look-rows .group.apart { margin-top: 0; }
+  .look-sec > h2 { padding: 0 14px 6px; }
+  .look-sec-chat, .look-sec-motion { grid-column: 1 / -1; }
+  .look-sec-chat > .group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .look-sec-chat > .group > * { border-top: 1px solid var(--separator); margin-top: -1px; }
+  .look-sec-chat > .group > *:nth-child(odd) { border-right: 1px solid var(--separator); }
+  .look-sec-chat > .group > .fold, .look-sec-chat > .group > .look-chat-wide { grid-column: 1 / -1; border-right: 0; }
+  .look-sec-chat .fold:empty { display: none; }
+  .look-sec-chat .fold > * { border-top: 1px solid var(--separator); margin-top: -1px; }
+  /* The rings stand under their choice, and a slider is no longer than a hand moves a mouse. */
+  .look-sec-chat .rings { justify-content: flex-end; gap: 22px; padding: 8px 24px; border-top: 0; }
+  .look-sec-chat .set-row.slide { flex-wrap: nowrap; } .look-sec-chat .set-row.slide small { order: 3; width: 36px; text-align: right; } .look-sec-chat .set-row.slide input { flex: 0 1 380px; }
 }
