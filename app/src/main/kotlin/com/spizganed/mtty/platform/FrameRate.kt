@@ -31,6 +31,9 @@ import androidx.compose.ui.preferredFrameRate
 internal object FrameRatePolicy {
     var touching by mutableStateOf(false)
         private set
+    @Volatile private var lastTouch = android.os.SystemClock.uptimeMillis()
+    /** No touch for a while: the small marks go from 60 to 30 steps a second, and the screen can slow down with them. */
+    val calm get() = android.os.SystemClock.uptimeMillis() - lastTouch > CALM_MS
     private val main = Handler(Looper.getMainLooper())
     private val end = Runnable { touching = false }
 
@@ -38,9 +41,12 @@ internal object FrameRatePolicy {
     fun onTouch(e: MotionEvent) {
         main.removeCallbacks(end)
         touching = true
+        lastTouch = android.os.SystemClock.uptimeMillis()
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) main.postDelayed(end, AFTER_TOUCH_MS)
     }
 
+    /** Ours: who sent a message or opened a step looks at it closely for about this time. */
+    private const val CALM_MS = 10_000L
     /** Ours: a fling and the screen change after a tap end in this time. */
     private const val AFTER_TOUCH_MS = 1500L
     /** The rate of motion: the fastest mode of the phone screens mtty runs on. The system takes the nearest mode it has. */

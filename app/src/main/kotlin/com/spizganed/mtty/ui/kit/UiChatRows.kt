@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -186,6 +187,33 @@ internal fun UiChatRows(
     // The chat follows the end while it is pinned. A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
     var pinned by state.uiScroll::pinned
+    val places = remember { ChatPlaces.of(app) }
+    val shownRows by androidx.compose.runtime.rememberUpdatedState(rows)
+    val restored = remember(name) { mutableStateOf(false) }
+    val back = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // The chat comes back, or the other window (the app, a bubble) scrolled it: go to the place where the user read. mttyd sends the whole
+    // chat again at that moment, and a row can be missing for a while: the place holds for a moment, or until the user scrolls.
+    LaunchedEffect(list, name) {
+        back.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var first = true
+            snapshotFlow { places[name] }.collectLatest { place ->
+                val mine = place?.by === state
+                if (place == null || mine && !first) { first = false; restored.value = true; return@collectLatest }
+                first = false
+                pinned = place.end
+                restored.value = place.end
+                var there = false
+                if (!place.end) kotlinx.coroutines.withTimeoutOrNull(HOLD_PLACE_MS) {
+                    val hold = launch { snapshotFlow { place.at(shownRows) }.collect { at -> if (at >= 0) there = true; if (at >= 0 && !pinned && (list.firstVisibleItemIndex != at || list.firstVisibleItemScrollOffset != place.offset)) list.scrollToItem(at, place.offset) } }
+                    list.interactionSource.interactions.first { it is androidx.compose.foundation.interaction.DragInteraction.Start }
+                    there = true // the user scrolls
+                    hold.cancel()
+                }
+                if (!there) pinned = true // the message is gone: the end, as a new chat
+                restored.value = true
+            }
+        }
+    }
     LaunchedEffect(list) {
         var dragged = false
         launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
@@ -193,8 +221,17 @@ internal fun UiChatRows(
             if (dragged) { dragged = false; pinned = !list.canScrollForward }
             // A mouse wheel or TalkBack scrolls with no drag. The app itself only scrolls towards the end.
             else if (list.lastScrolledBackward && list.canScrollForward) pinned = false
+            else return@collect
+            placeOf(list, shownRows, pinned, state)?.let { places[name] = it }
         }
     }
+    // The reply that the user reads is finished: now it has an id that the other window and the next start of the app know.
+    LaunchedEffect(settledRows) {
+        val place = places[name]?.takeIf { it.by === state && it.id.startsWith("live") } ?: return@LaunchedEffect
+        settledRows.firstOrNull { it.key == place.key }?.let { places[name] = place.copy(id = it.id) }
+    }
+    // A send, or the button to the newest message.
+    LaunchedEffect(list) { snapshotFlow { pinned && restored.value }.collect { if (it && places[name]?.end == false) places[name] = ChatPlaces.Place(true, by = state) } }
     // The end of the chat is on screen: what this chat sent to the shade goes.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val rowCount by androidx.compose.runtime.rememberUpdatedState(rows.size)
@@ -224,7 +261,8 @@ internal fun UiChatRows(
     LaunchedEffect(bottomBar) {
         val grow = bottomBar - lastBottom
         lastBottom = bottomBar
-        if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
+        // And back: without it each growth of the box moved the chat down a little for good.
+        if (grow != 0.dp && !pinned && restored.value) list.scrollBy(with(density) { grow.toPx() })
     }
     // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does, and
     // a row of a reset batch (a tab switch, a reload: Mttyd.resetIds) never does. The rows of the first load are also seen in
@@ -703,6 +741,14 @@ private const val SINGLE_IMAGE_ASPECT = 4f / 3f
 private val LocalSpeakingId = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<String?>?> { null }
 
 /** Filters hidden tool-run children, placed reaction replies, and bubble-attached images out of [items]. */
+/** The place of [list] for [ChatPlaces], or null when it shows no row of the chat. */
+private fun placeOf(list: androidx.compose.foundation.lazy.LazyListState, rows: List<ChatItem>, end: Boolean, by: Any): ChatPlaces.Place? =
+    if (end) ChatPlaces.Place(true, by = by)
+    else rows.getOrNull(list.firstVisibleItemIndex)?.let { ChatPlaces.Place(false, it.id, list.firstVisibleItemScrollOffset, by, it.key) }
+
+/** Ours: longer than mttyd takes to send a chat again. */
+private const val HOLD_PLACE_MS = 2_500L
+
 private fun filterChatRows(
     items: List<ChatItem>,
     runs: Map<String, List<ChatItem>>,

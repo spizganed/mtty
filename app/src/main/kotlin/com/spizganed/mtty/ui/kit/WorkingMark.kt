@@ -219,18 +219,20 @@ fun CircleSpinner3D(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The clock of every moving mark: 0 to 1 in [loopMs], in 30 or 60 steps a second ([fps]), and it stands still while the app is not resumed.
+/** The clock of every moving mark: 0 to 1 in [loopMs], in 30 or 60 steps a second ([fps]; 60 only for a while after a touch, and not on a hot phone), and it stands still while the app is not resumed.
  * All clocks step at the same moments, so two marks need no more frames than one, and between two steps nothing asks for a frame. */
 @Composable
 internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS, fps: Int = MARK_FPS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.LaunchedEffect(run, owner) {
+    val hot = rememberPhoneHot()
+    androidx.compose.runtime.LaunchedEffect(run, owner, hot) {
         if (!run) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             var last = -1L
-            val step = 1_000_000_000L / fps // 30 divides 60: a slow mark steps together with a fast one
             while (true) {
+                // 30 divides 60: a slow mark steps together with a fast one.
+                val step = 1_000_000_000L / if (hot || FrameRatePolicy.calm) minOf(fps, MARK_FPS) else fps
                 val wait = androidx.compose.runtime.withFrameNanos { now ->
                     if (last < 0) last = now
                     if (now / step != last / step) {
