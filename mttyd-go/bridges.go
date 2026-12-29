@@ -1347,7 +1347,8 @@ func httpPhone(servers []any, env map[string]string, home string) []any {
 	for i, s := range out {
 		if mapOf(s)["name"] == "mtty" {
 			out[i] = map[string]any{"type": "http", "name": "mtty", "url": "http://127.0.0.1:" + cmp.Or(env["MTTY_PORT"], "8767") + "/mcp", "headers": []any{
-				map[string]any{"name": "X-Mtty-Token", "value": string(bytes.TrimSpace(token))}, map[string]any{"name": "X-Mtty-Session", "value": session}}}
+				map[string]any{"name": "X-Mtty-Token", "value": string(bytes.TrimSpace(token))}, map[string]any{"name": "X-Mtty-Session", "value": session},
+				map[string]any{"name": dlgAloneHeader, "value": cmp.Or(env[dlgNoSubagentsEnv], "0")}}}
 		}
 	}
 	return out

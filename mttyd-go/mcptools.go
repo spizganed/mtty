@@ -512,7 +512,7 @@ func (h *Hub) runToolCommand(ctx context.Context, session, stdin, name string, a
 
 // httpMCP is the server mtty over HTTP: no process for each chat. It holds the token.
 func (h *Hub) httpMCP() Msg {
-	return Msg{"type": "http", "url": fmt.Sprintf("http://127.0.0.1:%d/mcp", h.port), "headers": Msg{"X-Mtty-Token": h.mcpToken, "X-Mtty-Session": "${MTTY_SESSION}"}}
+	return Msg{"type": "http", "url": fmt.Sprintf("http://127.0.0.1:%d/mcp", h.port), "headers": Msg{"X-Mtty-Token": h.mcpToken, "X-Mtty-Session": "${MTTY_SESSION}", dlgAloneHeader: "${" + dlgNoSubagentsEnv + "}"}}
 }
 
 // writePiMCP puts the server into the mcp.json of pi and of Oh My Pi. What the user has there stays, also a switch on our entry.

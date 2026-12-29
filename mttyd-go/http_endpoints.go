@@ -246,6 +246,7 @@ func (h *Hub) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	if !safeSessionName(session) {
 		session = ""
 	}
+	alone := r.Header.Get(dlgAloneHeader) == "1"
 
 	var raw any
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -266,7 +267,7 @@ func (h *Hub) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 				out = append(out, rpcError(nil, -32600, "Invalid Request"))
 				continue
 			}
-			if resp := h.handleMCPRPC(r.Context(), Msg(obj), session); resp != nil {
+			if resp := h.handleMCPRPC(r.Context(), Msg(obj), session, alone); resp != nil {
 				out = append(out, resp)
 			}
 		}
@@ -276,7 +277,7 @@ func (h *Hub) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSONResp(w, http.StatusOK, out)
 	case map[string]any:
-		resp := h.handleMCPRPC(r.Context(), Msg(v), session)
+		resp := h.handleMCPRPC(r.Context(), Msg(v), session, alone)
 		if resp == nil {
 			w.WriteHeader(http.StatusAccepted)
 			return
@@ -295,7 +296,8 @@ func rpcError(id any, code int, message string) Msg {
 	return Msg{"jsonrpc": "2.0", "id": id, "error": Msg{"code": code, "message": message}}
 }
 
-func (h *Hub) handleMCPRPC(ctx context.Context, req Msg, session string) Msg {
+// handleMCPRPC answers one call. alone: it comes from a delegate that starts no other agent.
+func (h *Hub) handleMCPRPC(ctx context.Context, req Msg, session string, alone bool) Msg {
 	id, hasID := req["id"]
 	method := req.Str("method")
 	if method == "" {
@@ -315,9 +317,14 @@ func (h *Hub) handleMCPRPC(ctx context.Context, req Msg, session string) Msg {
 		info, _ := params["clientInfo"].(map[string]any)
 		noteMCPAgent(session, Msg(info).Str("name"))
 	}
-	return mcpReply(id, method, params, toolsOff(h.configDir), func() Msg {
+	off := toolsOff(h.configDir)
+	off["agents"] = off["agents"] || alone
+	return mcpReply(id, method, params, off, func() Msg {
 		name, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
+		if tool, a := currentCall(name, args); alone && tool == "delegate" && (argStr(a, "action") == "" || argStr(a, "action") == "start") {
+			return rpcResult(id, toolResult(toolFail(dlgNoSubagentsText)))
+		}
 		r := h.callTool(ctx, name, session, args)
 		if r == nil {
 			return rpcError(id, -32602, "Unknown tool: "+name)

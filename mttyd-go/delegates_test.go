@@ -133,7 +133,7 @@ func TestDelegateSubagentsAllHarnesses(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s allow: %v", h, err)
 		}
-		same(t, h+" allow env", c.env[dlgNoSubagentsEnv], "")
+		same(t, h+" allow env", c.env[dlgNoSubagentsEnv], "0")
 		if h == "claude" && strings.Contains(strings.Join(c.args, " "), "--disallowedTools") {
 			t.Fatalf("claude --subagents should not pass --disallowedTools: %v", c.args)
 		}

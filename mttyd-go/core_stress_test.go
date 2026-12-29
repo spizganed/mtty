@@ -1178,6 +1178,14 @@ func TestCoreUploadAndMCP(t *testing.T) {
 	if b, _ := json.Marshal(m["result"]); !bytes.Contains(b, []byte(`"copied"`)) || !bytes.Contains(b, []byte(`"isError":false`)) {
 		t.Errorf("%s", b)
 	}
+	tok[dlgAloneHeader] = "1"
+	if _, m = post("/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"delegate","arguments":{"agent":"claude","prompt":"x"}}}`, tok); !strings.Contains(sigOf(m), dlgNoSubagentsText) {
+		t.Error("a delegate that works alone started another one:", m)
+	}
+	if _, m = post("/mcp", `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`, tok); strings.Contains(sigOf(m), `"delegate"`) || !strings.Contains(sigOf(m), `"clipboard"`) {
+		t.Error("the tools of a delegate that works alone:", m)
+	}
+	delete(tok, dlgAloneHeader)
 	_, m = post("/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"rm"}}`, tok)
 	if m["error"] == nil {
 		t.Errorf("%v", m)

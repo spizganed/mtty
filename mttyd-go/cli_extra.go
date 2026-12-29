@@ -1181,7 +1181,8 @@ type dlgOpts struct {
 }
 
 const (
-	dlgNoSubagentsEnv  = "MTTY_NO_SUBAGENTS"
+	dlgNoSubagentsEnv  = "MTTY_NO_SUBAGENTS" // "1" in a delegate that works alone, "0" in a chat
+	dlgAloneHeader     = "X-Mtty-Alone"      // the same for a call of the tools of mtty over HTTP
 	dlgNoSubagentsText = "Subagents are off for delegates. Do this part yourself."
 	agyDelegateHookKey = "mtty-delegate-subagents"
 	claudeNoSubTools   = "Agent,Task,TeamCreate,SendMessage,mcp__mtty__delegate,mcp__phone__delegate"
@@ -1306,7 +1307,7 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 	}
 	allowSubagents := (o.subagents || delegateSubagentsOn(filepath.Join(home, ".config", "mtty"))) && environ[dlgNoSubagentsEnv] != "1"
 	if allowSubagents {
-		delete(env, dlgNoSubagentsEnv)
+		env[dlgNoSubagentsEnv] = "0"
 	} else {
 		env[dlgNoSubagentsEnv] = "1"
 	}
