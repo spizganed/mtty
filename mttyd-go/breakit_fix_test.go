@@ -282,7 +282,7 @@ func TestToolsInstallWithABadPackage(t *testing.T) {
 	}
 	same(t, "apt does not know a package", stamp(`case "$*" in *traceroute*) exit 100;; esac`), true)
 	same(t, "no network", stamp(`exit 100`), false)
-	same(t, "another apt runs", stamp(`case "$*" in "-y install"*) exit 100;; esac`), false)
+	same(t, "another apt runs", stamp(`case "$*" in "-y "*" install "*) exit 100;; esac`), false)
 	same(t, "all good", stamp(``), true)
 }
 
