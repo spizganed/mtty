@@ -244,7 +244,7 @@ class App : Application() {
         network.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { awake.first { it }; services.watch() }
         sound.install()
-        mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
+        mttyd.onServices = { cmd, id, lines, chat, entry -> services.handle(cmd, id, lines, chat, entry) }
         mttyd.onKill = { Notify.closeBubble(this, it) }
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }

@@ -28,11 +28,19 @@ class MttydAnswersTest {
     @Test fun anAnswerGoesToTheLinkThatAsked() {
         // The answer to the first question comes after the second one was asked over the new link.
         mttyd.onApi = { _, text, _, _ -> if (text == "weather") mttyd.api(ask("delete"), new); JSONObject().put("text", "yes to $text") }
-        mttyd.onServices = { cmd, _, _, _ -> JSONObject().put("text", cmd) }
+        mttyd.onServices = { cmd, _, _, _, _ -> JSONObject().put("text", cmd) }
         mttyd.api(ask("weather"), old)
         mttyd.svc(ask("list"), old)
         assertEquals(listOf("yes to weather", "list"), old.got.map { it.getString("text") })
         assertEquals(listOf("yes to delete"), new.got.map { it.getString("text") })
+    }
+
+    /** mttyd sends null for what the page left out: a new server has no id, not the id "null". */
+    @Test fun theFormOfAServerComesWithNoId() {
+        mttyd.onServices = { _, id, _, _, entry -> JSONObject().put("text", "$id ${entry?.optString("port")}") }
+        mttyd.svc(ask("save").put("id", JSONObject.NULL).put("entry", JSONObject().put("port", "8002")), old)
+        mttyd.svc(ask("details").put("id", "a").put("entry", JSONObject.NULL), old)
+        assertEquals(listOf("null 8002", "a null"), old.got.map { it.getString("text") })
     }
 
     @Test fun theCommandsOfALinkEndWithIt() {

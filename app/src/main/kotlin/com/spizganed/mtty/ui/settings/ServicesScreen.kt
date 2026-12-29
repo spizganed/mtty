@@ -377,7 +377,7 @@ private fun ServiceDetail(
  */
 @Composable
 private fun Addresses(app: App, s: SvcEntry, port: Int, copy: (String) -> Unit) {
-    val open = siteReach(s.command, port) == true || "0.0.0.0" in s.command || s.env.values.any { "0.0.0.0" in it }
+    val open = listensToAll(s)
     val wifi = remember(open) { if (open) LocalName.homeNetwork()?.second?.hostAddress else null }
     val tsState = app.services.states.collectAsState().value["tailscale"]
     val tailscale by androidx.compose.runtime.produceState<String?>(null, tsState) {
@@ -443,37 +443,19 @@ internal fun ServiceEditScreen(
     var port by remember(s.id) { mutableStateOf(s.port?.toString() ?: "") }
     var autostart by remember(s.id) { mutableStateOf(s.autostart) }
     var restart by remember(s.id) { mutableStateOf(s.restart) }
-    var env by remember(s.id) { mutableStateOf(s.env.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+    var env by remember(s.id) { mutableStateOf(envText(s.env)) }
     var advanced by remember(s.id) { mutableStateOf(false) }
     var tried by remember(s.id) { mutableStateOf(false) }
     var picking by remember(s.id) { mutableStateOf(false) }
     val portNum = port.toIntOrNull()
-    // The line in the file stays as it is until the port or the switch changes.
-    val run = when {
-        !website -> command.trim()
-        portNum == s.port && reach == (startReach == true) -> s.command
-        else -> siteCommand(portNum ?: 0, reach)
-    }
+    val run = if (website) siteRun(s, portNum, reach) else command.trim()
     val name = label.ifBlank { if (isNew) defaultServerName(cwd, run.takeUnless { website }.orEmpty()) else s.id }
     // A new entry gets its id from its name, and never takes the id of an entry that is there.
-    val id = if (!isNew) s.id else {
-        val base = slug(name)
-        var id = base
-        var n = 2
-        while (id in taken) id = "$base-$n".also { n++ }
-        id
-    }
-    val portError = when {
-        port.isEmpty() -> if (website) "Enter a port." else null
-        portNum == null || portNum !in 1024..65535 -> "Port must be 1024–65535."
-        portNum in usedPorts -> "Used by ${usedPorts[portNum]}."
-        else -> null
-    }
-    // A website hands out every file of its folder: a new one never takes a whole home folder or system.
-    val folderError = if (website && isNew && cwd.trimEnd('/') in setOf("", "/root")) "Pick the folder of the website." else null
+    val id = if (isNew) newId(name, taken) else s.id
+    val portError = portError(port, website, usedPorts)
+    val folderError = if (website && isNew) siteFolderError(cwd) else null
     val commandError = if (!website && command.isBlank()) "Enter a command." else null
-    val envError = env.lines().firstOrNull { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }
-        ?.let { "Not NAME=value: ${it.take(30)}" }
+    val envError = envError(env)
     fun save() {
         if (portError != null || folderError != null || commandError != null || envError != null) {
             tried = true
@@ -543,14 +525,6 @@ internal fun ServiceEditScreen(
     UiCover(picking, "Choose Folder", onDismiss = { picking = false }) { FolderBrowser(cwd.ifBlank { "/root" }, { cwd = it; picking = false }) }
     }
 }
-
-/** The id of a new service from its name: only what a section name of services.toml can hold, with room for a "-2" (40 characters at most). */
-internal fun slug(name: String): String = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(36).trimEnd('-').ifEmpty { "service" }
-
-private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNull { line ->
-    val i = line.indexOf('=')
-    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
-}.toMap()
 
 /**
  * Settings, Tunnels: the ways to reach the phone from other places. Each tunnel is a part of its own that draws its groups; another

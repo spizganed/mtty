@@ -2212,6 +2212,7 @@ func (h *Hub) ssHandleSvcRelay(c *Client, m Msg) {
 			"id":      m["id"],
 			"lines":   m["lines"],
 			"session": sess,
+			"entry":   m["entry"],
 		}
 		for _, oc := range others {
 			_ = oc.SendJSON(out)

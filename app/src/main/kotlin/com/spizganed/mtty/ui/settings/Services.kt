@@ -79,6 +79,100 @@ private fun portFree(port: Int) = runCatching {
 /** The port a new web server gets: no entry of the file has it and nothing listens on it. */
 internal fun freePort(used: Set<Int>, isFree: (Int) -> Boolean = ::portFree): Int = (8000..65535).firstOrNull { it !in used && isFree(it) } ?: 8000
 
+/** The command of the form of a website. The line in the file stays as it is until the port or the switch changes. */
+internal fun siteRun(old: SvcEntry, port: Int?, reach: Boolean): String {
+    val was = siteReach(old.command, old.port)
+    return if (was != null && port == old.port && reach == was) old.command else siteCommand(port ?: 0, reach)
+}
+
+/** True when the command listens on every network, as far as its words say. */
+internal fun listensToAll(s: SvcEntry) = siteReach(s.command, s.port) == true || "0.0.0.0" in s.command || s.env.values.any { "0.0.0.0" in it }
+
+/** What is wrong with the [port] of a form, or null. [used]: the ports of the other servers and their names. */
+internal fun portError(port: String, website: Boolean, used: Map<Int, String>): String? {
+    val n = port.toIntOrNull()
+    return when {
+        port.isEmpty() -> if (website) "Enter a port." else null
+        n == null || n !in 1024..65535 -> "Port must be 1024–65535."
+        n in used -> "Used by ${used[n]}."
+        else -> null
+    }
+}
+
+/** A website hands out every file of its folder: a new one never takes a whole home folder or system. */
+internal fun siteFolderError(cwd: String) = if (cwd.trimEnd('/') in setOf("", "/root")) "Pick the folder of the website." else null
+
+/** The environment as a form shows it: one NAME=value per line. */
+internal fun envText(env: Map<String, String>) = env.entries.joinToString("\n") { "${it.key}=${it.value}" }
+
+internal fun envError(text: String): String? =
+    text.lines().firstOrNull { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }?.let { "Not NAME=value: ${it.take(30)}" }
+
+internal fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNull { line ->
+    val i = line.indexOf('=')
+    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+}.toMap()
+
+/** The id of a new service from its name: only what a section name of services.toml can hold, with room for a "-2" (40 characters at most). */
+internal fun slug(name: String): String = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(36).trimEnd('-').ifEmpty { "service" }
+
+/** The id of a new service: never one of [taken]. */
+internal fun newId(name: String, taken: Set<String>): String {
+    val base = slug(name)
+    return if (base !in taken) base else generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in taken }
+}
+
+private const val MAX_TEXT = 20_000
+
+/**
+ * The form of a server from outside the app (mtty Remote): [m] has only the fields that change, as text (`port` and `env` too).
+ * [old] null: a new server. Gives the entry and what is wrong, by field: with an error nothing may be saved.
+ */
+internal fun editServer(
+    old: SvcEntry?, m: JSONObject, taken: Set<String>, used: Map<Int, String>, isFolder: (String) -> Boolean,
+): Pair<SvcEntry, Map<String, String>> {
+    val was = old ?: SvcEntry("", "", "", "/root", null, false, false, emptyMap())
+    val errors = LinkedHashMap<String, String>()
+    fun asked(key: String) = old == null || m.has(key)
+    fun text(key: String, now: String): String {
+        if (!m.has(key)) return now
+        val v = m.get(key) as? String
+        if (v != null && v.length <= MAX_TEXT && v.none { it.isISOControl() && it !in "\n\r\t" }) return v
+        errors[key] = "Not a plain text."
+        return now
+    }
+    fun flag(key: String, now: Boolean): Boolean {
+        if (!m.has(key)) return now
+        return m.get(key) as? Boolean ?: now.also { errors[key] = "Not on or off." }
+    }
+    fun check(key: String, error: String?) { if (error != null) errors.putIfAbsent(key, error) }
+
+    val website = flag("website", false)
+    val portText = text("port", was.port?.toString() ?: "")
+    if (asked("port") || website && portText.isEmpty()) check("port", portError(portText, website, used))
+    val port = portText.toIntOrNull()
+
+    val command = if (website) siteRun(was, port, flag("reach", siteReach(was.command, was.port) == true))
+        else if (asked("command")) text("command", was.command).trim() else was.command
+    if (!website && asked("command") && command.isBlank()) check("command", "Enter a command.")
+
+    var cwd = was.cwd
+    if (asked("cwd")) {
+        val path = text("cwd", if (website) "" else was.cwd)
+        cwd = if (path.startsWith("/")) path.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/", "/") else path.ifBlank { if (website) "" else "/root" }
+        if (website && old == null) check("cwd", siteFolderError(cwd))
+        if (!cwd.startsWith("/") || !isFolder(cwd)) check("cwd", "Cannot open this folder.")
+    }
+
+    val env = if (m.has("env")) text("env", "").let { check("env", envError(it)); parseEnv(it) } else was.env
+    val label = if (asked("label")) text("label", was.label).replace(Regex("[\n\r\t]"), " ").ifBlank { if (old == null) defaultServerName(cwd, if (website) "" else command) else old.id } else was.label
+    val s = was.copy(
+        id = old?.id ?: newId(label, taken), label = label, command = command, cwd = cwd, port = port,
+        autostart = flag("autostart", was.autostart), restart = flag("restart", was.restart), env = env,
+    )
+    return s to errors
+}
+
 /**
  * Reads and edits `~/.config/mtty/services.toml`. A change touches only its own lines: comments and keys that
  * the app does not know stay as they are. Agents edit the same file.
@@ -230,7 +324,7 @@ object ServicesToml {
         return out.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+    fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
     /** The line of one key of [service]. */
     fun line(key: String, s: SvcEntry): String = when (key) {
@@ -667,14 +761,65 @@ class Services(private val context: Context, private val userland: Userland) {
         list.value = list.value.filter { !it.feature } + features()
     }
 
-    /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `mtty-svc --json` prints. */
-    fun handle(cmd: String, id: String?, lines: Int, chat: String? = null): JSONObject {
+    private fun no(error: String) = JSONObject().put("ok", false).put("error", error)
+
+    /** The servers that have a page of their own in the app (Tailscale, Hermes): the Servers screen hides them, and nobody edits them there. */
+    private fun ownPages(list: List<SvcEntry>): Set<String> = FEATURES + setOfNotNull(hermesOf(list)?.id)
+
+    /** All that the Servers page of mtty Remote shows of [s]. The rows of `list` stay short: agents read them. */
+    private fun details(row: JSONObject, s: SvcEntry, own: Boolean): JSONObject {
+        val reason = s.error ?: reasons.value[s.id]
+        return row.put("own", own).put("kind", svcKind(s).name).put("command", s.command).put("cwd", s.cwd).put("autostart", s.autostart).put("restart", s.restart)
+            .put("env", envText(s.env)).put("reach", siteReach(s.command, s.port) ?: JSONObject.NULL).put("all", listensToAll(s)).put("reason", reason ?: JSONObject.NULL)
+            .put("up", since.value[s.id]?.let { uptime(System.currentTimeMillis() - it) } ?: JSONObject.NULL).put("startedBy", startedBy.value[s.id] ?: JSONObject.NULL)
+            .put("fix", if (s.error != null || state(s.id) == SvcState.Failed) fixRequest(s, reason) else JSONObject.NULL)
+    }
+
+    /** The host file of a folder of the Linux system. */
+    private fun folder(path: String): File? {
+        val rootfs = userland.installed.value?.let { userland.root(it) } ?: return null
+        return if (path.startsWith("/")) hostFile(rootfs, android.os.Environment.getExternalStorageDirectory(), path)?.takeIf { it.isDirectory } else null
+    }
+
+    /** Saves a form from outside the app, see [editServer]. The ids and ports count as they are in the file now. */
+    @Synchronized
+    private fun edit(id: String?, m: JSONObject): JSONObject {
+        val entries = ServicesToml.parse(read() ?: return no("Could not read services.toml.")) + features()
+        val old = id?.let { entries.firstOrNull { e -> e.id == it && it !in ownPages(entries) } ?: return no("No service $it") }
+        val used = entries.filter { it.id != id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
+        val (s, errors) = editServer(old, m, entries.map { it.id }.toSet() + FEATURES + HERMES_ID, used) { folder(it) != null }
+        if (errors.isNotEmpty()) return no(errors.values.first()).put("errors", JSONObject(errors as Map<*, *>))
+        return if (save(s)) JSONObject().put("ok", true).put("id", s.id) else no("Could not save. Check free space.")
+    }
+
+    /**
+     * The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `mtty-svc --json` prints. The Servers page of
+     * mtty Remote also asks details, save, remove, port (a free one for a website) and dirs (the folders in the folder [id]).
+     */
+    fun handle(cmd: String, id: String?, lines: Int, chat: String? = null, entry: JSONObject? = null): JSONObject {
         fun one(s: SvcEntry) = JSONObject()
             .put("id", s.id).put("label", s.label).put("state", state(s.id).name.lowercase())
             .put("port", s.port ?: JSONObject.NULL).put("error", s.error ?: JSONObject.NULL)
         val known = id != null && list.value.any { it.id == id }
         return when (cmd) {
             "list" -> JSONObject().put("ok", true).put("services", JSONArray(list.value.map { one(it) }))
+            "details" -> {
+                val all = list.value
+                val own = ownPages(all)
+                JSONObject().put("ok", true).put("services", JSONArray(all.map { details(one(it), it, it.id in own) }))
+            }
+            "save" -> if (entry == null) no("No fields to save") else edit(id, entry)
+            "remove" -> when {
+                !known || id in ownPages(list.value) -> no("No service $id")
+                remove(id!!) -> JSONObject().put("ok", true)
+                else -> no("Could not save. Check free space.")
+            }
+            "port" -> JSONObject().put("ok", true).put("port", freePort(list.value.mapNotNull { it.port }.toSet()))
+            "dirs" -> {
+                val names = id?.let { path -> folder(path)?.list()?.filter { folder("${path.trimEnd('/')}/$it") != null } }
+                if (names == null) no("Cannot open this folder.")
+                else JSONObject().put("ok", true).put("dirs", JSONArray(names.sortedWith(compareBy<String> { it.startsWith(".") }.thenBy { it.lowercase() })))
+            }
             "status" -> if (!known) JSONObject().put("ok", false).put("error", "No service $id")
             else JSONObject().put("ok", true).put("service", one(list.value.first { it.id == id }))
             "start", "stop", "restart" -> {
@@ -725,7 +870,8 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    /** False when services.toml did not take the entry: the form stays open. */
+    /** False when services.toml did not take the entry: the form stays open. One change at a time: two at once would lose one. */
+    @Synchronized
     fun save(s: SvcEntry): Boolean {
         if (s.feature) {
             prefs.edit().putBoolean("ts", s.autostart).apply()
@@ -738,28 +884,33 @@ class Services(private val context: Context, private val userland: Userland) {
         return ok
     }
 
+    @Synchronized
     fun add(s: SvcEntry) {
         val text = read() ?: return
         write(ServicesToml.add(text, s))
         reload()
     }
 
+    @Synchronized
     fun rename(id: String, label: String) {
         val text = read() ?: return
         write(ServicesToml.set(text, id, "label", ServicesToml.quote(label)))
         reload()
     }
 
-    fun remove(id: String) {
+    /** False when services.toml still has the entry. */
+    @Synchronized
+    fun remove(id: String): Boolean {
         stop(id)
-        val text = read() ?: return
-        if (!write(ServicesToml.remove(text, id))) return
+        val text = read() ?: return false
+        if (!write(ServicesToml.remove(text, id))) return false
         // A new service with this name starts by itself again.
         stopped.remove(id)
         logFile(id).delete()
         File(logFile(id).path + ".1").delete()
         lanes.remove(id)?.shutdown()
         reload()
+        return true
     }
 
     /**

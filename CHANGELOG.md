@@ -16,6 +16,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - mtty Remote: Usage has the limits, the statistics and the time ranges of the app, side by side on a wide screen.
 - mtty Remote: the list of chats, the new chat and the message box have the order, words and choices of the app. A right click on a chat opens its menu, and "@" picks an agent.
 - mtty Remote: steps, tasks and subagents show how long they run, and what runs for long has a list over the chat.
+- mtty Remote: add, edit and remove servers, with their log and settings beside the list.
 - mtty Remote: an image opens in full screen where you are. The chat jumped to its start before.
 - An agent that works longer than a minute for Claude Code shows in the chat again. Its card stayed empty.
 - The changes of a file over 400 lines show only what changed. The whole file showed as removed.

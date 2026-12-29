@@ -728,8 +728,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** Terminal bytes of the attached session. */
     var onBytes: (ByteArray) -> Unit = {}
 
-    /** A services command from the CLI: (command, id, lines) as the answer, or null. The app owns the services. */
-    var onServices: ((cmd: String, id: String?, lines: Int, chat: String?) -> JSONObject?)? = null
+    /** A services command from the CLI or a page of mtty Remote ([entry]: its form), with the answer, or null. The app owns the services. */
+    var onServices: ((cmd: String, id: String?, lines: Int, chat: String?, entry: JSONObject?) -> JSONObject?)? = null
 
     /**
      * A command of mtty-run (see [RunCommand]): sends each output line to the first callback.
@@ -808,7 +808,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val req = m.optInt("req", -1)
         // Only the main link knows the services. A bubble link stays silent, as in [run].
         val handler = onServices ?: return
-        val answer = Logs.tryLog("Mttyd", "mtty-svc ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200), sessions.value.firstOrNull { it.name == m.optString("session") }?.let { chatName(it, it.name) }) }
+        val answer = Logs.tryLog("Mttyd", "mtty-svc ${m.optString("cmd")}") { handler(m.optString("cmd"), if (m.isNull("id")) null else m.optString("id").ifBlank { null }, m.optInt("lines", 200), sessions.value.firstOrNull { it.name == m.optString("session") }?.let { chatName(it, it.name) }, m.optJSONObject("entry")) }
             ?: JSONObject().put("ok", false).put("error", "The servers command failed")
         from.send(answer.put("t", "svc").put("req", req).toString())
     }

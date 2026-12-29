@@ -42,8 +42,12 @@ export interface Account { harness: string; agent: string; name: string; signedI
 export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number; api?: number }
 type ByKey = Record<string, Totals>
 export interface History { days: { day: string; agents: ByKey }[]; models: ByKey; projects: ByKey; hours: ByKey }
-export interface Service { id: string; label: string; state: string; port: number | null; error: string | null }
-interface SvcAnswer { ok: boolean; error?: string; services?: Service[]; lines?: string[]; state?: string }
+/** `own`: it has a page of its own in the app. `reach`: a website, and if other devices reach it. `all`: its command listens on every network. `up`: how long it runs. `fix`: the request to an agent. */
+export interface Service {
+  id: string; label: string; state: string; port: number | null; error: string | null; own: boolean; kind: string; command: string; cwd: string; autostart: boolean; restart: boolean; env: string
+  reach: boolean | null; all: boolean; reason: string | null; up: string | null; startedBy: string | null; fix: string | null
+}
+interface SvcAnswer { ok: boolean; error?: string; services?: Service[]; lines?: string[]; state?: string; id?: string; port?: number; dirs?: string[]; errors?: Record<string, string> }
 export interface Usage { model: string | null; modelId: string | null; effort: string | null; efforts?: string[]; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
 export interface Look { id?: string; row: Row; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
 interface Part { count: number; names: string[] }
@@ -404,7 +408,8 @@ function put(rows: Row[], i: Item, pictures: Pictures) {
     case "user": {
       const note = helperNote(i.id, i.text ?? "", i.ts)
       const images = pictures.splice(0).map(p => p.src)
-      if (note) { addNotice(note); break }
+      // The note of a helper names its run: its end shows as the card of that run.
+      if (note) { addNotice({ ...note, delegateId: i.text!.match(/\[mtty-delegate (\S+)/)?.[1] }); break }
       const mine = i.cid ? rows.findIndex(r => r.cid === i.cid) : -1
       const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: withoutVoiceNote(i.text ?? ""), ts: i.ts, cid: i.cid, images }
       if (at >= 0) Object.assign(rows[at], row, { key: rows[at].key, images: row.images!.length ? row.images : rows[at].images })
@@ -575,12 +580,12 @@ export function newTerminal(cwd: string, chat: string | null = null) { shell = t
 let answered: ((m: SvcAnswer) => void) | undefined
 let lane: Promise<unknown> = Promise.resolve()
 /** One command at a time: an answer does not say what it is for. mttyd always answers, after 20 s at most. */
-export function svc(cmd: string, id?: string, lines?: number): Promise<SvcAnswer> {
+export function svc(cmd: string, id?: string, lines?: number, entry?: object): Promise<SvcAnswer> {
   const ask = () => new Promise<SvcAnswer>(done => {
     const end = (m: SvcAnswer) => { clearTimeout(late); answered = undefined; done(m) }
     const late = setTimeout(() => end({ ok: false, error: "The phone did not answer." }), 25_000)
     answered = end
-    if (!send("svc", { cmd, id, lines })) end({ ok: false, error: "The phone is not connected." })
+    if (!send("svc", { cmd, id, lines, entry })) end({ ok: false, error: "The phone is not connected." })
   })
   const mine = lane.then(ask)
   lane = mine
@@ -588,7 +593,7 @@ export function svc(cmd: string, id?: string, lines?: number): Promise<SvcAnswer
 }
 /** Reads the list again. Gives what went wrong, or null. */
 export async function listServices(): Promise<string | null> {
-  const r = await svc("list")
+  const r = await svc("details")
   if (r.ok) set("services", reconcile(r.services ?? [], { key: "id" }))
   return r.ok ? null : r.error ?? "The phone did not answer."
 }

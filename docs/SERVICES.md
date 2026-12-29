@@ -57,7 +57,7 @@ How a service starts and stops:
 ## The CLI
 
 `mtty-svc` runs in the Linux system and asks the app through mttyd: `list [--json]`, `status <id>`, `start <id>`, `stop <id>`, `restart <id>`, `logs <id> [lines]` (200 by default).
-Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It waits until the service started or stopped, then prints the real state. It does not change the file: an agent that wants a lasting change edits `services.toml`.
+Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It waits until the service started or stopped, then prints the real state. `remove <id>` stops it and takes it out of `services.toml`, without a question. For any other lasting change an agent edits `services.toml`.
 
 ## systemctl
 
