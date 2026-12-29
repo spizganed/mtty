@@ -348,8 +348,8 @@ const toolsScript = `ok=
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o APT::Update::Error-Mode=any update >/dev/null 2>&1 && ok=1
-  apt-get -y install --no-install-recommends $apt && ok=1 || for p in $apt; do
-    apt-get -y install --no-install-recommends $p || ! apt-get -s install $p >/dev/null 2>&1 || ok=
+  apt-get -y -o DPkg::Lock::Timeout=1800 install --no-install-recommends $apt && ok=1 || for p in $apt; do
+    apt-get -y -o DPkg::Lock::Timeout=1800 install --no-install-recommends $p || ! apt-get -s install $p >/dev/null 2>&1 || ok=
   done
 elif command -v dnf >/dev/null; then
   dnf -q makecache && ok=1

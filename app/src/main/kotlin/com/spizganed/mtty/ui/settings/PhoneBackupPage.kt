@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NightsStay
@@ -113,6 +114,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
 
     val here by produceState<Uri?>(null, job.busy) { value = withContext(Dispatchers.IO) { PhoneBackup.file(context) } }
     val unfinished = remember(job) { Backup.unfinished(context) }
+    val again = remember(job) { PhoneBackup.canInstallAgain(context) }
     /** A new phone: only the restore. */
     val fresh = setupRestore.value
     if (!fresh || job.busy || job.failed || app.userland.halted) UiGroup {
@@ -138,6 +140,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         if (!job.busy && !app.userland.halted && unfinished) row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
         PhoneBackup.notInstalled(context)?.let { names ->
             row { UiRow("Not reinstalled", detail = names, icon = Icons.Rounded.ErrorOutline, detailLines = 6) }
+            if (idle && again) row { UiActionRow("Try Again", icon = Icons.Rounded.Refresh) { PhoneBackup.installAgain(app) } }
         }
     }
     val result = rememberKept(job.text)

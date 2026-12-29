@@ -22,6 +22,7 @@ import com.spizganed.mtty.devApp
 import com.spizganed.mtty.platform.Logs
 import com.spizganed.mtty.platform.Owners
 import com.spizganed.mtty.ui.settings.BackupJob
+import com.spizganed.mtty.ui.settings.FIRST_START_GUIDE_DONE
 import com.spizganed.mtty.userland.Distro
 import com.spizganed.mtty.userland.Step
 import com.spizganed.mtty.userland.TarExtract
@@ -74,7 +75,13 @@ object PhoneBackup {
     fun setUnticked(c: Context, v: Set<String>) = prefs(c).edit().putStringSet("phoneBackup.unticked", v).apply()
     /** The programs that the last restore could not install, or null. */
     fun notInstalled(c: Context) = prefs(c).getString("phoneBackup.notInstalled", null)
-    fun forgetNotInstalled(c: Context) = prefs(c).edit().remove("phoneBackup.notInstalled").apply()
+    /** The lists of a restore of which something failed, for [installAgain]. */
+    private fun again(c: Context) = File(c.filesDir, "mtty-backup-again")
+    fun canInstallAgain(c: Context) = again(c).isDirectory
+    fun installAgain(app: App) {
+        packages(app).parentFile!!.mkdirs()
+        if (again(app).renameTo(packages(app))) tick(app)
+    }
 
     fun hasPassword(c: Context) = prefs(c).getBoolean("phoneBackup.password", false)
 
@@ -590,6 +597,7 @@ object PhoneBackup {
         mark.createNewFile()
         return Backup.write {
             File(dir, Manifest.OURS).deleteRecursively()
+            again(app).deleteRecursively()
             val accounts = Accounts(File(linux, "etc"))
             val failed = open().use { s ->
                 TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) }, system = system)
@@ -599,6 +607,7 @@ object PhoneBackup {
             accounts.merge()
             Owners.restore(root)
             File(dir, Manifest.PREFS).takeIf { it.isFile }?.let { Backup.jsonToPrefs(JSONObject(it.readText()), prefs(app), all = true); it.delete() }
+            prefs(app).edit().putBoolean(FIRST_START_GUIDE_DONE, true).commit() // no setup guide over a restored system
             // The Dev app must not take the network identity of the release app: its Tailscale stays off until the user turns it on.
             if (devApp) prefs(app).edit().putBoolean("ts", false).commit()
             val keys = Backup.takeKeys(app.keys.vault, File(dir, Manifest.KEYS), password)
@@ -628,6 +637,8 @@ object PhoneBackup {
         if (agents.isNotEmpty()) failed += installAgents(app, agents)
         prefs(app).edit().apply { if (failed.isEmpty()) remove("phoneBackup.notInstalled") else putString("phoneBackup.notInstalled", failed.joinToString(", ")) }.commit()
         work.deleteRecursively()
+        again(app).deleteRecursively()
+        if (failed.isNotEmpty()) lists.renameTo(again(app))
         lists.parentFile!!.deleteRecursively()
         return if (failed.isEmpty()) "Your programs are back." else "Your programs are back, but not ${failed.size} of them."
     }
@@ -680,9 +691,11 @@ object PhoneBackup {
           for x in "${'$'}{p[@]}"; do echo "now: ${'$'}x"; "${'$'}@" "${'$'}x" >why.txt 2>&1 || { echo "failed: ${'$'}x"; echo "why: ${'$'}x: ${'$'}(tail -n 3 why.txt | tr '\n' ' ')"; }; done
         }
         if [ -s apt.txt ] && command -v apt-get >/dev/null; then
-          echo "now: package lists"; apt-get update >/dev/null 2>&1
+          echo "now: package lists"
+          # mttyd installs its own tools at the first start: wait until it is done, for the lists and for the packages.
+          for i in ${'$'}(seq 120); do apt-get -o APT::Update::Error-Mode=any update >why.txt 2>&1 && break; grep -q 'Could not get lock' why.txt || break; sleep 5; done
           dpkg-query -W -f '${'$'}{Package}\n' 2>/dev/null | sort -u > have; sort -u apt.txt | comm -23 - have > want
-          all want apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+          all want apt-get install -y -o DPkg::Lock::Timeout=1800 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
         fi
         command -v pacman >/dev/null && all pacman.txt pacman -Sy --noconfirm --needed
         command -v dnf >/dev/null && all dnf.txt dnf install -y
