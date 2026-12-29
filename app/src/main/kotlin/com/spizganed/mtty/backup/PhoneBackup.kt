@@ -571,12 +571,9 @@ object PhoneBackup {
         // It holds the homes and changed files of /etc, not a whole system: it needs the same system under it.
         if (d != Distro.Ubuntu && !app.userland.isInstalled(d)) throw IOException("This backup needs ${d.label}, and mtty installs only Ubuntu now. Nothing changed. Open the file on a PC to copy your files out of it.")
         val tops = setOf(d.name.lowercase(), Manifest.OURS, "fonts") // fonts: in backups of 3.10.0 and older
-        // The hard links of the Linux system go into its store. The other folders have none.
-        val linux = app.userland.root(d)
-        val system = { f: File -> linux.takeIf { f.path.startsWith(it.path + "/") } }
         open().use { s ->
             val o = BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Checking the backup · ${it shr 20} MB") }, password)
-            Backup.check(o.tar, dir, system) { if (it.path.removePrefix(dir.path + "/").substringBefore('/') !in tops) throw IOException("The backup file is damaged.") }
+            Backup.check(o.tar, dir) { if (it.path.removePrefix(dir.path + "/").substringBefore('/') !in tops) throw IOException("The backup file is damaged.") }
             o.prove()
         }
         val mark = Backup.unfinishedMark(app)
@@ -591,7 +588,7 @@ object PhoneBackup {
         return Backup.write {
             File(dir, Manifest.OURS).deleteRecursively()
             val failed = open().use { s ->
-                TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) }, system = system)
+                TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) })
             }
             val root = app.userland.root(d)
             app.userland.fixRootMode(root)
