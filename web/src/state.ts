@@ -8,9 +8,11 @@ export interface Prompt {
   question: string; detail: string; options: string[]; kind?: string; form?: FormQuestion[]
   id?: string | null; agent?: string | null; tool?: string | null; reason?: string | null; expiresAt?: number | null
 }
+export interface SubagentShell { task: string; tool: string; desc: string; parent?: string; parentTool?: string; startedAt?: number }
 export interface Session {
   name: string; window: string; title: string | null; path: string; project: string | null; chat: string | null; busy: boolean; ready: boolean
   prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; helpers?: number; failed?: boolean; replyAt?: number; paused?: number | null
+  shells?: number; shellTools?: string[]; cronTools?: string[]; subagentShells?: SubagentShell[]; waitingHelpers?: string[]; runningHelpers?: string[]
   headless: boolean; external: unknown; caps: Record<string, boolean>
 }
 export interface Row {

@@ -388,11 +388,22 @@ func (cm *ChatManager) lostSubagents(st *sessionTail) (cards []Msg) {
 	ps.stream.mu.Lock()
 	defer ps.stream.mu.Unlock()
 	jobs := &ps.stream.jobs
-	for _, task := range slices.Sorted(maps.Keys(jobs.agents)) {
+	seen := map[string]bool{}
+	add := func(task, desc string) {
+		if seen[task] {
+			return
+		}
+		seen[task] = true
 		if tool := jobs.starts[task]; tool != "" && !has[tool] {
-			cards = append(cards, Msg{"kind": "tool", "id": tool, "name": "Agent", "input": Msg{"description": jobs.agents[task]}, "subagent": true},
+			cards = append(cards, Msg{"kind": "tool", "id": tool, "name": "Agent", "input": Msg{"description": desc}, "subagent": true},
 				Msg{"kind": "result", "tool": tool, "error": false, "text": "", "running": true})
 		}
+	}
+	for _, task := range slices.Sorted(maps.Keys(jobs.agents)) {
+		add(task, jobs.agents[task])
+	}
+	for _, task := range slices.Sorted(maps.Keys(jobs.waiting)) {
+		add(task, jobs.waiting[task])
 	}
 	return cards
 }

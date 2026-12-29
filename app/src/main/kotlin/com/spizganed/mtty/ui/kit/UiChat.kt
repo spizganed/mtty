@@ -283,8 +283,12 @@ internal fun UiChat(
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
         val delegates by mttyd.delegates.collectAsState()
-        val subagents = remember(done, delegates, session?.window) { sessionSubagents(done, delegates, session?.window) }
-        val helpers = remember(subagents, session?.window) { Helpers(session?.window, subagents) }
+        val waitingTools = remember(session?.waitingHelpers) { session?.waitingHelpers.orEmpty().toSet() }
+        val runningTools = remember(session?.runningHelpers) { session?.runningHelpers.orEmpty().toSet() }
+        val subagents = remember(done, delegates, session?.window, waitingTools, runningTools) {
+            sessionSubagents(done, delegates, session?.window, waitingTools, runningTools)
+        }
+        val helpers = remember(subagents, session?.window, done) { Helpers(session?.window, subagents, done) }
         val workingSubagents = remember(subagents) { subagents.count { it.working } }
         var subagentsOpen by remember(name) { mutableStateOf(false) }
         val openHelpers = { if (subagents.size == 1 && !subagents.first().gone) subagentOpen = subagents.first().tool else subagentsOpen = true }

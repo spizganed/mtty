@@ -82,6 +82,23 @@ data class Session(
     val paused: Int = 0,
     /** The agent changes only its project (Settings, Chats and alerts, Protect other folders). */
     val guard: Boolean = false,
+    /** Chat only: background jobs owned by subagents (their tool call is in the subagent's transcript, not the chat). */
+    val subagentShells: List<SubagentShell> = emptyList(),
+    /** Chat only: tool call ids of subagents currently paused waiting for a background job. */
+    val waitingHelpers: List<String> = emptyList(),
+    /** Chat only: tool call ids of subagents currently running a turn. */
+    val runningHelpers: List<String> = emptyList(),
+)
+
+/** A background job started by a subagent: its tool call is in the subagent's transcript, not the chat. */
+@Immutable
+data class SubagentShell(
+    val task: String,
+    val tool: String,
+    val desc: String,
+    val parent: String? = null,
+    val parentTool: String? = null,
+    val startedAt: Long? = null,
 )
 
 /** A display that no one sees, with the app under test on it. [id] names this one: the next one of the same agent has another. */
@@ -1450,6 +1467,17 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         o.optLong("replyAt"),
         o.text("project"),
         helpers = o.optInt("helpers"), failed = o.optBoolean("failed"), paused = o.optInt("paused"), guard = o.optBoolean("guard"),
+        subagentShells = o.optJSONArray("subagentShells")?.let { a ->
+            (0 until a.length()).map { i ->
+                val x = a.getJSONObject(i)
+                SubagentShell(
+                    x.optString("task"), x.optString("tool"), x.optString("desc"),
+                    x.text("parent"), x.text("parentTool"), x.optLong("startedAt").takeIf { it > 0 },
+                )
+            }
+        }.orEmpty(),
+        waitingHelpers = o.optJSONArray("waitingHelpers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+        runningHelpers = o.optJSONArray("runningHelpers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

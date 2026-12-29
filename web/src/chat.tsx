@@ -404,8 +404,10 @@ function Helper(p: { t: Row }) {
     const claimed = new Set((data.rows[current()!] ?? []).filter(r => r.kind === "tool" && r.delegateId).map(r => r.delegateId!))
     return list.filter(d => !claimed.has(d.id) && d.harness === p.t.harness && (!p.t.ts || d.startedAt >= p.t.ts - 10_000)).sort((a, b) => a.startedAt - b.startedAt)[0]
   }
-  const active = () => (delegate() ? !delegate()!.done : running(p.t))
-  const stopped = () => !!delegate()?.done && delegate()!.error === "Stopped by user"
+  const waiting = () => !!session()?.waitingHelpers?.includes(p.t.id)
+  const liveHelper = () => !!session()?.runningHelpers?.includes(p.t.id)
+  const active = () => waiting() || liveHelper() || (delegate() ? !delegate()!.done : running(p.t))
+  const stopped = () => !active() && !!delegate()?.done && delegate()!.error === "Stopped by user"
   const failed = () => (delegate() ? delegate()!.done && !!delegate()!.error && !stopped() : !active() && !!p.t.error)
   const delegateId = () => delegate()?.id ?? p.t.delegateId
   const isClaude = () => { const h = p.t.harness ?? session()?.window ?? ""; return !h || h === "claude" || h.startsWith("claude_") }
@@ -422,7 +424,7 @@ function Helper(p: { t: Row }) {
       <div class="helper-bar">
         <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
           <span class="face" classList={{ on: active() }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
-          <span class="grow"><b>{task().split("\n")[0]}</b><small>{stopped() ? "Stopped" : failed() ? delegate()?.error || preview() || "Failed" : facts() || (active() ? "Working" : preview() || "Done")}</small></span>
+          <span class="grow"><b>{task().split("\n")[0]}</b><small>{stopped() ? "Stopped" : waiting() ? "Waiting for a job" : failed() ? delegate()?.error || preview() || "Failed" : facts() || (active() ? "Working" : preview() || "Done")}</small></span>
           <Show when={!stopped()} fallback={<span class="stop-mark dim" />}><State on={active()} bad={failed()} /></Show><Icon name="Down" size={16} class="turn" />
         </button>
         <Show when={active() && stopId()}>
@@ -451,9 +453,19 @@ function Helper(p: { t: Row }) {
 }
 
 function Notice(p: { r: Row }) {
+  const interim = () => {
+    if (!p.r.task || !p.r.tool || !p.r.status) return false
+    const s = session()
+    if (s?.waitingHelpers?.includes(p.r.tool) || s?.runningHelpers?.includes(p.r.tool)) return true
+    const rows = data.rows[current()!] ?? []
+    const last = rows.findLast(x => x.kind === "notice" && x.task && x.tool === p.r.tool && !!x.status)
+    return !!last && last.id !== p.r.id
+  }
   return (
-    <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
-      <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "stopped"}><span class="stop-mark" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
+    <Show when={!interim()}>
+      <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
+        <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "stopped"}><span class="stop-mark" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
+      </Show>
     </Show>
   )
 }

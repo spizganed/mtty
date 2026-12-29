@@ -669,10 +669,15 @@ internal fun shellParts(command: String): Pair<String?, String> {
 internal fun shellOutputFile(result: String?): String? =
     result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
 
+private const val SUBAGENT_OWNER_KEY = "_subagent"
+
+/** The name of the subagent that owns a synthetic background shell item, or null for a job of the chat. */
+internal fun subagentShellOwner(t: ChatItem.Tool): String? = t.input[SUBAGENT_OWNER_KEY]
+
 /**
  * The active background tasks, monitors, and long-running (>10s) foreground tools: shells (Bash with run_in_background),
- * monitors (`Monitor`, `ScheduleWakeup`, `Bash` running `sleep`/`time.sleep`/`timeout`), scheduled jobs (`CronCreate`),
- * and any non-subagent foreground tool running for at least [LONG_TOOL_MS].
+ * subagent-owned background shells, monitors (`Monitor`, `ScheduleWakeup`, `Bash` running `sleep`/`time.sleep`/`timeout`),
+ * scheduled jobs (`CronCreate`), and any non-subagent foreground tool running for at least [LONG_TOOL_MS].
  */
 internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): List<ChatItem.Tool> {
     if (session == null) return emptyList()
@@ -680,7 +685,7 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
     // A message that still waits does not end a call that runs.
     val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
-    return items.withIndex().mapNotNull { (idx, item) ->
+    val fromItems = items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
         val fg = session.busy && session.prompt == null && !t.subagent && !asksUser(t) && toolRunning(t) && t.input["run_in_background"] != "true"
         val fgMonitor = fg && isMonitorTool(t)
@@ -688,6 +693,26 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
         if (t.id in ids || fgMonitor || fgLong || activeWakeup) t else null
     }
+    if (session.subagentShells.isEmpty()) return fromItems
+    val seen = fromItems.mapTo(HashSet()) { it.id }
+    val fromSubagents = session.subagentShells.mapNotNull { sh ->
+        val id = sh.tool.ifBlank { sh.task }
+        if (id.isBlank() || !seen.add(id)) return@mapNotNull null
+        val owner = sh.parent?.takeIf { it.isNotBlank() }
+            ?: sh.parentTool?.let { pt -> items.firstOrNull { it is ChatItem.Tool && it.id == pt } as? ChatItem.Tool }?.let(::subagentTitle)
+            ?: "Subagent"
+        ChatItem.Tool(
+            id = id,
+            name = "Bash",
+            input = buildMap {
+                if (sh.desc.isNotBlank()) put("description", sh.desc)
+                put("run_in_background", "true")
+                put(SUBAGENT_OWNER_KEY, owner)
+            },
+            ts = sh.startedAt,
+        )
+    }
+    return fromItems + fromSubagents
 }
 
 /** Next timestamp (ms) when a running foreground non-subagent tool reaches [LONG_TOOL_MS] or an active `ScheduleWakeup` expires, or null. */
@@ -821,7 +846,9 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                     val (dir, command) = if (cron) null to t.input["prompt"].orEmpty() else shellParts(t.input["command"].orEmpty())
                     val file = if (cron) null else shellOutputFile(t.result)
                     val output = t.result?.takeIf { t.name == "Bash" && file == null && it.isNotBlank() }
+                    val owner = subagentShellOwner(t)
                     val what = when {
+                        owner != null -> "$owner · running"
                         t.name == "Monitor" -> "Monitor · watches the output"
                         t.name == "ScheduleWakeup" -> "Monitor · scheduled wakeup"
                         isMonitorTool(t) -> "Monitor · waiting"

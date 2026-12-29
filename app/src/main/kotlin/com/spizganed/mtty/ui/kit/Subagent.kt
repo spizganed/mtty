@@ -132,15 +132,22 @@ internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.C
 }
 
 /** One subagent used in this chat, either working or finished. */
-/** [gone]: a delegate whose run mttyd no longer has, so there is no page to open. [took]: its run time in ms, once it ended and when it is known. */
-data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false, val stopped: Boolean = false, val gone: Boolean = false, val took: Long? = null)
+/** [gone]: a delegate whose run mttyd no longer has, so there is no page to open. [took]: its run time in ms, once it ended and when it is known. [waiting]: paused while waiting for a background job it started. */
+data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false, val stopped: Boolean = false, val gone: Boolean = false, val took: Long? = null, val waiting: Boolean = false)
 
 /**
  * All subagents used in this chat (native subagent tool calls plus cross-harness delegates), working first and newest first
  * within each group. Finished subagents stay in the list so the user can open them later; [SubagentEntry.working] controls
  * the active badge count and the status icon in [SubagentsDialog]. [own]: the agent of the chat, which runs its native subagents.
+ * [waitingTools]: tool call ids of subagents currently waiting for a background job. [runningTools]: tool call ids of subagents currently running a turn.
  */
-internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun>, own: String? = null): List<SubagentEntry> {
+internal fun sessionSubagents(
+    items: List<ChatItem>,
+    delegates: List<DelegateRun>,
+    own: String? = null,
+    waitingTools: Set<String> = emptySet(),
+    runningTools: Set<String> = emptySet(),
+): List<SubagentEntry> {
     val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
     val delegateById = delegates.associateBy { it.id }
     val stopped = items.mapNotNullTo(HashSet()) { n -> (n as? ChatItem.Notice)?.takeIf { it.status == "killed" || it.status == "stopped" }?.tool }
@@ -162,11 +169,13 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
         val d = t0.delegateId?.let { delegateById[it] } ?: paired[t0.id]
         // The run reports the model that it really uses ("Sonnet 5.5"); the call has only what the command line said ("sonnet").
         val t = if (d == null) t0.copy(harness = t0.harness ?: own) else t0.copy(delegateId = d.id, model = d.model ?: t0.model, effort = d.effort ?: t0.effort)
-        val working = if (d != null) !d.done else subagentWorking(t, ended)
+        val waiting = d == null && t.id in waitingTools
+        val working = if (d != null) !d.done else waiting || t.id in runningTools || subagentWorking(t, ended)
         val error = if (d != null) d.done && d.error != null else (!working && t.error)
         entries += SubagentEntry(t, working, error, stopped = if (d != null) d.error == STOPPED_BY_USER else !working && t.id in stopped, gone = d == null && t.delegateId != null && !working,
             // The answer to the call of a background subagent only says that it started.
-            took = if (d != null) d.endedAt?.minus(d.startedAt) else if (t.running || t.ts == null) null else t.end?.minus(t.ts))
+            took = if (d != null) d.endedAt?.minus(d.startedAt) else if (t.running || t.ts == null || working) null else t.end?.minus(t.ts),
+            waiting = waiting)
     }
     for (d in delegates) {
         if (d.id in seen) continue
@@ -183,9 +192,17 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
 }
 
 /** The helpers of the chat on screen, by tool id, and the agent that hands work over. */
-class Helpers(val from: String?, list: List<SubagentEntry>) {
+class Helpers(val from: String?, list: List<SubagentEntry>, items: List<ChatItem> = emptyList()) {
     val byTool = list.associateBy { it.tool.id }
     val byRun = list.filter { it.tool.delegateId != null }.associateBy { it.tool.delegateId!! }
+    /** The newest notice id for each tool call: an earlier interim notice of a helper that waited does not show as an end card. */
+    val lastNotice: Map<String, String> = buildMap {
+        for (it in items) {
+            val n = it as? ChatItem.Notice ?: continue
+            val t = n.tool?.takeIf { s -> s.isNotEmpty() } ?: continue
+            if (!n.status.isNullOrEmpty()) put(t, n.id)
+        }
+    }
 }
 
 val LocalHelpers = androidx.compose.runtime.staticCompositionLocalOf { Helpers(null, emptyList()) }
@@ -201,6 +218,9 @@ internal fun helperStatus(e: SubagentEntry) = if (e.stopped) ChatStatus.Idle els
 /** The facts of a subagent, only what is known: "Sonnet 5.5 · medium · 18 s". */
 internal fun helperLine(t: ChatItem.Tool?, took: String?) = listOfNotNull(t?.let { subagentModelLine(it.model, it.effort) }?.ifEmpty { null }, took).joinToString(" · ")
 
+/** The grey line of a subagent in the list or on its card. */
+internal fun helperDetailLine(e: SubagentEntry) = if (e.waiting) "Waiting for a job" else subagentModelLine(e.tool.model, e.tool.effort)
+
 /**
  * Work that the agent handed to a subagent, in the look of any other step: the mark of the subagent, the task, its model, effort and time, and the state
  * mark of a step. A tap opens its work as a chat ([SubagentScreen]).
@@ -210,7 +230,7 @@ internal fun HandOverCard(item: ChatItem.Tool) {
     val entry = LocalHelpers.current.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
     val t = entry.tool
     val openHelper = LocalOpenHelper.current
-    val line = helperLine(t, entry.took?.takeIf { it >= 1000 }?.let { runTime(it / 1000) })
+    val line = if (entry.waiting) "Waiting for a job" else helperLine(t, entry.took?.takeIf { it >= 1000 }?.let { runTime(it / 1000) })
     HelperCard(t.harness, subagentTitle(t), helperStatus(entry), line, if (entry.gone) null else ({ openHelper(t) }), clock = t.takeIf { entry.working && it.ts != null })
 }
 
@@ -267,7 +287,7 @@ fun SubagentsDialog(visible: Boolean, subagents: List<SubagentEntry>, onPick: (C
                     val t = entry.tool
                     row { UiRow(
                         subagentTitle(t).ifBlank { "Subagent" },
-                        detail = subagentModelLine(t.model, t.effort),
+                        detail = helperDetailLine(entry),
                         detailMark = { SubagentMark(t.harness, p.secondary, UiTokens.detailIcon) },
                         leading = { SubagentStatus(entry) },
                         chevron = !entry.gone, copy = false,
@@ -309,19 +329,23 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
     val mttyd = LocalMttyd.current ?: return
     val answer by mttyd.subagent.collectAsState()
     val session by mttyd.wanted.collectAsState()
+    val sessions by mttyd.sessions.collectAsState()
+    val parentSession = sessions.firstOrNull { it.name == session }
+    val waitingForJob = parentSession?.waitingHelpers?.contains(tool.id) == true
     val queryId = tool.delegateId ?: tool.id
     val steps = answer?.takeIf { (it.tool == queryId || it.tool == tool.id) && (it.session == null || it.session == session) }
     LaunchedEffect(queryId, session) { mttyd.subagent.value = null }
     // Only while the screen is in front. A helper that ended has no new steps.
-    com.spizganed.mtty.ui.settings.PollWhileResumed(queryId, session, everyMs = SUBAGENT_POLL_MS) {
+    com.spizganed.mtty.ui.settings.PollWhileResumed(queryId, session, waitingForJob, everyMs = SUBAGENT_POLL_MS) {
         val now = mttyd.subagent.value
-        if (!(now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done)) mttyd.askSubagent(queryId, session)
+        if (!(now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done && !waitingForJob)) mttyd.askSubagent(queryId, session)
     }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
         val count = steps?.items?.count { it is ChatItem.Tool } ?: 0
         val words = when (count) { 0 -> null; 1 -> "1 step"; else -> "$count steps" }
         val state = when {
+            waitingForJob -> listOfNotNull("Waiting for a job", words).joinToString(" · ")
             steps == null -> "Loading"
             !steps.found -> null
             !steps.done -> listOfNotNull("Working", words).joinToString(" · ")
@@ -354,10 +378,13 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
         val textActions = remember { ChatTextActions(pick = { picked = it; picking = true }) }
         // No side menu means a bubble: its window floats under the system's own frame, with no status bar inset (as its chat).
         val bubble = LocalSideMenu.current == null
-        val subBusy = steps != null && steps.found && !steps.done
-        val subSession = remember(queryId, harness, subBusy, all) {
+        val subBusy = (steps != null && steps.found && !steps.done) || waitingForJob
+        val ownSubShells = remember(parentSession?.subagentShells, tool.id) {
+            parentSession?.subagentShells?.filter { it.parentTool == tool.id }.orEmpty()
+        }
+        val subSession = remember(queryId, harness, subBusy, all, ownSubShells) {
             val bgIds = if (subBusy) all.filterIsInstance<ChatItem.Tool>().filter { toolRunning(it) && it.input["run_in_background"] == "true" }.map { it.id } else emptyList()
-            Session(name = queryId, path = "", window = harness ?: "", title = "", busy = subBusy, mode = null, prompt = null, login = null, shellTools = bgIds)
+            Session(name = queryId, path = "", window = harness ?: "", title = "", busy = subBusy, mode = null, prompt = null, login = null, shellTools = bgIds, subagentShells = ownSubShells)
         }
         var longTick by remember(queryId) { mutableIntStateOf(0) }
         LaunchedEffect(all, subSession, longTick) {
@@ -390,10 +417,10 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
                         }
                     }
                 }
-                if (steps != null && steps.found && !steps.done) item(key = "working") {
+                if (subBusy) item(key = "working") {
                     Row(uiItem().rowGap().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WorkingMark(18.dp)
-                        Text("Working…", style = UiTokens.footnote, color = p.secondary)
+                        Text(if (waitingForJob) "Waiting for a job" else "Working…", style = UiTokens.footnote, color = p.secondary)
                     }
                 }
             }

@@ -106,7 +106,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `provider-test` | `ok`, `text` | One tiny chat request: what is wrong, in plain words |
 | `web` | `on`, `port`, `error`, `code`, `seconds`, `tailUrl`, `print` (the start of the SHA-256 of the certificate), `pcs` (`id`, `name`, `added`, `seen`, `open`) | The state of the page for PCs. Also sent when a PC pairs, connects or leaves |
 | `self-check` | `part` (`engine`, `host`, `network`, `agent`, `done`), `ok`, `version`, `old`, `id`, `signedIn` | One answer for each part of "Check mtty", as soon as it is known |
-| `sessions` | Sent on `list`, and to every link when a session starts, ends or changes its state (busy, prompt, title, limit, helpers, failed). `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `apCapsFor` (`mttyd-go/agents_providers_extra.go`); a missing key is false). Each session has `project`, the same as in `history` |
+| `sessions` | Sent on `list`, and to every link when a session starts, ends or changes its state (busy, prompt, title, limit, helpers, failed). `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `apCapsFor` (`mttyd-go/agents_providers_extra.go`); a missing key is false). Each session has `project`, the same as in `history`. `subagentShells`: the background jobs of subagents (`task`, `tool`, `desc`, `parent`, `parentTool`, `startedAt`). `waitingHelpers`, `runningHelpers`: the tool ids of subagents that wait for such a job, or work |
 | `created` | `session` |
 | `interface` | `session`, `to` |
 | `reported` | `path` |

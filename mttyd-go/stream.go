@@ -239,7 +239,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 	if s.running == nil {
 		s.running, s.skippable, s.steps = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	}
-	jobs := s.jobs.feed(e)
+	jobs := s.jobs.feed(e, at)
 	defer func() { row = row || jobs }()
 	msg := mapOf(e["message"])
 	switch typ := jstr(e["type"]); typ {
@@ -952,10 +952,10 @@ func (h *Hub) runningDelegates(session string) (n int) {
 	return n
 }
 
-// helpersOf counts all helpers of a chat that still work: the subagents of the agent and the delegates.
+// helpersOf counts all helpers of a chat that still work: the subagents of the agent (running or waiting) and the delegates.
 func (h *Hub) helpersOf(ps *ptySession) int {
 	ps.stream.mu.Lock()
-	n := len(ps.stream.jobs.agents)
+	n := ps.stream.jobs.helperCount()
 	ps.stream.mu.Unlock()
 	return n + h.runningDelegates(ps.name)
 }

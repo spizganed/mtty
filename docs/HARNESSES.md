@@ -36,6 +36,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Background self-update off | Yes (`DISABLE_AUTOUPDATER`) | Not needed | Not needed | Not needed | Not needed | Not needed | Not needed | Not needed |
 | Read picture shows thumbnail | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Background tasks chip | Chat only (`task_started`, `CronCreate`) | No | No | No | No | Chat only (`schedule`, `invoke_subagent`) | No | No |
+| Jobs of a subagent in the running tasks, "Waiting for a job" (`shells.go`) | Chat only (`owned_by_subagent`, `waiting_task_ids`) | No | No | No | No | No | No | No |
 | Model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model and effort | Chat only: model only | Chat only: model and effort | Chat only: Grok model + effort; Cursor model | Chat only: model only |
 | Permission modes | Chat only: plan, accept edits, auto, bypass | Chat only: plan (`collaboration_mode`), bypass | Chat only: plan (`build` alias) | No | If ACP agent exposes modes | Chat only: default, accept edits, plan, bypass | If ACP agent exposes modes | No (`danger-full-access`) |
 | Plan approval card | Chat only | Chat only | No | No | No | Chat only | No | No |

@@ -96,6 +96,8 @@ Changed
 - mtty looks for updates each time you open it, at most every 30 minutes.
 
 Fixed
+- A job that a subagent runs in the background shows in the running tasks, and the subagent says that it waits. It looked done before.
+- A delegate shows in the list while it runs, also when its agent waits for it.
 - The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
 - Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
 - Usage says why an account shows old numbers, and its lines fit on the screen.
