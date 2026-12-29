@@ -31,6 +31,7 @@
 
 #define VERSION 7
 #define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
+#define HISTORY_BYTES (64 << 20) // and their bytes: lines of 1000 columns or many combining marks took 500 MB
 #define MAX_CLIENTS 64
 #define MAX_SESSIONS 128
 #define MAX_CMDS 200          // the newest command marks of each session
@@ -305,12 +306,14 @@ static void exit_event(Session* s, int c) {
 
 // ---- terminal callbacks ----
 
+static size_t session_write(Session* s, const char* d, size_t dn);
+
 // The answer to a query of the program (fish asks for the device attributes at start) goes to the program while no view is
 // attached. An attached view answers by itself.
 static void on_write(GhosttyTerminal t, void* ud, const uint8_t* d, size_t n) {
   (void)t; Session* s = ud;
   if (s->nattached || s->fd < 0) return;
-  while (n) { ssize_t w = write(s->fd, d, n); if (w <= 0) { if (errno == EINTR) continue; return; } d += w; n -= (size_t)w; }
+  session_write(s, (const char*)d, n); // a program that reads late gets it too
 }
 static bool on_da(GhosttyTerminal t, void* ud, GhosttyDeviceAttributes* o) {
   (void)t; (void)ud;
@@ -548,7 +551,7 @@ static const char* spawn_session(Jv* m, Session** out) {
   const char* nm = j_s(m, "name"); s->name = nm ? strdup(nm) : NULL;
   s->st_state = GHOSTTY_PROGRAM_STATUS_STATE_CLEAR; s->st_progress = -1;
   ghostty_terminal_new(NULL, &s->term, (uint16_t)cols, (uint16_t)rows);
-  size_t sb = SIZE_MAX, lines = HISTORY;
+  size_t sb = HISTORY_BYTES, lines = HISTORY;
   ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &sb);
   ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
   ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_USERDATA, s);
@@ -679,7 +682,7 @@ static void request(int c, Jv* m) {
     int hist = history_rows(s->term);
     int from = j_has(m, "from") ? (int)j_n(m, "from", 0) : 0;
     int to = j_has(m, "to") ? (int)j_n(m, "to", 0) : s->rows - 1;
-    int y0 = hist + from, y1 = hist + to;
+    int64_t y0 = (int64_t)hist + from, y1 = (int64_t)hist + to;
     if (y0 < 0) y0 = 0;
     if (y1 > hist + s->rows - 1) y1 = hist + s->rows - 1;
     begin(&j, m, "screen"); b_cat(&j, ",\"id\":"); b_jcstr(&j, s->id); b_cat(&j, ",\"lines\":[");
@@ -782,6 +785,8 @@ static void session_flush_in(Session* s) {
   if (w < 0) { if (errno != EAGAIN && errno != EINTR) s->in_len = 0; return; }
   s->in_len -= (size_t)w;
   memmove(s->in_buf, s->in_buf + w, s->in_len);
+  // A long input that waited does not keep its memory.
+  if (!s->in_len && s->in_cap > 65536) { free(s->in_buf); s->in_buf = NULL; s->in_cap = 0; }
 }
 
 // Handles the whole frames in the input of client c. mttyd sends the text, `kill` and `list` of all sessions over one connection, so
@@ -812,7 +817,7 @@ static void client_process(int c) {
         }
       }
     } else if (type == 'J') {
-      char* text = malloc(len + 1); memcpy(text, p, len); text[len] = 0;
+      char* text = malloc(len + 1); if (!text) { drop_client(c); return; } memcpy(text, p, len); text[len] = 0;
       const char* q = text; Jv m;
       if (!j_parse(&q, &m, 0) && m.t == JOBJ) request(c, &m);
       j_free(&m); free(text);

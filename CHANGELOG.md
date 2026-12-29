@@ -113,6 +113,7 @@ Fixed
 - Long answers cost far less while they stream, and an idle chat that nobody looks at does nothing.
 - The page of a subagent opens and updates much faster in long chats. `/export` of a long chat takes no time.
 - After a restart of mtty you get one "done" for a chat, not one for each old turn.
+- A terminal with very wide or decorated output takes 64 MB of history at most. It could take 500 MB before.
 - The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
 - Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
 - Usage says why an account shows old numbers, and its lines fit on the screen.

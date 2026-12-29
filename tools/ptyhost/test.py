@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A program that does not read its input stops nobody else. Usage: test.py [mtty-ptyhost]. Runs a host on a socket of its own in a temp folder."""
-import json, os, shutil, socket, struct, subprocess, sys, tempfile, time
+import json, os, resource, shutil, socket, struct, subprocess, sys, tempfile, time
 
 HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../mttyd/prebuilt/mtty-ptyhost")
 
@@ -41,6 +41,87 @@ class Conn:
                 self.events.append(m)
 
 
+def status(pid, key):  # KB
+    return int(open("/proc/%d/status" % pid).read().split(key + ":")[1].split()[0])
+
+
+def limits():
+    """The memory and the odd input of the host. Each part has a host of its own: its memory counts."""
+    def until(c, sid, text):
+        end = time.time() + 60
+        while time.time() < end:
+            got = "".join(c.req("screen", id=sid)["lines"])
+            if text in got:
+                return got
+            time.sleep(0.1)
+        raise AssertionError((sid, text, got))
+
+    def part(test, **popen):
+        d = tempfile.mkdtemp()
+        h = subprocess.Popen([HOST, d + "/s"], **popen)
+        try:
+            for i in range(100):
+                try:
+                    c = Conn(d + "/s")
+                    break
+                except OSError:  # no socket yet, or it does not listen yet
+                    assert i < 99 and h.poll() is None, "the host did not start"
+                    time.sleep(0.05)
+            c.req("hello")
+            test(c, h.pid, d + "/s")
+        finally:
+            h.kill()
+            h.wait()
+            shutil.rmtree(d, ignore_errors=True)
+
+    def queue(c, pid, path):
+        c.req("spawn", id="late", file="sh", args=["-c", "stty raw -echo; printf ready; sleep 1; head -c 4000000 | wc -c; sleep 60"])
+        until(c, "late", "ready")
+        r0 = status(pid, "VmRSS")
+        c.data("late", b"x" * 4000000)
+        until(c, "late", "4000000")
+        assert status(pid, "VmRSS") - r0 < 2500, (r0, status(pid, "VmRSS"))
+        print("an input queue that drained frees its memory")
+
+    def history(c, pid, path):
+        code = "l = ('e' + chr(769) * 8) * 1000\nfor i in range(5000): print(l)\nprint('the end')"
+        c.req("spawn", id="wide", cols=1000, rows=24, file="python3", args=["-c", "import time\n" + code + "\ntime.sleep(60)"])
+        until(c, "wide", "the end")
+        assert status(pid, "VmRSS") < 150000, status(pid, "VmRSS")  # 490 MB with no byte limit
+        c.req("spawn", id="lines", file="sh", args=["-c", "seq 6000; sleep 60"])
+        until(c, "lines", "6000")
+        assert c.req("screen", id="lines")["history"] >= 4800  # ordinary lines keep their count (libghostty cuts whole pages)
+        assert c.req("screen", id="lines", **{"from": 2147483647, "to": 2147483647})["lines"] == []
+        print("the history has a byte limit, a range outside it is empty")
+
+    def reply(c, pid, path):
+        code = ("import os, time, tty\ntty.setraw(0)\nprint('ready', flush=True)\ntime.sleep(1)\nprint('\\x1b[c', end='', flush=True)\n"
+                "time.sleep(0.5)\nd = b''\nwhile not d[100000:].endswith(b'c'): d += os.read(0, 65536)\nprint('got the reply')\ntime.sleep(60)")
+        c.req("spawn", id="query", file="python3", args=["-c", code])
+        until(c, "query", "ready")
+        c.data("query", b"x" * 100000)
+        until(c, "query", "got the reply")
+        print("the answer to a query waits behind unread input")
+
+    def huge(c, pid, path):
+        size = status(pid, "VmSize")
+        lim = (size + 100000) * 1024  # room for the 64 MB of the input, not for the copy
+        part(starved, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (lim, lim)))
+
+    def starved(c, pid, path):
+        try:
+            c.frame(b"J", b" " * 60000000)
+            assert c.s.recv(1) == b""
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        assert Conn(path).req("hello")["op"] == "hello"
+        print("no memory for a frame: that client goes, the host stays")
+
+    for test in (queue, history, reply, huge):
+        part(test)
+
+
+limits()
 d = tempfile.mkdtemp()
 sock = d + "/s"
 p = subprocess.Popen([HOST, sock])
