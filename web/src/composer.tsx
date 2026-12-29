@@ -1,14 +1,20 @@
 // The message box of a chat and of the home, with the files, the / commands, the permission mode and the model pill.
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Show, Suspense, createEffect, lazy, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { FolderPill, keep, newAgent, newAgents, newCwd, newEffort, newMode, newModel, newModes, ownEffort, pick, startNew } from "./home"
 import { look } from "./prefs"
-import { back, current, data, image, needModels, say, send, session, setBack, start, upload, type Mode, type Usage } from "./state"
+import { back, current, data, image, needModels, say, send, session, setBack, start, talking, safeUrl, upload, type Mode, type Usage } from "./state"
 import { MOTION, SPRING } from "./gen"
 import { fluidField, hide, show } from "./motion"
 import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, Turn, flow, focusSelf, glides, leaving, move, reduced } from "./ui"
 import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE, tokens } from "./words"
 import "./composer.css"
+
+/** The voice part is large: it loads with the first use. */
+const speech = () => import("./voice")
+const VoicePanel = lazy(() => speech().then(v => ({ default: v.Panel })))
+const VoiceSetup = lazy(() => speech().then(v => ({ default: v.Setup })))
+type Speech = Awaited<ReturnType<typeof speech>>
 
 const MODE_ICON: Record<string, string> = { ask: "Ask", read: "Ask", edits: "Pen", plan: "Plan", full: "Free" }
 export interface Attached { id: number; name: string; path?: string }
@@ -426,6 +432,20 @@ export function Composer() {
     setBack(null)
   }))
 
+  const [voice, setVoice] = createSignal<Speech>()
+  const [unsafe, setUnsafe] = createSignal(false)
+  /** Only a page with https gets the microphone. */
+  const speak = async (run: (v: Speech) => void) => {
+    if (!navigator.mediaDevices?.getUserMedia) return void setUnsafe(true)
+    const v = voice() ?? await speech()
+    setVoice(() => v)
+    run(v)
+  }
+  const dictates = () => voice()?.dictating() ?? null
+  // The words belong to the box that they started in.
+  createEffect(on(key, () => voice()?.stopDictation(), { defer: true }))
+  onCleanup(() => { voice()?.stopDictation(); voice()?.stopVoice() })
+
   const sendNow = (n: string, text: string, paths: string[]) => {
     say(text, paths)
     setDraft(n, "", storageKey(), true)
@@ -435,6 +455,13 @@ export function Composer() {
   return (
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>
+    <Show when={voice()?.setup()}><Suspense><VoiceSetup /></Suspense></Show>
+    <Show when={unsafe()}>
+      <Dialog title="The microphone needs https" onClose={() => setUnsafe(false)} buttons={<><Button onClick={() => setUnsafe(false)}>Cancel</Button><Show when={safeUrl()}><Button kind="main" onClick={() => { location.href = `${safeUrl()}/${location.hash}` }}>Open with https</Button></Show></>}>
+        <p>{safeUrl() ? "The browser warns once about the certificate of your phone: continue to the page." : "Open mtty Remote with the https address of your home network."}</p>
+      </Dialog>
+    </Show>
+    <Show when={!talking() || talking() !== name()} fallback={<Suspense><VoicePanel /></Suspense>}>
     <Box
       draft={drafts[key()] ?? ""} onDraft={t => setDraft(key(), t, storageKey())} files={files[key()] ?? []} chat={key()} cwd={name() ? s()?.path : newCwd()} agent={name() ? s()?.window : newAgent()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
       placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? OUTSIDE : s()!.login ? "Sign in on the phone first" : data.commands[name()!]?.length ? "Type / for commands" : "Message…"}
@@ -442,6 +469,7 @@ export function Composer() {
       canSendEmpty={!name()}
       stop={!!name() && !!s()?.busy} onStop={() => name() && send("stop", { session: name() })}
       onSend={() => {
+        voice()?.stopDictation()
         if (!name()) {
           // Not connected: the message stays in the box.
           if (!startNew((drafts[""] ?? "").trim(), (files[""] ?? []).map(f => f.path!))) return
@@ -468,12 +496,21 @@ export function Composer() {
           </Show>
         </Show>
       }
-      right={
+      right={<>
         <Show when={name()} fallback={<Show when={newModes().length}><ModePill mode={newMode() ?? newModes()[0].id} modes={newModes()} onPick={m => keep({ modes: { ...pick.modes, [newAgent()]: m } })} /></Show>}>
           <Show when={s() && mode()}><ModePill mode={s()!.mode!} modes={s()!.modes!} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
         </Show>
-      }
+        <Show when={!name() || ready()}>
+          <Button kind="bar" class={`round${dictates() ? " vo-on" : ""}`} label={dictates() ? "Stop listening" : "Dictate"} aria-pressed={!!dictates()} onClick={() => { const k = key(); void speak(v => v.dictate(() => drafts[k] ?? "", t => setDraft(k, t))) }}>
+            <Turn on={dictates() === "loading"} other={<span class="spin" />}><Icon name="Mic" size={20} /></Turn>
+          </Button>
+          <Show when={name() && !(drafts[key()] ?? "").trim() && !files[key()]?.length}>
+            <Button kind="bar" class="round" label="Voice mode" onClick={() => { const n = name()!; void speak(v => v.startVoice(n)) }}><Icon name="Voice" size={20} /></Button>
+          </Show>
+        </Show>
+      </>}
     />
+    </Show>
     <Show when={cold()}>{c => (
       <Dialog title="This chat went idle" onClose={() => setCold(null)} buttons={
         <>

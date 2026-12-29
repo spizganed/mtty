@@ -145,7 +145,12 @@ const PREVIEW = { user: words(/ChatItem\.User\("u1", "(.*?)"\)/), thinking: word
   calls: [...appearance.matchAll(/Triple\("(\w+)", mapOf\((.*?)\), "(.*?)"\)/g)].map(([, name, input, result]) => ({ name, input: Object.fromEntries([...input.matchAll(/"(\w+)" to "(.*?)"/g)].map(([, k, v]) => [k, v])), result })) }
 if (PREVIEW.calls.length < 2) throw new Error("gen.mjs: the steps of PreviewTurn are not where they were")
 if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
-const out = { EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE"), plain: list("GREET_PLAIN") }, LOOKS, PREVIEW,
+/** The language packs of TinyASR. English is in one of them too: the app has Parakeet for it, the page has not. */
+const tiny = readFileSync(new URL("kotlin/com/spizganed/mtty/platform/TinyAsr.kt", app), "utf8")
+const VOICE_PACKS = [...tiny.matchAll(/Pack\("([^"]+)", "([^"]+)", ([\d_]+)L, "(\w{64})", listOf\(([\s\S]*?)\n {12}\)\)/g)].map(([, id, file, bytes, sha, langs]) => ({ file, bytes: Number(bytes.replaceAll("_", "")), sha,
+  languages: [...(id === "en-es-it-pt" ? [["en", "English"]] : []), ...[...langs.matchAll(/Lang\("([^"]+)", "([^"]+)"/g)].map(([, code, name]) => [code, name])] }))
+if (VOICE_PACKS.length < 15 || !VOICE_PACKS.some(p => p.languages[0]?.[0] === "en") || VOICE_PACKS.some(p => !p.languages.length)) throw new Error("gen.mjs: the packs of TinyAsr.kt are not where they were")
+const out = { VOICE_PACKS, EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE"), plain: list("GREET_PLAIN") }, LOOKS, PREVIEW,
   AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   RISE: { ms: Number(find(ui, /const val ROW_MS = (\d+)/, "ROW_MS")[1]), y: dp("rowRise"), scale: size("ROW_SCALE") },

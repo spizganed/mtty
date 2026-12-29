@@ -84,7 +84,7 @@ test("wake: of two idle chats the last pick opens", async () => {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     localStorage: { getItem: () => null, setItem() {} },
     document: { hidden: false, addEventListener() {} },
-    fetch: async () => ({ ok: true, status: 200 }),
+    fetch: async () => ({ ok: true, status: 200, headers: new Headers() }),
     setInterval: () => 0, // the page watches its link for as long as it lives: the test would never end
     WebSocket: class { static OPEN = 1; readyState = 1; constructor() { socket = this } send(s) { sent.push(JSON.parse(s)) } close() {} },
   })
@@ -230,4 +230,35 @@ test("keyboard shortcuts: what each place keeps for itself", async () => {
   assert.deepEqual([press("Escape", "", "", { isComposing: true }), press("KeyN", "alt", "", { keyCode: 229 }), press("Escape", "", "", { defaultPrevented: true }), press("KeyN", "alt", "", { repeat: true })], [null, null, null, null])
   // Mac: Cmd+K, and Option types characters in a field.
   assert.deepEqual([press("KeyK", "meta", "mac"), press("KeyK", "ctrl", "mac field"), press("KeyN", "alt", "mac"), press("KeyN", "alt", "mac field"), press("Digit2", "alt", "mac field")], ["search", null, "new", null, null])
+})
+
+test("voice: lines, the wait for the end of a turn, what is spoken and what the agent knows", async () => {
+  const { Transcript, turnWait, Speech, Notes, Dictated, TalkOver, SpeechLevel, VoiceGate } = await load("voice/turns.ts")
+  const w = s => s.split(" ").map(text => ({ text }))
+  const t = new Transcript()
+  assert.deepEqual(t.take([{ type: "partial", open: [], tail: w("hello") }]), { started: true, words: "hello" })
+  assert.deepEqual(t.take([{ type: "eou", p: 0.2 }, { type: "commit", words: w("Hello there") }, { type: "partial", open: [], tail: [] }]), { started: false, words: "Hello there" }) // the speaker goes on
+  assert.deepEqual(t.take([{ type: "partial", open: w("my"), tail: w("friend") }]), { started: false, words: "Hello there my friend" })
+  assert.deepEqual(t.take([{ type: "eou", p: 0.9 }]), { started: false, words: undefined })
+  assert.deepEqual(t.take([{ type: "commit", words: w("my friend.") }, { type: "partial", open: [], tail: [] }]), { started: false, line: "Hello there my friend." })
+  assert.deepEqual(t.take([], true), { started: false, line: "" })
+  assert.deepEqual(["Do it and", "Call five", "Fix the build now.", "Yes.", "fix it now please do"].map(turnWait), [2600, 1800, 1300, 1500, 1400])
+  const said = [], s = new Speech(x => said.push(x))
+  for (const x of ["I will", "I will look. Then", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. ", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done"]) s.grow(x)
+  s.end("I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done")
+  assert.deepEqual(said, ["I will look.", "Then I fix a.ts.", "See this.", "Done"])
+  const n = new Notes()
+  assert.equal(n.before("c", "typed", false), "")
+  assert.match(n.before("c", "one", true), /^\[Voice mode: on\..*]\n$/)
+  assert.deepEqual([n.before("c", "two", true), n.before("c", "/model", false), n.before("c", "typed", false), n.before("c", "typed", false), n.before("c", "three", true)], ["[voice mode-on]\n", "", "[voice mode-off]\n", "", "[voice mode-on]\n"])
+  n.context("c", 80); n.context("c", 20)
+  assert.match(n.before("c", "after a compact", true), /^\[Voice mode/)
+  let box = ""
+  const d = new Dictated(box), put = (x, done) => { box = d.put(box, x, done) }
+  put("one"); put("One.", true); box = "One, typed"; put("two"); put("Two.", true); put("", true)
+  assert.equal(box, "One, typed Two.")
+  const level = new SpeechLevel(), over = new TalkOver(level), gate = new VoiceGate(level)
+  assert.equal(Array.from({ length: 60 }, () => over.feed(0.02)).some(Boolean), false) // the echo of the voice
+  assert.equal(Array.from({ length: 8 }, () => over.feed(0.12)).at(-1), true)
+  assert.deepEqual([Array.from({ length: 20 }, () => gate.feed(0.003)).at(-1), Array.from({ length: 4 }, () => gate.feed(0.05)).at(-1)], [false, true])
 })

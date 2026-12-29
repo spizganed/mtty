@@ -3,6 +3,7 @@ import { batch, createEffect, createRoot, createSignal } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { onPick, takeLook } from "./prefs"
 import { handoff, agentName } from "./words"
+import { Notes } from "./voice/turns"
 
 export interface FormQuestion { question: string; header: string; multi: boolean; options: { label: string; description: string }[] }
 export interface Prompt {
@@ -149,6 +150,12 @@ let wait = 500
 let tries = 0
 let retry: ReturnType<typeof setTimeout> | undefined
 let seq = 0
+/** The chat that voice mode runs in. */
+export const [talking, setTalking] = createSignal<string | null>(null)
+const notes = new Notes()
+const noteKey = (name: string) => data.sessions.find(s => s.name === name)?.chat ?? name
+/** The https address of this page, when it has http: only https gets the microphone. */
+export const [safeUrl, setSafeUrl] = createSignal<string | null>(null)
 const waiting = new Map<string, string>() // cid -> session, until mttyd says what became of it
 
 export const stepText = (session: string, id: string, path: string) => [session, id, path].join("\n")
@@ -190,6 +197,7 @@ export async function connect(direct = false): Promise<void> {
     if (mine !== tries) return // a later call has the link
     if (me?.status === 401) return void setLink("unpaired")
     if (!me?.ok) return again()
+    setSafeUrl(me.headers.get("Mtty-Https"))
   }
   if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close() }
   const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
@@ -322,7 +330,7 @@ function handle(m: any) {
       set("working", s, m.working ? (m.working.detail ?? "") : null)
       if (!m.working) settle(s)
       break
-    case "usage": set("usage", s, reconcile(m.usage)); break
+    case "usage": set("usage", s, reconcile(m.usage)); if (m.usage?.context) notes.context(noteKey(s), m.usage.context.used_percentage); break
     case "delegates": set("delegates", s, reconcile(m.list ?? [], { key: "id" })); break
     case "checkpoints":
       set("marks", s, reconcile(m.items ?? {}))
@@ -351,7 +359,7 @@ function handle(m: any) {
       break
     }
     case "sent": waiting.delete(m.cid); mark(s, m.cid, m.queued ? "queued" : "sent"); break
-    case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
+    case "send-failed": waiting.delete(m.cid); notes.lost(noteKey(s)); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
     case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } if (forChat) { setBeside(forChat, m.session); forChat = null } else open(m.session); break
     case "detached": case "killed": left(s); break
@@ -620,15 +628,16 @@ document.addEventListener("visibilitychange", () => {
 /** crypto.randomUUID needs https, and the page has http on the tailnet. */
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("")
 
-export function say(text: string, files: string[] = [], cid = id()) {
-  const s = current()
+/** spoken: the chat of a message from voice mode. */
+export function say(text: string, files: string[] = [], cid = id(), spoken?: string) {
+  const s = spoken ?? current()
   if (!s) return
   const row: Row = { key: `mine-${cid}`, id: `mine-${cid}`, kind: "user", text, cid, files, sent: "sending", ts: Date.now(), after: (data.rows[s] ?? []).findLast(r => !isMine(r))?.id }
   const at = (data.rows[s] ?? []).findIndex(r => r.cid === cid)
   if (at >= 0) set("rows", s, at, { sent: "sending", why: undefined })
   else set("rows", s, r => [...(r ?? []), row])
   waiting.set(cid, s)
-  if (!send("send", { session: s, text, files, cid })) { waiting.delete(cid); return mark(s, cid, "failed", "The phone is not connected.") }
+  if (!send("send", { session: s, text: notes.before(noteKey(s), text, !!spoken) + text, files, cid })) { waiting.delete(cid); return mark(s, cid, "failed", "The phone is not connected.") }
   // The same cid is never sent twice, so a lost answer ends in a Try again that is safe.
   setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "The phone did not answer.") }, 30_000)
 }

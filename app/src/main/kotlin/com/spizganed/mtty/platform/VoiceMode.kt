@@ -472,7 +472,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     companion object {
         private const val LIVE = "live"
         private const val NOISE_MAX_MS = 2_500L
-        private const val KEEP_MS = 120_000L
+        private const val KEEP_MS = 600_000L
         private const val MIC_SWITCH_MS = 120L
         private val FILLERS = listOf("Let me check.", "One moment.", "Let me look.")
         private val _active = MutableStateFlow(false)
@@ -583,7 +583,7 @@ object DooshaSpeaker {
 
     private fun scheduleIdleRelease() {
         idleJob?.cancel()
-        idleJob = scope.launch { delay(60_000L); releaseIfIdle() }
+        idleJob = scope.launch { delay(600_000L); releaseIfIdle() }
     }
 
     fun releaseIfIdle() {

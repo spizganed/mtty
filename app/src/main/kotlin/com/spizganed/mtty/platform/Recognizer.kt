@@ -35,5 +35,5 @@ internal class SharedModel<T : Any>(private val open: (Context) -> T, private va
         one = null
     }
 
-    private companion object { const val KEEP_MS = 120_000L }
+    private companion object { const val KEEP_MS = 600_000L }
 }

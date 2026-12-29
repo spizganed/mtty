@@ -1,0 +1,217 @@
+// Voice mode and dictation on the PC (VoiceMode.kt, VoicePanel.kt, Voice.kt): the microphone, the models and the voice are here, the phone gets text.
+import "./voice.css"
+import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
+import { current, data, say, setTalking, setToast } from "../state"
+import { Button, Dialog, Icon, Popup, Swap, reduced } from "../ui"
+import { DOOSHA, type ModelFile, download, missing } from "./models"
+import { Ears, LANGUAGES, Player, earFiles, lang, language, setLang, setVolume, volume } from "./sound"
+import { Dictated, Speech, turnWait } from "./turns"
+
+export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
+/** A loud room holds a turn this much longer at the most (NOISE_MAX_MS). */
+const NOISE_MAX_MS = 2500
+/** FILLERS in VoiceMode.kt. */
+const FILLERS = ["Let me check.", "One moment.", "Let me look."]
+/** A microphone that the user forgot does not stay open. */
+const DICTATION_MS = 60_000
+
+// ---- the models
+
+const [setup, setSetup] = createSignal<{ voice: boolean; then: () => void } | null>(null)
+export { setup }
+const needs = (voice: boolean): ModelFile[] => [...earFiles(), ...(voice ? [DOOSHA] : [])]
+/** Runs `then` when the models are here: the first time it asks for the download. */
+async function withModels(voice: boolean, then: () => void) {
+  try { if ((await missing(needs(voice))).length) setSetup({ voice, then }); else then() }
+  catch { setToast({ text: "This browser keeps no files for the page (a private window?).", error: true }) }
+}
+/** The language, and the download of what is missing for it. */
+export function Setup() {
+  const s = setup()!
+  const [part, setPart] = createSignal<number | null>(null)
+  const [error, setError] = createSignal<string | null>(null)
+  const [todo, setTodo] = createSignal<ModelFile[]>([])
+  const was = lang(), stop = new AbortController()
+  createEffect(on(lang, () => void missing(needs(s.voice)).then(setTodo, () => {})))
+  onCleanup(() => stop.abort())
+  const close = () => { setLang(was); setSetup(null) }
+  const go = async () => {
+    setError(null)
+    setPart(0)
+    try { await download(await missing(needs(s.voice)), setPart, stop.signal); setSetup(null); s.then() }
+    catch (e) { if (!stop.signal.aborted) { setPart(null); setError(e instanceof Error ? e.message : "The download failed.") } }
+  }
+  const mb = () => Math.round(todo().reduce((n, f) => n + f.bytes, 0) / 1e6)
+  return (
+    <Dialog title="Speech on This PC" onClose={close} buttons={<><Button onClick={close}>Cancel</Button><Button kind="main" disabled={part() !== null} onClick={go}>{mb() ? `Download ${mb()} MB` : "Done"}</Button></>}>
+      <label class="vo-lang"><span>You speak</span><select value={lang()} disabled={part() !== null} onChange={e => setLang(e.currentTarget.value)}><For each={LANGUAGES}>{l => <option value={l.code}>{l.name}</option>}</For></select></label>
+      <Show when={part() !== null}><div class="vo-bar" role="progressbar" aria-valuenow={Math.round(part()! * 100)}><i style={{ width: `${part()! * 100}%` }} /></div></Show>
+      <Show when={error()}><p class="bad" role="alert">{error()}</p></Show>
+    </Dialog>
+  )
+}
+
+// ---- voice mode
+
+const [state, setState] = createSignal<VoiceState>("loading")
+const [words, setWords] = createSignal("")
+const [error, setError] = createSignal<string | null>(null)
+const [micOff, setMicOff] = createSignal(false)
+let end: (() => void) | undefined, ears: Ears | undefined, voice: Player | undefined
+
+export function startVoice(session: string) { void withModels(true, () => { if (current() === session) begin(session) }) }
+export const stopVoice = () => end?.()
+
+function begin(session: string) {
+  stopVoice()
+  stopDictation()
+  setError(null); setWords(""); setMicOff(false); setState("loading")
+  let open = false, hearing = false, sent = false, cut = false, silent = false, held = "", timer: ReturnType<typeof setTimeout> | undefined
+  const row = () => data.sessions.find(s => s.name === session)
+  const show = () => {
+    setState(!open ? "loading" : hearing ? "hearing" : player.speaking ? "speaking" : sent || row()?.busy ? "thinking" : "listening")
+    if (state() === "thinking" || state() === "speaking") setWords("")
+  }
+  const player = (voice = new Player(on => { mic.guarded = on; if (!on) player.duck(false); show() }, () => setError("The voice did not load. Replies stay silent.")))
+  const speech = new Speech(t => player.say(t))
+  /** Sends the held lines when the microphone heard no voice for `quiet` ms. */
+  const endTurn = (quiet: number) => {
+    clearTimeout(timer)
+    const latest = performance.now() + quiet + NOISE_MAX_MS
+    const look = () => {
+      const wait = Math.min(mic.voiceAt + quiet, latest) - performance.now()
+      if (quiet && wait > 0) { timer = setTimeout(look, wait); return }
+      hearing = false
+      const text = held
+      held = ""
+      if (text) { sent = silent = true; setWords(""); say(text, [], undefined, session) }
+      show()
+    }
+    look()
+  }
+  const mic = (ears = new Ears({
+    onOpen: () => { open = true; show() },
+    onStart: () => { clearTimeout(timer); hearing = cut = true; setWords(held); setError(null); player.stop(); show() },
+    onWords: w => setWords(`${held} ${w}`.trim()),
+    onTurn: w => {
+      if (/[\p{L}\p{N}]/u.test(w)) held = `${held} ${w}`.trim()
+      setWords(held)
+      endTurn(held ? turnWait(held) : 0)
+    },
+    onOver: over => player.duck(over),
+    onError: why => { stopVoice(); setToast({ text: why, error: true }) },
+  }))
+  const off = createRoot(done => {
+    // Each reply from now on is spoken while it comes, also those between the steps (follow in VoiceMode.kt).
+    const replies = () => (data.rows[session] ?? []).filter(r => r.kind === "reply")
+    const old = new Set(untrack(replies).filter(r => r.id !== "live").map(r => r.id))
+    let streaming = false
+    createEffect(() => {
+      const all = replies().map(r => ({ id: r.id, text: r.text ?? "" }))
+      const rows = data.rows[session] ?? [], tool = rows.slice(rows.findLastIndex(r => r.kind === "user") + 1).some(r => r.kind === "tool")
+      untrack(() => {
+        for (const r of all) {
+          if (r.id === "live" || old.has(r.id)) continue
+          old.add(r.id)
+          if (!streaming) { cut = hearing; speech.next() }
+          if (!cut) speech.end(r.text)
+          streaming = silent = false
+        }
+        const live = all.findLast(r => r.id === "live")
+        if (live) {
+          if (!streaming) { streaming = true; cut = hearing; speech.next() }
+          if (!cut) speech.grow(live.text)
+          silent = false
+        }
+        // The agent went to its tools without a word. The voice speaks English.
+        if (silent && !hearing && tool && !sent) { silent = false; speech.next(); speech.end(FILLERS[Math.floor(Math.random() * FILLERS.length)]) }
+        show()
+      })
+    })
+    createEffect(on(() => row()?.busy, busy => { if (busy) sent = false; show() }))
+    // It belongs to one chat: another place on screen ends it.
+    createEffect(on(current, name => { if (name !== session) stopVoice() }))
+    return done
+  })
+  end = () => { end = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
+  setTalking(session)
+  void mic.start()
+  void player.start()
+}
+
+const WORDS: Record<VoiceState, string> = { loading: "Getting ready", listening: "Listening", hearing: "Listening", thinking: "Thinking", speaking: "Talk to interrupt" }
+/** It stands in the place of the message box (VoicePanel.kt). */
+export function Panel() {
+  const [loud, setLoud] = createSignal(false)
+  let at!: HTMLButtonElement, canvas!: HTMLCanvasElement, end_!: HTMLButtonElement
+  onMount(() => {
+    end_.focus({ preventScroll: true })
+    const g = canvas.getContext("2d")!, bars = 48, line = new Float32Array(bars), who = new Uint8Array(bars)
+    let frame = 0, last = 0
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw)
+      if (now - last < (reduced() ? 200 : 33)) return
+      last = now
+      const mine = micOff() ? 0 : ears?.loud ?? 0, hers = voice?.speaking ? voice.loudness : 0
+      line.copyWithin(0, 1); who.copyWithin(0, 1)
+      line[bars - 1] = Math.max(mine, hers); who[bars - 1] = hers > 0 ? 1 : 0
+      const wide = canvas.clientWidth, high = canvas.clientHeight, by = devicePixelRatio
+      if (canvas.width !== Math.round(wide * by)) { canvas.width = Math.round(wide * by); canvas.height = Math.round(high * by) }
+      const css = getComputedStyle(canvas), step = canvas.width / bars, w = step * 0.5
+      g.clearRect(0, 0, canvas.width, canvas.height)
+      for (let i = 0; i < bars; i++) {
+        const h = Math.max(w, line[i] * canvas.height)
+        g.fillStyle = css.getPropertyValue(who[i] ? "--accent" : "--label")
+        g.globalAlpha = line[i] > 0.02 ? 1 : 0.3
+        g.beginPath(); g.roundRect(i * step + (step - w) / 2, (canvas.height - h) / 2, w, h, w / 2); g.fill()
+      }
+    }
+    frame = requestAnimationFrame(draw)
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
+  return (
+    <div class="composer vo" role="group" aria-label="Voice mode" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); stopVoice() } }}>
+      <div class="co-ground"><span><i /></span><i /></div>
+      <Show when={words()}><p class="vo-words" aria-live="polite">{words()}</p></Show>
+      <canvas ref={canvas} class="vo-wave" aria-hidden="true" />
+      <Show when={error()}><p class="bad" role="alert">{error()}</p></Show>
+      <div class="composer-row">
+        <Button class="vo-in" label="Your language" onClick={() => { stopVoice(); const name = current()!; setSetup({ voice: true, then: () => startVoice(name) }) }}>{language().name}</Button>
+        <span class="grow vo-state" role="status"><Swap text={micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]} /></span>
+        <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
+        <Button ref={at} kind="bar" class="round" label="Volume" onClick={() => setLoud(true)}><Icon name={volume() ? "Volume" : "VolumeOff"} size={20} /></Button>
+        <Popup at={() => at} open={loud()} onClose={() => setLoud(false)} label="Volume" width={220}><input class="vo-volume" type="range" min="0" max="100" value={volume()} aria-label="Volume of the voice" onInput={e => setVolume(+e.currentTarget.value)} /></Popup>
+        <Button ref={end_} kind="stop" class="round" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
+      </div>
+    </div>
+  )
+}
+
+// ---- dictation
+
+const [dictating, setDictating] = createSignal<"loading" | "on" | null>(null)
+export { dictating }
+let dictation: { ears: Ears; done: () => void; stopping: boolean } | undefined
+const stopDictation = () => dictation?.done()
+/** The microphone button of the message box: `get` and `put` are its text. A second call ends it, with the words so far. */
+export function dictate(get: () => string, put: (text: string) => void) {
+  if (dictation) { if (dictation.stopping) return stopDictation(); dictation.stopping = true; return dictation.ears.finish() }
+  void withModels(false, () => {
+    stopDictation()
+    const text = new Dictated(get())
+    let timer: ReturnType<typeof setTimeout>
+    const wait = () => { clearTimeout(timer); timer = setTimeout(done, DICTATION_MS) }
+    const done = () => { clearTimeout(timer); mic.close(); dictation = undefined; setDictating(null) }
+    const mic = new Ears({
+      onOpen: () => { setDictating("on"); wait() },
+      onStart: wait,
+      onWords: w => { wait(); put(text.put(get(), w, false)) },
+      onTurn: w => { put(text.put(get(), w, true)); if (dictation?.stopping) done() },
+      onError: why => { done(); setToast({ text: why, error: true }) },
+    })
+    dictation = { ears: mic, done, stopping: false }
+    setDictating("loading")
+    void mic.start()
+  })
+}
+export { stopDictation }

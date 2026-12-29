@@ -20,6 +20,9 @@ case "$*" in
   [ -e refuse ] && exit 1
   host=$(sed 's/.*DNSName":"\([^"]*\)\.".*/\1/' status.json)
   printf '{"TCP":{"80":{"HTTP":true}},"Web":{"%s:80":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$host" "$4" >serve.json ;;
+"serve --bg --tcp=443 "*) echo "$*" >>calls
+  sed -i "s#\"TCP\":{#\"TCP\":{\"443\":{\"TCPForward\":\"${4#tcp://}\"},#" serve.json ;;
+"serve --tcp=443 off") echo "$*" >>calls; sed -i 's/"443":{"TCPForward":"[^"]*"},//' serve.json ;;
 "serve --http=80 off"|"serve reset") echo "$*" >>calls; echo '{}' >serve.json ;;
 *) echo "bad: $*" >>calls; exit 2 ;;
 esac
@@ -59,22 +62,24 @@ func TestWebThroughTailscale(t *testing.T) {
 		}
 		same(t, what, []any{w.view()["tailUrl"], calls()}, []any{want, did})
 	}
-	const add, off = "serve --bg --http=80 http://127.0.0.1:7777", "serve --http=80 off"
+	const add, safe = "serve --bg --http=80 http://127.0.0.1:7777", "\nserve --bg --tcp=443 tcp://127.0.0.1:7777"
+	const off, unsafe = "serve --http=80 off", "serve --tcp=443 off\n"
 
 	look("the switch is off", "", "")
 	set(true, 7777)
-	look("on", "http://mtty.tail1.ts.net", add)
+	look("on", "http://mtty.tail1.ts.net", add+safe)
+	same(t, "with https", w.tailSafe, "https://mtty.tail1.ts.net")
 	look("stays", "http://mtty.tail1.ts.net", "")
 	same(t, "kept on disk", NewWebServer(h).conf.Tail, 7777)
 	set(true, 8768)
-	look("another port", "http://mtty.tail1.ts.net", off+"\nserve --bg --http=80 http://127.0.0.1:8768")
+	look("another port", "http://mtty.tail1.ts.net", unsafe+off+"\nserve --bg --http=80 http://127.0.0.1:8768\nserve --bg --tcp=443 tcp://127.0.0.1:8768")
 	writeText(t, file("status.json"), strings.Replace(running, "mtty.", "phone.", 1))
-	look("a new name", "http://phone.tail1.ts.net", "serve reset\nserve --bg --http=80 http://127.0.0.1:8768")
+	look("a new name", "http://phone.tail1.ts.net", unsafe+"serve reset\nserve --bg --http=80 http://127.0.0.1:8768\nserve --bg --tcp=443 tcp://127.0.0.1:8768")
 	writeText(t, file("status.json"), strings.Replace(running, "Running", "Stopped", 1))
 	set(false, 0)
 	look("off while Tailscale is down", "", "")
 	writeText(t, file("status.json"), strings.Replace(running, "mtty.", "phone.", 1))
-	look("off when it is back", "", off)
+	look("off when it is back", "", unsafe+off)
 	look("off once", "", "")
 	same(t, "nothing kept", w.conf.Tail, 0)
 
@@ -91,7 +96,7 @@ func TestWebThroughTailscale(t *testing.T) {
 	}
 	// Ours, then the user changed it.
 	writeText(t, file("serve.json"), "{}")
-	look("ours again", "http://mtty.tail1.ts.net", add)
+	look("ours again", "http://mtty.tail1.ts.net", add+safe)
 	writeText(t, file("serve.json"), strings.Replace(mine, `"/":`, `"/x":{"Text":"hi"},"/":`, 1))
 	look("changed by the user", "", "")
 	set(false, 0)
@@ -99,9 +104,16 @@ func TestWebThroughTailscale(t *testing.T) {
 	// The user added a port of their own: only port 80 goes.
 	set(true, 7777)
 	writeText(t, file("serve.json"), "{}")
-	look("ours once more", "http://mtty.tail1.ts.net", add)
+	look("ours once more", "http://mtty.tail1.ts.net", add+safe)
+	writeText(t, file("serve.json"), mine)
+	look("a version before had no https", "http://mtty.tail1.ts.net", strings.TrimSpace(safe))
+	funnel := strings.Replace(strings.Replace(mine, `"TCP":{`, `"TCP":{"443":{"TCPForward":"127.0.0.1:7777"},`, 1), `{"TCP"`, `{"AllowFunnel":{"mtty.tail1.ts.net:443":true},"TCP"`, 1)
+	writeText(t, file("serve.json"), funnel)
+	look("never open to the internet", "http://mtty.tail1.ts.net", strings.TrimSpace(unsafe))
+	same(t, "no https then", w.tailSafe, "")
 	writeText(t, file("serve.json"), strings.Replace(mine, `"TCP":{`, `"TCP":{"443":{"HTTPS":true},`, 1))
 	look("with a port of the user", "http://mtty.tail1.ts.net", "")
+	same(t, "the port of the user is not ours", w.tailSafe, "")
 	set(false, 0)
 	look("only ours goes", "", off)
 	// A command that fails leaves no claim.

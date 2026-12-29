@@ -11,6 +11,7 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 - **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
 - **Camera.** Only while you scan the QR code of mtty Remote or take a photo for a message. The scanner reads its picture on the phone and keeps nothing.
 - **Voice log.** Off by default (Settings, Voice). It keeps the words of your spoken turns, their times and the loudness of the microphone, no sound, in `~/.config/mtty/voice-log.jsonl` on the phone. mtty sends it nowhere.
+- **Voice on a PC.** In mtty Remote the browser of the PC downloads the speech models from Hugging Face and keeps them. Your voice stays on that PC: the phone gets only the words.
 - **Voice.** With the speech models on the phone, dictation and voice mode work on the phone: your voice is not sent anywhere. Without them, dictation uses the speech service of Android, which can send the audio to its maker.
 
 ## What stays on the phone

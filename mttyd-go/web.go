@@ -105,6 +105,7 @@ type WebServer struct {
 	srv      *http.Server
 	ln       net.Listener
 	tailURL  string        // the address through Tailscale, "": none
+	tailSafe string        // the same with https, for the microphone of the PC. "": none
 	tailAsk  chan struct{} // look at Tailscale now
 	saveMu   sync.Mutex
 	upgrader websocket.Upgrader
@@ -608,10 +609,34 @@ func ownServe(conf map[string]any, port int) string {
 	return host
 }
 
+// ownForward: port 443 goes to the TLS of mtty Remote on port, as mtty set it up.
+func ownForward(conf map[string]any, port int) bool {
+	return reflect.DeepEqual(mapOf(conf["TCP"])["443"], map[string]any{"TCPForward": fmt.Sprintf("127.0.0.1:%d", port)})
+}
+
+// serveSafe gives port 443 of the tailnet to the https of mtty Remote, when nothing has that port: a browser gives the microphone only
+// to https. The bytes go on as they are, so a peer has no name here: never with a Funnel.
+func (w *WebServer) serveSafe(ctx context.Context, conf map[string]any, name string, port int) {
+	safe := ""
+	if mapOf(conf["TCP"])["443"] == nil {
+		if _, err := w.tailscale(ctx, "serve", "--bg", "--tcp=443", fmt.Sprintf("tcp://127.0.0.1:%d", port)); err != nil {
+			w.h.logError("tailscale serve https", err.Error())
+		}
+		conf, _ = w.serveConfig(ctx)
+	}
+	if ownForward(conf, port) {
+		safe = "https://" + name
+	}
+	w.mu.Lock()
+	w.tailSafe = safe
+	w.mu.Unlock()
+}
+
 // serveTail brings `tailscale serve` to the state of the switch and gives the address, or "". It adds its port 80 only to an
 // empty config, and removes only what ownServe knows. The port is on disk before the change: a crash leaves nothing unknown.
 func (w *WebServer) serveTail(ctx context.Context) string {
 	w.mu.Lock()
+	w.tailSafe = ""
 	on, port, ours := w.conf.On, 0, w.conf.Tail
 	if w.ln != nil {
 		port = w.bound
@@ -640,6 +665,15 @@ func (w *WebServer) serveTail(ctx context.Context) string {
 	}
 	if ours != 0 {
 		host := ownServe(conf, ours)
+		if ownForward(conf, ours) && (!on || port != 0 && port != ours || host != name || isTruthy(mapOf(conf["AllowFunnel"])[name+":443"])) {
+			if _, err := w.tailscale(ctx, "serve", "--tcp=443", "off"); err != nil {
+				w.h.logError("tailscale serve https", err.Error())
+				return ""
+			}
+			if conf, known = w.serveConfig(ctx); !known {
+				return ""
+			}
+		}
 		if host != "" && (!on || port != 0 && port != ours || host != name) {
 			off := []string{"serve", "--http=80", "off"}
 			rest := maps.Clone(conf)
@@ -685,6 +719,9 @@ func (w *WebServer) serveTail(ctx context.Context) string {
 			keep(0)
 			return ""
 		}
+	}
+	if !isTruthy(mapOf(conf["AllowFunnel"])[name+":443"]) {
+		w.serveSafe(ctx, conf, name, port)
 	}
 	if dns := st.CurrentTailnet.MagicDNSEnabled; dns != nil && !*dns {
 		return "" // the tailnet has no names
@@ -750,7 +787,7 @@ func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
 
 func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	on, tail := w.conf.On, w.tailURL
+	on, tail, safe := w.conf.On, w.tailURL, w.tailSafe
 	w.mu.Unlock()
 	if !on || !webNear(r.RemoteAddr) || !webProxyNear(r) || !webHostOK(r.Host) {
 		rw.WriteHeader(http.StatusForbidden)
@@ -771,7 +808,7 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	hdr := rw.Header()
-	hdr.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	hdr.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Referrer-Policy", "no-referrer")
 
@@ -821,6 +858,9 @@ func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.freshKey(rw, r, id)
+		if r.TLS == nil && safe != "" && strings.EqualFold("https://"+r.Host, safe) {
+			hdr.Set("Mtty-Https", safe)
+		}
 		rw.WriteHeader(http.StatusNoContent)
 
 	case (path == "/pair" || path == "/pair-ask" || path == "/pair-wait") && r.Method == http.MethodPost:
@@ -997,6 +1037,8 @@ func webMime(name string) string {
 		return "image/png"
 	case "woff2":
 		return "font/woff2"
+	case "wasm":
+		return "application/wasm"
 	case "json", "webmanifest":
 		return "application/json"
 	default:
