@@ -47,9 +47,11 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
     return if (model == null) m.efforts else modelRow(m.list, model)?.efforts.orEmpty()
 }
 
+private val MODEL_DATE = Regex("-[0-9]{8}$")
+
 /** The row of a model id as a session names it: also with a date or "[1m]" at its end (findModel of mttyd). */
 private fun modelRow(list: List<Model>, id: String): Model? {
-    val bare = id.removeSuffix("[1m]").replace(Regex("-[0-9]{8}$"), "")
+    val bare = id.removeSuffix("[1m]").replace(MODEL_DATE, "")
     return list.firstOrNull { it.id == id } ?: list.firstOrNull { it.id == bare || selected(it, id) }
 }
 

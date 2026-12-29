@@ -33,9 +33,11 @@ command -v kwriteconfig6 >/dev/null && kwriteconfig6 --file kdeglobals --group K
 FAST=$(for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do c=${f%/cpufreq*}; echo "${c##*cpu} $(cat "$f" 2>/dev/null)"; done | sort -k2 -n | awk '{c[NR]=$1; f[NR]=$2} END{for(i=1;i<=NR;i++) if(f[i]>f[1]) printf "%s%s",(n++?",":""),c[i]}')
 [ -n "$FAST" ] && command -v taskset >/dev/null && taskset -cp "$FAST" $$ >/dev/null 2>&1
 # A higher priority for the programs that play video (Firefox, VLC) and for the X server. A thread starts at the priority of its
-# process, so a loop raises the new threads.
-( while kill -0 $$ 2>/dev/null && sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmtty-xvfb'); do
-    for t in /proc/$p/task/*; do renice -n -8 -p "${t##*/}" >/dev/null 2>&1; done; done; done ) &
+# process, so a loop raises the new threads, all with one renice.
+( seen=' '; while kill -0 $$ 2>/dev/null && sleep 4; do now=' '; new=''
+    for p in $(pgrep -x 'firefox-bin|vlc') $(pgrep -f 'Xvfb|libmtty-xvfb'); do for t in /proc/$p/task/*; do
+      t=${t##*/}; now="$now$t "; case $seen in *" $t "*) ;; *) new="$new $t";; esac; done; done
+    [ -n "$new" ] && renice -n -8 -p $new >/dev/null 2>&1; seen=$now; done ) &
 W=${MTTY_W:-2400}; H=${MTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a mtty window: PATH, IS_SANDBOX and the shell (mttyd writes mtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
@@ -45,7 +47,7 @@ for d in /usr/lib/*/vlc/plugins; do [ -d "$d" ] && export VLC_PLUGIN_PATH="$d"; 
 # VLC video output. "xcb_x11" drops no frames (measured 2026-11-06), but it needs SysV shared memory. Where shmget fails
 # ("Function not implemented"), it makes no picture at all: use "gl" there. We set only the values we wrote ourselves.
 mkdir -p /root/.config/vlc
-if python3 -c 'import ctypes,sys;sys.exit(0 if ctypes.CDLL(None).shmget(0,4096,0o1600)>=0 else 1)' 2>/dev/null; then VOUT=xcb_x11; else VOUT=gl; fi
+if python3 -c 'import ctypes,sys;c=ctypes.CDLL(None);i=c.shmget(0,4096,0o1600);i>=0 and c.shmctl(i,0,None);sys.exit(i<0)' 2>/dev/null; then VOUT=xcb_x11; else VOUT=gl; fi
 if grep -q -E '^vout=(xcb_x11|gl)$' /root/.config/vlc/vlcrc 2>/dev/null; then sed -i "s|^vout=.*|vout=$VOUT|" /root/.config/vlc/vlcrc
 elif grep -q '^vout=' /root/.config/vlc/vlcrc 2>/dev/null; then :
 elif grep -q '^#vout=' /root/.config/vlc/vlcrc 2>/dev/null; then sed -i "s|^#vout=.*|vout=$VOUT|" /root/.config/vlc/vlcrc
@@ -80,6 +82,6 @@ elif [ -z "$MTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib
 else
   # The password is the first 8 characters of the secret that the app wrote (VNC authentication uses 8).
   head -c 8 /root/.config/mtty/desktop-token | vncpasswd -f > /tmp/mtty-vncpass; chmod 600 /tmp/mtty-vncpass
-  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes VncAuth -PasswordFile /tmp/mtty-vncpass -localhost yes -rfbport "${MTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
+  Xvnc ":$DN" -geometry "${W}x${H}" -depth 24 -SecurityTypes VncAuth -PasswordFile /tmp/mtty-vncpass -localhost yes -rfbport "${MTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
   sleep 3
 fi

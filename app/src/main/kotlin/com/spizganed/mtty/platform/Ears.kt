@@ -287,6 +287,7 @@ class Ears(private val context: Context) {
                     recognizer.feed(if (pass) frame else silence)
                 }
             } finally {
+                main.post { if (live) this@Ears.open.value = false } // the microphone went away by itself
                 recognizer.close()
                 runCatching { rec.stop() }; rec.release(); echo?.release(); noise?.release()
                 Microphones.release(context, picked)

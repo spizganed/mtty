@@ -402,4 +402,21 @@ class KeyVaultTest {
         assertTrue("re-import of 300 doubles took ${ms}ms", ms < 5_000)
         assertEquals(300, KeyVault(otherFile, otherPhone).keys.value.size)
     }
+
+    @Test fun aKeyThatIsHereTakesAskAndTheNoteOfTheForm() {
+        val v = KeyVault(file, phone)
+        fun put(ask: Boolean, note: String) = v.put(KeyDraft("TOKEN", "other", listOf(KeyField("Key", "KEY") to "one".toByteArray()), note, ask))
+        put(false, "")
+        assertEquals("TOKEN", put(true, "for CI"))
+        val again = KeyVault(file, phone)
+        assertTrue(again.keys.value.single().ask)
+        assertEquals("for CI", again.open("TOKEN").note); assertEquals("one", again.secret("TOKEN"))
+        put(false, "other") // it never takes a question or a note away
+        assertTrue(v.keys.value.single().ask); assertEquals("for CI", v.open("TOKEN").note)
+    }
+
+    @Test fun aSecondBrokenFileKeepsTheFirst() {
+        for (text in listOf("first {", "second {")) { file.writeText(text); assertEquals(0, KeyVault(file, phone).keys.value.size) }
+        assertEquals("first {" to "second {", File(tmp.root, "keys.json.broken").readText() to File(tmp.root, "keys.json.broken-2").readText())
+    }
 }

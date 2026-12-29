@@ -19,7 +19,7 @@ import java.time.LocalDateTime
 /**
  * The small backup: settings, agent files, chat transcripts and unpushed work of the repos. It is a plain `.tar.gz`
  * with a restore note. Logins, keys and tokens are not in it: the encrypted backup ([Backup]) holds those.
- * [SECRETS] leaves them out by class (file name), and [run] lists the archive and refuses it when a secret got in.
+ * [SECRETS] leaves them out by class (file name), [skipped] by what is in a file, and [run] lists the archive and refuses it when a secret got in.
  * It goes to the folder of the encrypted backup (`backupDir`). The newest [KEEP] files stay.
  * Unpushed work of each repo in `~/projects`: a git bundle of the commits and a patch of the open changes.
  */
@@ -68,10 +68,22 @@ object SmallBackup {
         return battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)?.let { it != 0 } == true
     }
 
-    private val SCRIPT = """
+    private val PACKED = listOf(".config/mtty", ".local/share/mtty", ".claude", ".codex", ".opencode", ".omp", ".pi", ".gitconfig", ".config/opencode", ".cache/mtty-small")
+
+    /** The paths of the home in the system [root] that the new backup leaves out with its sign-ins off: programs, caches, and settings files with a key. */
+    internal fun skipped(root: File, stat: (File) -> Stat?): List<String> {
+        val tops = PACKED.mapTo(HashSet()) { it.substringBefore('/') } - ".cache" // our own work folder is in it
+        val rest = File(root, "root").list().orEmpty().filter { it !in tops }.mapTo(HashSet()) { "root/$it" } + "home"
+        val out = ArrayList<String>()
+        BackupWalk(root, BackupRules(false, rest), stat).walk({ _, _, _, _ -> }, { rel, why -> if (why != Why.You && rel.startsWith("root/")) out += rel.removePrefix("root/") })
+        return out
+    }
+
+    /** It finds the list of [skipped] in skip.txt of its work folder. */
+    internal val SCRIPT = """
         cd "${'$'}HOME" || exit 1
         out="${'$'}HOME/.cache/mtty-small"
-        rm -rf "${'$'}out"; mkdir -p "${'$'}out/git"
+        mkdir -p "${'$'}out/git"
         for d in "${'$'}HOME"/projects/*/ "${'$'}HOME"/projects/*/*/; do # a group folder holds repos too
           [ -d "${'$'}d.git" ] || continue
           n=${'$'}{d#"${'$'}HOME"/projects/}; n=${'$'}{n%/}; n=${'$'}{n//\//__}
@@ -91,15 +103,16 @@ object SmallBackup {
         The folder .cache/mtty-small/git holds, for each repo, a .bundle (unpushed commits), a .patch (open changes) and a .new.tar.gz (new files). A repo in a folder: <folder>__<repo>.
         In the repo: git fetch <name>.bundle 'refs/heads/*:refs/heads/saved/*', then git apply <name>.patch and tar -xzf <name>.new.tar.gz.
         A repo that was never pushed: git clone <name>.bundle. Stashes and new files over 10 MB are not in it.
-        This backup has no logins, no keys and no tokens (auth files, .env files, provider model files of pi and Oh My Pi).
+        This backup has no logins, no keys and no tokens (auth files, .env files, provider model files of pi and Oh My Pi, settings files with a key in them).
         Sign in again, or restore the encrypted backup.
         NOTE
         present=()
-        for p in .config/mtty .local/share/mtty .claude .codex .opencode .omp .pi .gitconfig .config/opencode .cache/mtty-small; do
+        for p in ${PACKED.joinToString(" ")}; do
           [ -e "${'$'}p" ] && present+=("${'$'}p")
         done
         # A chat folder of Claude Code has the name of its project: "my-token-app" is no secret. There only files count. The saved work of a repo has its name too.
         find "${'$'}{present[@]}" \( ${SECRETS.joinToString(" -o ") { "-iname '$it'" }} \) \( ! -type d -o ! -path '.claude*/projects/*' \) ! -path '.cache/mtty-small/git/*' > "${'$'}out/secrets.txt"
+        cat "${'$'}out/skip.txt" >> "${'$'}out/secrets.txt"
         tar -czf "${'$'}out/backup.tar.gz" \
           --exclude='.claude*/cache' --exclude='.claude*/downloads' --exclude='.claude*/telemetry' --exclude='.claude*/shell-snapshots' \
           --exclude='.claude*/paste-cache' --exclude='.claude*/session-env' \
@@ -120,8 +133,9 @@ object SmallBackup {
         val distro = userland.installed.value ?: return null to "Ubuntu is not installed yet."
         if (userland.halted) return null to "Ubuntu is stopped. Restart the app."
         val home = File(userland.root(distro), "root")
-        File(home, ".cache/mtty-small").mkdirs()
-        File(home, ".cache/mtty-small/run.sh").writeText(SCRIPT + "\n")
+        val work = File(home, ".cache/mtty-small").apply { deleteRecursively(); mkdirs() }
+        File(work, "run.sh").writeText(SCRIPT + "\n")
+        File(work, "skip.txt").writeText((skipped(userland.root(distro), PhoneBackup::stat) + listOf("run.sh", "skip.txt").map { ".cache/mtty-small/$it" }).joinToString("\n", postfix = "\n"))
         var tail = ""
         val code = userland.runIn(distro, "bash ~/.cache/mtty-small/run.sh") { tail = it }
         val archive = File(home, ".cache/mtty-small/backup.tar.gz")

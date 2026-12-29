@@ -216,6 +216,7 @@ object Keys {
         override val scrolledRows = 0L
         override val historySize = 0
         override fun row(i: Int): Row = error("no screen")
+        override fun codePoints(first: Int, count: Int): IntArray = error("no screen")
         override fun hyperlink(id: Int): String? = null
         override fun feed(data: ByteArray, offset: Int, length: Int) {}
         override fun resize(newColumns: Int, newRows: Int) {}

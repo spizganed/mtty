@@ -225,7 +225,7 @@ object PhoneBackup {
 
     // Back up ---------------------------------------------------------------------------------------------------
 
-    private fun stat(f: File): Stat? = try {
+    internal fun stat(f: File): Stat? = try {
         Os.lstat(f.path).let { 
             // A file with a stored owner has the shared group of the app and not its own (Owners). Only then the slow look at the attribute.
             val owner = if (it.st_gid != it.st_uid && it.st_mode and 0xF000 != BackupWalk.LINK) try { String(Os.getxattr(f.path, "user.fr.owner")) } catch (_: ErrnoException) { null } else null
@@ -339,6 +339,7 @@ object PhoneBackup {
             return listOfNotNull(
                 "The backup is done and checked.",
                 if (notes.isEmpty()) null else "${notes.size} files changed while it ran. The list is in the backup.",
+                scan.left.count { it.second == Why.KeyInside }.let { n -> if (n == 0) null else "$n settings file${if (n == 1) "" else "s"} with a key left out: see What's Inside." },
                 if (scan.databases.size > snapshots.size) "${scan.databases.size - snapshots.size} databases were in use and are plain copies." else null,
                 if (ours.keys.none { it.startsWith(Manifest.PACKAGES) && it != AGENTS }) "The list of your programs is missing: Linux did not answer." else null,
                 if (agents.isEmpty()) "No agent is in the list of programs." else null,
@@ -570,9 +571,12 @@ object PhoneBackup {
         // It holds the homes and changed files of /etc, not a whole system: it needs the same system under it.
         if (d != Distro.Ubuntu && !app.userland.isInstalled(d)) throw IOException("This backup needs ${d.label}, and mtty installs only Ubuntu now. Nothing changed. Open the file on a PC to copy your files out of it.")
         val tops = setOf(d.name.lowercase(), Manifest.OURS, "fonts") // fonts: in backups of 3.10.0 and older
+        // The hard links of the Linux system go into its store. The other folders have none.
+        val linux = app.userland.root(d)
+        val system = { f: File -> linux.takeIf { f.path.startsWith(it.path + "/") } }
         open().use { s ->
             val o = BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Checking the backup · ${it shr 20} MB") }, password)
-            Backup.check(o.tar, dir) { if (it.path.removePrefix(dir.path + "/").substringBefore('/') !in tops) throw IOException("The backup file is damaged.") }
+            Backup.check(o.tar, dir, system) { if (it.path.removePrefix(dir.path + "/").substringBefore('/') !in tops) throw IOException("The backup file is damaged.") }
             o.prove()
         }
         val mark = Backup.unfinishedMark(app)
@@ -587,7 +591,7 @@ object PhoneBackup {
         return Backup.write {
             File(dir, Manifest.OURS).deleteRecursively()
             val failed = open().use { s ->
-                TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) })
+                TarExtract.extract(BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Restoring · ${it shr 20} MB") }, password).tar, dir, emptyList(), lenient = true, linkTarget = { Backup.moveLink(it, app.packageName) }, system = system)
             }
             val root = app.userland.root(d)
             app.userland.fixRootMode(root)

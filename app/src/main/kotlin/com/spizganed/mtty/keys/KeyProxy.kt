@@ -625,17 +625,17 @@ class KeyProxy internal constructor(
                     val b1 = b[1].toInt() and 0xFF
                     (b0 and 0xFE) == 0xFC || // fc00::/7 unique local
                         (b0 == 0xFE && (b1 and 0xC0) == 0x80) || // fe80::/10 link-local
-                        isIpv4MappedBlocked(b)
+                        embeddedIpv4(b)?.let(::isBlockedAddress) == true
                 }
                 else -> true
             }
         }
 
-        private fun isIpv4MappedBlocked(b: ByteArray): Boolean {
-            if (b.size != 16) return false
-            for (i in 0..9) if (b[i].toInt() != 0) return false
-            if ((b[10].toInt() and 0xFF) != 0xFF || (b[11].toInt() and 0xFF) != 0xFF) return false
-            return isBlockedAddress(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+        /** The IPv4 address that the IPv6 address [b] leads to: mapped (::ffff:), compatible (::), NAT64 (64:ff9b::) or 6to4 (2002:). */
+        private fun embeddedIpv4(b: ByteArray): InetAddress? {
+            val head = b.take(12).joinToString("") { "%02x".format(it) }
+            val at = if (head.startsWith("2002")) 2 else if (head == "0".repeat(24) || head == "0".repeat(20) + "ffff" || head == "0064ff9b" + "0".repeat(16)) 12 else return null
+            return InetAddress.getByAddress(b.copyOfRange(at, at + 4))
         }
 
         private fun parseAuthority(authority: String): Pair<String, Int>? {
@@ -946,6 +946,8 @@ class KeyProxy internal constructor(
     ) {
         private val hold = (patterns.maxOfOrNull { it.first.size } ?: 1) - 1
         private val pending = ByteArrayOutputStream()
+        /** The bytes that a value starts with: nearly every byte of a stream is none of them. */
+        private val first = BooleanArray(256).also { f -> patterns.forEach { f[it.first[0].toInt() and 0xFF] = true } }
 
         fun write(buf: ByteArray, off: Int, len: Int) {
             if (len <= 0) return
@@ -969,7 +971,9 @@ class KeyProxy internal constructor(
 
             val outBuf = ByteArrayOutputStream(data.size)
             var i = 0
+            var from = 0 // what is not in outBuf yet
             while (i < data.size) {
+                if (!first[data[i].toInt() and 0xFF]) { i++; continue }
                 if (!final && i >= safeEnd && patterns.any { startsAt(data, i, it.first) }) break
                 var matched: Pair<ByteArray, ByteArray>? = null
                 for (p in patterns) {
@@ -979,13 +983,13 @@ class KeyProxy internal constructor(
                     }
                 }
                 if (matched != null) {
+                    outBuf.write(data, from, i - from)
                     outBuf.write(matched.second)
                     i += matched.first.size
-                } else {
-                    outBuf.write(data[i].toInt())
-                    i++
-                }
+                    from = i
+                } else i++
             }
+            outBuf.write(data, from, i - from)
             val emitted = outBuf.toByteArray()
             if (emitted.isNotEmpty()) emit(emitted, 0, emitted.size)
             pending.reset()

@@ -537,10 +537,13 @@ internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
     MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") },
 )
 
-/** The icon of a tool. Usage is its live ring: the first limit of the last chat. */
+/** The first limit of the last chat for the tool Usage, null for any other one. */
 @Composable
-internal fun ToolIcon(mttyd: Mttyd, prefs: SharedPreferences, tool: MenuTool, ink: Color) {
-    val usage = if (tool.id == "usage") rememberMenuUsage(mttyd, prefs) else null
+internal fun toolUsage(mttyd: Mttyd, prefs: SharedPreferences, tool: MenuTool) = if (tool.id == "usage") rememberMenuUsage(mttyd, prefs) else null
+
+/** The icon of a tool. Usage is its live ring ([toolUsage]). */
+@Composable
+internal fun ToolIcon(tool: MenuTool, usage: UsageBar?, ink: Color) {
     if (usage != null) UsageDial(usage, UiTokens.barIcon, uiPaletteOf().accentText, number = true)
     else Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = ink)
 }
@@ -609,8 +612,9 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
             val named = row.size + (if (last) 1 else 0) <= NAMED_MAX
             if (last || row.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { t ->
-                    val words = if (t.id == "usage") usageWords(rememberMenuUsage(mttyd, prefs)) else t.name
-                    MenuButton(t.label, named, page == t.id, { close(); if (page != t.id) t.go() }, words) { ToolIcon(mttyd, prefs, t, it) }
+                    val usage = toolUsage(mttyd, prefs, t)
+                    val words = if (t.id == "usage") usageWords(usage) else t.name
+                    MenuButton(t.label, named, page == t.id, { close(); if (page != t.id) t.go() }, words) { ToolIcon(t, usage, it) }
                 }
                 if (last) Box(Modifier.weight(1f)) {
                     Row { MenuButton("More", named, false, { more = true }) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }

@@ -81,7 +81,9 @@ private fun FindBar(term: Term) {
     LaunchedEffect(query) {
         if (query.isEmpty()) { term.view.findClear(); count = 0; index = -1; return@LaunchedEffect }
         kotlinx.coroutines.delay(FIND_PAUSE_MS)
-        count = term.view.find(query)
+        // The bar closed in the pause: no hits may show without it.
+        if (!term.finding.value) return@LaunchedEffect
+        count = term.view.find(query) { compare -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { compare() } }
         index = term.view.findIndex
     }
     Row(

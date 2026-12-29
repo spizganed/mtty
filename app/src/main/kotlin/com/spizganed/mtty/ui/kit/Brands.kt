@@ -126,11 +126,15 @@ fun brandOfHarness(id: String): String? = if (id.startsWith("claude_")) "claudec
     else -> null
 }
 
+private val CLAUDE_MODEL = Regex("\\b(opus|sonnet|haiku|fable)\\b")
+private val OPENAI_MODEL = Regex("\\bo[134]\\b")
+private val HUNYUAN_MODEL = Regex("\\bhy[0-9]")
+
 /** Provider classifier for a model id or name. Used only for OpenRouter curated filtering (not for rendering icons in the UI). */
 fun brandOfModel(text: String): String? {
     val t = text.lowercase()
     return when {
-        "claude" in t || "anthropic" in t || Regex("\\b(opus|sonnet|haiku|fable)\\b").containsMatchIn(t) -> "claude"
+        "claude" in t || "anthropic" in t || CLAUDE_MODEL.containsMatchIn(t) -> "claude"
         "gemini" in t || "gemma" in t || "google" in t -> "gemini"
         "deepseek" in t -> "deepseek"
         "qwen" in t -> "qwen"
@@ -138,7 +142,7 @@ fun brandOfModel(text: String): String? {
         "minimax" in t -> "minimax"
         "mistral" in t || "devstral" in t || "codestral" in t -> "mistral"
         "llama" in t || "meta-" in t || "meta/" in t -> "meta"
-        "gpt" in t || "openai" in t || Regex("\\bo[134]\\b").containsMatchIn(t) -> "openai"
+        "gpt" in t || "openai" in t || OPENAI_MODEL.containsMatchIn(t) -> "openai"
         "codex" in t -> "codex"
         "cohere" in t || "command-" in t || "north-" in t -> "cohere"
         "liquid" in t || "lfm" in t -> "liquid"
@@ -147,7 +151,7 @@ fun brandOfModel(text: String): String? {
         "grok" in t || "x-ai" in t -> "xai"
         "granite" in t || "ibm" in t -> "ibm"
         "nemotron" in t || "nvidia" in t -> "nvidia"
-        "hunyuan" in t || Regex("\\bhy[0-9]").containsMatchIn(t) -> "hunyuan"
+        "hunyuan" in t || HUNYUAN_MODEL.containsMatchIn(t) -> "hunyuan"
         "mimo" in t -> "xiaomimimo"
         "stepfun" in t || "step-" in t -> "stepfun"
         "longcat" in t -> "longcat"
@@ -184,9 +188,11 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
 /** The ring colours of a project bubble, one picked by the folder name, so each project keeps its colour. */
 private val PROJECT_RINGS = longArrayOf(0xFFFF9F0A, 0xFF30D158, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F, 0xFF64D2FF, 0xFFFFD60A, 0xFFAC8E68)
 
+private val WORD_ENDS = Regex("[-_ .]+|(?<=[a-z])(?=[A-Z])")
+
 /** Up to 2 letters for a folder: the first letter of its first 2 words ("QuickBuds" "QB", "mtty-sync" "ms"), or its first 2 letters ("mtty" "mt"). */
 internal fun folderInitials(name: String): String {
-    val words = name.split(Regex("[-_ .]+|(?<=[a-z])(?=[A-Z])")).filter { it.isNotEmpty() }
+    val words = name.split(WORD_ENDS).filter { it.isNotEmpty() }
     return when {
         words.isEmpty() -> "?"
         words.size == 1 -> words[0].take(2)
@@ -201,7 +207,7 @@ fun iconBitmap(pic: android.graphics.Bitmap, size: Int): android.graphics.Bitmap
     canvas.drawColor(0xFF111111.toInt())
     val inset = size / 6
     val src = minOf(pic.width, pic.height).let { s -> android.graphics.Rect((pic.width - s) / 2, (pic.height - s) / 2, (pic.width + s) / 2, (pic.height + s) / 2) }
-    canvas.drawBitmap(pic.copy(android.graphics.Bitmap.Config.ARGB_8888, false), src, android.graphics.Rect(inset, inset, size - inset, size - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    canvas.drawBitmap(pic, src, android.graphics.Rect(inset, inset, size - inset, size - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
     return bmp
 }
 

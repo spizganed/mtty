@@ -594,144 +594,124 @@ internal class TinyAsr(context: Context, private val lang: String, private val h
 }
 
 /**
- * Automatic language recognizer: buffers the start of speech, runs tinylid over installed packs
- * (plus English), and delegates the turn to [Parakeet] or [TinyAsr].
+ * Automatic language recognizer: it buffers the start of speech, a thread of its own asks [pick] for the engine of the language, and that
+ * engine gets the turn. Each engine is fed, cut and closed only on the audio thread, that of [feed]: its voice detector takes no second
+ * thread, and no lock of this class is held while an engine works. [release] runs once, when nothing uses [voice] and [pick] any more.
  */
-internal class AutoRecognizer(private val context: Context, private val heard: Heard) : SpeechRecognizerEngine {
-    private val lidPtr = TinyAsr.lidModel.take(context)
-    private val vad = try {
-        Vad(null, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(model = SpeechModel.file(context, "silero_vad_v5.onnx"), windowSize = FRAME), sampleRate = Ears.RATE, numThreads = 1))
-    } catch (e: Throwable) { TinyAsr.lidModel.giveBack(); throw e }
-    private val window = FloatArray(CONTEXT + FRAME)
-    private val edges = SpeechEdges()
-    private val lock = Object()
-    private val preRoll = ArrayDeque<FloatArray>()
-    private val probe = ArrayList<FloatArray>()
-    private var delegate: SpeechRecognizerEngine? = null
-    private var detecting = false
-    private var pendingCut = false
-    private var closed = false
-
-    private val forward = object : Heard {
+internal class AutoRecognizer(
+    private val heard: Heard, private val voice: (FloatArray) -> Float, private val pick: (FloatArray, Heard) -> SpeechRecognizerEngine, private val release: () -> Unit,
+) : SpeechRecognizerEngine {
+    /** One turn. Its engine calls from a thread of its own; [ended] tells the audio thread to close it. */
+    private inner class Turn : Heard {
+        lateinit var engine: SpeechRecognizerEngine
+        @Volatile var ended = false
         override fun onStart() {}
-        override fun onWords(words: String) = heard.onWords(words)
-        override fun onLine(words: String) {
-            synchronized(lock) {
-                delegate?.close()
-                delegate = null
-                edges.reset()
-            }
-            heard.onLine(words)
-        }
+        override fun onWords(words: String) { if (!ended) heard.onWords(words) }
+        override fun onLine(words: String) { if (!ended) { ended = true; heard.onLine(words) } }
         override fun onFail(why: String, e: Throwable?) = heard.onFail(why, e)
     }
 
-    override fun feed(frame: FloatArray) {
-        val active = synchronized(lock) { if (closed) return else delegate }
-        if (active != null) { active.feed(frame); return }
-        window.copyInto(window, 0, FRAME)
-        frame.copyInto(window, CONTEXT)
-        val edge = edges.feed(vad.compute(window))
-        synchronized(lock) {
-            if (closed) return
-            val d = delegate
-            if (d != null) { d.feed(frame); return }
-            if (edge == SpeechEdges.Edge.START && probe.isEmpty()) {
-                probe.addAll(preRoll)
-                preRoll.clear()
-                heard.onStart()
-            }
-            if (probe.isEmpty() && !edges.open) {
-                if (preRoll.size >= BEFORE) preRoll.removeFirst()
-                preRoll.addLast(frame)
-                return
-            }
-            probe.add(frame)
-            val samples = probe.size * FRAME
-            if (!detecting && (samples >= DETECT_SAMPLES || edge == SpeechEdges.Edge.END)) {
-                launchDetect(endNow = edge == SpeechEdges.Edge.END)
-            }
+    // Only the audio thread uses these.
+    private val window = FloatArray(CONTEXT + FRAME)
+    private val edges = SpeechEdges()
+    private val preRoll = ArrayDeque<FloatArray>()
+    private val probe = ArrayList<FloatArray>()
+    private var turn: Turn? = null
+    private var detecting = false
+    private var cutAfter = false
+
+    private val lock = Any()
+    // Guarded by [lock].
+    private var found: Result<Turn>? = null
+    private var closed = false
+
+    /** Takes over what the other threads did since the last call: a turn ended, or its engine is here. */
+    private fun settle() {
+        turn?.let { if (it.ended) { it.engine.close(); turn = null; edges.reset() } }
+        val got = synchronized(lock) { found.also { found = null } } ?: return
+        detecting = false
+        got.getOrNull()?.let { t ->
+            turn = t
+            probe.forEach(t.engine::feed)
+            if (cutAfter) t.engine.cut()
         }
+        probe.clear()
+        cutAfter = false
     }
 
-    override fun cut() = synchronized(lock) {
-        if (closed) return
-        val d = delegate
-        if (d != null) { d.cut(); return }
+    override fun feed(frame: FloatArray) {
+        settle()
+        turn?.let { it.engine.feed(frame); return }
+        window.copyInto(window, 0, FRAME)
+        frame.copyInto(window, CONTEXT)
+        val edge = edges.feed(voice(window))
+        if (edge == SpeechEdges.Edge.START && probe.isEmpty()) {
+            probe.addAll(preRoll)
+            preRoll.clear()
+            heard.onStart()
+        }
+        if (probe.isEmpty() && !edges.open) {
+            if (preRoll.size >= BEFORE) preRoll.removeFirst()
+            preRoll.addLast(frame)
+            return
+        }
+        probe.add(frame)
+        val end = edge == SpeechEdges.Edge.END
+        if (!detecting && (probe.size * FRAME >= DETECT_SAMPLES || end)) detect(end)
+    }
+
+    override fun cut() {
+        settle()
+        turn?.let { it.engine.cut(); return }
         if (probe.isEmpty()) {
             edges.reset()
             heard.onLine("")
-            return
-        }
-        pendingCut = true
-        if (!detecting) launchDetect(endNow = true)
+        } else if (detecting) cutAfter = true else detect(cut = true)
     }
 
     override fun close() {
-        val d: SpeechRecognizerEngine?
-        val giveBackNow: Boolean
-        synchronized(lock) {
+        val (late, idle) = synchronized(lock) {
             if (closed) return
             closed = true
-            d = delegate
-            delegate = null
-            giveBackNow = !detecting
+            found to (!detecting || found != null)
         }
-        d?.close()
-        vad.release()
-        if (giveBackNow) TinyAsr.lidModel.giveBack()
+        turn?.engine?.close()
+        late?.getOrNull()?.engine?.close()
+        if (idle) release()
     }
 
-    private fun launchDetect(endNow: Boolean) {
+    /** [cut]: the turn ends with what is here. */
+    private fun detect(cut: Boolean) {
         detecting = true
-        val snapshot = ArrayList(probe)
-        val cutAfter = endNow || pendingCut
+        cutAfter = cut
+        val pcm = FloatArray(probe.size * FRAME)
+        probe.forEachIndexed { i, f -> f.copyInto(pcm, i * FRAME) }
         Thread({
-            var giveBackAfter = false
-            try {
-                TinyAsrNative.pinBigCores()
-                val total = snapshot.sumOf { it.size }
-                val pcm = FloatArray(total)
-                var off = 0
-                for (f in snapshot) { f.copyInto(pcm, off); off += f.size }
-                val candidates = TinyAsr.installedLanguages(context).joinToString(",")
-                val picked = TinyAsrNative.lidDetect(lidPtr, pcm, total, candidates) ?: Stt.ENGLISH
-                val engine: SpeechRecognizerEngine = when {
-                    picked == Stt.ENGLISH || !TinyAsr.isLanguageInstalled(context, picked) -> Parakeet(context, forward)
-                    else -> TinyAsr(context, picked, forward)
-                }
-                val extra: List<FloatArray>
-                val doCut: Boolean
-                synchronized(lock) {
-                    detecting = false
-                    if (closed) { giveBackAfter = true; engine.close(); return@Thread }
-                    delegate = engine
-                    extra = if (probe.size > snapshot.size) probe.subList(snapshot.size, probe.size).toList() else emptyList()
-                    probe.clear()
-                    doCut = cutAfter || pendingCut
-                    pendingCut = false
-                }
-                for (f in snapshot) engine.feed(f)
-                for (f in extra) engine.feed(f)
-                if (doCut) engine.cut()
-            } catch (e: Throwable) {
-                synchronized(lock) {
-                    detecting = false
-                    probe.clear()
-                    if (closed) giveBackAfter = true
-                }
-                heard.onFail("Voice recognition error.", e)
-            } finally {
-                if (giveBackAfter) TinyAsr.lidModel.giveBack()
-            }
+            val got = runCatching { Turn().also { it.engine = pick(pcm, it) } }
+            val late = synchronized(lock) { if (!closed) found = got; closed }
+            if (late) { got.getOrNull()?.engine?.close(); release() }
+            else got.exceptionOrNull()?.let { heard.onFail("Voice recognition error.", it) }
         }, "mtty-tinylid").apply { isDaemon = true; start() }
     }
 
-    private companion object {
+    companion object {
         private const val FRAME = 512
         private const val CONTEXT = 64
         private const val BEFORE = 16
         /** ~1.5 s of speech before running tinylid. */
         private const val DETECT_SAMPLES = Ears.RATE * 3 / 2
+
+        /** With tinylid over the installed packs (plus English), and [Parakeet] or [TinyAsr] for the turn. */
+        fun open(context: Context, heard: Heard): AutoRecognizer {
+            val lid = TinyAsr.lidModel.take(context)
+            val vad = try {
+                Vad(null, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(model = SpeechModel.file(context, "silero_vad_v5.onnx"), windowSize = FRAME), sampleRate = Ears.RATE, numThreads = 1))
+            } catch (e: Throwable) { TinyAsr.lidModel.giveBack(); throw e }
+            return AutoRecognizer(heard, vad::compute, { pcm, turn ->
+                TinyAsrNative.pinBigCores()
+                val picked = TinyAsrNative.lidDetect(lid, pcm, pcm.size, TinyAsr.installedLanguages(context).joinToString(",")) ?: Stt.ENGLISH
+                if (picked == Stt.ENGLISH || !TinyAsr.isLanguageInstalled(context, picked)) Parakeet(context, turn) else TinyAsr(context, picked, turn)
+            }) { vad.release(); TinyAsr.lidModel.giveBack() }
+        }
     }
 }

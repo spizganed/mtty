@@ -100,10 +100,11 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
 
     private fun link(vs: String, fs: String): Int {
         fun shader(type: Int, src: String) = GLES20.glCreateShader(type).also { GLES20.glShaderSource(it, src); GLES20.glCompileShader(it) }
-        return GLES20.glCreateProgram().also {
-            GLES20.glAttachShader(it, shader(GLES20.GL_VERTEX_SHADER, vs))
-            GLES20.glAttachShader(it, shader(GLES20.GL_FRAGMENT_SHADER, fs))
-            GLES20.glLinkProgram(it)
+        val shaders = listOf(shader(GLES20.GL_VERTEX_SHADER, vs), shader(GLES20.GL_FRAGMENT_SHADER, fs))
+        return GLES20.glCreateProgram().also { p ->
+            shaders.forEach { GLES20.glAttachShader(p, it) }
+            GLES20.glLinkProgram(p)
+            shaders.forEach { GLES20.glDeleteShader(it) } // the program keeps what it needs
         }
     }
 }

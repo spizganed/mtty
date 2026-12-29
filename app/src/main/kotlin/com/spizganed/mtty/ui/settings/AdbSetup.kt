@@ -152,7 +152,8 @@ class AdbSetup(private val app: App) {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onServiceFound(service: NsdServiceInfo) {
-                resolves.add(service to found)
+                // A resolve that ends after [stopDiscovery] counts no more.
+                resolves.add(service to { port -> if (this in listeners) found(port) })
             }
         }
         Logs.tryLog("adb", "discover $type") { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener); listeners += listener }

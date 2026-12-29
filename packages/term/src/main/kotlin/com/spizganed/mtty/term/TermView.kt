@@ -203,8 +203,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
         set(v) { field = v; gliding.lift(); invalidate() }
     private val gliding = GlideCursor()
     private var glideAt = 0L
+    private var glides = false
     /** How much of the cursor shows, 0 to 1: the blink as a fade. */
     private var cursorAlpha = 1f
+    private val fadeOn = Runnable { invalidateCursor() }
 
     /** Cached system animation scale: updated on attach/visibility change instead of IPC on every PTY chunk. */
     private var animationsEnabled = true
@@ -599,7 +601,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
         val smooth = glide && animationsEnabled && hasFocus()
         if (smooth) {
-            if (drawGliding(canvas, t, row, l, r - l, top)) postInvalidateOnAnimation()
+            drawGliding(canvas, t, row, l, r - l, top)
             return
         }
         gliding.lift()
@@ -623,19 +625,21 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     }
 
-    /** The cursor on its way to ([l], [top]), [w] wide. True: it still moves or fades, so another frame has to come. */
-    private fun drawGliding(canvas: Canvas, t: TermCore, row: Row, l: Float, w: Float, top: Float): Boolean {
+    /** The cursor on its way to ([l], [top]), [w] wide. While it moves or fades, it asks for its next frame. */
+    private fun drawGliding(canvas: Canvas, t: TermCore, row: Row, l: Float, w: Float, top: Float) {
         val now = System.nanoTime()
-        // After a pause the first step is one frame long.
-        val dt = ((now - glideAt) / 1e9f).let { if (it > 0.05f) 0.008f else it }
+        val dt = (now - glideAt) / 1e9f
         glideAt = now
         // A scroll by the finger takes the cursor along: it does not run after its row.
         if (scrollRows != 0) gliding.lift()
-        val moves = gliding.step(l, top, dt)
+        // The first step of a way is one frame long.
+        glides = gliding.step(l, top, if (!glides || dt > 0.05f) 0.008f else dt)
         val shown = if (blinkOn) 1f else 0f
-        cursorAlpha = if (moves) 1f else (cursorAlpha + (if (shown > cursorAlpha) dt else -dt) * CURSOR_FADE).coerceIn(minOf(shown, cursorAlpha), maxOf(shown, cursorAlpha))
-        val more = moves || cursorAlpha != shown
-        if (cursorAlpha <= 0f) return more
+        cursorAlpha = if (glides) 1f else blinkFade(cursorAlpha, shown, dt)
+        if (glides) postInvalidateOnAnimation()
+        // An idle terminal blinks all day, and each frame draws the whole view: the fade takes a few steps, not every frame.
+        else if (cursorAlpha != shown) { removeCallbacks(fadeOn); postDelayed(fadeOn, FADE_MS) }
+        if (cursorAlpha <= 0f) return
         val color = fill.color
         fill.alpha = (cursorAlpha * 255).toInt()
         val x = gliding.left
@@ -663,7 +667,6 @@ class TermView(context: Context, private val client: Client) : View(context) {
             }
         }
         fill.color = color
-        return more
     }
 
     // ---- Selection ----
@@ -761,10 +764,17 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** The hit that shows, from 0, or -1. */
     val findIndex get() = findAt
 
-    /** Searches the history and the screen for [query] and shows the newest hit. Returns the number of hits. */
-    fun find(query: String): Int {
+    /** The number of the last search. An older one that still runs ends with no hits. */
+    private var findRun = 0
+
+    /**
+     * Searches the history and the screen for [query] and shows the newest hit. Returns the number of hits.
+     * [compare] runs the slow part of the work on another thread.
+     */
+    suspend fun find(query: String, compare: suspend (() -> Unit) -> Unit): Int {
         val t = terminal ?: return 0
-        findHits = t.find(query)
+        val run = ++findRun
+        findHits = t.find(query) { compare(it); run == findRun && terminal === t } ?: return 0
         findAt = findHits.lastIndex
         showHit(t)
         return findHits.size
@@ -779,6 +789,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     fun findClear() {
+        findRun++
         if (findHits.isEmpty() && findAt < 0) return
         findHits = emptyList(); findAt = -1
         invalidate()
@@ -1287,8 +1298,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private const val FREEZE_MS = 300L
         private const val QUIET_MS = 40L
         private const val BLINK_MS = 530L
-        /** The cursor fades in or out in about 0.14 s. */
-        private const val CURSOR_FADE = 7f
+        /** The pause between two steps of the cursor fade: with the wait for the next frame, 30 steps a second. */
+        private const val FADE_MS = 25L
         private const val HANDLE_DP = 9f
         /** How long a drag hides the toolbar: the longest time Android allows. Each move starts it again. */
         private const val TOOLBAR_HIDE_MS = 3000L

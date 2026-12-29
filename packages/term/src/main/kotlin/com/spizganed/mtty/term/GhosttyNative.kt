@@ -31,7 +31,7 @@ internal object GhosttyNative {
     @JvmStatic external fun nFeed(handle: Long, data: ByteArray, offset: Int, length: Int)
     @JvmStatic external fun nResize(handle: Long, columns: Int, rows: Int)
 
-    /** Rows [first] until first + count of [tag] (0 active screen, 3 history) into a direct buffer. Returns the bytes used, or -1. */
+    /** Rows [first] until first + count of [tag] (0 active screen, 2 history and screen, 3 history) into a direct buffer. Returns the bytes used, or -1. */
     @JvmStatic external fun nReadRows(handle: Long, tag: Int, first: Int, count: Int, buffer: ByteBuffer): Int
     @JvmStatic external fun nInfo(handle: Long, out: IntArray)
     @JvmStatic external fun nPalette(handle: Long, out: IntArray): Boolean
@@ -43,5 +43,6 @@ internal object GhosttyNative {
     @JvmStatic external fun nLink(handle: Long, id: Int): String?
 
     const val TAG_ACTIVE = 0
+    const val TAG_ALL = 2
     const val TAG_HISTORY = 3
 }

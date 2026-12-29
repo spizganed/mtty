@@ -21,6 +21,15 @@ class AttachImageTest {
         assertEquals(800 to 600, fitInside(800, 600))
         assertEquals(1568 to 1568, fitInside(1568, 1568))
     }
+
+    /** A screenshot has an alpha channel that no pixel uses: it can be a JPEG. */
+    @Test fun onlyAClearPixelKeepsThePng() {
+        val opaque = Array(3) { IntArray(4) { 0xFF102030.toInt() } }
+        fun clear(p: Array<IntArray>) = seeThrough(4, 3) { y, row -> p[y].copyInto(row) }
+        assertEquals(false, clear(opaque))
+        opaque[2][3] = 0xFE102030.toInt()
+        assertEquals(true, clear(opaque))
+    }
 }
 
 class ExifTurnTest {

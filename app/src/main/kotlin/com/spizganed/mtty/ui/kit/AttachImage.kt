@@ -48,6 +48,12 @@ internal fun exifTurn(orientation: Int): ExifTurn = when (orientation) {
     else -> ExifTurn(0, false)
 }
 
+/** True when a pixel of a [w] x [h] picture is not opaque. [read] fills in the row y. */
+internal fun seeThrough(w: Int, h: Int, read: (y: Int, row: IntArray) -> Unit): Boolean {
+    val row = IntArray(w)
+    return (0 until h).any { y -> read(y, row); row.any { it ushr 24 != 0xFF } }
+}
+
 private fun readTurn(bytes: ByteArray): ExifTurn = runCatching {
     exifTurn(ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
 }.getOrDefault(ExifTurn(0, false))
@@ -70,7 +76,8 @@ internal fun optimizedAttachment(name: String, bytes: ByteArray): Pair<String, B
     val upright = if (turn.upright) scaled else Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height,
         Matrix().apply { if (turn.flip) postScale(-1f, 1f); postRotate(turn.degrees.toFloat()) }, true)
     if (upright !== scaled && scaled !== decoded) scaled.recycle()
-    val alpha = upright.hasAlpha()
+    // A screenshot can have an alpha channel and no pixel that uses it.
+    val alpha = upright.hasAlpha() && seeThrough(upright.width, upright.height) { y, row -> upright.getPixels(row, 0, row.size, 0, y, row.size, 1) }
     val out = ByteArrayOutputStream()
     upright.compress(if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (alpha) 100 else JPEG_QUALITY, out)
     if (upright !== decoded) upright.recycle()

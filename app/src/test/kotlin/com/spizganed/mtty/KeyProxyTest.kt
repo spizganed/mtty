@@ -448,6 +448,9 @@ class KeyProxyTest {
         assertTrue(KeyProxy.isBlockedAddress(InetAddress.getByName("::1")))
         assertTrue(KeyProxy.isBlockedAddress(InetAddress.getByName("fc00::1")))
         assertTrue(KeyProxy.isBlockedAddress(InetAddress.getByName("fe80::1")))
+        // An IPv4 address in an IPv6 one: NAT64, 6to4, compatible, mapped.
+        for (a in listOf("64:ff9b::a00:1", "64:ff9b::7f00:1", "2002:a00:1::", "::10.0.0.1", "::ffff:10.0.0.1")) assertTrue(a, KeyProxy.isBlockedAddress(InetAddress.getByName(a)))
+        for (a in listOf("64:ff9b::101:101", "2002:101:101::", "2606:4700::1111")) assertFalse(a, KeyProxy.isBlockedAddress(InetAddress.getByName(a)))
         assertFalse(KeyProxy.isBlockedAddress(InetAddress.getByName("1.1.1.1")))
         assertFalse(KeyProxy.isBlockedAddress(InetAddress.getByName("93.184.216.34")))
 

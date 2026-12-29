@@ -62,7 +62,7 @@ internal object Stt {
     fun open(context: Context, heard: Heard): SpeechRecognizerEngine {
         return when (val lang = language(context)) {
             ENGLISH -> Parakeet(context, heard)
-            AUTO -> AutoRecognizer(context, heard)
+            AUTO -> AutoRecognizer.open(context, heard)
             else -> TinyAsr(context, lang, heard)
         }
     }

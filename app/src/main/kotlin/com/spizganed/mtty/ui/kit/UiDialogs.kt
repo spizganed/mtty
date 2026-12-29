@@ -227,17 +227,8 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     var armed by remember(prompt) { mutableStateOf(false) }
     LaunchedEffect(prompt) { kotlinx.coroutines.delay(ARM_MS); armed = true }
     // Optional countdown when an auto-deny timeout is armed for a subagent prompt.
-    var remainingSec by remember(prompt.id, prompt.expiresAt) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(prompt.id, prompt.expiresAt) {
-        val exp = prompt.expiresAt ?: run { remainingSec = null; return@LaunchedEffect }
-        val expMs = if (exp < 10_000_000_000L) exp * 1000L else exp
-        while (true) {
-            val left = ((expMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-            remainingSec = left
-            if (left == 0L) break
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
+    val now by rememberNow(prompt.expiresAt != null)
+    val remainingSec = prompt.expiresAt?.let { ((if (it < 10_000_000_000L) it else it / 1000L) - now).coerceAtLeast(0L) }
     Column(Modifier.fillMaxWidth().glass().padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isPermission) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

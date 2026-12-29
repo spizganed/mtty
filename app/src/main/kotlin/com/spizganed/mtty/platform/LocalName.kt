@@ -5,6 +5,7 @@ import android.net.wifi.WifiManager
 import com.spizganed.mtty.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -39,7 +40,7 @@ class LocalName(private val context: Context) {
         private fun serve(group: String, port: Int) {
             while (live) {
                 val home = homeNetwork()
-                if (home != null) try { listen(InetAddress.getByName(group), port, home.first, home.second) } catch (e: Exception) { if (live) Logs.w("LocalName", "port $port", e) }
+                if (home != null) try { listen(InetAddress.getByName(group), port, home.first, home.second); continue } catch (e: Exception) { if (live) Logs.w("LocalName", "port $port", e) }
                 if (live) Thread.sleep(LOOK_MS.toLong())
             }
         }
@@ -54,18 +55,12 @@ class LocalName(private val context: Context) {
                 s.timeToLive = 255
                 s.joinGroup(InetSocketAddress(group, port), link)
                 s.soTimeout = LOOK_MS
-                val buf = ByteArray(1500)
-                while (live && homeNetwork()?.second == address) {
-                    val p = DatagramPacket(buf, buf.size)
-                    try { while (live) {
-                        p.length = buf.size
-                        s.receive(p)
-                        val mdns = port == MDNS.second
-                        // Only the home network may ask, never a sender from outside.
-                        if (!p.address.isSiteLocalAddress && !p.address.isLinkLocalAddress) continue
-                        val answer = nameAnswer(buf.copyOf(p.length), NAME, address.address, mdns, plain = !mdns || p.port != port) ?: continue
-                        s.send(if (mdns && p.port == port) DatagramPacket(answer, answer.size, group, port) else DatagramPacket(answer, answer.size, p.address, p.port))
-                    } } catch (_: SocketTimeoutException) {}
+                val mdns = port == MDNS.second
+                packets(s, { live && homeNetwork()?.second == address }) { p ->
+                    // Only the home network may ask, never a sender from outside.
+                    if (!p.address.isSiteLocalAddress && !p.address.isLinkLocalAddress) return@packets
+                    val answer = nameAnswer(p.data.copyOf(p.length), NAME, address.address, mdns, plain = !mdns || p.port != port) ?: return@packets
+                    s.send(if (mdns && p.port == port) DatagramPacket(answer, answer.size, group, port) else DatagramPacket(answer, answer.size, p.address, p.port))
                 }
             } finally { open -= s }
         }
@@ -89,6 +84,19 @@ class LocalName(private val context: Context) {
         }.getOrNull()
     }
 }
+
+/** Gives each packet of [s] to [on] while [same] holds. It asks [same] after a quiet time of the socket, and every [LOOK_AGAIN_NS] in a busy network. */
+internal fun packets(s: DatagramSocket, same: () -> Boolean, on: (DatagramPacket) -> Unit) {
+    val p = DatagramPacket(ByteArray(1500), 1500)
+    var looked: Long? = null
+    while (true) {
+        p.length = p.data.size
+        val got = try { s.receive(p); true } catch (_: SocketTimeoutException) { false }
+        if (!got || looked.let { it == null || System.nanoTime() - it > LOOK_AGAIN_NS }) { if (!same()) return; looked = System.nanoTime() }
+        if (got) on(p)
+    }
+}
+private const val LOOK_AGAIN_NS = 2_000_000_000L
 
 /**
  * The answer to the DNS message [q] when it asks for the IPv4 address of [name] (with .local in [mdns]), else null. [plain]: the sender is a

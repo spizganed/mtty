@@ -726,7 +726,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
      * The second callback gets the function that stops the command.
      */
     var onRun: ((JSONObject, (JSONObject) -> Unit, (() -> Unit) -> Unit) -> Unit)? = null
-    private val runs = java.util.concurrent.ConcurrentHashMap<Int, () -> Unit>()
+    private val runs = java.util.concurrent.ConcurrentHashMap<Pair<WebSocket, Int>, () -> Unit>()
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -742,16 +742,23 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     @OptIn(ExperimentalCoroutinesApi::class) private val askLane = Dispatchers.IO.limitedParallelism(8)
     @OptIn(ExperimentalCoroutinesApi::class) private val svcLane = Dispatchers.IO.limitedParallelism(4)
 
-    /** Runs a command of mtty-run in [runLane] and streams the output lines back, then {done, code}. */
-    private fun run(m: JSONObject) {
+    /**
+     * Runs a command of mtty-run in [runLane] and streams the output lines back, then {done, code}. [from]: the link that asked. Only it gets
+     * the answer, here and in [api] and [svc]: a new mttyd counts its requests from 1 again, so there the answer would reach another one.
+     */
+    internal fun run(m: JSONObject, from: WebSocket) {
         val req = m.optInt("req", -1)
-        if (m.optBoolean("cancel")) { runs.remove(req)?.invoke(); return }
-        fun out(j: JSONObject) { ws?.send(j.put("t", "run").put("req", req).toString()) }
+        val key = from to req
+        if (m.optBoolean("cancel")) { runs.remove(key)?.invoke(); return }
+        fun out(j: JSONObject) { from.send(j.put("t", "run").put("req", req).toString()) }
         // mttyd sends the command to every link of the app. Only the main link has a handler; a bubble link stays
         // silent, or its answer would come first and fail the command.
         val handler = onRun ?: return
-        handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
+        handler(m, { j -> if (j.optBoolean("done")) runs.remove(key); out(j) }, { runs[key] = it })
     }
+
+    /** The link [from] is down: nobody reads the output of its commands. */
+    internal fun stopRuns(from: WebSocket) { runs.keys.filter { it.first === from }.forEach { runs.remove(it)?.invoke() } }
 
     /** The calls of `mtty-api` (see [ApiCommand]): the command, its text, who asks and the chat of the caller (blank: none) in, the answer out. Set by the app. */
     var onApi: ((String, String, String, String) -> JSONObject)? = null
@@ -759,13 +766,13 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     var onSound: ((JSONObject) -> Unit)? = null
 
     /** Answers a call of the CLI (mtty-api). Runs in [apiLane]: the clipboard waits for the main thread. */
-    private fun api(m: JSONObject) {
+    internal fun api(m: JSONObject, from: WebSocket) {
         val req = m.optInt("req", -1)
         // Only the main link answers. A bubble link stays silent, as in [run].
         val handler = onApi ?: return
         val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text"), asker(m.optString("from"), m.optString("session")), m.optString("session")) }
             ?: JSONObject().put("ok", false).put("error", "The call failed")
-        ws?.send(answer.put("t", "api").put("req", req).toString())
+        from.send(answer.put("t", "api").put("req", req).toString())
     }
 
     /** Answers a `key-ask`. Only over the link as it is: a new link knows nothing of the question. */
@@ -779,13 +786,13 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     }
 
     /** Answers a services command of the CLI (mtty-svc). Runs in [svcLane]: the command can wait for the service. */
-    private fun svc(m: JSONObject) {
+    internal fun svc(m: JSONObject, from: WebSocket) {
         val req = m.optInt("req", -1)
         // Only the main link knows the services. A bubble link stays silent, as in [run].
         val handler = onServices ?: return
         val answer = Logs.tryLog("Mttyd", "mtty-svc ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200), sessions.value.firstOrNull { it.name == m.optString("session") }?.let { chatName(it, it.name) }) }
             ?: JSONObject().put("ok", false).put("error", "The servers command failed")
-        ws?.send(answer.put("t", "svc").put("req", req).toString())
+        from.send(answer.put("t", "svc").put("req", req).toString())
     }
     // A ping every 15 s: a mttyd whose event loop hangs keeps the socket open but sends no pong. OkHttp then fails the link,
     // and the app connects again (and App starts mttyd again when the link stays down).
@@ -966,12 +973,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     }
                 } else if (m.optString("t") == "run") {
                     // A cancel goes at once: the lane can be full of commands that run for long.
-                    jobs.launch(if (m.optBoolean("cancel")) Dispatchers.IO else runLane) { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }
+                    jobs.launch(if (m.optBoolean("cancel")) Dispatchers.IO else runLane) { Logs.tryLog("Mttyd", "mtty-run") { run(m, webSocket) } }
                 } else if (m.optString("t") == "api") {
-                    jobs.launch(if (m.optString("cmd") == "dialog") askLane else apiLane) { api(m) }
+                    jobs.launch(if (m.optString("cmd") == "dialog") askLane else apiLane) { api(m, webSocket) }
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
-                    jobs.launch(svcLane) { svc(m) }
+                    jobs.launch(svcLane) { svc(m, webSocket) }
                 } else if (m.optString("t") == "chat" && !m.optBoolean("reset")) {
                     val entries = runCatching { keepSizes(m); chatEntries(m.getJSONArray("items")) }.getOrNull()
                     if (entries != null) {
@@ -1011,6 +1018,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     }
 
     private fun dropped(socket: WebSocket, reason: String) = main.post {
+        jobs.launch { stopRuns(socket) }
         if (socket !== ws) return@post
         if (reason != lastDrop) { lastDrop = reason; Logs.w("Mttyd", "link down: $reason") }
         connected.value = false

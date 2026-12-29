@@ -470,10 +470,11 @@ internal fun usageIcon(key: String): ImageVector = when {
 
 /** The levels that an agent puts at the end of a model id, from low to high. */
 private val EFFORT_ENDS = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
+private val EFFORT_END = Regex("^(.+?)(?:-|\\s*\\()(${EFFORT_ENDS.joinToString("|")})\\)?$", RegexOption.IGNORE_CASE)
 
 /** A model id without the effort at its end, and that effort: "gemini-4-neon-high" is "gemini-4-neon" and "high". Null: no effort in it. */
 internal fun splitEffort(id: String): Pair<String, String?> {
-    val m = Regex("^(.+?)(?:-|\\s*\\()(${EFFORT_ENDS.joinToString("|")})\\)?$", RegexOption.IGNORE_CASE).find(id.trim()) ?: return id to null
+    val m = EFFORT_END.find(id.trim()) ?: return id to null
     return m.groupValues[1].trim() to m.groupValues[2].lowercase()
 }
 

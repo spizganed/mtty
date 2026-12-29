@@ -665,9 +665,11 @@ internal fun shellParts(command: String): Pair<String?, String> {
     return m.groupValues[1].trim('"', '\'') to command.substring(m.range.last + 1).trim()
 }
 
+private val OUTPUT_FILE = Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""")
+
 /** The output file that Claude Code names in the result of a background command, or null for any other result. */
 internal fun shellOutputFile(result: String?): String? =
-    result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
+    result?.let { OUTPUT_FILE.find(it)?.groupValues?.get(1) }
 
 private const val SUBAGENT_OWNER_KEY = "_subagent"
 
@@ -733,13 +735,17 @@ internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long 
     }.minOrNull()
 }
 
+private val CRON_JOB = Regex("""Scheduled (recurring |one-shot )?job (\w+)""")
+
 /** The job id of a CronCreate result and whether it repeats, or null for any other text. */
 internal fun cronJob(result: String?): Pair<String, Boolean>? =
-    result?.let { Regex("""Scheduled (recurring |one-shot )?job (\w+)""").find(it) }?.let { it.groupValues[2] to (it.groupValues[1] == "recurring ") }
+    result?.let { CRON_JOB.find(it) }?.let { it.groupValues[2] to (it.groupValues[1] == "recurring ") }
+
+private val CRON_SCHEDULE = Regex("""job \w+ \(([^)]*)\)""")
 
 /** The schedule that Claude Code names in a CronCreate result ("Every hour at :07"), else the cron expression of the call. */
 private fun cronSchedule(t: ChatItem.Tool) =
-    t.result?.let { Regex("""job \w+ \(([^)]*)\)""").find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
+    t.result?.let { CRON_SCHEDULE.find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
 
 /** The name of a background task or monitor in one line, for the chip and the dialog. */
 internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {

@@ -41,7 +41,7 @@ Settings, Check & logs, Logs also reads `~/.config/mtty/errors.log` of the Linux
 
 ## Size
 
-A file over 1 MB becomes `<name>.1` at the next write (`app.log`) or at the next app start (all three). One old copy stays.
+A file over 1 MB becomes `<name>.1` at the next line of `app.log` or at the next app start. One old copy stays. The app copies and empties `mttyd.log` and `fastroot.log` in place, because the running mttyd keeps its log open (`Logs.empty`).
 
 ## Share logs
 

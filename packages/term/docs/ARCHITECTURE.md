@@ -18,8 +18,8 @@ keys, touch ──▶ TermView ──▶ Keys (encode from the modes of the core
 - `Row.kt`, `Style.kt`: a row is cells (a code point and a `Style` packed in one `Long`; a wide character uses 2 cells, combining marks go into `extra`). libghostty keeps the history; `GhosttyTerminal` copies the rows that the view shows.
 - `Glyphs.kt`, `BoxTable.kt` (from `tools/gen-box.py` in mtty): box drawing, block elements and Powerline separators drawn as shapes. libghostty measures the column widths.
 - `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
-- `Find.kt`: case-insensitive search in history and screen, one row at a time (a hit does not cross a row end). `OneLine.kt`: "Copy as one line" joins lines that a program wrapped; a line starting with `!` or `$ ` keeps its break.
-- `Glide.kt`: spring/gliding cursor used by `TermView` and the message box.
+- `Find.kt`: case-insensitive search in history and screen (a hit does not cross a row end). It reads 128 rows at a time (`TermCore.codePoints`), and the app compares them on another thread. `OneLine.kt`: "Copy as one line" joins lines that a program wrapped; a line starting with `!` or `$ ` keeps its break.
+- `Glide.kt`: spring/gliding cursor used by `TermView` and the message box. `blinkFade` is the blink of the terminal: 4 steps, not every frame, because each frame draws the whole view.
 - `TermView.kt`: the Android view. It draws the core and turns touch, keys and the soft keyboard into input. The app side goes through `TermView.Client`.
 
 ## Main flow

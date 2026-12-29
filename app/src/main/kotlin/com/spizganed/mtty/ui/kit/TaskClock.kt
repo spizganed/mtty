@@ -154,6 +154,8 @@ private fun nextRun(at: ZonedDateTime, now: Long): String {
     }
 }
 
+private val BLANKS = Regex("\\s+")
+
 /**
  * The next time after [from] that the 5-field cron [expr] (minute, hour, day of month, month, day of week) fires, in the zone of
  * [from]. Each field takes `*`, a number, a range `a-b`, a step `*\/n` or `a-b/n`, and lists of them. Day of week 0 and 7 are
@@ -161,7 +163,7 @@ private fun nextRun(at: ZonedDateTime, now: Long): String {
  * in the next 366 days.
  */
 internal fun cronNext(expr: String, from: ZonedDateTime): ZonedDateTime? {
-    val f = expr.trim().split(Regex("\\s+"))
+    val f = expr.trim().split(BLANKS)
     if (f.size != 5) return null
     val minute = cronField(f[0], 0, 59) ?: return null
     val hour = cronField(f[1], 0, 23) ?: return null

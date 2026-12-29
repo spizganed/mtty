@@ -335,6 +335,7 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
             val why = rules.why(rel, names, siblings, repo != null) ?: when {
                 names != null && "CACHEDIR.TAG" in names && isCacheTag(File(f, "CACHEDIR.TAG")) -> Why.Cache
                 !rules.signIns && st.type == FILE && BackupRules.mayHoldUrlLogin(rel) && runCatching { BackupRules.holdsUrlLogin(f) }.getOrDefault(true) -> Why.SignIn
+                !rules.signIns && st.type == FILE && BackupRules.mayHoldKey(rel) && runCatching { BackupRules.holdsKey(f) }.getOrDefault(true) -> Why.KeyInside
                 st.type == FILE && rel.contains("/.local/bin/") && isProgram(f) -> Why.Program
                 else -> null
             }

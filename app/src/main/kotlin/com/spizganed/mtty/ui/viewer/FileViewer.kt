@@ -118,9 +118,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
@@ -223,7 +225,12 @@ internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: ()
     // mttyd answers with the resolved absolute path: a relative or ~ request matches by its tail.
     val tail = path.removePrefix("~/").removePrefix("./")
     val f = file?.takeIf { it.path == path || (!path.startsWith("/") && it.path.endsWith("/$tail")) }
-    if (f != null) FileViewer(mttyd, f, startLine = line)
+    // The JSON view of a big file takes a moment: the page waits for it, the main thread does not.
+    val ready by produceState<Pair<FileView, String?>?>(null, f) {
+        value = f?.let { it to if (it.path.endsWith(".json", ignoreCase = true) && !it.truncated) withContext(Dispatchers.Default) { DiffText.prettyJson(it.text) } else null }
+    }
+    val (shown, pretty) = ready?.takeIf { it.first.path == f?.path } ?: (null to null)
+    if (shown != null) FileViewer(mttyd, shown, pretty, startLine = line)
     else UiFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { failed?.let { UiNote(it, error = true) } ?: UiSkeletonRows(6) }
 }
 
@@ -234,7 +241,7 @@ internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: ()
  * viewer turns into the editor: only its buttons and the body fade.
  */
 @Composable
-internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
+internal fun FileViewer(mttyd: Mttyd, f: FileView, pretty: String?, startLine: Int? = null) {
     val p = uiPaletteOf()
     val view = LocalView.current
     val context = LocalContext.current
@@ -243,7 +250,6 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     val ext = f.path.substringAfterLast('.', "").lowercase()
     val image = ext in IMAGE_EXT
     val markdown = ext in setOf("md", "markdown")
-    val pretty = remember(f.text) { if (ext == "json" && !f.truncated) DiffText.prettyJson(f.text) else null }
     // A link to a line opens the source: the line numbers count the lines of the file, not of a pretty or rendered view.
     var mode by remember(f.path) { mutableStateOf(if (startLine != null) ViewMode.Code else if (markdown && f.text.length <= RENDER_MAX) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
     var wrap by remember { mutableStateOf(prefs.getBoolean("files_wrap", true)) }
@@ -781,7 +787,7 @@ private fun EditorBody(value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
 internal fun MarkdownDocument(text: String) {
     val p = uiPaletteOf()
     // YAML front matter (a SKILL.md, a blog post): one grey line for each field, not one run-on paragraph.
-    val head = FRONT_MATTER.find(text)
+    val head = remember(text) { FRONT_MATTER.find(text) }
     if (head != null) {
         Column(Modifier.padding(bottom = UiTokens.gap)) {
             head.groupValues[1].lines().filter { it.isNotBlank() }.forEach { Text(it, style = UiTokens.footnote, color = p.secondary) }

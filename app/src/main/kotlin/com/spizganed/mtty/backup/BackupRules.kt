@@ -1,5 +1,6 @@
 package com.spizganed.mtty.backup
 
+import com.spizganed.mtty.platform.Logs
 import java.io.File
 import java.security.MessageDigest
 
@@ -9,6 +10,7 @@ enum class Why(val label: String) {
     Cache("Caches"),
     Program("Programs and SDKs"),
     SignIn("Sign-ins and keys"),
+    KeyInside("Settings with a key"),
     You("Unticked by you"),
     System("Part of Ubuntu"),
     Unread("Could not be read"),
@@ -77,7 +79,7 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         private val PROGRAMS = setOf(
             ".rustup", ".cargo/bin", ".nvm", ".volta", ".bun", ".deno", ".pyenv", ".sdkman", ".fnm", "go/pkg", "go/bin", "Android/Sdk", ".local/lib",
             ".local/pipx", ".local/share/pipx", ".local/share/uv", ".local/share/pnpm", ".local/share/claude", ".opencode/bin", ".omp/natives",
-            ".vscode-server", ".cursor-server", ".local/share/mtty/lfm3",
+            ".vscode-server", ".cursor-server", ".local/share/mtty/lfm3", ".local/share/mtty/browser",
             // The agents that mtty installs (apAgentDefs in mttyd): what their installers and updaters bring back. npm has the others.
             ".local/share/cursor-agent", ".grok/bin", ".grok/downloads", ".codex/packages", ".local/share/opencode/bin",
             ".gemini/antigravity-cli/bin", ".gemini/antigravity-cli/builtin", ".gemini/antigravity-cli/updater",
@@ -135,7 +137,7 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         private val LOGIN_PATHS = Regex(
             """\.docker/config\.json|\.wrangler|\.cloudflared|\.kaggle|\.yarnrc\.yml|\.my\.cnf|\.s3cfg|\.boto|\.databrickscfg|\.fly|\.terraform\.d|\.mozilla|\.thunderbird|\.pki|\.vnc|""" +
                 """\.smbcredentials|\.android/adbkey.*|\.m2/settings.*\.xml|\.gemini/google_accounts\.json|\.local/state/tailscale|""" +
-                """\.local/share/(tailscale|keyrings|python_keyring|kwalletd|mtty/browser)|""" +
+                """\.local/share/(tailscale|keyrings|python_keyring|kwalletd)|""" +
                 """\.config/(gcloud|rclone|gh/hosts\.yml|hub|glab-cli|op|containers|cloudflare|\.wrangler|configstore|kaggle|colab-cli|chromium|google-chrome[^/]*|BraveSoftware|discord|mtty/web\.json)""",
             RegexOption.IGNORE_CASE,
         )
@@ -180,6 +182,41 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         internal fun mayHoldUrlLogin(rel: String) = rel.endsWith("/.gitconfig") || rel.endsWith("/.config/git/config") || rel.endsWith("/config") && inGitDir(rel)
         private val URL_LOGIN = Regex("""https?://[^/\s@]+@|extraheader""", RegexOption.IGNORE_CASE)
         internal fun holdsUrlLogin(f: File) = f.length() < 1 shl 20 && URL_LOGIN.containsMatchIn(f.readText())
+
+        /** Settings, also a copy of them ("config.toml.bak"), and what a shell reads at its start. */
+        private val SETTINGS = Regex("""(.+\.)?(json[c5]?|toml|ya?ml|ini|cfg|conf|config|properties|fish)([.~-].*)?|\.(bash(rc|_profile|_login|_aliases)|profile|zsh(rc|env)|zprofile|zlogin|envrc)([.~-].*)?""")
+        /** The settings of an agent in a project. */
+        private val AGENT_SETTINGS = setOf(".mcp.json", "opencode.json", "opencode.jsonc", "mcp.json", "settings.json", "settings.local.json", "config.toml")
+
+        /** True when [rel] is a settings file, where a person or a tool can put a key: [holdsKey] looks into it. Chats and the code of projects are not asked. */
+        internal fun mayHoldKey(rel: String): Boolean {
+            val h = homePath(rel) ?: return false
+            val name = h.substringAfterLast('/')
+            val agent = name in AGENT_SETTINGS
+            if (!agent && (!h.startsWith(".") || !SETTINGS.matches(name.lowercase())) || inGitDir(rel)) return false
+            if (isWork(rel)) return agent && (name.startsWith(".") || name.startsWith("opencode") || h.substringBeforeLast('/', "").substringAfterLast('/').startsWith("."))
+            return !h.startsWith(".local/") && h.count { it == '/' } < 5
+        }
+
+        /** What names a key and holds none: a variable, the start of a command, a number, and the token of mtty, which works only in this install. */
+        private val NO_KEY = Regex(
+            """\$\{\w+(:-)?\}|\$\(|(?<==)`|\{(env|file):[^}]*\}|(?<=["'=:\s])\$(env:)?[A-Za-z_]\w*(?=["'\s,}]|$)|X-Mtty-Token["']?\s*[:=]\s*["']?[^\s"',}]*|[:=]\s*-?\d[\d.eE+-]*(?=\s*([,}\]]|$))""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
+        )
+        private const val VALUE = """["']?\s*[:=]\s*["']?[^\s"',;}\]]{6,}"""
+        /** More than the words of [Logs.redact]. */
+        private val KEYS = listOf(
+            Regex("""authorization["']?\s*[:=,]\s*["']?((bearer|basic|token|bot)\s+)?+[^\s"',;}\]]{6,}""", RegexOption.IGNORE_CASE),
+            Regex("""(private|secret|access|auth|encryption|signing)[_-]?key$VALUE""", RegexOption.IGNORE_CASE),
+            Regex("""_(KEY|PAT|PASS|PASSWD|PWD)$VALUE"""),
+            Regex("""--?[\w-]{0,40}(token|secret|password|passwd|api-?key)["']?(\s*[,=]\s*|\s+)["']?(?!-)[^\s"',;\]]{6,}""", RegexOption.IGNORE_CASE),
+            Regex("""https?://[^/\s@"',]+@|[?&](key|auth|sig)=[^\s"'&]{6,}""", RegexOption.IGNORE_CASE),
+        )
+        internal fun holdsKey(f: File) = f.length() < 4 shl 20 && holdsKey(f.readText())
+        internal fun holdsKey(settings: String): Boolean {
+            val text = NO_KEY.replace(settings.replace("\\\"", "\""), "\"\"")
+            return KEYS.any { it.containsMatchIn(text) } || Logs.redact(text) != text
+        }
 
         /** Made by Linux itself or by the app at each start: they do not belong on another system. */
         private val ETC_MADE = Regex(

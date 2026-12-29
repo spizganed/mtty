@@ -77,7 +77,6 @@ class GhosttyTerminal(
         syncInfo()
         syncColors()
         val alt = info[5] != 0
-        val scrolled = GhosttyNative.nScrolled(handle)
         if (!alt && !lastSyncAlt && scrolled > lastSyncScrolled) {
             val delta = (scrolled - lastSyncScrolled).toInt()
             if (delta in 1 until rows) {
@@ -182,6 +181,14 @@ class GhosttyTerminal(
             if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) load(row, 0, one, extras(1, one))
             row
         }
+    }
+
+    override fun codePoints(first: Int, count: Int): IntArray {
+        syncInfo()
+        val rowBytes = 4 + columns * CELL
+        val buf = ByteBuffer.allocateDirect(bufferSize(columns, count)).order(ByteOrder.nativeOrder())
+        GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ALL, info[6] + first, count, buf)
+        return IntArray(count * columns) { buf.getInt(it / columns * rowBytes + 4 + it % columns * CELL) }
     }
 
     override fun hyperlink(id: Int): String? = if (id == 0) null else GhosttyNative.nLink(handle, id)

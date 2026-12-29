@@ -6,6 +6,11 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Linux: 1 GB or more of dead files from deleted hard links goes away by itself, some days after the update.
+- Linux: programs written in Zig and Rust no longer crash or lose output now and then (a register that the engine changed).
+- Linux: looking up files is up to 6 times faster in deep folders.
+- Restore: hard links stay links, and a restore that does not fit stops before it changes anything.
+
 ## 4.0.0
 
 I am really proud of this whole project. It is amazing to me what it has become, and I have learned so much while making it. Thank you to everyone who tried mtty and found it useful!
@@ -114,6 +119,15 @@ Fixed
 - The page of a subagent opens and updates much faster in long chats. `/export` of a long chat takes no time.
 - After a restart of mtty you get one "done" for a chat, not one for each old turn.
 - A terminal with very wide or decorated output takes 64 MB of history at most. It could take 500 MB before.
+- Backup without sign-ins: a settings file with a key in it stays out, and What's Inside names it. It was in the backup before.
+- Backup: the browser of mtty stays out (120 MB). Install it again after a restore.
+- After a restart of mttyd, an answer to an old question can no longer reach a new one.
+- An idle terminal draws far less for its cursor, and the search in a long terminal no longer blocks the screen.
+- A subagent inside a subagent keeps its steps on the screen.
+- A JSON file with very deep levels no longer crashes the app.
+- Screenshots that you attach are smaller.
+- Dictation with automatic language no longer freezes at Stop. `mtty.local` follows a change of the Wi-Fi.
+- Linux desktop: Firefox and VLC cost far less in the background.
 - The servers of a chat have smaller buttons, with Edit and Open in the browser, also while a server starts.
 - Pictures have arrows at both sides. A picture opened from a file goes on to the others of its folder.
 - Usage says why an account shows old numbers, and its lines fit on the screen.

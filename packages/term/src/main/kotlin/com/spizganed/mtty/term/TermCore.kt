@@ -62,6 +62,9 @@ interface TermCore {
 
     /** A row of the screen (0 until [rows]) or of the history (-1 is the newest history row). */
     fun row(i: Int): Row
+
+    /** A copy of the code points of [count] rows from row [first] on, [columns] for each row: another thread can read it. */
+    fun codePoints(first: Int, count: Int): IntArray
     fun hyperlink(id: Int): String?
     fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset)
     fun resize(newColumns: Int, newRows: Int)

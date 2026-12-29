@@ -51,4 +51,18 @@ class LogsTest {
         val text = "2026-11-23T10:00:00Z E mttyd: npm move failed: ENOENT /root/.npm"
         assertEquals(text, Logs.redact(text))
     }
+
+    /** mttyd keeps its log open: a moved file would get the lines to come. */
+    @Test fun aLogThatAProgramHoldsOpenIsEmptiedInItsPlace() {
+        val f = java.io.File.createTempFile("mttyd", ".log")
+        val old = java.io.File(f.path + ".1")
+        try {
+            java.io.FileOutputStream(f, true).use { mttyd ->
+                mttyd.write(ByteArray(1000)); Logs.empty(f); assertEquals(1000, f.length())
+                mttyd.write(ByteArray(Logs.MAX.toInt())); Logs.empty(f)
+                mttyd.write("next".toByteArray())
+            }
+            assertEquals("next", f.readText()); assertEquals(Logs.MAX + 1000, old.length())
+        } finally { f.delete(); old.delete() }
+    }
 }

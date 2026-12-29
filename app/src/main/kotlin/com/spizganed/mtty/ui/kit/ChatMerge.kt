@@ -118,7 +118,7 @@ internal class ChatMerger(
             is ChatEntry.Text -> text(e.id, e.text, e.ts, e.pics)
             is ChatEntry.Think -> think(e.item)
             // Claude Code writes the end of a task twice (in its queue and as a message): one line is enough.
-            is ChatEntry.Notice -> if (e.item.id !in ids && items.takeLast(NOTICE_LOOKBACK).none { it is ChatItem.Notice && e.item.task && it.tool != null && it.tool == e.item.tool && it.text == e.item.text && it.event == e.item.event && e.item.status != null }) appendBeforePending(e.item)
+            is ChatEntry.Notice -> if (e.item.id !in ids && list.takeLast(NOTICE_LOOKBACK).none { it is ChatItem.Notice && e.item.task && it.tool != null && it.tool == e.item.tool && it.text == e.item.text && it.event == e.item.event && e.item.status != null }) appendBeforePending(e.item)
             is ChatEntry.Failure -> {
                 // The same error with new words ("Resets in 31m"): a second row with its id crashes the list.
                 val at = find(ChatItem.Failure::class.java, e.item.id)

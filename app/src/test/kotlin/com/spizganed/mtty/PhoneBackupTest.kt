@@ -373,4 +373,74 @@ class PhoneBackupTest {
         assertEquals(listOf("-mkdir \"back up\"", "-mkdir \"back up/it's\"", "put \"/mnt/mtty-backup/x.zip\" \"back up/it's/x.zip.part\"", "-rm \"back up/it's/x.zip.old\"", "-rename \"back up/it's/x.zip\" \"back up/it's/x.zip.old\"", "rename \"back up/it's/x.zip.part\" \"back up/it's/x.zip\"", "-rm \"back up/it's/x.zip.old\"", "-rm \"back up/it's/x.tar.gz\""),
             sh(tmp.root, "bash", "-c", c).second.trim().lines())
     }
+
+    private val settingsWithAKey = mapOf(
+        ".claude/settings.json" to """{"env":{"ANTHROPIC_AUTH_TOKEN":"made-up-123"}}""",
+        ".codex/config.toml" to "[mcp_servers.x.env]\nAPI_KEY=\"made-up-456\"",
+        ".cursor/mcp.json" to """{"mcpServers":{"x":{"url":"https://x.example/mcp","headers":{"Authorization":"Bearer made-up-789"}}}}""",
+        ".config/opencode/opencode.json" to """{"mcp":{"x":{"command":["x","--api-key","made-up-1"]}}}""",
+        ".config/mtty/agy-mcp.json" to """{"x":{"env":{"FAL_KEY": "made-up-2"}}}""",
+        ".hermes/config.yaml" to "model:\n  api_key: made-up-3\n",
+        ".dsh/cordis.patch.yml" to "url: https://x.example/mcp?key=made-up-4",
+        ".grok/config.toml" to "http_headers = { \"X-Api-Key\" = \"made-up-5\" }",
+        ".gemini/config/mcp_config.json" to """{"args":["--header","Authorization: made-up-6"]}""",
+        ".codex/config.toml.bak" to "secret_key = 'made-up-7'",
+        ".claude/backups/.claude.json.backup.17" to """{"primaryApiKey":"made-up-8"}""",
+        ".bashrc" to "alias a=b\nexport OPENAI_API_KEY=made-up-9",
+        ".zshrc" to "X=${'$'}(curl -H 'Authorization: Bearer made-up-12' https://x.example)",
+        "projects/app/.mcp.json" to """{"env":{"GITHUB_TOKEN":"made-up-10"}}""",
+        "projects/app/.claude/settings.local.json" to """{"allow":["Bash(curl -H \\"Authorization: Bearer made-up-11\\" x)"]}""",
+    )
+    private val settingsWithNoKey = mapOf(
+        ".claude-second/settings.json" to """{"apiKeyHelper":"~/bin/key","env":{"CLAUDE_CODE_MAX_OUTPUT_TOKENS":"64000","GITHUB_TOKEN":"${'$'}{GITHUB_TOKEN}","A_KEY":"${'$'}A_KEY"},"permissions":{"allow":["Bash(git push:*)"]}}""",
+        ".codex-2/config.toml" to "env_key = \"OPENAI_API_KEY\"\nbearer_token_env_var = \"GITHUB_TOKEN\"\nmodel_max_output_tokens = 128000",
+        ".config/opencode/opencode.jsonc" to """{"provider":{"x":{"options":{"apiKey":"{env:MTTY_KEY_X}"}}},"headers":{"Authorization":"Bearer ${'$'}{X_TOKEN}"}}""",
+        ".config/mtty/pi-agent/mcp.json" to """{"mcpServers":{"mtty":{"url":"http://127.0.0.1:8767/mcp","headers":{"X-Mtty-Token":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","X-Mtty-Session":"${'$'}{MTTY_SESSION}"}}}}""",
+        ".config/mtty/prices.json" to """{"m":{"input_cost_per_token":0.0000015,"output_cost_per_token": 1.5e-06}}""",
+        ".hermes-2/config.yaml" to "api_key: ''\nemail: me@x.example\nurl: https://x.example/\n",
+        ".profile" to "export PATH=~/bin:${'$'}PATH\nexport GH_TOKEN=${'$'}(pass github/token)\nexport A_KEY=`pass a-long-name`",
+        "projects/app/config.json" to """{"token":"of-the-user-0"}""",
+        "projects/app/src/settings.json" to """{"token":"of-the-user-1"}""",
+        ".claude/projects/-root-x/a.json" to """{"token":"in-a-chat-0"}""",
+    )
+
+    @Test fun aSettingsFileWithAKeyStaysOutAndIsListed() {
+        val root = tmp.newFolder()
+        (settingsWithAKey + settingsWithNoKey).forEach { (p, text) -> put(root, "root/$p", text) }
+        val off = make(root)
+        val got = names(off.bytes).toSet()
+        for (p in settingsWithAKey.keys) { assertFalse(p, "ubuntu/root/$p" in got); assertTrue(p, "root/$p" to Why.KeyInside in off.scan.left) }
+        for (p in settingsWithNoKey.keys) assertTrue(p, "ubuntu/root/$p" in got)
+        assertFalse("made-up" in String(GZIPInputStream(off.bytes.inputStream()).readBytes(), Charsets.ISO_8859_1))
+        assertEquals(settingsWithAKey.size, Manifest.read(GZIPInputStream(off.bytes.inputStream()))!!.left.count { it.second == Why.KeyInside })
+        val on = names(make(root, rules = BackupRules(true)).bytes).toSet()
+        for (p in settingsWithAKey.keys) assertTrue(p, "ubuntu/root/$p" in on)
+    }
+
+    /** The browser of mtty-browser is a download, and it holds no login. */
+    @Test fun theBrowserStaysOutWithSignInsToo() {
+        for (on in listOf(true, false)) assertEquals(Why.Program, BackupRules(on).why("root/.local/share/mtty/browser", setOf("browsers", "node_modules"), emptySet(), false))
+    }
+
+    /** The real script of the older small backup. */
+    @Test fun theSmallBackupHasNoProgramsAndNoTokens() {
+        assumeTrue(has("bash") && has("tar") && has("git"))
+        val root = tmp.newFolder()
+        val home = File(root, "root")
+        val out = listOf(".local/share/mtty/browser/browsers/chrome", ".local/share/mtty/browser/node_modules/x.js", ".codex/packages/bin/codex", ".config/mtty/pi-agent/bin/tool", ".claude/.credentials.json")
+        val stay = listOf(".claude/CLAUDE.md", ".codex/config.toml", ".config/mtty/services.toml", ".claude/projects/-root-my-token-app/a.jsonl")
+        (out + stay).forEach { put(home, it) }
+        put(home, ".claude/settings.json", settingsWithAKey.getValue(".claude/settings.json"))
+        put(home, "other/big/file")
+        val work = File(home, ".cache/mtty-small").apply { mkdirs() }
+        val skip = SmallBackup.skipped(root, ::stat)
+        assertFalse(skip.any { it.startsWith("other") || it == ".cache" })
+        File(work, "skip.txt").writeText((skip + ".cache/mtty-small/skip.txt").joinToString("\n", postfix = "\n"))
+        val p = ProcessBuilder("bash", "-c", SmallBackup.SCRIPT).directory(home).redirectErrorStream(true).apply { environment()["HOME"] = home.path }.start()
+        val said = p.inputStream.bufferedReader().readText()
+        assertEquals(said, 0, p.waitFor())
+        val got = names(File(work, "backup.tar.gz").readBytes())
+        for (f in stay + ".cache/mtty-small/RESTORE.txt") assertTrue(f, f in got)
+        for (f in out + ".claude/settings.json" + ".cache/mtty-small/skip.txt") assertFalse(f, f in got)
+    }
 }

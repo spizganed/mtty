@@ -491,6 +491,8 @@ abstract class CoreTest {
 
     // ---- Find ----
 
+    private fun TermCore.find(query: String) = find(query) { it(); true }!!
+
     @Test fun findsInHistoryAndScreenIgnoringCase() {
         val t = term(cols = 10, rows = 2).put("Meow one\r\nnothing\r\nmeow two\r\nlast")
         val hits = t.find("MEOW")
@@ -501,6 +503,21 @@ abstract class CoreTest {
         assertEquals(t.scrolledRows + 0, hits[1].line) // "meow two" is the top row of the screen
         assertTrue(t.find("").isEmpty())
         assertTrue(t.find("purr").isEmpty())
+    }
+
+    @Test fun findGoesInPartsWhileOutputComes() {
+        val t = term(cols = 10, rows = 3, history = 400).put((1..300).joinToString("\r\n") { "cat $it" })
+        val first = t.scrolledRows - t.historySize
+        var parts = 0
+        // New output between two parts moves every row up. No old row is lost or found twice, and the new rows are not of this search.
+        val hits = t.find("cat") { it(); parts++; t.put("\r\ncat new"); true }!!
+        assertEquals(3, parts)
+        assertEquals((first until first + 300).toList(), hits.map { it.line })
+        // The rows that left the history meanwhile are not read.
+        t.put((1..390).joinToString("") { "\r\ncat $it" })
+        assertTrue(t.find("cat") { it(); t.put("\r\n".repeat(200)); true }!!.size < 403)
+        // False ends it.
+        assertEquals(null, t.find("cat") { it(); false })
     }
 
     @Test fun findCountsAWideCharacterAsTwoCells() {

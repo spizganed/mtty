@@ -209,15 +209,18 @@ internal fun BackupSettings() {
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val head = runCatching { context.contentResolver.openInputStream(uri)!!.use { s -> ByteArray(8).also { s.read(it) } } }.getOrNull()
-        restoreKind = when {
-            head == null -> RestoreKind.Unreadable
-            SmallBackup.isSmall(head) -> RestoreKind.Small
-            Backup.isPlain(head) -> RestoreKind.Plain
-            else -> RestoreKind.Encrypted
+        // The file can come from a cloud: its first bytes can take a while.
+        app.scope.launch {
+            val head = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { s -> ByteArray(8).also { java.io.DataInputStream(s).readFully(it) } } }.getOrNull() }
+            restoreKind = when {
+                head == null -> RestoreKind.Unreadable
+                SmallBackup.isSmall(head) -> RestoreKind.Small
+                Backup.isPlain(head) -> RestoreKind.Plain
+                else -> RestoreKind.Encrypted
+            }
+            restorePass = ""; restoreError = null
+            restoreUri = uri
         }
-        restorePass = ""; restoreError = null
-        restoreUri = uri
     }
 
     fun start() {

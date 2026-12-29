@@ -172,13 +172,15 @@ object DiffText {
 
     /**
      * The JSON text indented by 2 spaces, or null when it is not one object or array. Only the space between the parts changes:
-     * each string and number stays as the file has it. A text with comments gives null.
+     * each string and number stays as the file has it. A text with comments gives null, and one nested so deep that the indents would
+     * fill the memory.
      */
     fun prettyJson(text: String): String? {
         val t = text.trim()
         if (!t.startsWith("{") && !t.startsWith("[")) return null
         val out = StringBuilder(t.length * 2)
         val open = ArrayDeque<Char>() // the closing sign of each open bracket
+        val max = t.length * 16L + 64 * 1024
         fun newline() { out.append('\n'); repeat(open.size) { out.append("  ") } }
         fun literal(c: Char) = c.isLetterOrDigit() || c == '.' || c == '-' || c == '+'
         fun skipSpace(from: Int): Int { var j = from; while (j < t.length && t[j].isWhitespace()) j++; return j }
@@ -211,6 +213,7 @@ object DiffText {
                 else -> out.append(c)
             }
             i++
+            if (out.length > max) return null
             // Nothing may follow the first value.
             if (open.isEmpty() && i < t.length) return null
         }

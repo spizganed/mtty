@@ -294,7 +294,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     fun start(session: String) {
         if (state.value != VoiceState.OFF) return
-        DooshaSpeaker.stop()
+        DooshaSpeaker.reload() // voice mode has an engine of its own
         _active.value = true
         this.session = session
         error.value = null

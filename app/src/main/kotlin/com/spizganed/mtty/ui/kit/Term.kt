@@ -89,7 +89,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     private var terminal: TermCore? = null
 
     /** The output that arrived during a selection (see [onSelectionEnd]). */
-    private val held = java.io.ByteArrayOutputStream()
+    private var held = java.io.ByteArrayOutputStream()
     private class ByteQueue : java.io.ByteArrayOutputStream(8192) {
         fun buffer(): ByteArray = buf
         fun length(): Int = count
@@ -203,7 +203,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     /** Shows the named session. Call again after a reconnect. */
     fun show(name: String) {
         this.name = name
-        held.reset()
+        held = java.io.ByteArrayOutputStream()
         choreographer.removeFrameCallback(frameCallback)
         synchronized(pendingLock) { incoming.reset(); frameScheduled = false }
         attached = null
@@ -345,7 +345,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     override fun onSelectionEnd() {
         if (held.size() == 0) return
         val bytes = held.toByteArray()
-        held.reset()
+        held = java.io.ByteArrayOutputStream() // reset() keeps the buffer, up to 4 MB
         terminal?.feed(bytes)
         view.onScreenUpdated()
     }

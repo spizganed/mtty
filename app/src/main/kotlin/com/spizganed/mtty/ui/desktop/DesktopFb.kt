@@ -25,6 +25,15 @@ import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
 
+/** The pixels of a pointer shape of [w] x [h]. The size comes from the link: a wrong one must not ask for gigabytes. */
+internal fun cursorPixels(w: Int, h: Int): Int {
+    if (w > CURSOR_MAX || h > CURSOR_MAX) throw java.io.IOException("Invalid pointer size: $w x $h")
+    return w * h
+}
+
+/** Ours: the longest side of a pointer shape. KDE makes a shaken pointer some hundred pixels big. */
+private const val CURSOR_MAX = 2048
+
 /** What the desktop screen needs from a link to the desktop: the VNC client ([RfbClient]) or the mapped screen ([FbClient]). */
 interface DesktopLink {
     val status: String
@@ -191,7 +200,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
                 'C' -> {
                     val w = u16(); val h = u16(); val hx = u16(); val hy = u16()
                     val name = String(ByteArray(input.readUnsignedByte()).also { input.readFully(it) })
-                    val raw = ByteArray(w * h * 4).also { input.readFully(it) }
+                    val raw = ByteArray(cursorPixels(w, h) * 4).also { input.readFully(it) }
                     val argb = IntArray(w * h)
                     ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
                     cursor = if (w * h > 0) Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888) else null

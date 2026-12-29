@@ -73,6 +73,16 @@ class DiffTextTest {
         assertNull(DiffText.prettyJson("[1 2]"))
     }
 
+    /** 6000 levels are 12 KB of text and 72 MB of indents: the app ran out of memory. */
+    @Test fun prettyJsonGivesUpOnADeepNest() {
+        for (n in listOf(2000, 6000)) assertNull(DiffText.prettyJson("[".repeat(n) + "]".repeat(n)))
+        val deep = "[".repeat(100) + "1" + "]".repeat(100)
+        assertEquals(deep, DiffText.prettyJson(deep)!!.filterNot(Char::isWhitespace))
+        // Many short numbers in a few levels grow the most of what is real.
+        val wide = "[".repeat(6) + "1,".repeat(100_000) + "1" + "]".repeat(6)
+        assertEquals(wide, DiffText.prettyJson(wide)!!.filterNot(Char::isWhitespace))
+    }
+
     @Test fun prettyJson() {
         assertEquals("{\"a\": 1}", DiffText.prettyJson("{\"a\":1}")!!.replace("\n", "").replace("  ", ""))
         assertNull(DiffText.prettyJson("not json"))

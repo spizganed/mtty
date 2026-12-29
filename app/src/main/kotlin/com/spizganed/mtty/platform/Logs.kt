@@ -18,7 +18,7 @@ import java.time.Instant
  * The logs of the app (docs/LOGS.md). Each part writes its own file in `files/logs`: `app.log` (this object), `mttyd.log`
  * (the output of mttyd, see Userland) and `fastroot.log` (FR_LOG). The folder is outside the Linux system, so the logs
  * stay when the system is broken. One line: "<UTC time> <E|W|I> <part>: <text>". A file over [MAX] bytes becomes
- * `<name>.1` (one old copy) at the next write or app start.
+ * `<name>.1` (one old copy) at the next line of `app.log` or app start.
  */
 internal object Logs {
     const val MAX = 1_000_000L
@@ -39,6 +39,13 @@ internal object Logs {
 
     private fun rotate(f: File) { if (f.length() > MAX) f.renameTo(File(f.path + ".1")) }
 
+    /** As [rotate], for a file that a running program appends to: it keeps the file open, so the file is emptied and not moved. */
+    internal fun empty(f: File) {
+        if (f.length() <= MAX) return
+        f.copyTo(File(f.path + ".1"), overwrite = true)
+        java.io.FileOutputStream(f).close()
+    }
+
     /** One log line. Pure, for tests. A throwable adds its stack, each line indented. */
     internal fun line(level: Char, part: String, text: String, t: Throwable?, at: Long): String = buildString {
         append(Instant.ofEpochMilli(at)).append(' ').append(level).append(' ').append(part).append(": ")
@@ -55,6 +62,7 @@ internal object Logs {
         val prio = when (level) { 'E' -> android.util.Log.ERROR; 'W' -> android.util.Log.WARN; else -> android.util.Log.INFO }
         android.util.Log.println(prio, part, if (t != null) "$text\n${t.stackTraceToString()}" else text)
         val f = File(dir ?: return, "app.log")
+        runCatching { for (name in listOf("mttyd.log", "fastroot.log")) empty(File(f.parentFile, name)) }
         runCatching { rotate(f); f.appendText(line(level, part, text, t, System.currentTimeMillis())) }
     }
 

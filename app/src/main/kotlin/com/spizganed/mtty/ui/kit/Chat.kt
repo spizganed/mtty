@@ -1036,10 +1036,12 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
         if (o.x.isNaN() || o.y.isNaN()) return Offset.Zero
         return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
     }
+    val zooming = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     // Animates to a scale; [at] (from the box center) stays under the finger.
     fun zoomTo(target: Float, at: Offset) {
         val s0 = scale; val o0 = offset
-        scope.launch {
+        zooming[0]?.cancel()
+        zooming[0] = scope.launch {
             androidx.compose.animation.core.animate(s0, target, animationSpec = settle) { s, _ ->
                 scale = s; offset = clamp(at - (at - o0) * (s / s0), s)
             }
@@ -1278,17 +1280,20 @@ fun UsageScreen(usage: Usage?, window: String? = null, onDismiss: () -> Unit) {
     ) { close -> UiUsage(usage, window = window, onClose = close) }
 }
 
-/** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
+/** The memory of the phone in use (used, total in bytes), read every 2 s while [active] and the app is on screen. */
 @Composable
 internal fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
     val context = LocalContext.current
     val am = remember { context.getSystemService(ActivityManager::class.java) }
     val memory = remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    LaunchedEffect(active) {
-        while (active) {
-            val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            memory.value = (mem.totalMem - mem.availMem) to mem.totalMem
-            delay(2000)
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(active, life) {
+        if (active) life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                memory.value = (mem.totalMem - mem.availMem) to mem.totalMem
+                delay(2000)
+            }
         }
     }
     return memory

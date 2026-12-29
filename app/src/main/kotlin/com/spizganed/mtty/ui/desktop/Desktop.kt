@@ -8,7 +8,6 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Download
@@ -140,10 +139,11 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
     private var updates = 0
     private var bytes = 0L
     private var statsAt = System.nanoTime()
-    private var screenId = -1
-    private var screenFlags = 0
-    private var wantW = 0
-    private var wantH = 0
+    // The view asks for a size, the rfb thread learns the screen id: both send it.
+    @Volatile private var screenId = -1
+    @Volatile private var screenFlags = 0
+    @Volatile private var wantW = 0
+    @Volatile private var wantH = 0
     private var rawBuf = ByteArray(0)
     private var pxBuf = IntArray(0)
     private var rawIntBuf: java.nio.IntBuffer = java.nio.ByteBuffer.wrap(rawBuf).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
@@ -261,7 +261,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
                 val count = input.readUnsignedByte(); input.skipBytes(3)
                 repeat(count) {
                     val id = input.readInt(); input.skipBytes(8); val flags = input.readInt()
-                    if (screenId < 0) { screenId = id; screenFlags = flags }
+                    if (screenId < 0) { screenFlags = flags; screenId = id }
                 }
                 if (screenId >= 0 && wantW > 0 && x == 0) setSize()
                 return y == 0 && w > 0 && h > 0 && resize(w, h)
@@ -273,7 +273,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
 
     /** Reads the pointer shape: the pixels, then one bit per pixel for the shape. Finds out if it is a text cursor. */
     private fun cursorShape(input: DataInputStream, hx: Int, hy: Int, w: Int, h: Int) {
-        val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
+        val bytes = ByteArray(cursorPixels(w, h) * 4).also { input.readFully(it) }
         val rowBytes = (w + 7) / 8
         val mask = ByteArray(rowBytes * h).also { input.readFully(it) }
         if (w * h == 0) { cursor = null; textCursor = false; cursorTick++; return }
@@ -315,7 +315,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
 
     /** Asks the desktop to take this size. It waits until the server told its screen id. */
     override fun requestSize(w: Int, h: Int) {
-        wantW = w and 1.inv(); wantH = h and 1.inv()
+        wantH = h and 1.inv(); wantW = w and 1.inv()
         if (screenId >= 0) setSize()
     }
 
@@ -853,7 +853,6 @@ private val SIDE_BAR = 56.dp
 private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else Color.Transparent, UiMotion.fade(), label = "sideFill")
     val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, UiMotion.fade(), label = "sideInk")
     val shape = androidx.compose.foundation.shape.CircleShape

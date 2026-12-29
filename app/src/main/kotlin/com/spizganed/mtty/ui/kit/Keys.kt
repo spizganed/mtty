@@ -162,11 +162,12 @@ fun keyBytes(send: String): ByteArray {
 /** What a key is for: the tray gives each kind a quiet color ([KeyCap]). */
 internal enum class KeyKind { Modifier, Control, Navigation, Plain }
 
+private val CONTROL = Regex("\\^[@-_a-z]")
 private val NAVIGATION = setOf("up", "down", "left", "right", "home", "end", "pgup", "pgdn")
 
 internal fun KeyDef.kind() = when {
     latch != null -> KeyKind.Modifier
-    send == "\\e" || combo == "esc" || combo?.startsWith("ctrl+") == true || Regex("\\^[@-_a-z]").matches(send) -> KeyKind.Control
+    send == "\\e" || combo == "esc" || combo?.startsWith("ctrl+") == true || CONTROL.matches(send) -> KeyKind.Control
     combo in NAVIGATION -> KeyKind.Navigation
     else -> KeyKind.Plain
 }

@@ -83,25 +83,44 @@ internal fun hintLine(phrase: String, pieces: Set<String>): String? {
     return best[s.length]?.joinToString(" ")
 }
 
+/** The sound of one line of [Parakeet]. [done]: the words of what was read for good and dropped from [pcm]. */
+internal class SpeechLine {
+    var pcm = FloatArray(Ears.RATE * 8)
+        private set
+    var n = 0
+        private set
+    var done = ""
+        private set
+    var paused = false
+    var closed = false
+    var told = false
+    /** What the last pass read, and up to where. */
+    var read = 0
+    var words = ""
+
+    fun add(frame: FloatArray) {
+        if (n + frame.size > pcm.size) pcm = pcm.copyOf(pcm.size * 2)
+        frame.copyInto(pcm, n)
+        n += frame.size
+    }
+
+    /** [words] are the last word on the first [upTo] samples: they go. A line with no pause (a TV) can last for hours. */
+    fun drop(upTo: Int, words: String) {
+        done = "$done $words".trim()
+        pcm.copyInto(pcm, 0, upTo, n)
+        n -= upTo
+        read = 0
+        this.words = ""
+    }
+
+    fun text() = "$done $words".trim()
+}
+
 /**
  * Parakeet TDT 110M reads a whole line at once, so it gets better words than a streaming model. Silero VAD finds the lines on the audio
  * thread; a thread of its own reads the line again and again while the user talks (the live words), and a last time at the pause.
  */
 internal class Parakeet(context: Context, private val heard: Heard) : SpeechRecognizerEngine {
-    /** [from]: the samples before it are read for good, their words are in [done]. */
-    private class Line {
-        var pcm = FloatArray(Ears.RATE * 8)
-        var n = 0
-        var from = 0
-        var done = ""
-        var paused = false
-        var closed = false
-        var told = false
-        /** What the last pass read, and up to where. */
-        var read = -1
-        var words = ""
-    }
-
     private val engine = model.take(context)
     private val vad = try {
         Vad(null, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(model = SpeechModel.file(context, "silero_vad_v5.onnx"), windowSize = FRAME), sampleRate = Ears.RATE, numThreads = 1))
@@ -111,7 +130,7 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
     private val before = ArrayDeque<FloatArray>()
     private val lock = Object()
     // Guarded by [lock]. The last one is open while the user talks.
-    private val lines = ArrayDeque<Line>()
+    private val lines = ArrayDeque<SpeechLine>()
     private var live = true
 
     private val reader = Thread(::read, "mtty-parakeet").apply { isDaemon = true; start() }
@@ -124,8 +143,8 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
         val edge = edges.feed(vad.compute(window))
         synchronized(lock) {
             if (edge == SpeechEdges.Edge.START) {
-                val line = Line()
-                before.forEach { add(line, it) }; before.clear()
+                val line = SpeechLine()
+                before.forEach(line::add); before.clear()
                 lines.addLast(line)
                 if (lines.size == 1) { line.told = true; heard.onStart() }
             }
@@ -135,17 +154,11 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
                 before.addLast(frame)
                 return
             }
-            add(line, frame)
+            line.add(frame)
             line.closed = edge == SpeechEdges.Edge.END
             line.paused = line.closed || edges.pausing
             lock.notifyAll()
         }
-    }
-
-    private fun add(line: Line, frame: FloatArray) {
-        if (line.n + frame.size > line.pcm.size) line.pcm = line.pcm.copyOf(line.pcm.size * 2)
-        frame.copyInto(line.pcm, line.n)
-        line.n += frame.size
     }
 
     /** Ends the line now. [Heard.onLine] still comes, blank when there was no line. */
@@ -163,7 +176,7 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
     }
 
     /** What the reader does next: a pass over [pcm], the last one of the line or not. */
-    private class Pass(val line: Line, val pcm: FloatArray, val upTo: Int, val keep: Boolean)
+    private class Pass(val line: SpeechLine, val pcm: FloatArray, val upTo: Int, val keep: Boolean)
 
     private fun read() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
@@ -187,23 +200,23 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
         while (live) {
             val line = lines.firstOrNull()
             if (line == null) { lock.wait(); continue }
-            val fresh = line.n - max(line.read, line.from)
-            if (line.n - line.from > LONG) {
-                val cut = quietCut(line.pcm, line.from + LONG / 2, line.n - Ears.RATE / 2)
-                return Pass(line, line.pcm.copyOfRange(line.from, cut), cut, keep = true)
+            val fresh = line.n - line.read
+            if (line.n > LONG) {
+                val cut = quietCut(line.pcm, LONG / 2, line.n - Ears.RATE / 2)
+                return Pass(line, line.pcm.copyOf(cut), cut, keep = true)
             }
             // Read since the user paused: the silence after it changes nothing.
             val settled = line.read >= line.n - (SpeechEdges.END - SpeechEdges.PAUSE + 1) * FRAME && line.read > 0 && line.paused
             if (line.closed) {
-                if (!settled && fresh > 0) return Pass(line, line.pcm.copyOfRange(line.from, line.n), line.n, keep = false)
+                if (!settled && fresh > 0) return Pass(line, line.pcm.copyOf(line.n), line.n, keep = false)
                 lines.removeFirst()
-                heard.onLine(join(line.done, line.words))
+                heard.onLine(line.text())
                 lines.firstOrNull()?.takeIf { !it.told }?.let { it.told = true; heard.onStart() }
                 continue
             }
             // Live words: a third of the time at the most, so a slow phone reads less often and does not fall behind.
             val wait = max(STEP, (took * 3 * Ears.RATE / 1000).toInt())
-            if (fresh >= wait || (line.paused && !settled)) return Pass(line, line.pcm.copyOfRange(line.from, line.n), line.n, keep = false)
+            if (fresh >= wait || (line.paused && !settled)) return Pass(line, line.pcm.copyOf(line.n), line.n, keep = false)
             lock.wait()
         }
         return null
@@ -211,13 +224,9 @@ internal class Parakeet(context: Context, private val heard: Heard) : SpeechReco
 
     private fun took(pass: Pass, words: String) {
         val line = pass.line
-        line.read = pass.upTo
-        if (pass.keep) { line.done = join(line.done, words); line.from = pass.upTo; line.words = "" }
-        else line.words = words
-        if (!line.closed) join(line.done, line.words).let { if (it.isNotEmpty()) heard.onWords(it) }
+        if (pass.keep) line.drop(pass.upTo, words) else { line.read = pass.upTo; line.words = words }
+        if (!line.closed) line.text().let { if (it.isNotEmpty()) heard.onWords(it) }
     }
-
-    private fun join(a: String, b: String) = "$a $b".trim()
 
     private fun decode(pcm: FloatArray): String {
         val s = engine.createStream()

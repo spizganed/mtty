@@ -2,6 +2,7 @@ package com.spizganed.mtty.keys
 
 import com.spizganed.mtty.backup.Backup
 import com.spizganed.mtty.backup.PhoneBackup
+import com.spizganed.mtty.platform.Logs
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,9 +69,11 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         return try {
             val a = JSONObject(file.readText()).getJSONArray("keys")
             List(a.length()) { read(a.getJSONObject(it)) }
-        } catch (_: Exception) {
-            // The next save must not write over a file that cannot be read.
-            file.renameTo(File(file.path + ".broken"))
+        } catch (e: Exception) {
+            // The next save must not write over a file that cannot be read, and the next broken one not over this one.
+            val kept = generateSequence(1) { it + 1 }.map { File(file.path + ".broken" + if (it == 1) "" else "-$it") }.first { !it.exists() }
+            file.renameTo(kept)
+            Logs.w("Keys", "the key list cannot be read, it is now ${kept.name}", e)
             emptyList()
         }
     }
@@ -134,8 +137,10 @@ class KeyVault(private val file: File, private val sealer: Sealer) {
         val added = maxOf(System.currentTimeMillis(), (entries.maxOfOrNull { it.key.added } ?: 0) + 1)
         val e = entry(d, added, (System.currentTimeMillis() + ONLY_NOW_MS).takeIf { onlyNow }) { free(it) }
         entries.firstOrNull { same(it, e) }?.let { old ->
-            // "Keep" for one that was only for now.
-            if (!onlyNow && old.key.until != null) save(entries.map { if (it === old) Entry(it.key.copy(until = null), it.sealed, it.bare) else it })
+            // "Keep" for one that was only for now, and what the form adds: "Ask each time", and a note where there was none.
+            val had = open(old)?.takeIf { it.note.isEmpty() && d.note.isNotBlank() }
+            val key = old.key.copy(until = old.key.until.takeIf { onlyNow }, ask = old.key.ask || d.ask)
+            if (had != null || key != old.key) save(entries.map { if (it !== old) it else if (had == null) Entry(key, it.sealed, it.bare) else Entry(key, seal(pack(KeyContents(d.note.trim(), had.values))), bare = false) })
             return old.key.name
         }
         save(entries + e)

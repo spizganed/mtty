@@ -419,12 +419,11 @@ internal fun UiChatItem(
             }
             }
         }
-        is ChatItem.Reply -> splitReaction(item.text).takeIf { it.first != null && it.second.isBlank() }?.let { (r, _) ->
-            // A reaction with no message to sit on: the same mark, on your side.
-            Box(Modifier.fillMaxWidth().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) { ReactionMark(r!!, reactionKey(item.key), p) }
-        } ?: Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // A quick reaction before the text sits on your message, not in this bubble.
-            val body = splitReaction(item.text).second
+        is ChatItem.Reply -> { val (reaction, body) = remember(item.text) { splitReaction(item.text) }
+        // A reaction with no message to sit on: the same mark, on your side.
+        if (reaction != null && body.isBlank()) Box(Modifier.fillMaxWidth().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) { ReactionMark(reaction, reactionKey(item.key), p) }
+        else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // A quick reaction before the text sits on your message, not in this bubble ([body]).
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
             val shown = smoothReveal(ChatMotionMemory.rowKey(LocalChatSession.current, item.key), body, item.id == "live")
             val live = item.id == "live" || shown.length < body.length
@@ -460,7 +459,7 @@ internal fun UiChatItem(
                 })
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
             }
-        }
+        } }
         // What the agent writes between tool calls: shown whole, in the look of a reply (plain or a bubble, Settings, Look, Replies), in dimmer text: it is not the answer.
         // With Settings, Look, Collapse thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {

@@ -155,7 +155,7 @@ final class Numbers {
     private static String time(Matcher m) {
         int h = Integer.parseInt(m.group(1)), min = Integer.parseInt(m.group(2)); String ap = m.group(4);
         if (h > 24 || h == 24 && min > 0) return null;
-        if (m.group(3) != null) return say(h) + " " + (min < 10 ? "oh " : "") + say(min) + " and " + say(Integer.parseInt(m.group(3))) + " seconds" + (ap == null ? "" : " " + ap.toLowerCase(Locale.ROOT) + ".m.");
+        if (m.group(3) != null) return say(h) + (min == 0 ? ap == null ? " o'clock" : "" : (min < 10 ? " oh " : " ") + say(min)) + " and " + say(Integer.parseInt(m.group(3))) + " seconds" + (ap == null ? "" : " " + ap.toLowerCase(Locale.ROOT) + ".m.");
         String end = ap != null ? " " + ap.toLowerCase(Locale.ROOT) + ".m." : h > 12 && h < 24 ? " p.m." : h == 0 || h == 24 ? " a.m." : "";
         return say(h % 12 == 0 ? 12 : h % 12) + (min == 0 ? end.isEmpty() ? " o'clock" : "" : (min < 10 ? " oh " : " ") + say(min)) + end;
     }
@@ -164,7 +164,7 @@ final class Numbers {
         String[] w = coin(c); String[] p = n.replace(",", "").split("\\.");
         if (scale != null) return num(n) + " " + scale(scale) + " " + w[1];
         if (p.length == 1) return num(n) + " " + w[n.equals("1") ? 0 : 1];
-        if (p[1].length() != 2 || w.length < 3) return num(n.replaceAll("\\.?0+$", "")) + " " + w[1];
+        if (p[1].length() != 2 || w.length < 3) { String x = n.replaceAll("\\.?0+$", ""); return num(x) + " " + w[x.equals("1") ? 0 : 1]; }
         int small = Integer.parseInt(p[1]); String many = w[2].equals("penny") ? "pence" : w[2].equals("grosz") ? "groszy" : w[2].equals("paisa") ? "paise" : w[2] + "s", s = say(small) + " " + (small == 1 ? w[2] : many), b = num(p[0]) + " " + w[p[0].equals("1") ? 0 : 1];
         return small == 0 ? b : p[0].equals("0") ? s : b + " and " + s;
     }

@@ -224,6 +224,7 @@ private fun lineFacts(changes: List<FileChange>): List<StepFact> {
 
 private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
+private val NOT_FOUND = Regex("""^No \w+ found""")
 private val FOUND = Regex("""^Found (\d+) ([^\n]*)""")
 private val HIT_LINE = Regex("""^(?:[^:\n]+:)?\d+:""")
 
@@ -231,7 +232,7 @@ private val HIT_LINE = Regex("""^(?:[^:\n]+:)?\d+:""")
 private fun hits(t: ChatItem.Tool): String? {
     if ((t.name != "Grep" && t.name != "Glob") || t.error) return null
     val text = t.result?.trim().orEmpty()
-    if (Regex("""^No \w+ found""").containsMatchIn(text)) return "no hits"
+    if (NOT_FOUND.containsMatchIn(text)) return "no hits"
     FOUND.find(text)?.let { m ->
         val n = m.groupValues[1].toIntOrNull() ?: return null
         return if (m.groupValues[2].startsWith("file")) count(n, "file", "files") else count(n, "hit", "hits")

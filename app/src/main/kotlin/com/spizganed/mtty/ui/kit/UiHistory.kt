@@ -53,10 +53,12 @@ internal data class ChatQuery(val agent: String?, val text: String) {
     fun agentOk(harness: String) = agent == null || agentLabel(harness).startsWith(agent, ignoreCase = true) || harness.startsWith(agent, ignoreCase = true)
 }
 
+private val AGENT_QUERY = Regex("^([A-Za-z][A-Za-z ]{0,20}):\\s*(.*)$")
+
 /** Reads "agent: text" when the part before the colon starts an agent name; else the whole search is text. */
 internal fun chatQuery(q: String): ChatQuery {
     val t = q.trim()
-    val m = Regex("^([A-Za-z][A-Za-z ]{0,20}):\\s*(.*)$").find(t) ?: return ChatQuery(null, t)
+    val m = AGENT_QUERY.find(t) ?: return ChatQuery(null, t)
     val name = m.groupValues[1].trim()
     val known = QUERY_AGENTS.any { agentLabel(it).startsWith(name, ignoreCase = true) || it.startsWith(name, ignoreCase = true) }
     return if (known) ChatQuery(name, m.groupValues[2].trim()) else ChatQuery(null, t)

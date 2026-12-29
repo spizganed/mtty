@@ -327,18 +327,24 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) =
 private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
     // A screen over the chat: the shared menu button of the home hides while it shows.
     val mttyd = LocalMttyd.current ?: return
-    val answer by mttyd.subagent.collectAsState()
     val session by mttyd.wanted.collectAsState()
     val sessions by mttyd.sessions.collectAsState()
     val parentSession = sessions.firstOrNull { it.name == session }
     val waitingForJob = parentSession?.waitingHelpers?.contains(tool.id) == true
     val queryId = tool.delegateId ?: tool.id
-    val steps = answer?.takeIf { (it.tool == queryId || it.tool == tool.id) && (it.session == null || it.session == session) }
-    LaunchedEffect(queryId, session) { mttyd.subagent.value = null }
+    // The last answer for this page. The flow has room for one subagent: a page over this one brings its own answers there.
+    var last by remember(queryId, session) { mutableStateOf<Subagent?>(null) }
+    LaunchedEffect(queryId, session) {
+        mttyd.subagent.value = null
+        mttyd.subagent.collect { if (it != null && (it.tool == queryId || it.tool == tool.id) && (it.session == null || it.session == session)) last = it }
+    }
+    val steps = last
+    // A helper of this helper opens over this page, which then asks no more until it is in front again.
+    var child by remember { mutableStateOf<ChatItem.Tool?>(null) }
     // Only while the screen is in front. A helper that ended has no new steps.
-    com.spizganed.mtty.ui.settings.PollWhileResumed(queryId, session, waitingForJob, everyMs = SUBAGENT_POLL_MS) {
-        val now = mttyd.subagent.value
-        if (!(now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done && !waitingForJob)) mttyd.askSubagent(queryId, session)
+    com.spizganed.mtty.ui.settings.PollWhileResumed(queryId, session, waitingForJob, child, everyMs = SUBAGENT_POLL_MS) {
+        val ended = steps?.let { it.found && it.done } == true
+        if (child == null && (!ended || waitingForJob)) mttyd.askSubagent(queryId, session)
     }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
@@ -394,8 +400,6 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
             longTick++
         }
         val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
-        // A helper of this helper opens over this page.
-        var child by remember { mutableStateOf<ChatItem.Tool?>(null) }
         val openChild = remember { { t: ChatItem.Tool -> child = t } }
         child?.let { SubagentScreen(it) { child = null } }
         androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f, LocalOpenHelper provides openChild, LocalChatText provides textActions) {

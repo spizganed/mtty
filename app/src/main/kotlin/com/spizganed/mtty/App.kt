@@ -168,7 +168,7 @@ class App : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post {
-            mttyd.trimMemory()
+            (bubbleLinks.values + mttyd).forEach { it.trimMemory() }
             com.spizganed.mtty.platform.Stt.releaseIfIdle()
             com.spizganed.mtty.platform.VoiceMode.releaseIfIdle()
         }
@@ -651,8 +651,8 @@ object Notify {
     fun clearAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications
-            .filter { (it.notification.channelId == ALERTS || it.notification.channelId == DONE) && !isBubble(it.notification) }
-            .forEach { nm.cancel(it.id) }
+            .filter { (it.tag == null || it.tag == BACKGROUND) && (it.notification.channelId == ALERTS || it.notification.channelId == DONE) && !isBubble(it.notification) }
+            .forEach { nm.cancel(it.tag, it.id) }
     }
 
     const val ACTION_REPLY = "com.spizganed.mtty.REPLY"
