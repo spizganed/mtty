@@ -1,4 +1,6 @@
 package com.spizganed.mtty.ui.settings
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
@@ -218,7 +220,6 @@ private fun LookRows() {
 }
 
 /** Temporary (see the row that calls it): how fast the chat text comes in, in steps of 0.1. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatSpeedRow() {
     val p = uiPaletteOf()
@@ -227,12 +228,17 @@ private fun ChatSpeedRow() {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Speed, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
             Spacer(Modifier.width(UiTokens.gap))
-            Text("Reply speed", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text(uiTitle("Reply speed"), Modifier.weight(1f), style = UiTokens.body, color = p.label)
             Text(String.format(java.util.Locale.US, "%.1fx", AppTheme.chatSpeed), style = UiTokens.subhead, color = p.secondary)
         }
-        androidx.compose.material3.Slider(
-            AppTheme.chatSpeed, { AppTheme.pickChatSpeed(kotlin.math.round(it * 10) / 10) }, Modifier.fillMaxWidth().semantics { contentDescription = "Reply speed" }, valueRange = range,
-            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.control),
+        val pick = { v: Float -> AppTheme.pickChatSpeed(kotlin.math.round(v * 10) / 10) }
+        UiThinSlider(
+            (AppTheme.chatSpeed - range.start) / (range.endInclusive - range.start), { pick(range.start + it * (range.endInclusive - range.start)) },
+            Modifier.fillMaxWidth().semantics {
+                contentDescription = "Reply speed"
+                progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(AppTheme.chatSpeed, range)
+                setProgress { pick(it.coerceIn(range.start, range.endInclusive)); true }
+            },
         )
     }
 }
@@ -264,7 +270,7 @@ private fun AccentRow() {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
             Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
             Spacer(Modifier.width(UiTokens.gap))
-            Text("Accent color", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text(uiTitle("Accent color"), Modifier.weight(1f), style = UiTokens.body, color = p.label)
             UiSwapText(if (own) "Custom" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)
         }
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, maxItemsInEachRow = 9) {

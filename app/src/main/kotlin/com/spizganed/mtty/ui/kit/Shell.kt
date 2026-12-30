@@ -127,7 +127,7 @@ internal val GLASS_TABS = listOf(
     UiTab("scheduled", "Scheduled", UiIcons.Clock),
     UiTab("desktop", "KDE Plasma", UiIcons.Desktop),
     UiTab("pc", "mtty Remote", UiIcons.Laptop),
-    UiTab("tunnel", "Tunnel", UiIcons.Tunnel),
+    UiTab("tunnel", "Tunnels", UiIcons.Tunnel),
 )
 
 /** A chat of this many tokens or more asks before a send to a cold prompt cache (a resume, or a send after the cache expired): it sends them all again. */

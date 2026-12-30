@@ -296,6 +296,41 @@ private fun volumeIcon(volume: Int) = when {
 }
 
 /**
+ * The slider of the app: a thin line with a round thumb at [fraction] (0 to 1), and a tick at [mark]. A tap or a drag gives [onPick]
+ * the fraction under the finger. The caller gives its semantics in [modifier].
+ */
+@Composable
+internal fun UiThinSlider(fraction: Float, onPick: (Float) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, mark: Float? = null) {
+    val p = uiPaletteOf()
+    val pick by rememberUpdatedState(onPick)
+    val thumbRadius = 8.dp
+    val trackHeight = 3.dp
+    val padPx = with(LocalDensity.current) { thumbRadius.toPx() }
+    fun at(x: Float, width: Int) = pick(((x - padPx) / (width - 2f * padPx).coerceAtLeast(1f)).coerceIn(0f, 1f))
+    Canvas(
+        modifier.height(UiTokens.hit)
+            .pointerInput(enabled, padPx) { if (enabled) detectTapGestures { at(it.x, size.width) } }
+            .pointerInput(enabled, padPx) { if (enabled) detectHorizontalDragGestures { c, _ -> c.consume(); at(c.position.x, size.width) } },
+    ) {
+        val r = thumbRadius.toPx()
+        val stroke = trackHeight.toPx()
+        val y = size.height / 2f
+        val startX = r
+        val endX = (size.width - r).coerceAtLeast(startX)
+        val span = endX - startX
+        val thumbX = startX + span * fraction.coerceIn(0f, 1f)
+        drawLine(p.edge, Offset(startX, y), Offset(endX, y), stroke, StrokeCap.Round)
+        if (thumbX > startX) drawLine(p.accent, Offset(startX, y), Offset(thumbX, y), stroke, StrokeCap.Round)
+        if (mark != null) {
+            val markX = startX + span * mark
+            val tickHalf = 5.dp.toPx()
+            drawLine(p.secondary.copy(alpha = 0.7f), Offset(markX, y - tickHalf), Offset(markX, y + tickHalf), 1.5.dp.toPx(), StrokeCap.Round)
+        }
+        drawCircle(p.accent, r, Offset(thumbX, y))
+    }
+}
+
+/**
  * The volume of the voice, 0 to 100: a thin line with a round thumb, a mark at 50 (normal loudness), a light haptic snap near
  * each 5 without hard steps, and a tappable number field. Voice mode and Settings, Voice use it.
  */
@@ -310,8 +345,6 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
     var draft by remember { mutableStateOf("") }
     var hadFocus by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
-    val thumbRadius = 8.dp
-    val trackHeight = 3.dp
 
     LaunchedEffect(on) { if (!on) editing = false }
     LaunchedEffect(editing) { if (editing) { hadFocus = false; focusRequester.requestFocus() } }
@@ -321,9 +354,8 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
         editing = false
     }
 
-    fun pick(x: Float, width: Int, padPx: Float) {
-        val span = (width - 2f * padPx).coerceAtLeast(1f)
-        val raw = ((x - padPx) / span * 100f).coerceIn(0f, 100f)
+    fun pick(fraction: Float) {
+        val raw = fraction * 100f
         val nearest5 = ((raw / 5f).roundToInt() * 5).coerceIn(0, 100)
         // Light magnetic detent near each multiple of 5 without skipping any whole number 0..100.
         val to = if (abs(raw - nearest5) <= VOLUME_SNAP) nearest5 else raw.roundToInt().coerceIn(0, 100)
@@ -349,31 +381,15 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
         ) {
             Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = if (volume == 0) p.accentText else p.label)
         }
-        val padPx = with(LocalDensity.current) { thumbRadius.toPx() }
-        Canvas(
-            Modifier.weight(1f).height(UiTokens.hit)
-                .pointerInput(on, padPx) { if (on) detectTapGestures { pick(it.x, size.width, padPx) } }
-                .pointerInput(on, padPx) { if (on) detectHorizontalDragGestures { c, _ -> c.consume(); pick(c.position.x, size.width, padPx) } }
-                .semantics {
-                    contentDescription = "Volume, $volume percent"
-                    progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
-                    if (on) setProgress { set(it.roundToInt().coerceIn(0, 100)); true } else disabled()
-                },
-        ) {
-            val r = thumbRadius.toPx()
-            val stroke = trackHeight.toPx()
-            val y = size.height / 2f
-            val startX = r
-            val endX = (size.width - r).coerceAtLeast(startX)
-            val span = endX - startX
-            val thumbX = startX + span * (now / 100f)
-            val normalX = startX + span * (VoicePrefs.VOLUME_NORMAL / 100f)
-            drawLine(p.edge, Offset(startX, y), Offset(endX, y), stroke, StrokeCap.Round)
-            if (thumbX > startX) drawLine(p.accent, Offset(startX, y), Offset(thumbX, y), stroke, StrokeCap.Round)
-            val tickHalf = 5.dp.toPx()
-            drawLine(p.secondary.copy(alpha = 0.7f), Offset(normalX, y - tickHalf), Offset(normalX, y + tickHalf), 1.5.dp.toPx(), StrokeCap.Round)
-            drawCircle(p.accent, r, Offset(thumbX, y))
-        }
+        UiThinSlider(
+            volume / 100f, ::pick,
+            Modifier.weight(1f).semantics {
+                contentDescription = "Volume, $volume percent"
+                progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
+                if (on) setProgress { set(it.roundToInt().coerceIn(0, 100)); true } else disabled()
+            },
+            enabled = on, mark = VoicePrefs.VOLUME_NORMAL / 100f,
+        )
         if (editing) {
             val fieldShape = Corners.small
             BasicTextField(

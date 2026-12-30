@@ -24,9 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CallToAction
-import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwipeRight
 import androidx.compose.material.icons.rounded.TableRows
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,13 +90,13 @@ internal fun NavigationSettings() {
         }
         row {
             val area = rememberPref(prefs, MenuSwipe.AREA) { MenuSwipe.area(it) }
-            UiChoiceRow("Swipe to open from", Icons.Rounded.Swipe, MenuArea.entries.map { it.label }, area.label, info = "Swipe to the right to open the menu. With the bottom bar on, swipes outside this area change its pages, and a swipe to the left always goes to the next page.") { l ->
+            UiChoiceRow("Swipe to open from", Icons.Rounded.SwipeRight, MenuArea.entries.map { it.label }, area.label, info = "Swipe to the right to open the menu. With the bottom bar on, swipes outside this area change its pages, and a swipe to the left always goes to the next page.") { l ->
                 prefs.edit().putString(MenuSwipe.AREA, MenuArea.entries.first { it.label == l }.name).apply()
             }
         }
         row {
             val touch = rememberPref(prefs, MenuSwipe.TOUCH) { MenuSwipe.touch(it) }
-            UiChoiceRow("Swipe Feel", Icons.Rounded.TouchApp, MenuTouch.entries.map { it.label }, touch.label, info = "Light opens the menu with a short, loose swipe. Pick Firm if it opens when you do not want it.") { l ->
+            UiChoiceRow("Swipe Feel", Icons.Rounded.Tune, MenuTouch.entries.map { it.label }, touch.label, info = "Light opens the menu with a short, loose swipe. Pick Firm if it opens when you do not want it.") { l ->
                 prefs.edit().putString(MenuSwipe.TOUCH, MenuTouch.entries.first { it.label == l }.name).apply()
             }
         }
@@ -106,8 +108,8 @@ internal fun NavigationSettings() {
             val on = rememberPref(prefs, key) { SwitchWays.on(it, key) }
             UiToggleRow(title, detail, on, icon = icon) { prefs.edit().putBoolean(key, it).apply() }
         }
-        row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.TouchApp) }
-        row { way(SwitchWays.TITLE, "Swipe title", null, Icons.Rounded.Swipe) }
+        row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.Menu) }
+        row { way(SwitchWays.TITLE, "Swipe title", null, Icons.Rounded.SwapHoriz) }
         row { way(SwitchWays.STRIP, "Chat tabs", null, UiIcons.Chats) }
     }
 }

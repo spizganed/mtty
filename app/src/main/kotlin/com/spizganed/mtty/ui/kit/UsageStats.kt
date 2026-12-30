@@ -38,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -127,19 +126,19 @@ private fun Stats(h: UsageHistory) {
 @Composable
 private fun Hero(all: UsageTotals, days: Int) {
     val p = uiPaletteOf()
-    val shape = Corners.box
-    Column(
-        Modifier.fillMaxWidth().glass(shape, line = p.accent.copy(alpha = UiTokens.FILL)).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.26f), p.accent.copy(alpha = 0.02f))))
-            .padding(UiTokens.margin),
-    ) {
+    Column(Modifier.fillMaxWidth().glass(Corners.box).padding(UiTokens.margin)) {
         Text("At API prices", style = UiTokens.subhead, color = p.secondary)
         Text(dollars(all.dollars), style = UiTokens.title2.atSize(44f), color = p.accentText, maxLines = 1)
-        Text("${dollars(all.dollars / days)}/day (API rate estimate)", style = UiTokens.footnote, color = p.secondary)
+        Text("${dollars(all.dollars / days)}/day", style = UiTokens.footnote, color = p.secondary)
     }
     Spacer(Modifier.height(UiTokens.gap))
 }
 
-private fun dayName(day: String) = runCatching { LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${it.dayOfMonth} ${it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}" } }.getOrDefault(day)
+private fun dayName(day: String) = runCatching {
+    val d = LocalDate.parse(day)
+    val year = if (d.year == LocalDate.now().year) "" else " ${d.year}"
+    "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}$year"
+}.getOrDefault(day)
 
 /** The colour of an agent in a chart. A white or black mark takes the grey of the text, so it shows on every ground. */
 @Composable

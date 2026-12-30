@@ -547,7 +547,7 @@ internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
     nav.settings?.let { go -> MenuTool("scheduled", "Scheduled", UiIcons.Clock, "Scheduled Chats") { go("Schedules") } },
     MenuTool("desktop", "Plasma", UiIcons.Desktop, "KDE Plasma") { nav.desktop() },
     nav.settings?.let { go -> MenuTool("pc", "Remote", UiIcons.Laptop, "mtty Remote") { go("Browser") } },
-    nav.settings?.let { go -> MenuTool("tunnel", "Tunnel", UiIcons.Tunnel) { go("Tunnel") } },
+    nav.settings?.let { go -> MenuTool("tunnel", "Tunnels", UiIcons.Tunnel) { go("Tunnel") } },
     MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") },
 )
 

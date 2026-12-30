@@ -173,7 +173,8 @@ private fun AgentGroup(mttyd: Mttyd, header: String, agents: List<Agent>, onOpen
                         a.busy != null -> ({ WorkingSpinner() })
                         a.error != null -> ({ UiFailedButton("${a.name} Log", logOf(a.error, a.log)) })
                         !a.installed -> ({ UiButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
-                        else -> ({ InstalledMark() })
+                        a.signedIn != false -> ({ InstalledMark() })
+                        else -> null
                     },
                 )
             }

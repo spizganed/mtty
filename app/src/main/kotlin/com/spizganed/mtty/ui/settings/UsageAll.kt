@@ -72,8 +72,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                             !a.signedIn -> "Not signed in."
                             a.at == 0L -> "No data until first chat."
                             a.agent == "codex" -> "From latest chat, ${ago(a.at)}."
-                            a.oldSignIn -> "From ${ago(a.at)}. A chat with this account updates it."
-                            a.stale -> "Cached from ${ago(a.at)}."
+                            a.oldSignIn -> "Updated ${ago(a.at)}. A chat with this account refreshes it."
                             else -> "Updated ${ago(a.at)}."
                         }
                         val agentName = agentLabel(a.harness)
@@ -110,7 +109,7 @@ private fun LoadingLimitRow(b: UsageBar, oldSignIn: Boolean) {
     var late by remember(b.key) { mutableStateOf(false) }
     val waits = !late && !oldSignIn
     LaunchedEffect(b.key) { kotlinx.coroutines.delay(LOADING_MS); late = true }
-    UiRow(b.label, detail = if (waits) "Loading" else if (oldSignIn) "Has reset" else "No new numbers yet", leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = uiPaletteOf().secondary) }, trailing = { if (waits) UiSpinner() })
+    UiRow(b.label, detail = if (waits) "Loading" else if (oldSignIn) "Has reset" else "No new numbers yet", leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = uiPaletteOf().accent) }, trailing = { if (waits) UiSpinner() })
 }
 
 /** Ours: longer than mttyd waits for the answers of the accounts (8 s). */
@@ -125,7 +124,7 @@ private fun LimitRow(b: UsageBar, now: Long) {
     Column {
         UiRow(
             b.label, detail = b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""),
-            leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.secondary) },
+            leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.accent) },
             trailing = { Text("${b.percent.toInt()}%", style = UiTokens.title2, color = fill) },
         )
         UiBar(b.percent / 100f, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })

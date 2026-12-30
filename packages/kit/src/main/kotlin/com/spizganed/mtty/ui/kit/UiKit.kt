@@ -88,8 +88,8 @@ import kotlin.math.roundToInt
 
 /* The page kit: the parts every page is made of (docs/DESIGN.md): the frame, groups, rows, buttons, alerts and pills. */
 
-/** Words that Apple's title-style capitals keep small: articles, coordinating conjunctions, prepositions of 3 letters or fewer. */
-private val SMALL_WORDS = setOf("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in", "of", "on", "to", "up", "via", "per", "vs")
+/** Words that Apple's title-style capitals keep small: articles, coordinating conjunctions, prepositions of 3 letters or fewer. "Up" is mostly part of a verb (Set Up). */
+private val SMALL_WORDS = setOf("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in", "of", "on", "to", "via", "per", "vs")
 
 /** Names that keep their own spelling. */
 private val OWN_SPELLING = setOf("mtty", "sidepod", "mttyd", "gh", "glab", "tmux", "ssh", "npm", "fish", "bash", "zsh")
