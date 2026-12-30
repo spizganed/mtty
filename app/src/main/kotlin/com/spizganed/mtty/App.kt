@@ -639,7 +639,7 @@ object Notify {
     fun drop(nm: NotificationManager, tag: String?, id: Int) { droppedAt[id] = android.os.SystemClock.elapsedRealtime(); nm.cancel(tag, id) }
 
     /**
-     * The user dragged the bubble of [session] away: it stays away until the chat has news or the user opens it. Android says the same when
+     * The user dragged the bubble of [session] away: it stays away until the chat has news or the user opens it, also in the app. Android says the same when
      * it takes a bubble away itself behind the lock screen, where nobody can drag one: that bubble comes back after the unlock.
      */
     fun dismissed(context: Context, session: String) {
@@ -650,7 +650,11 @@ object Notify {
     fun appOnScreen(context: Context, on: Boolean) {
         appShows = on
         posts.clear()
-        if (on) hideBubbles(context) else (context.applicationContext as App).syncOutside()
+        if (on) return hideBubbles(context)
+        val app = context.applicationContext as App
+        // The user had this chat open in the app: it floats again, also when its bubble was away.
+        app.mttyd.wanted.value?.let { dismissed -= it }
+        app.syncOutside()
     }
 
     /**

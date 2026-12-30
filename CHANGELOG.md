@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.2.0
 
 - An open chat no longer stands still for good after the link to Ubuntu dropped for a moment: new messages show again by themselves.
 - The effort picker shows for Claude Code also before it has saved its own list of models, and that first list has the current models.
@@ -21,7 +21,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Your own messages sit in an outlined bubble in your accent color, with no fill and plain words. Settings, Look has separate switches for bubbles on your messages and on agent replies (both outlined, with no fill; plain Markdown when off).
 - The folder picker of a new chat has a search bar on top that also finds new projects, and a single row for New and Clone (with the GitHub logo).
 - New home screen widgets in the look of the app. The chats widget changes with its size: one line, a small square, your chats, or the chats with your servers, with New Chat and Voice. The scripts widget is a grid of buttons, and each shows how its last run went.
-- A chat bubble no longer goes away for good when the screen locks while it is open.
+- A chat bubble no longer goes away when the screen locks while it is open. It stayed away until the agent was done. And a chat that you open in the app floats again when you leave.
 - mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 100 MB). The microphone needs the https address. Settings, Voice on the page has the language, the microphone, the noise filter, the volume, how long it waits and a test; the gear in voice mode has them too.
 - The speech models stay loaded for 10 minutes after the last use: the next start is fast.
 - Dictation goes on after a pause, in every language: it stops when you tap the microphone or send, or after a minute with no words. What you type meanwhile stays, and a long message scrolls with the words (#8).
