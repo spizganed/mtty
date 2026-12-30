@@ -171,6 +171,7 @@ func (h *Hub) handleAgentsProvidersExtraMsg(c *Client, t string, m Msg) bool {
 
 	case "oc-auth-list":
 		go func() {
+			openCodePort(h.home)
 			out, _, _ := apRunOut(20*time.Second, "sh", "-c", apOCPath+"; opencode auth list 2>&1")
 			rawLines := strings.Split(out, "\n")
 			lines := make([]string, 0, 40)
@@ -620,6 +621,7 @@ func (h *Hub) apLoginCommand(id, target, action string) (string, error) {
 		if target != "" && !apReTargetOK.MatchString(target) {
 			return "", errors.New("bad target")
 		}
+		openCodePort(h.home)
 		cmd := apOCPath + "; opencode auth " + action
 		if target != "" {
 			cmd += fmt.Sprintf(` "%s"`, target)

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 
 /** What [UiChat] shows while its chat has no session: the words of the bar, the message box, and the parts of its own. */
 internal class NewChat(
+    /** The line under the title: empty, the pill over the message box names the folder. */
     val folder: String, val onFolder: () -> Unit, val onModel: () -> Unit, val box: ChatStart,
     /** In the place of the messages: the greeting, then the first message while the agent starts. */
     val body: @Composable (top: Dp, bottom: Dp) -> Unit,
@@ -243,7 +244,6 @@ internal fun newChat(
         val sessions by mttyd.sessions.collectAsState()
         val nav = LocalSessionNav.current
         val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
-        val branchSuffix = branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty()
         val modelLabel = choice.model?.let { id -> modelShownName(id, modelsFor(models, choice.modelSource ?: realHarness(harness, id, models))?.list) ?: modelName(id) }
         val brand = brandOfHarness(harness)
     val body: @Composable (Dp, Dp) -> Unit = { top, bottom ->
@@ -408,8 +408,8 @@ internal fun newChat(
     if (cloning) RepoPage(mttyd, projects.map { it.name }.toSet()) { cloning = false }
     }
     return NewChat(
-        folderTitle(cwd) + branchSuffix, onFolder = { browse = false; folderAt = DialogAt.Bar; sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode ?: modes.firstOrNull()?.id, modes, ready, ::startPicked, { launch.setMode(harness, it) }, cwd),
+        "", onFolder = { browse = false; folderAt = DialogAt.Bar; sheet = "folder" }, onModel = { sheet = "model" },
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode ?: modes.firstOrNull()?.id, modes, ready, ::startPicked, { launch.setMode(harness, it) }, cwd, real),
         body = body, pills = pills, sheets = sheets,
     )
 }

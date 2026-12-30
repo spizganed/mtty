@@ -227,7 +227,7 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
     val words = if (s.external) OUTSIDE_LABEL else rowWords(s, status)
     ChatRow(
         { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
-        s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" },
+        sessionTitle(s),
         if (current || needs) UiTokens.chatRow.copy(fontWeight = FontWeight.SemiBold) else UiTokens.chatRow, p.label, pinned,
         Modifier.pressScale(UiMotion.PRESS_CARD).glass(shape, line = edge).semantics { selected = current },
         onLongClick, onClick,
@@ -265,6 +265,15 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
     )
 }
 
+private val SHELL_NUMBER = Regex("-shell-(\\d+)$")
+
+/** The title of a session in a list. mttyd titles a shell with its session name ("root-2-shell-2"): that one reads "Terminal 2". */
+internal fun sessionTitle(s: Session): String = when {
+    s.window != SHELL -> s.title.ifBlank { "New Chat" }
+    s.title.isNotBlank() && s.title != s.name -> s.title
+    else -> listOfNotNull("Terminal", SHELL_NUMBER.find(s.name)?.groupValues?.get(1)).joinToString(" ")
+}
+
 /** An open terminal: a pill with its name, as high to the touch as a row. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -281,7 +290,7 @@ internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinn
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Icon(if (pinned) Icons.Rounded.PushPin else UiIcons.Terminal, if (pinned) "Pinned terminal" else "Terminal", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-            Text(s.title.ifBlank { s.name }, Modifier.weight(1f), style = UiTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sessionTitle(s), Modifier.weight(1f), style = UiTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.semantics { statusWords(s, status)?.let { contentDescription = it } }) { StatusMark(status) }
         }
     }

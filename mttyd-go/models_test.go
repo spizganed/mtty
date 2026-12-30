@@ -69,6 +69,8 @@ func TestOpenCodeListIsKept(t *testing.T) {
 }
 
 func TestNoOpenCodeTellsNoLevels(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no OpenCode, also where this system has one
+	t.Setenv("PATH", "/usr/bin:/bin")
 	h := modelHub(t)
 	m := h.openCodeModels()
 	same(t, "levels", effortsOf(m), map[string]any{"opencode-go/deepseek-v4.1-flash": nil})

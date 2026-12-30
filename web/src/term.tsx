@@ -59,7 +59,7 @@ export default function Term(p: { name: string; menu?: () => void }) {
     <section class="chat term" aria-label="Terminal">
       <header class="bar">
         {p.menu && <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>}
-        <div class="bar-title"><h1><Swap text={(s()?.title !== s()?.path && s()?.title) || (s()?.window === "shell" ? "Terminal" : agentName(s()?.window ?? ""))} /></h1><p>{s()?.path.replace("/root", "~")}</p></div>
+        <div class="bar-title"><h1><Swap text={(s()?.title !== s()?.path && !(s()?.window === "shell" && s()?.title === s()?.name) && s()?.title) || (s()?.window === "shell" ? "Terminal" : agentName(s()?.window ?? ""))} /></h1><p>{s()?.path.replace("/root", "~")}</p></div>
         <Button kind="bar" class="letter" label="Smaller text" onClick={() => grow(-1)}><small>A</small></Button>
         <Button kind="bar" class="letter" label="Larger text" onClick={() => grow(1)}>A</Button>
         {p.menu && <Button kind="bar" class="no" label="Close Shell" onClick={() => send("kill", { session: p.name })}><Icon name="Close" size={20} /></Button>}

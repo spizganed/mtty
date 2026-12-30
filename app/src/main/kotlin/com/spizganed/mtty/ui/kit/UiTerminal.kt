@@ -254,7 +254,9 @@ internal fun UiTerminalBar(
     val shellTabs = shellsOf(session, sessions)
     Column(Modifier.fillMaxWidth()) {
         UiSessionTop(
-            title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
+            // mttyd titles a shell with its session name ("root-2-shell-2"): say its tab number instead.
+            title = if (harness != null) chatTitle(session?.title) else session?.title?.takeIf { it.isNotBlank() && it != session.name }
+                ?: if (shellTabs.size > 1) "Terminal ${shellTabs.indexOfFirst { it.name == session?.name } + 1}" else "Terminal",
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
             titleLabel = if (harness != null) "Chat options" else "Terminal options", onTitle = onMenu, menu = menu,
             tabs = sessions, current = session?.name, onTab = onTab,

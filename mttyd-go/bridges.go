@@ -3549,6 +3549,9 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 		b.emit(map[string]any{"type": "result", "subtype": "error", "is_error": true, "result": msg})
 		return 1
 	}
+	if preset.Key == "opencode" {
+		openCodePort(home)
+	}
 	name, args, err := acpCommand(preset, env, home)
 	if err != nil {
 		return fail(preset.Name + " did not start: " + err.Error())
@@ -4431,6 +4434,9 @@ func (p *piBridge) onRecord(line string) {
 
 func runPiBridge(args []string) int {
 	if len(args) > 0 && args[0] == "run" {
+		if len(args) > 1 && args[1] == "opencode" { // opencode.sh, the terminal of OpenCode
+			openCodePort(cmp.Or(os.Getenv("HOME"), "/root"))
+		}
 		return runWithProviderKeys(args[1:])
 	}
 	sig := make(chan os.Signal, 2)

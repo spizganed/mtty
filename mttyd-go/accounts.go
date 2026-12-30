@@ -230,6 +230,7 @@ func delegateAccount(agent string, env map[string]string) {
 
 // openCode runs a command of OpenCode. No value goes through the shell.
 func openCode(args ...string) (string, error) {
+	openCodePort(cmp.Or(os.Getenv("HOME"), "/root"))
 	out, errOut, ok := apRunOut(30*time.Second, "sh", append([]string{"-c", apOCPath + `; exec opencode "$@"`, "sh"}, args...)...)
 	if !ok {
 		return "", fmt.Errorf("OpenCode: %s", cmp.Or(ssHead(strings.TrimSpace(apReANSI.ReplaceAllString(errOut+out, "")), 200), "the command did not run"))
@@ -465,6 +466,10 @@ func (h *Hub) handleAgentAccountMsg(c *Client, t string, m Msg) {
 		}
 		reply, err := h.accountsMsg(agent)
 		switch {
+		case err != nil && agent == "opencode":
+			// New Chat asks for this list too: plain words there, the output of OpenCode in errors.log.
+			h.logError("OpenCode accounts", strings.ReplaceAll(err.Error(), "\n", " "))
+			c.SendError("OpenCode did not answer, so its accounts are not shown.")
 		case err != nil:
 			c.SendError(err.Error())
 		case t == "agent-accounts":

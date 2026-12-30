@@ -92,6 +92,8 @@ internal class ChatStart(
     val setMode: (String) -> Unit,
     /** The folder of the new chat, for `@` file autocomplete. */
     val cwd: String? = null,
+    /** The harness that the chat starts with (a Claude Code account is one): its slash commands. */
+    val commandsOf: String = harness,
 )
 
 /**
@@ -120,6 +122,11 @@ internal fun UiComposer(
     onVoice: (() -> Unit)? = null,
 ) {
     val window = fresh?.harness ?: session?.window
+    // A new chat has no session: it asks for the commands of its agent. The empty session keeps the chat of before out.
+    val connected by mttyd.connected.collectAsState()
+    LaunchedEffect(fresh?.commandsOf, connected) { fresh?.let { mttyd.send("commands", "harness" to it.commandsOf, "session" to "") } }
+    val asked by mttyd.commands.collectAsState()
+    val commands = if (fresh != null) asked else commands
     val levels = fresh?.levels ?: sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts)
     var draft by state::draft
     val attachments = state.attachments

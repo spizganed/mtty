@@ -386,7 +386,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     val status = chatStatus(s, s.name in unread)
                     Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { AgentMark(s.window, p.label, UiTokens.menuMark) }
                     Column(Modifier.weight(1f)) {
-                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.chatRow, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(sessionTitle(s), style = UiTokens.chatRow, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(rowWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     StatusMark(status)

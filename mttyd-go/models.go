@@ -709,6 +709,7 @@ func (h *Hub) openCodeModels() Msg {
 func (h *Hub) openCodeRows() []Msg {
 	env := envMap()
 	addProviderKeys("opencode", h.home, env)
+	openCodePort(h.home)
 	run := func(cmd string) string {
 		// The server can start here and live on: it needs the keys of the providers.
 		out, _, _ := apRunOutEnv(45*time.Second, mapToEnvSlice(env), "sh", "-c", `export PATH="$HOME/.opencode/bin:$PATH"
