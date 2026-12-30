@@ -193,6 +193,8 @@ object UiTokens {
     /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
     val rowPad: Dp = 6.dp
     val rowIcon: Dp = 24.dp
+    /** Ours: Stop in the message box. The square fills only half of its icon. */
+    val stopIcon: Dp = 30.dp
     val rowChevron: Dp = 22.dp
     /** The icon in a pill ([UiPill], [UiPickPill]) and in a small button. */
     val pillIcon: Dp = 16.dp

@@ -10,6 +10,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - The side menu has Search and New Chat at the top: tap the search icon and the field opens. Only the tools are at the bottom, and the marks of servers and the PC are gone from the top.
 - TinyASR now hears English too, in place of Parakeet: one engine for all languages, and the voice download is 100 MB, not 204. It knows names like Claude and OpenCode. After the update, download the speech model once more; the old one goes away by itself. On the PC, English comes once more too.
 - A step that runs shows once, in its row: no spinner next to its label, and no second bar at the top of the chat.
+- An open step shows only what ran and what came back, a long script in 12 lines. The changed files are in one place: under the last reply of the turn.
+- The Stop button is easier to see: a full red ring and a bigger square.
 - The icons of the usage window use your accent color.
 - Settings, Voice: no big Phonon banner, Play Voice and Test Microphone are plain rows, and all icons stand in one line in your accent color.
 

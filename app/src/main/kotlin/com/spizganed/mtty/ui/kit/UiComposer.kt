@@ -363,7 +363,7 @@ internal fun UiComposer(
                 val sendable = state.uploading == 0 && fresh?.ready != false && state.undecided.isEmpty()
                 Box(
                     // Send goes to the agent; Stop ends the turn.
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(if (stop) ButtonKind.Danger else ButtonKind.Agent, enabled = stop || sendable)
+                    Modifier.pressScale().size(UiTokens.composerButton).then(if (stop) Modifier.pillLine(buttonInk(ButtonKind.Danger)) else Modifier.uiButtonSurface(ButtonKind.Agent, enabled = sendable))
                         .clickable(enabled = stop || sendable, role = Role.Button) {
                             if (stop) mttyd.send("stop")
                             else if (fresh != null) { dictation.destroy(); fresh.start() }
@@ -382,7 +382,7 @@ internal fun UiComposer(
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = buttonInk(ButtonKind.Danger))
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(UiTokens.stopIcon), tint = buttonInk(ButtonKind.Danger))
                         else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonInk(ButtonKind.Agent, sendable))
                     }
                 }

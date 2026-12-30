@@ -316,7 +316,8 @@ private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, c
 
 /**
  * The inside of an open tool call: what the agent asked for and what came back in one block, as in a terminal, then one quiet line
- * of facts (the time, how long it took, the lines, the small arguments). A long output shows [TOOL_LINES] lines and opens with a tap.
+ * of facts (the time, how long it took, the lines, the small arguments). A long script or output shows [TOOL_LINES] lines and opens with a tap.
+ * The files that a command changed are under the last reply of the turn ([UiTurnChanges]), not here.
  */
 @Composable
 private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
@@ -328,24 +329,19 @@ private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.md).padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
         Column(Modifier.fillMaxWidth().clip(Corners.small).background(p.content.copy(alpha = UiTokens.INSET))) {
-            parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy input", mono, p.label) }
+            parts.asked?.let { ToolLines((if (item.name == "Bash") "$ " else "") + it, it, "Copy input", tail = false, mono, p.label, p) }
             parts.long.forEach { (k, v) -> ToolText("$k: ${v.take(TOOL_TEXT_MAX)}", v, "Copy $k", mono, p.label) }
             // The answer to an edit says only that it worked: the diff below tells more. A picture is under the step.
             if (!(edit != null || pictureOf(item) != null) || item.error || result == null) {
                 if (parts.asked != null || parts.long.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(p.edge))
                 if (result.isNullOrBlank()) Text(if (result == null) "Running" else "No output", Modifier.padding(horizontal = Space.md, vertical = Space.sm), style = mono, color = p.secondary)
-                else ToolOutput(result, tail = item.name == "Bash", mono, if (item.error) error else p.secondary, p)
+                else ToolLines(result, result, "Copy output", tail = item.name == "Bash", mono, if (item.error) error else p.secondary, p)
             }
         }
         if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
         val facts = toolFacts(item, parts)
         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = UiTokens.caption1, color = p.secondary)
     }
-    val files = stepFiles()[item.id].orEmpty()
-    if (files.isEmpty()) return
-    val session = LocalChatSession.current
-    val mttyd = LocalMttyd.current
-    ChangedFiles(stepChanges(item.id, files), p, session, remember(session) { mttyd?.sessions?.value?.firstOrNull { it.name == session }?.path })
 }
 
 /** One text of an open tool call with its Copy button. [copy]: the whole text, when [shown] is a part of it. */
@@ -357,9 +353,9 @@ private fun ToolText(shown: String, copy: String, label: String, style: androidx
     }
 }
 
-/** The output of a tool call. [tail]: the end of it counts (a command says at the end how it went). */
+/** A script or an output, cut when it is long, with its Copy button for all of it ([copy]). [tail]: the end of it counts (a command says at the end how it went). */
 @Composable
-private fun ToolOutput(text: String, tail: Boolean, style: androidx.compose.ui.text.TextStyle, color: Color, p: UiTokens.Palette) {
+private fun ToolLines(text: String, copy: String, label: String, tail: Boolean, style: androidx.compose.ui.text.TextStyle, color: Color, p: UiTokens.Palette) {
     var all by remember { mutableStateOf(false) }
     val lines = remember(text) { text.lines() }
     val cut = lines.size > TOOL_LINES + 2
@@ -372,7 +368,7 @@ private fun ToolOutput(text: String, tail: Boolean, style: androidx.compose.ui.t
         )
     }
     if (tail) more()
-    ToolText(if (tail) shown.takeLast(TOOL_ALL_MAX) else shown.take(TOOL_ALL_MAX), text, "Copy output", style, color)
+    ToolText(if (tail) shown.takeLast(TOOL_ALL_MAX) else shown.take(TOOL_ALL_MAX), copy, label, style, color)
     if (!tail) more()
 }
 
@@ -399,7 +395,7 @@ internal fun toolFacts(t: ChatItem.Tool, parts: ToolParts): List<String> = build
 /** Ours: an argument up to this long, on one line, is a fact and not a text of its own. */
 private const val SMALL_ARG = 48
 
-/** Ours: the lines of an output that show before "Show all", and the most characters after it. */
+/** Ours: the lines of a script or an output that show before "Show all", and the most characters after it. */
 private const val TOOL_LINES = 12
 private const val TOOL_ALL_MAX = 40_000
 
