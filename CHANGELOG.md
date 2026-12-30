@@ -6,6 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- The effort picker shows for Claude Code also before it has saved its own list of models, and that first list has the current models.
 - Voice mode says which microphone it really uses, also on Automatic, with an icon for the phone or a headset.
 - A new voice: Phonon by Gradium, with 42 English voices to pick from in Settings, Voice, on the phone and on the PC. It starts to speak at once. It takes the place of Doosha: download it once (65 MB), dictation works without it.
 - Voice mode is one thin line that follows the tones of the voice, so each sound has a shape of its own: hills rise out of it, in white for you and in the accent color for the voice. It also shows by itself that the agent thinks or that the models load. All buttons are in one row below it, and the microphone is an icon: tap it for the names.

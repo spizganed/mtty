@@ -95,7 +95,7 @@ sleep 60
 
 func TestCodexAndClaudeLevels(t *testing.T) {
 	h := chatHub(t)
-	same(t, "no catalog", []any{h.effortsOf("claude", "claude-opus-5-5") == nil, h.modelsForHarness("claude")["efforts"]}, []any{true, []string{}})
+	same(t, "no catalog", []any{h.effortsOf("claude", "claude-opus-5-6"), h.effortsOf("claude", "glm-5") == nil}, []any{[]string{"low", "medium", "high", "xhigh", "max"}, true})
 	writeText(t, filepath.Join(h.home, ".codex/models_cache.json"), `{"models":[{"slug":"gpt","visibility":"list","supported_reasoning_levels":[{"effort":"turbo"},{"effort":"low"},{"effort":"$(x)"}]},{"slug":"none","visibility":"list"}]}`)
 	same(t, "codex", effortsOf(h.modelsForHarness("codex")), map[string]any{"gpt": []string{"turbo", "low"}, "none": []string{}})
 	writeText(t, filepath.Join(h.claudeDir("claude"), "cache/model-catalog/a-cc.json"),

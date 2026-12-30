@@ -414,8 +414,10 @@ func claudeModels(dir string) []Msg {
 	}
 	out := []Msg{}
 	if best.Catalog.Config.Models == nil {
-		for _, m := range [][2]string{{"claude-opus-5-5", "Opus 5.5"}, {"claude-sonnet-5-5", "Sonnet 5.5"}, {"claude-haiku-5-5", "Haiku 5.5"}, {"claude-fable-5-2", "Fable 5.2"}} {
-			out = append(out, Msg{"id": m[0], "name": m[1]})
+		// Claude Code has not saved its catalog yet: the models of the last one that we saw, with their levels.
+		for _, m := range [][3]string{{"claude-opus-5-6", "Opus 5.6"}, {"claude-sonnet-5-6", "Sonnet 5.6"}, {"claude-fable-5-2", "Fable 5.2"}, {"claude-haiku-5-5", "Haiku 5.5"},
+			{"claude-opus-5-5", "Opus 5.5", "Older models"}, {"claude-sonnet-5-5", "Sonnet 5.5", "Older models"}} {
+			out = append(out, Msg{"id": m[0], "name": m[1], "group": m[2], "note": "", "efforts": []string{"low", "medium", "high", "xhigh", "max"}, "defaultEffort": "medium"})
 		}
 		return out
 	}
