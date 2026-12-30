@@ -264,7 +264,7 @@ private val configTitles = mapOf(
     "queuedMessages" to "Queued messages", "showTips" to "Show tips", "trustedWorkspaces" to "Trusted folders",
 )
 
-private fun ConfigField.title() = configTitles[key] ?: key
+private fun ConfigField.title() = uiTitle(configTitles[key] ?: key)
 
 @Suppress("UNCHECKED_CAST")
 private fun ConfigField.list(): List<String> = (value as? List<String>) ?: emptyList()

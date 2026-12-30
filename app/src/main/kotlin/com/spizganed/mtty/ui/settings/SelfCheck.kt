@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,8 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-/** One line of "Check mtty". [ok] null: it still runs. [fix]: the page of Settings, or [ENGINE], that the button of the line opens. */
-internal data class CheckLine(val title: String, val ok: Boolean?, val text: String, val fix: String? = null)
+/** One line of "Check mtty". [ok] null: it still runs. [quiet]: no problem, but something the user can open (not signed in). [fix]: the page of Settings, or [ENGINE], that the button of the line opens. */
+internal data class CheckLine(val title: String, val ok: Boolean?, val text: String, val fix: String? = null, val quiet: Boolean = false)
 
 /** The fix of a line that restarts the engine. */
 internal const val ENGINE = "engine"
@@ -55,7 +56,7 @@ internal fun agentLine(name: String, m: JSONObject, free: Boolean = false): Chec
     val version = if (m.isNull("version")) null else m.optString("version").ifEmpty { null }
     return when {
         version == null -> CheckLine(name, false, "Won't start. Update it.", "Agents")
-        !m.isNull("signedIn") && !m.optBoolean("signedIn") && !free -> CheckLine(name, false, "$version · not signed in", "Agents")
+        !m.isNull("signedIn") && !m.optBoolean("signedIn") && !free -> CheckLine(name, true, "$version · not signed in", "Agents", quiet = true)
         else -> CheckLine(name, true, version)
     }
 }
@@ -116,8 +117,10 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     @Composable
     fun Line(l: CheckLine) = UiRow(
         l.title, l.text, copy = false,
+        chevron = l.quiet, onClick = l.fix?.takeIf { l.quiet }?.let { to -> { fix(to) } },
         leading = {
-            when (l.ok) {
+            if (l.quiet) Icon(Icons.Rounded.RemoveCircleOutline, "Not signed in", Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+            else when (l.ok) {
                 null -> UiSpinner()
                 true -> Icon(Icons.Rounded.CheckCircle, "Good", Modifier.size(UiTokens.rowIcon), tint = p.green)
                 false -> Icon(Icons.Rounded.ErrorOutline, "Problem", Modifier.size(UiTokens.rowIcon), tint = MaterialTheme.colorScheme.error)
@@ -132,9 +135,9 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
 /** What Android says: the free space, the child process limit, the battery limit and the notifications. */
 private fun phoneLines(context: Context): List<CheckLine> = buildList {
     val free = context.filesDir.usableSpace shr 20
-    add(CheckLine("Free space", free >= LOW_SPACE_MB, "%.1f GB".format(free / 1024.0) + if (free >= LOW_SPACE_MB) "" else ". Low space", "Space"))
+    add(CheckLine("Free Space", free >= LOW_SPACE_MB, "%.1f GB".format(free / 1024.0) + if (free >= LOW_SPACE_MB) "" else ". Low space", "Space"))
     if (ChildLimit.readable) childLimitOff(context).let { off ->
-        add(CheckLine("Background programs", off, if (off) "Allowed" else "Android may stop agents.", ChildLimit.PAGE))
+        add(CheckLine("Background Programs", off, if (off) "Allowed" else "Android may stop agents.", ChildLimit.PAGE))
     }
     val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
     add(CheckLine("Battery", battery, if (battery) "Unrestricted" else "Restricted in background.", "Permissions"))

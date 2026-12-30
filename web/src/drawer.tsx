@@ -313,7 +313,7 @@ function TermPill(p: { s: Session; pinned?: boolean; onPick: () => void; onMenu:
     <div class="term-pill" classList={{ here: p.s.name === current() }} onContextMenu={menuOf(p.onMenu)}>
       <button type="button" aria-current={p.s.name === current() ? "page" : undefined} title={p.s.path.replace("/root", "~")} onClick={p.onPick}>
         <Show when={p.s.window !== "shell"} fallback={p.pinned ? <PinIcon size={14} /> : <Icon name="Terminal" size={14} />}><Mark agent={p.s.window} size={14} /></Show>
-        <span class="grow">{(p.s.title !== p.s.path && !(p.s.window === "shell" && p.s.title === p.s.name) && p.s.title) || (p.s.window === "shell" ? p.s.path.replace("/root", "~") || "Terminal" : p.s.name)}</span>
+        <span class="grow">{(p.s.title !== p.s.path && !(p.s.window === "shell" && p.s.title === p.s.name) && p.s.title) || (p.s.window === "shell" ? p.s.path.replace("/root", "~") || "Terminal" : "New Chat")}</span>
       </button>
       <Button kind="bar" class="small no" label="Close Shell" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
     </div>

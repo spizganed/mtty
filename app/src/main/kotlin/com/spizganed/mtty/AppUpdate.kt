@@ -350,7 +350,7 @@ internal fun UpdatesPage() {
     LaunchedEffect(Unit) { if (auto && !devApp) check(quiet = true) }
     val newer = newest?.takeIf { it.code > AppUpdate.installedCode }
     UiGroup {
-        row { UiRow("Version", value = buildName) }
+        row { UiRow("Version", value = BuildConfig.VERSION_NAME) }
         newer?.let { r -> row { UiActionRow("Download ${r.version}", icon = Icons.Rounded.Download) { updateUi.release = r } } }
         row {
             val log = failed

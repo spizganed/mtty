@@ -13,7 +13,6 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,12 +22,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -111,7 +108,7 @@ private fun timeOf(at: String) = runCatching { TIME.format(Instant.parse(at)) }.
 private fun entryText(e: LogEntry) = "${e.at} ${e.level} ${e.source}: ${e.text}".trim()
 
 /**
- * The logs of the app and of mttyd on one screen (Settings, Check & logs, Logs): level and source pills, a search field and one
+ * The logs of the app and of mttyd on one screen (Settings, Check & logs, Logs): level and source picks, a search field and one
  * card for each entry in monospace. The bar copies every shown entry, shares the bundle for a bug report and clears the logs.
  */
 @Composable
@@ -162,13 +159,9 @@ internal fun LogsScreen(onBack: () -> Unit) {
         },
     ) {
         Column(Modifier.padding(horizontal = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-            UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search logs") }, singleLine = true, leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Search, null, tint = p.secondary) })
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                LEVELS.forEach { UiChip(it, level == it, null, null) { level = it } }
-            }
-            if (sources.size > 2) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                sources.forEach { UiChip(it, source == it, null, null) { source = it } }
-            }
+            UiSearchField(query, { query = it }, placeholder = "Search logs")
+            UiSegmented(LEVELS, level, copy = false) { level = it }
+            if (sources.size > 2) UiSegmented(sources, source, copy = false) { source = it }
         }
         when {
             entries == null -> Column(Modifier.fillMaxSize().padding(UiTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { UiSpinner() }

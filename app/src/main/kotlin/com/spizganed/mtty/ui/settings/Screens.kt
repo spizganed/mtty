@@ -10,6 +10,7 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -189,7 +190,7 @@ private fun SafetyPage(mttyd: Mttyd) {
             row { UiToggleRow("Protect other folders", null, now.guard, icon = UiIcons.Lock, info = "In new chats the agent can change its own project, but not your other folders or phone storage. It stops accidents, not a program that tries to get out.") { mttyd.rewind.setGuard(it) } }
             row { UiToggleRow("File checkpoints", null, now.checkpoints, icon = UiIcons.Rewind, info = "mtty keeps copies of your files during a chat, so a rewind can bring them back. It works only in git folders, and copies stay for 14 days. When it is off, only the files that a command changed are kept, to show what changed.") { mttyd.rewind.setCheckpoints(it) } }
             row {
-                UiChoiceRow("Step limit", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
+                UiChoiceRow("Step limit", Icons.Rounded.PauseCircle, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
                     detail = "Not in terminal chats.".takeIf { now.stepLimit > 0 }) { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
             }
         }
@@ -216,7 +217,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Windows("Terminal", UiIcons.Terminal), Desktop("KDE Plasma", UiIcons.Desktop), Linux("Update Ubuntu", UiIcons.Layers),
     Adb("Always-on ADB", Icons.Rounded.Adb), Pp("agentADB", Icons.Rounded.TouchApp), Tools("Android builds", UiIcons.Tools),
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), AllAccounts("Accounts", Icons.Rounded.Key),
-    Agent("Agent", UiIcons.Helper), Models("Models", Icons.Rounded.AutoAwesome), Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
+    Agent("Agent", UiIcons.Helper), Models("Visible Models", Icons.Rounded.AutoAwesome), Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
     Hub("MCP & Skills", Icons.Rounded.Extension), HubServer("MCP server", UiIcons.Servers), HubServerEdit("MCP server", UiIcons.Servers), HubSkill("Skill", Icons.Rounded.AutoAwesome), HubSkillAdd("Add skill", Icons.Rounded.AutoAwesome),
     OldBackup("Old backup", Icons.Rounded.Save), Guide("Setup guide", Icons.Rounded.Checklist), ChildLimit("Child process limit", Icons.Rounded.AccountTree),
@@ -575,7 +576,7 @@ fun SettingsScreen(
                     if (askQuit) QuitDialog { askQuit = false }
                     UiGroup {
                         row { RestartMttydRow() }
-                        row { UiRow("Quit mtty", icon = UiIcons.Quit, destructive = true) { askQuit = true } }
+                        row { UiActionRow("Quit mtty", icon = UiIcons.Quit, destructive = true) { askQuit = true } }
                     }
                 }
                 SettingsPage.ErrorLogs, SettingsPage.Servers, SettingsPage.About, SettingsPage.Keys -> Unit // they draw their own frame
@@ -850,7 +851,7 @@ private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAl
             row {
                 val picked = model.id !in hidden
                 UiRow(
-                    model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode only").filter { it.isNotEmpty() }.joinToString(" · "), detailLines = 1,
+                    model.name, copy = false, detail = (listOf(model.group) + model.note.split(" · ").filterNot { it.equals(model.group, ignoreCase = true) } + if (model.usable) "" else "OpenCode only").filter { it.isNotEmpty() }.joinToString(" · "), detailLines = 1,
                     enabled = model.usable || picked, onClick = { onToggle(model.id) },
                     trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model list", Modifier.size(UiTokens.rowChevron), tint = p.accent) },
                 )

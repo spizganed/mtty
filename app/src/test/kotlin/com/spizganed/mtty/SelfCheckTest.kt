@@ -15,7 +15,8 @@ class SelfCheckTest {
 
     @Test fun anAgentSaysWhatToDo() {
         assertEquals(true, agentLine("Codex", JSONObject("""{"version":"1.2","signedIn":true}""")).ok)
-        assertEquals("1.2 · not signed in", agentLine("Codex", JSONObject("""{"version":"1.2","signedIn":false}""")).text)
+        // Not signed in is said, and is no issue.
+        assertEquals(CheckLine("Codex", true, "1.2 · not signed in", "Agents", quiet = true), agentLine("Codex", JSONObject("""{"version":"1.2","signedIn":false}""")))
         assertEquals(true, agentLine("OpenCode", JSONObject("""{"version":"1.2","signedIn":false}"""), free = true).ok)
         // mtty cannot tell for every agent: that is no problem.
         assertEquals(true, agentLine("Hermes", JSONObject("""{"version":"1.2","signedIn":null}""")).ok)

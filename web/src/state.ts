@@ -276,17 +276,20 @@ function newPrompt(x: Session) {
   if (old && (old.id !== x.prompt?.id || old.detail !== x.prompt?.detail || old.question !== x.prompt?.question)) set("sessions", i, "prompt", null)
 }
 
+/** mttyd titles a new session with its session name: a chat has no title then, and reads "New Chat". A terminal keeps it. */
+const titleOf = (x: Session) => data.names[x.chat ?? ""] ?? (x.window !== "shell" && x.title === x.name ? "" : x.title)
+
 function handle(m: any) {
   const s: string = m.session
   switch (m.t) {
     case "sessions": {
       const here = current(), was = !!here && (!!session() || !!terminal())
+      for (const x of m.list as Session[]) { x.title = titleOf(x); newPrompt(x) }
       const isTerm = (x: Session) => x.window === "shell" || (!x.headless && !x.external)
       set("terminals", reconcile(m.list.filter(isTerm), { key: "name" }))
       const before = new Map(data.sessions.map(x => [x.name, x.busy]))
       const gone = [...before.keys()].some(n => !m.list.some((x: Session) => x.name === n))
       setListed(true)
-      for (const x of m.list as Session[]) { x.title = data.names[x.chat ?? ""] ?? x.title; newPrompt(x) }
       set("sessions", reconcile(m.list.filter((x: Session) => !isTerm(x)), { key: "name" }))
       set("harness", m.harness)
       for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
@@ -302,7 +305,7 @@ function handle(m: any) {
       const i = data.sessions.findIndex(x => x.name === m.session?.name)
       if (i >= 0) {
         if (data.sessions[i].busy && !m.session.busy && !seen(m.session.name)) set("unread", m.session.name, true)
-        m.session.title = data.names[m.session.chat ?? ""] ?? m.session.title
+        m.session.title = titleOf(m.session)
         newPrompt(m.session)
         set("sessions", i, reconcile(m.session))
       }

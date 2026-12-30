@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -175,7 +177,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
             }
         }
         row {
-            UiExpandRow("What's Inside", null, open == "inside", { open = if (open == "inside") null else "inside" }, icon = UiIcons.Folder) {
+            UiExpandRow("What's Inside", null, open == "inside", { open = if (open == "inside") null else "inside" }, icon = Icons.Rounded.Checklist) {
                 if (distro != null && idle) InsidePart(app, signIns)
             }
         }
@@ -198,7 +200,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
 
     UiGroup {
         here?.let { uri -> row { UiActionRow("Restore", icon = Icons.Rounded.History, enabled = idle) { picked = uri } } }
-        row { UiActionRow("Restore From File", icon = UiIcons.Folder, enabled = idle) { pickFile.launch(arrayOf("*/*")) } }
+        row { UiActionRow("Restore From File", icon = Icons.Rounded.FileOpen, enabled = idle) { pickFile.launch(arrayOf("*/*")) } }
         // Only for a phone where the older one still runs every night: there it can be turned off.
         if (SmallBackup.mode(context) == SmallBackup.Mode.Auto || CloudBackup.auto(context)) row { UiRow("Old Backup", icon = Icons.Rounded.Save, chevron = true, onClick = onOld) }
     }

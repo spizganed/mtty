@@ -32,7 +32,7 @@ internal val FOLDER_ACCOUNT_AGENTS = setOf("codex", "antigravity", "pi", "pimono
 private val ACCOUNT_AGENTS = FOLDER_ACCOUNT_AGENTS + "opencode"
 
 /**
- * The accounts of [agent]: the one in use has a check, a tap on another one takes it. A folder agent adds an account by name
+ * The accounts of [agent]: the one in use has a check once it is signed in, a tap on another one takes it. A folder agent adds an account by name
  * and signs it in; OpenCode adds one at each sign-in (its page has them).
  */
 @Composable
@@ -69,7 +69,7 @@ fun AgentAccountsGroup(mttyd: Mttyd, agent: String, agentName: String) {
                         else -> null
                     },
                     trailing = {
-                        if (a.active) Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = uiPaletteOf().accent)
+                        if (a.active && (!folders || a.signedIn == true)) Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = uiPaletteOf().accent)
                         if (folders && a.signedIn != true) UiButton("Sign In", small = true) { signing = a }
                         if (a.id.isNotEmpty()) UiIconButton(UiIcons.Pen, "Rename ${a.name}", { renaming = a })
                         if (a.id.isNotEmpty() && !(folders && a.id == "main")) UiIconButton(Icons.Rounded.Delete, "Remove ${a.name}", { removing = a }, tint = MaterialTheme.colorScheme.error)

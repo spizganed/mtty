@@ -1470,7 +1470,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** A merge of chat items into [start], with the state of this link. Set [takenBackText] from it after the merge. */
     private fun merger(start: List<ChatItem>) = ChatMerger(start, sessionKeys(), takenBackText, marksSubagents, ::queuedOf)
 
-    private fun session(o: JSONObject) = sessionAsSent(o).let { s -> ChatNames.of(s.chat)?.let { s.copy(title = it) } ?: s }
+    // mttyd titles a new session with its session name ("home"): a chat has no title then, and reads "New Chat". A terminal keeps it.
+    private fun session(o: JSONObject) = sessionAsSent(o).let { s ->
+        ChatNames.of(s.chat)?.let { s.copy(title = it) } ?: if (s.window != SHELL && s.title == s.name) s.copy(title = "") else s
+    }
 
     private fun sessionAsSent(o: JSONObject) = Session(
         o.getString("name"), o.getString("path"), o.getString("window"), o.getString("title"), o.getBoolean("busy"),

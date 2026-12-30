@@ -2,6 +2,7 @@ package com.spizganed.mtty.ui.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +45,7 @@ internal fun PpSettings(onAdb: () -> Unit) {
         now = next
         Logs.tryLog("pp", "save the limits") { dir?.mkdirs(); File(dir ?: return@tryLog, "limits.json").writeText(next.json()) }
     }
-    UiGroup(footer = "Needs Always-on ADB.") {
+    UiGroup(footer = if (connected == false) "Needs Always-on ADB." else null) {
         row { UiRow("Always-on ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" }, icon = Icons.Rounded.Android, chevron = true, onClick = onAdb) }
     }
     UiGroup(header = "Permissions") {
@@ -52,10 +53,10 @@ internal fun PpSettings(onAdb: () -> Unit) {
             UiChoiceRow("Screen", Icons.Rounded.Smartphone, listOf("Hidden only", "Mine too"), if (now.anyScreen) "Mine too" else "Hidden only", detail = "Mine too lets agents tap your screen.") { save(now.copy(anyScreen = it == "Mine too")) }
         }
         row {
-            UiChoiceRow("Apps", Icons.Rounded.Android, listOf("Of this folder", "Any app"), if (now.anyApp) "Any app" else "Of this folder") { save(now.copy(anyApp = it == "Any app")) }
+            UiChoiceRow("Apps", Icons.Rounded.Apps, listOf("Of this folder", "Any app"), if (now.anyApp) "Any app" else "Of this folder") { save(now.copy(anyApp = it == "Any app")) }
         }
         row {
-            UiChoiceRow("Plain adb", UiIcons.Terminal, listOf("Guarded", "Free"), if (now.freeAdb) "Free" else "Guarded") { save(now.copy(freeAdb = it == "Free")) }
+            UiChoiceRow("Plain ADB", UiIcons.Terminal, listOf("Guarded", "Free"), if (now.freeAdb) "Free" else "Guarded") { save(now.copy(freeAdb = it == "Free")) }
         }
     }
     val apps = (now.allow + asked).distinct()

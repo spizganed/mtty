@@ -92,7 +92,7 @@ import kotlin.math.roundToInt
 private val SMALL_WORDS = setOf("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in", "of", "on", "to", "via", "per", "vs")
 
 /** Names that keep their own spelling. */
-private val OWN_SPELLING = setOf("mtty", "sidepod", "mttyd", "gh", "glab", "tmux", "ssh", "npm", "fish", "bash", "zsh")
+private val OWN_SPELLING = setOf("mtty", "sidepod", "mttyd", "gh", "glab", "tmux", "ssh", "npm", "fish", "bash", "zsh", "pi")
 
 /**
  * Apple's title-style capitals for UI copy: every word starts with a capital, except small words that are not first or last.
@@ -268,7 +268,8 @@ fun UiRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailMark: (@Composable () -> Unit)? = null, info: String? = null, iconTint: Color? = null, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailMark: (@Composable () -> Unit)? = null, info: String? = null, iconTint: Color? = null,
+    chevronTurn: Float = 0f, onClick: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
@@ -299,7 +300,7 @@ fun UiRow(
         }
         value?.let { Spacer(Modifier.width(8.dp)); UiSwapText(it, UiTokens.body, p.secondary, Modifier.widthIn(max = 180.dp)) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
-        if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
+        if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.rowChevron).graphicsLayer { rotationZ = chevronTurn }, tint = p.secondary)
     }
 }
 
@@ -344,8 +345,7 @@ fun UiExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Un
     val turn by animateFloatAsState(if (open) 90f else 0f, UiMotion.settle(), label = "chevron")
     Column(Modifier.semantics { stateDescription = if (open) "Open" else "Closed" }) {
         UiRow(
-            title, value = value, icon = icon, copy = false, onClick = onToggle,
-            trailing = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.rowChevron).graphicsLayer { rotationZ = turn }, tint = p.secondary) },
+            title, value = value, icon = icon, copy = false, chevron = true, chevronTurn = turn, onClick = onToggle,
         )
         androidx.compose.animation.AnimatedVisibility(
             open,

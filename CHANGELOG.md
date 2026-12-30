@@ -13,6 +13,13 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - An open step shows only what ran and what came back, a long script in 12 lines. The changed files are in one place: under the last reply of the turn.
 - The Stop button is easier to see: a full red ring and a bigger square.
 - The icons of the usage window use your accent color.
+- OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.
+- When an agent refuses the model that you picked, the chat says so and names the model it runs on.
+- A new chat shows its own time, not that of another chat in the same folder. Until it has a title it is called "New Chat".
+- Slash commands show also in a new chat, before the first message.
+- Scheduled Chats: a clock and a calendar in the look of the app, and Save at the top as in the other forms.
+- Agents and Check & Logs: an agent that is not signed in has no green check and is no problem either.
+- One look for all: search fields, sliders, form fields, effort levels, dates and names. Each setting has an icon of its own, terminals are called "Terminal 2", and Usage Stats has no gradient.
 - Settings, Voice: no big Phonon banner, Play Voice and Test Microphone are plain rows, and all icons stand in one line in your accent color.
 
 ## 4.2.0
