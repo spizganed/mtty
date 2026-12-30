@@ -499,25 +499,16 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             .pointerInput(Unit) {}
             .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        MenuHead(query, searching, { searching = it; if (!it) { query = ""; keys.clearFocus() } }, { typing = it }) { query = it; list.requestScrollToItem(0) }
-        Box(Modifier.weight(1f)) {
-            ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.fillMaxSize(), list)
-            // A pen on a sheet and no word: the sign for a new chat in every chat app. It floats over the list, near the thumb.
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(horizontal = UiTokens.margin, vertical = Space.sm).pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit)
-                    .background(p.content, Corners.pill).uiButtonSurface(ButtonKind.Agent)
-                    .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.compactMark), tint = buttonInk(ButtonKind.Agent)) }
-        }
+        MenuHead(query, searching, { searching = it; if (!it) { query = ""; keys.clearFocus() } }, { typing = it }, { menu.close(); nav.newChat(null) }) { query = it; list.requestScrollToItem(0) }
+        ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
         // The keyboard takes their place: the search stands on it, and the hits have the room.
         UiReveal(!(typing && WindowInsets.isImeVisible)) { MenuTools(mttyd, nav, page, menu::close) }
     }
 }
 
-/** The head of the menu: the name, and a search button that opens the search field over it. A new search starts at its first hit. */
+/** The head of the menu: the name, a search button that opens the search field over it, and New Chat. A new search starts at its first hit. */
 @Composable
-private fun MenuHead(query: String, searching: Boolean, onSearch: (Boolean) -> Unit, onFocus: (Boolean) -> Unit, onQuery: (String) -> Unit) {
+private fun MenuHead(query: String, searching: Boolean, onSearch: (Boolean) -> Unit, onFocus: (Boolean) -> Unit, onNew: () -> Unit, onQuery: (String) -> Unit) {
     val p = uiPaletteOf()
     val field = remember { FocusRequester() }
     LaunchedEffect(searching) { if (searching) field.requestFocus() }
@@ -540,6 +531,8 @@ private fun MenuHead(query: String, searching: Boolean, onSearch: (Boolean) -> U
             ) { UiSearchField(query, onQuery, Modifier.focusRequester(field).onFocusChanged { onFocus(it.hasFocus) }, clear = false) }
         }
         UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", { onSearch(!searching) })
+        // A pen on a sheet and no word: the sign for a new chat in every chat app. The search takes its room.
+        if (!searching) UiIconButton(UiIcons.NewChat, "New Chat", onNew, tint = p.accent)
     }
 }
 

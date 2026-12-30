@@ -109,8 +109,7 @@ internal fun ChatList(
     // A lazy list holds on to its first row: a chat that comes over it (a new one, one that needs you, the end of a search) would stay out of sight.
     val top = chats.firstOrNull()?.name ?: terminals.firstOrNull()?.name
     remember(top, chats.size, cq) { if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0) }
-    LazyColumn(modifier.fillMaxWidth(), list, // The last row scrolls clear of the New Chat button.
-        contentPadding = PaddingValues(UiTokens.margin, Space.xs, UiTokens.margin, UiTokens.hit + Space.sm * 2), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
+    LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = UiTokens.margin, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         val above = chats.size + pinnedEarlier.size + outside.size + terminals.size > 0
         if (above) item(key = "s-active") { ListHead("Active", UiIcons.Chats, uiItem()) }
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, uiItem()) }
@@ -122,7 +121,7 @@ internal fun ChatList(
         }
         if (history == null) item(key = "h-loading") { UiSkeletonRows() }
         else if (!above && earlier.isEmpty() && search.inText.isEmpty()) item(key = "h-none") {
-            UiNote(if (query.isBlank()) "No chats yet. Tap the pen below." else if (cq.text.length >= 2) "No chat matches \"${cq.text}\"." else "No chat matches.")
+            UiNote(if (query.isBlank()) "No chats yet. Tap the pen above." else if (cq.text.length >= 2) "No chat matches \"${cq.text}\"." else "No chat matches.")
         }
         if (above && earlier.size + search.inText.size > 0) item(key = "s-history") { ListHead("History", UiIcons.History, uiItem()) }
         val searching = cq.text.isNotEmpty()
