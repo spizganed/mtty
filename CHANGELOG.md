@@ -7,6 +7,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 - The More button of the side menu no longer stands alone in a row of its own when the second shortcut row is empty.
+- Settings, Voice: no big Phonon banner once the voice is there, Play Voice and Test Microphone are plain rows, and all icons stand in one line in your accent color.
 
 ## 4.2.0
 

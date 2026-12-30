@@ -340,9 +340,11 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
-        Box(
+        // With no mute it is a row of Settings: its icon stands and looks as in the other rows.
+        if (onMute == null) Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = if (on) p.accent else p.secondary)
+        else Box(
             Modifier.size(UiTokens.hit).clip(Corners.pill)
-                .then(if (onMute != null) Modifier.clickable(enabled = on, role = Role.Button, onClickLabel = if (volume == 0) "Voice on" else "Voice off", onClick = onMute) else Modifier),
+                .clickable(enabled = on, role = Role.Button, onClickLabel = if (volume == 0) "Voice on" else "Voice off", onClick = onMute),
             contentAlignment = Alignment.Center,
         ) {
             Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = if (volume == 0) p.accentText else p.label)

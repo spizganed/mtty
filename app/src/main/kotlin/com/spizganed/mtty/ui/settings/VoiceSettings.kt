@@ -18,7 +18,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,9 +78,9 @@ internal fun VoiceSettings() {
 
     val ready = model is SpeechModel.State.Ready
     val loading = model as? SpeechModel.State.Loading
-    UiDownloadHead(
-        "Phonon", "English voices by Gradium, on this phone.",
-        if (ready || loading != null) null else "Download · ${SpeechModel.missing(app)} MB", loading?.part, (model as? SpeechModel.State.Failed)?.why, { SpeechModel.download(app) },
+    if (!ready) UiDownloadHead(
+        "Voice Mode", "Talk with your agents. It all runs on this phone.",
+        if (loading != null) null else "Download · ${SpeechModel.missing(app)} MB", loading?.part, (model as? SpeechModel.State.Failed)?.why, { SpeechModel.download(app) },
     ) { Icon(UiIcons.Voice, null, Modifier.size(UiTokens.voiceLogo), tint = p.accent) }
     UiGroup {
         row {
@@ -320,17 +319,19 @@ private fun TryItGroup() {
     val canRun = enabled && !voiceActive
     UiGroup(header = "Try it") {
         row {
+            UiActionRow(if (playing) "Stop Voice" else "Play Voice", if (playing) null else UiIcons.Volume, enabled = canRun) {
+                if (playing) ReadAloud.stop() else { stopTest(); ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
+            }
+        }
+        row {
+            UiActionRow(if (testing) "Stop Test" else "Test Microphone", if (testing) null else UiIcons.Mic, enabled = canRun) {
+                if (testing) stopTest()
+                else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startTest()
+                else askMic()
+            }
+        }
+        if (testing || testError != null || heard.isNotBlank()) row {
             Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                    UiButton(if (playing) "Stop" else "Play Voice", Modifier.weight(1f), icon = UiIcons.Volume, enabled = canRun) {
-                        if (playing) ReadAloud.stop() else { stopTest(); ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
-                    }
-                    UiButton(if (testing) "Stop" else "Test Mic", Modifier.weight(1f), icon = UiIcons.Mic, prominent = testing, enabled = canRun) {
-                        if (testing) stopTest()
-                        else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startTest()
-                        else askMic()
-                    }
-                }
                 UiReveal(testing) {
                     VoiceWave(
                         state = if (!earsOpen) VoiceState.LOADING else if (hearing) VoiceState.HEARING else VoiceState.LISTENING,

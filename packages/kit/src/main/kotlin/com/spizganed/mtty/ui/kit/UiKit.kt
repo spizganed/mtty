@@ -281,7 +281,7 @@ fun UiRow(
     ) {
         leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
         icon?.let {
-            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else 22.dp), tint = if (destructive) ink else iconTint ?: if (enabled) p.accent else p.secondary)
+            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else UiTokens.rowIcon), tint = if (destructive) ink else iconTint ?: if (enabled) p.accent else p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
