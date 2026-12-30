@@ -261,7 +261,7 @@ internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus, open:
         ChatStatus.NeedsYou -> UiTokens.dark.accent
         ChatStatus.Done -> UiTokens.dark.green
         ChatStatus.Failed -> Color(0xFFFF8A80)
-        ChatStatus.Working -> UiTokens.dark.blue
+        ChatStatus.Working -> UiTokens.dark.accent.copy(alpha = 0.5f) // half as loud as "needs you"
         ChatStatus.Limit -> UiTokens.dark.secondary
         ChatStatus.Idle -> return face
     }

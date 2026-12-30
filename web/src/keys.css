@@ -44,5 +44,5 @@
 .ky-card .ky-field { padding: 0; }
 .ky-card pre { max-height: 120px; overflow: auto; padding: 10px 12px; border-radius: var(--r-small); background: color-mix(in srgb, var(--content) 60%, transparent); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ky-buttons { display: flex; gap: var(--gap); } .ky-buttons .b { flex: 1; }
-.ky-stays { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: var(--control); font: var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
+.ky-stays { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--edge); border-radius: 99px; font: var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
 .ky-phone { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font: var(--t-footnote) system-ui, sans-serif; }

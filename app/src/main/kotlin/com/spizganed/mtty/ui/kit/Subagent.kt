@@ -491,7 +491,7 @@ private fun HelperBox(onSend: (String) -> Unit) {
             Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Agent, ready)
                 .clickable(enabled = ready, role = Role.Button) { onSend(text.trim()); text = ""; sent++ }.semantics { contentDescription = "Send" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = buttonColors(ButtonKind.Agent, ready).second) }
+        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = buttonInk(ButtonKind.Agent, ready)) }
     }
 }
 

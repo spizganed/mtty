@@ -122,9 +122,9 @@ internal fun StepStrip(p: UiTokens.Palette, modifier: Modifier = Modifier, open:
 @Composable
 internal fun StepTag(text: String, p: UiTokens.Palette, color: Color? = null) {
     Box(
-        Modifier.clip(Corners.small).background((color ?: p.label).copy(alpha = if (color == null) UiTokens.TAG else UiTokens.TINT))
+        Modifier.pillLine(color?.copy(alpha = UiTokens.BUTTON_LINE) ?: p.edge)
             .widthIn(max = UiTokens.stepTag).padding(horizontal = Space.sm, vertical = Space.xxs),
-    ) { UiSwapText(text, UiTokens.caption1.copy(fontWeight = FontWeight.Medium), color ?: p.secondary) }
+    ) { UiSwapText(text, UiTokens.caption1.copy(fontWeight = FontWeight.Medium), if (color == null) p.secondary else p.label) }
 }
 
 /** The head of a step: the kind, what it worked on over all the room that is left, and the facts or the clock at the end. */
@@ -191,7 +191,7 @@ private fun StepPeek(peek: List<DiffLine>, running: Boolean, p: UiTokens.Palette
 }
 
 /**
- * A tool call: a strip with its kind, what it worked on, the facts and its state (an hourglass while it runs, a green
+ * A tool call: a strip with its kind, what it worked on, the facts and its state (a spinner while it runs, a green
  * check when done, a red X on an error), and under it what helps with no tap ([StepNews.peek]). A tap opens it in place and shows
  * what ran, what came back and the facts ([ToolDetails]); a second tap closes it. [flat]: a plain row of an open run.
  * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
@@ -275,7 +275,7 @@ private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (S
 internal fun Modifier.stepHead() = fillMaxWidth().heightIn(min = UiTokens.capsuleMin).padding(horizontal = Space.md, vertical = Space.sm)
 
 /**
- * The state of a tool call or a run, at the end of its strip: an hourglass while it runs or waits ([waits] gives the word), a green check when done, a red mark on
+ * The state of a tool call or a run, at the end of its strip: a spinner while it runs or waits ([waits] gives the word), a green check when done, a red mark on
  * an error (the color rule), then a chevron that turns when it is [open] (null: no chevron). The state changes cross-fade.
  */
 @Composable
@@ -286,7 +286,7 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean?, p: UiTok
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
-/** The state of a step or a subagent: the hourglass while it runs, then the check, the X or, [stopped], a square. */
+/** The state of a step or a subagent: the spinner while it runs, then the check, the X or, [stopped], a square. */
 @Composable
 internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
@@ -297,7 +297,7 @@ internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, hel
         Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
         when (st) {
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
-            4 -> HourglassMark(UiTokens.stepMark, label = if (waiting) "Waiting" else "Running step")
+            4 -> Box(Modifier.semantics { contentDescription = if (waiting) "Waiting" else "Running step" }) { UiSpinner(UiTokens.toolIcon) }
             5 -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(UiTokens.toolIcon), tint = p.secondary)
             3 -> Icon(UiIcons.Ask, "Needs you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
@@ -938,11 +938,10 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                                 val ink = taskKind(t).second.ink()
                                 Text(
                                     clock,
-                                    Modifier.clip(Corners.pill)
-                                        .background(ink.copy(alpha = UiTokens.TINT))
+                                    Modifier.pillLine(ink.copy(alpha = UiTokens.BUTTON_LINE))
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = UiTokens.caption1.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium),
-                                    color = ink, maxLines = 1,
+                                    color = p.label, maxLines = 1,
                                 )
                             }
                             ToolState(running = true, error = false, open = open, p = p, waiting = waits(t))

@@ -6,7 +6,6 @@
   <color name="widget_text">#DEDEDE</color>
   <color name="widget_muted">#A8A8A8</color>
   <color name="widget_accent">#F0B454</color>
-  <color name="widget_on_accent">#000000</color>
   <!-- What failed, on a dark and on a light ground. The palette has no red. -->
   <color name="widget_failed">#F06A6A</color>
   <color name="widget_failed_light">#B3261E</color>

@@ -765,8 +765,8 @@ internal fun DockButton(label: String, status: ChatStatus, onClick: () -> Unit, 
         StatusRing(status, UiTokens.hit) { mark() }
         if (count != null) Text(
             // Inside the round edge of the dock: in the corner it was cut.
-            "$count", Modifier.align(Alignment.Center).offset(Space.md, Space.md).clip(Corners.pill).background(statusColor(status)).widthIn(min = UiTokens.compactMark).padding(horizontal = Space.xs),
-            style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = p.content,
+            "$count", Modifier.align(Alignment.Center).offset(Space.md, Space.md).background(p.content, Corners.pill).pillLine(statusColor(status)).widthIn(min = UiTokens.compactMark).padding(horizontal = Space.xs),
+            style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = p.label,
         )
     }
 }

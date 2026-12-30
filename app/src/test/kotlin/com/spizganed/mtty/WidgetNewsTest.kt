@@ -13,28 +13,23 @@ class WidgetNewsTest {
     private val busy = s.copy(name = "busy", busy = true)
     private val done = s.copy(name = "done", replyAt = 5)
 
-    @Test fun whatNeedsYouIsTheHeadline() {
+    @Test fun whatNeedsYouComesFirst() {
         val n = widgetNews(listOf(done, busy, ask), setOf("done"))
         assertEquals(listOf("ask", "busy", "done"), n.chats.map { it.session.name })
-        assertEquals(listOf("1", "Needs you", "1 working · 1 done"), listOf(n.count.toString(), n.title, n.sub))
-        assertEquals("ask", n.top?.session?.name)
-        assertEquals("Needs you" to "Needs you · Allow Bash?", n.top?.let { it.state to it.words })
-        assertEquals("Need you", widgetNews(listOf(ask, ask.copy(name = "b")), emptySet()).title)
+        assertEquals(listOf(ChatStatus.NeedsYou to 1, ChatStatus.Done to 1, ChatStatus.Working to 1), n.counts)
+        assertEquals("ask" to "Allow Bash?", n.top?.let { it.session.name to it.asks })
+        assertEquals("1 waiting for you, 1 done, 1 working", n.words)
     }
 
     @Test fun aResultComesBeforeWork() {
-        val n = widgetNews(listOf(busy, done), setOf("done"))
-        assertEquals("done", n.top?.session?.name)
-        assertEquals(listOf("Done", "1 working"), listOf(n.title, n.sub))
-        assertEquals(ChatStatus.Failed, widgetNews(listOf(busy, done.copy(failed = true)), setOf("done")).status)
+        assertEquals("done", widgetNews(listOf(busy, done), setOf("done")).top?.session?.name)
+        assertEquals(ChatStatus.Failed, widgetNews(listOf(busy, done.copy(failed = true)), setOf("done")).counts.first().first)
     }
 
-    @Test fun withoutNewsAllIsQuiet() {
+    @Test fun withoutNewsItCountsTheOpenChats() {
         val n = widgetNews(listOf(done, s, s.copy(name = "sh", window = SHELL)), emptySet())
-        assertEquals(listOf("0", "All quiet", "2 chats open"), listOf(n.count.toString(), n.title, n.sub))
+        assertEquals("2 open", n.words)
         assertNull(n.top)
-        // A chat that you saw stays "Done" in the list, a new one is "Ready".
-        assertEquals(listOf("Done", "Ready"), n.chats.map { it.words })
-        assertEquals("No chats open", widgetNews(emptyList(), emptySet()).sub)
+        assertEquals(listOf(null, null), n.chats.map { it.asks })
     }
 }

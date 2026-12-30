@@ -239,7 +239,7 @@ function Working(p: { name: string; rows: Row[] }) {
   return (
     <Show when={shown()}>
       <div ref={rise} class="working">
-        <Show when={waiting()} fallback={<Wave size={22} />}><Hourglass /></Show>
+        <Show when={waiting()} fallback={<Wave size={22} />}><Spinner /></Show>
         <span class="grow" classList={{ bad: !!detail(), "ch-many": many() }}><For each={[words()]}>{w => <span class="ch-words" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)}><Show when={!detail()} fallback={w}><Shimmer text={w} /></Show></span>}</For></span>
         <Show when={took()}><small class="ch-clock">{took()}</small></Show>
       </div>
@@ -263,14 +263,8 @@ const Glyph = (p: { name: keyof typeof GLYPHS; size?: number; class?: string }) 
   <svg class={`icon ${p.class ?? ""}`} width={p.size ?? 18} height={p.size ?? 18} viewBox="0 0 24 24" aria-hidden="true"><For each={GLYPHS[p.name]}>{d => <path d={d} />}</For></svg>
 )
 
-/** The mark of a step that runs (HourglassMark): the sand runs, then the glass turns. */
-const Hourglass = () => (
-  <svg class="ch-hourglass" width="20" height="20" viewBox="0 0 24 24" role="img" aria-label="Running step">
-    <path class="ch-glass" d="M5.25 3H18.75L12 12ZM12 12L18.75 21H5.25Z" />
-    <path class="ch-sand-top" d="M5.25 3H18.75L12 12Z" /><path class="ch-sand-low" d="M12 12L18.75 21H5.25Z" />
-    <path class="ch-ends" d="M5.25 3H18.75M5.25 21H18.75" />
-  </svg>
-)
+/** The mark of a step that runs: it turns into the check or the cross. */
+const Spinner = () => <span class="ch-spin" role="img" aria-label="Running step" />
 
 /** The time of a step or a task that runs. Only this text changes each second. */
 function Clock(p: { t: Row }) {
@@ -331,7 +325,7 @@ function Task(p: { t: Row }) {
   const facts = () => [["Folder", parts()[0]], ["Expires", open() ? (end => end && expiryWords(end, now()))(taskExpiry(p.t, now())) : undefined], ["Output file", file()], ["Job", job()?.[2]], ["Output", output() && output().split("\n").slice(-12).join("\n")]] as const
   return (
     <button type="button" class="ch-task" aria-expanded={open()} onClick={() => setOpen(!open())}>
-      <span class="ch-task-head"><TaskMark t={p.t} /><span class="grow"><b>{taskTitle(p.t)}</b><small>{what()}</small></span><Clock t={p.t} /><Hourglass /></span>
+      <span class="ch-task-head"><TaskMark t={p.t} /><span class="grow"><b>{taskTitle(p.t)}</b><small>{what()}</small></span><Clock t={p.t} /><Spinner /></span>
       <Show when={parts()[1].trim()}><Show when={open()}><small>{cron() ? "Prompt" : "Command"}</small></Show><pre classList={{ cut: !open() }}>{parts()[1]}</pre></Show>
       <Show when={open()} fallback={<Show when={output()}><pre class="cut">{output().trim().split("\n").at(-1)}</pre></Show>}>
         <For each={facts()}>{([k, v]) => <Show when={v}><small>{k}</small><pre>{v}</pre></Show>}</For>
@@ -483,7 +477,7 @@ function Thinking(p: { r: Row }) {
   )
 }
 
-/** The state of a step or a subagent: the hourglass while it runs, then the check, the cross or, stopped, a square. */
+/** The state of a step or a subagent: the spinner while it runs, then the check, the cross or, stopped, a square. */
 function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean }) {
   // Only what ends while it is on screen draws its mark: a step of the history has it.
   let ran = false
@@ -491,7 +485,7 @@ function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean
   return (
     <Switch fallback={<span class="ch-done good"><CheckMark size={16} play={ran} /></span>}>
       <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
-      <Match when={p.on}><Hourglass /></Match>
+      <Match when={p.on}><Spinner /></Match>
       <Match when={p.stopped}><span class="stop-mark dim" role="img" aria-label="Stopped" /></Match>
       <Match when={p.bad}><span class="ch-done bad"><CrossMark size={16} play={ran} /></span></Match>
     </Switch>

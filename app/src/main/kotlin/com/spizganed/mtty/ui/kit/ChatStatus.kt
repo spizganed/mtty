@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.height
 import com.spizganed.mtty.*
 import com.spizganed.mtty.daemon.*
@@ -93,12 +94,15 @@ internal fun listWords(s: Session, status: ChatStatus): Pair<String, ChatStatus>
     else -> "Ready" to ChatStatus.Idle
 }
 
+/** The words of a chat in a list that has [StatusMark] too: null for what the mark says alone. */
+internal fun rowWords(s: Session, status: ChatStatus): String? = if (status == ChatStatus.Idle || status == ChatStatus.Working || status == ChatStatus.Done) null else statusWords(s, status)
+
 @Composable
 internal fun statusColor(status: ChatStatus): Color {
     val p = uiPaletteOf()
     return when (status) {
         ChatStatus.NeedsYou -> p.accentText
-        ChatStatus.Working -> p.blue
+        ChatStatus.Working -> p.accentText
         ChatStatus.Done -> p.green
         ChatStatus.Failed -> MaterialTheme.colorScheme.error
         else -> p.secondary
@@ -139,12 +143,13 @@ internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxSc
     }
 }
 
-/** The status at the end of a row, beside its words: a dot, an arc that turns while it works, or a laptop for a chat outside mtty. Idle: nothing. */
+/** The status at the end of a row: the spinner, the check, the X, a dot for "needs you", or a laptop for a chat outside mtty. Idle: nothing. */
 @Composable
 internal fun StatusMark(status: ChatStatus, external: Boolean = false) {
     val p = uiPaletteOf()
     if (external) Icon(UiIcons.Laptop, null, Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-    else if (status == ChatStatus.Working) StatusRing(status, UiTokens.detailIcon) {}
+    else if (status == ChatStatus.Working) Box(Modifier.semantics { contentDescription = "Working" }) { StatusRing(status, UiTokens.detailIcon) {} }
+    else if (status == ChatStatus.Done || status == ChatStatus.Failed) Icon(if (status == ChatStatus.Done) Icons.Rounded.Check else UiIcons.Close, status.name, Modifier.size(UiTokens.detailIcon), tint = statusColor(status))
     else if (status != ChatStatus.Idle) Box(Modifier.size(UiTokens.statusDot).clip(CircleShape).background(if (status == ChatStatus.NeedsYou) p.accent else statusColor(status)))
 }
 
@@ -200,7 +205,8 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
         when { needs -> p.accent.copy(alpha = UiTokens.NEEDS_FILL); current -> p.control; else -> p.control.copy(alpha = 0f) }, UiMotion.fade(), label = "chatFill",
     )
     val edge by animateColorAsState(if (needs) p.accent.copy(alpha = UiTokens.NEEDS_EDGE) else p.edge, UiMotion.fade(), label = "chatEdge")
-    val (words, said) = if (s.external) OUTSIDE_LABEL to status else listWords(s, status)
+    // The mark at the end says what works and what is done. Words come only for what the user must do something about.
+    val words = if (s.external) OUTSIDE_LABEL else rowWords(s, status)
     ChatRow(
         { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
         s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" },
@@ -210,10 +216,9 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
         line = {
             val folder = folderName(s.path)
             Row {
-                // What you did not see yet, or what runs, is bold: a seen "Done" is quiet.
-                UiSwapText(words, if (s.external || status == ChatStatus.Idle) UiTokens.caption1 else UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), if (s.external) p.secondary else statusColor(said))
+                words?.let { UiSwapText(it, UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), p.label) }
                 val time = s.replyAt.takeIf { it > 0 && status == ChatStatus.Idle && !s.external }?.let { historyTime(it, System.currentTimeMillis()) }
-                listOfNotNull(folder, time).takeIf { it.isNotEmpty() }?.let { QuietLine(it.joinToString(" · ", prefix = " · ")) }
+                listOfNotNull(folder, time).takeIf { it.isNotEmpty() }?.let { QuietLine(it.joinToString(" · ", prefix = if (words != null) " · " else "")) }
             }
         },
         end = { StatusMark(status, s.external) },

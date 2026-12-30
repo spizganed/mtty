@@ -26,7 +26,7 @@
 .cu-bar em { position: absolute; top: -2px; width: 2px; height: 10px; margin-left: -1px; border-radius: 2px; background: var(--accent); }
 .cu-pace { color: var(--label); }
 .cu-handle { flex: none; display: grid; place-items: center; width: var(--hit); height: var(--hit); margin-left: -10px; color: var(--secondary); cursor: grab; touch-action: none; }
-.cu-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border-radius: 99px; vertical-align: 1px; background: color-mix(in srgb, var(--label) 9%, transparent); color: var(--secondary); font: normal var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
+.cu-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--edge); border-radius: 99px; vertical-align: 1px; color: var(--secondary); font: normal var(--t-caption1) system-ui, sans-serif; white-space: nowrap; }
 .cu-segments { align-self: center; }
 .cu-head { padding: 4px 4px 0; color: var(--secondary); font: 600 var(--t-caption1) system-ui, sans-serif; }
 .cu-go { width: 100%; text-align: start; } .cu-go .grow { flex: 1; } .cu-go > .icon:last-child:not(:first-child) { color: var(--secondary); }

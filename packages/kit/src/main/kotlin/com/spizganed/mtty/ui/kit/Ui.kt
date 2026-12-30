@@ -1,5 +1,15 @@
 package com.spizganed.mtty.ui.kit
 
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -100,11 +110,8 @@ object UiTokens {
     const val TINT_OFF = 0.06f
     /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. */
     const val BUTTON_ACCENT = 0.22f
-    /** Ours: the grey of a plain button and of one that is off: the label colour over a card, drawn solid. */
-    const val BUTTON_PLAIN = 0.12f
-    /** Ours: the main button on a dark ground, and how far a colour goes to black for a button there: white words read on it at 4.5:1. */
-    const val BUTTON_MAIN = 0.32f
-    const val BUTTON_DEEP = 0.45f
+    /** The line of a button in the color of its icon. */
+    const val BUTTON_LINE = 0.55f
     const val BUTTON_OFF = 0.07f
     /** Ours: the fill of the badge behind a row icon or a brand mark. */
     const val BADGE = 0.12f
@@ -276,14 +283,12 @@ object UiTokens {
         val label: Color, val secondary: Color, val separator: Color, val accent: Color, val onAccent: Color,
         /** The color of a switch that is on, and of done. */
         val green: Color,
-        /** A chat that works. */
+        /** Information. What works has the accent. */
         val blue: Color,
         /** The accent for text (inline code, file names, links): 4.5:1 on the ground. The plain accent is enough on dark. */
         val accentText: Color = accent,
     ) {
         val isDark = content.red < 0.5f
-        /** Your message in a chat: a calm block of the accent. */
-        val bubble = accent.copy(alpha = 0.18f).compositeOver(content)
         private var picked: Pair<Int, Palette>? = null
 
         /** [AppTheme.outlines]: every box has the color of the ground, and only its line shows. */
@@ -645,8 +650,6 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
     val shape = Corners.row
     val fill by androidx.compose.animation.animateColorAsState(
         when {
-            prominent && pressed -> p.accent.copy(alpha = 0.82f)
-            prominent -> p.accent
             pressed -> p.label.copy(alpha = 0.10f)
             else -> p.label.copy(alpha = 0f)
         },
@@ -654,10 +657,10 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
     )
     Box(
         modifier.pressScale().size(UiTokens.hit)
-            .clip(shape).background(fill, shape)
+            .let { if (prominent) it.pillLine(p.accent.copy(alpha = UiTokens.BUTTON_LINE), shape) else it.clip(shape) }.background(fill, shape)
             .combinedClickable(src, null, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(iconSize), tint = tint ?: if (prominent) p.onAccent else p.label) }
+    ) { Icon(icon, null, Modifier.size(iconSize), tint = tint ?: if (prominent) p.accent else p.label) }
 }
 
 /** The free space at the end of a home page: the system navigation bar and a margin. */
@@ -702,10 +705,10 @@ fun UiSegmented(options: List<String>, selected: String?, copy: Boolean = true, 
         val h = maxOf(34.dp, with(density) { UiTokens.footnote.lineHeight.toDp() } + 8.dp)
         val x by androidx.compose.animation.core.animateFloatAsState((index % perRow).toFloat(), UiMotion.settle(), label = "segment")
         val y by androidx.compose.animation.core.animateFloatAsState((index / perRow).toFloat(), UiMotion.settle(), label = "segmentRow")
-        Box(Modifier.fillMaxWidth().clip(shape).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
+        Box(Modifier.fillMaxWidth().pillLine(shape = shape).padding(3.dp)) {
             if (picked in options) Box(
                 Modifier.matchParentSize().wrapContentSize(Alignment.TopStart).offset { IntOffset((w.toPx() * x).roundToInt(), (h.toPx() * y).roundToInt()) }
-                    .size(w, h).clip(shape).background(p.label.copy(alpha = 0.22f)),
+                    .size(w, h).pillLine(p.accent.copy(alpha = UiTokens.BUTTON_LINE), shape),
             )
             Column(Modifier.fillMaxWidth()) {
                 options.chunked(perRow).forEach { line ->
@@ -715,7 +718,7 @@ fun UiSegmented(options: List<String>, selected: String?, copy: Boolean = true, 
                                 Modifier.weight(1f).height(h).clip(shape).selectable(o == picked, enabled = LocalUiEnabled.current, role = Role.RadioButton) { picked = o; onPick(o) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(if (copy) uiTitle(o) else o, style = UiTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (copy) uiTitle(o) else o, style = UiTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = if (o == picked) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         // A shorter last line keeps the width of the segments.
@@ -746,29 +749,51 @@ fun segmentsPerRow(count: Int, width: Float, fontScale: Float) =
  */
 enum class ButtonKind { Main, Agent, Danger, Go, Plain }
 
-/** The fill and the ink of a button of [kind]. */
+/** The color of the icon of a button with no fill, by what it does: red stops or deletes, green starts or accepts, the accent is the main one. */
 @Composable
-fun buttonColors(kind: ButtonKind, enabled: Boolean = true): Pair<Color, Color> {
+fun buttonInk(kind: ButtonKind, enabled: Boolean = true): Color {
     val p = uiPaletteOf()
-    val grey = p.label.copy(alpha = UiTokens.BUTTON_PLAIN).compositeOver(p.group)
-    if (!enabled) return p.label.copy(alpha = UiTokens.BUTTON_OFF).compositeOver(p.group) to p.secondary.copy(alpha = UiTokens.LIVE_WORDS)
-    // On a dark ground a bright slab blinds: the colours are deep there, with light words. On a light ground the text colour is dark already.
-    fun solid(c: Color) = (if (p.isDark) lerp(c, Color.Black, UiTokens.BUTTON_DEEP) else c).let { it to if (p.isDark) Color.White else onColor(it) }
-    return when (kind) {
-        ButtonKind.Main -> if (p.isDark) p.label.copy(alpha = UiTokens.BUTTON_MAIN).compositeOver(p.group) to Color.White else p.label to p.content
-        ButtonKind.Agent -> solid(p.accent)
-        ButtonKind.Danger -> solid(MaterialTheme.colorScheme.error)
-        ButtonKind.Go -> solid(p.green)
-        ButtonKind.Plain -> grey to p.label
+    return when {
+        !enabled -> p.secondary.copy(alpha = UiTokens.LIVE_WORDS)
+        kind == ButtonKind.Danger -> MaterialTheme.colorScheme.error
+        kind == ButtonKind.Go -> p.green
+        kind == ButtonKind.Plain -> p.label
+        else -> p.accent
     }
 }
 
-/** The ground of a button of [kind]. It looks the same in a dialog, over a busy chat and while the phone is hot. */
+/** The line round a pill or a button. None of them has a fill (docs/DESIGN.md). */
+@Composable
+fun Modifier.pillLine(line: Color = Color.Unspecified, shape: Shape = Corners.pill): Modifier = clip(shape).border(1.dp, line.takeOrElse { uiPaletteOf().edge }, shape)
+
+/** The line of a button of [kind]: quieter than its icon ([buttonInk]). */
 @Composable
 fun Modifier.uiButtonSurface(kind: ButtonKind, enabled: Boolean = true): Modifier {
-    val fill by androidx.compose.animation.animateColorAsState(buttonColors(kind, enabled).first, UiMotion.fade(), label = "buttonFill")
-    return clip(Corners.pill).background(fill, Corners.pill)
+    val p = uiPaletteOf()
+    val line by androidx.compose.animation.animateColorAsState(if (kind == ButtonKind.Plain || !enabled) p.edge else buttonInk(kind, enabled).copy(alpha = UiTokens.BUTTON_LINE), UiMotion.fade(), label = "buttonLine")
+    return pillLine(line)
 }
+
+/** The icon of a button by its first word: a label never stands alone. Null: no word that we know. */
+fun buttonIcon(label: String): ImageVector? = BUTTON_ICONS.firstOrNull { it.first.containsMatchIn(label) }?.second?.invoke()
+private val BUTTON_ICONS: List<Pair<Regex, () -> ImageVector>> = listOf(
+    Regex("Password|^Sign In") to { UiIcons.Lock },
+    Regex("^(Cancel|Skip|No|Not|Dismiss|Deny|Abort|Discard|Leave|Close)\\b") to { UiIcons.Close },
+    Regex("^Stop\\b") to { Icons.Rounded.Stop },
+    Regex("^(Delete|Remove|Clean|Clear)\\b") to { Icons.Rounded.Delete },
+    Regex("^(Undo|Restore|Go Back)\\b") to { UiIcons.Rewind },
+    Regex("^(Try|Retry|Restart|Reset|Redo|Run Again|Check Again|Reload)\\b") to { Icons.Rounded.Refresh },
+    Regex("^(Add|Create|New)\\b") to { Icons.Rounded.Add },
+    Regex("^(Update|Download|Install|Get)\\b") to { Icons.Rounded.Download },
+    Regex("^Copy\\b") to { Icons.Rounded.ContentCopy },
+    Regex("^Send\\b") to { Icons.Rounded.ArrowUpward },
+    Regex("^Start\\b") to { Icons.Rounded.PlayArrow },
+    Regex("^(Edit|Rename|Change)\\b") to { UiIcons.Pen },
+    Regex("^(Fix|Check|Repair)\\b") to { UiIcons.Tools },
+    Regex("^Ask\\b") to { UiIcons.Chat },
+    Regex("^(Save|Done|Allow|Always|Keep|Use|OK|Yes|Apply|Accept|Got It|Turn On|Set)\\b") to { Icons.Rounded.Check },
+    Regex("^(Open|Next|Go|Continue|Only|Switch|Show|Move|Quit|Import|Export|Share|Pair)\\b") to { Icons.AutoMirrored.Rounded.ArrowForward },
+)
 
 /**
  * A flat tinted squircle badge behind an icon or mark. [content] is drawn centred on it.
@@ -870,24 +895,23 @@ private val SAYS_NO = Regex("^(Cancel|Abort|Stop|Skip|Deny|Discard)\\b|^No(,|$)"
 fun saysNo(label: String) = SAYS_NO.containsMatchIn(label)
 
 /**
- * A button of an alert (Apple): a full-width label in a [UiAlert] slot, in the colour of its [ButtonKind].
+ * A button of an alert (Apple): a full-width label in a [UiAlert] slot, with its icon and line in the color of its [ButtonKind].
  */
 @Composable
 fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
-    // Beside a filled red Delete, a red Cancel stays grey with red words: the two never look the same.
-    val no = !destructive && saysNo(label)
-    val kind = if (destructive) ButtonKind.Danger else if (main && !no) ButtonKind.Main else ButtonKind.Plain
-    val ink by androidx.compose.animation.animateColorAsState(if (no && enabled) MaterialTheme.colorScheme.error else buttonColors(kind, enabled).second, UiMotion.fade(), label = "alertInk")
-    Box(
+    val p = uiPaletteOf()
+    val kind = if (destructive || saysNo(label)) ButtonKind.Danger else if (main) ButtonKind.Main else ButtonKind.Plain
+    Row(
         Modifier.fillMaxWidth().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
             .uiButtonSurface(kind, enabled)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = UiTokens.gap),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
+        buttonIcon(label)?.let { Icon(it, null, Modifier.size(20.dp), tint = buttonInk(kind, enabled)) }
         Text(
-            uiTitle(label), style = UiTokens.body.copy(fontWeight = if (main || destructive) FontWeight.SemiBold else FontWeight.Normal),
-            color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            uiTitle(label), Modifier.weight(1f, fill = false), style = UiTokens.body.copy(fontWeight = if (main || destructive) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (enabled) p.label else p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -973,8 +997,8 @@ fun UiDropdownMenu(
 fun androidx.compose.foundation.layout.BoxScope.UiCountBadge(n: Int, accent: Boolean = false) {
     val p = uiPaletteOf()
     UiCountText(
-        n, UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), if (accent) p.onAccent else p.content,
-        Modifier.align(Alignment.TopEnd).clip(Corners.pill).background(if (accent) p.accent else p.label).padding(horizontal = 5.dp),
+        n, UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), p.label,
+        Modifier.align(Alignment.TopEnd).background(p.content, Corners.pill).pillLine(if (accent) p.accent else p.secondary).padding(horizontal = 5.dp),
         text = if (n > 99) "99+" else "$n",
     )
 }

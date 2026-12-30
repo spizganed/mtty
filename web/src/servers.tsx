@@ -4,7 +4,7 @@ import { createStore, unwrap } from "solid-js/store"
 import { Page } from "./page"
 import { askFirst, type Service, data, go, listServices, setBack, svc } from "./state"
 import "./servers.css"
-import { Button, CopyButton, Dialog, Fold, Icon, Swap, Switch, copy, enter } from "./ui"
+import { Button, CopyButton, Dialog, Fold, Icon, Switch, copy, enter } from "./ui"
 
 /** The icons that the app takes from Material Icons, Round (Apache 2.0). They are filled, not lines. */
 const SYMBOLS = {
@@ -145,7 +145,7 @@ function runner(s: () => Service) {
 }
 
 const Badge = (p: { kind: string; big?: boolean }) => <span class="sv-badge" classList={{ "sv-big": p.big }}><Sym name={KINDS[p.kind] ?? "Servers"} size={p.big ? 35 : 22} /></span>
-const State = (p: { s: Service; facts?: string | null }) => <span class={`sv-state sv-${stateOf(p.s)}`}><i /><Swap text={WORDS[stateOf(p.s)] ?? stateOf(p.s)} /><Show when={p.facts}><small>· {p.facts}</small></Show></span>
+const State = (p: { s: Service; facts?: string | null }) => <span class={`sv-state sv-${stateOf(p.s)}`}><i role="img" aria-label={WORDS[stateOf(p.s)] ?? stateOf(p.s)} title={WORDS[stateOf(p.s)]} /><Show when={p.facts}><small>{p.facts}</small></Show></span>
 
 /** A round button in the color of its role, `caption`: the big one of a page. */
 function Round(p: { icon: SymbolName; label: string; kind?: "main" | "stop" | "go"; caption?: string; disabled?: boolean; href?: string; why?: string; onClick?: () => void }) {
@@ -159,7 +159,7 @@ function Round(p: { icon: SymbolName; label: string; kind?: "main" | "stop" | "g
   return <Show when={p.caption} fallback={button()}><span class="sv-cap">{button()}<small>{p.caption}</small></span></Show>
 }
 const OpenButton = (p: { s: Service; caption?: string }) => (
-  <Round icon="Open" kind="main" label={`Open ${p.s.label}`} caption={p.caption} href={`http://${host}:${p.s.port}/`} disabled={p.s.state !== "running" || !reachable(p.s)} why={reachable(p.s) ? undefined : PHONE_ONLY} />
+  <Round icon="Open" label={`Open ${p.s.label}`} caption={p.caption} href={`http://${host}:${p.s.port}/`} disabled={p.s.state !== "running" || !reachable(p.s)} why={reachable(p.s) ? undefined : PHONE_ONLY} />
 )
 const PowerButton = (p: { s: Service; busy: boolean; caption?: boolean; run: (cmd: string) => void }) => (
   <Show when={live(p.s)} fallback={<Round icon="Play" kind="go" label={`Start ${p.s.label}`} caption={p.caption ? "Start" : undefined} disabled={p.busy || !!p.s.error} onClick={() => p.run("start")} />}>

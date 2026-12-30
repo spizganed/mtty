@@ -281,7 +281,7 @@ fun UiRow(
     ) {
         leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
         icon?.let {
-            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else 22.dp), tint = if (destructive) ink else iconTint ?: p.secondary)
+            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else 22.dp), tint = if (destructive) ink else iconTint ?: if (enabled) p.accent else p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
@@ -324,8 +324,8 @@ fun UiMenuItem(
             .padding(horizontal = UiTokens.chatMargin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.composerGap),
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else tint ?: p.label)
-        Text(label, Modifier.weight(1f), style = UiTokens.body, color = if (destructive) red else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else tint ?: p.accent)
+        Text(label, Modifier.weight(1f), style = UiTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing?.let { Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { it() } }
     }
 }
@@ -364,7 +364,7 @@ fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, select
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
-            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.accent); Spacer(Modifier.width(UiTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = p.label)
@@ -412,7 +412,7 @@ fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: B
             .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
+        icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.accent); Spacer(Modifier.width(UiTokens.gap)) }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = if (enabled) p.label else p.secondary)
@@ -436,18 +436,18 @@ fun UiSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableInte
     val pressed by src.collectIsPressedAsState()
     val at by animateFloatAsState(if (checked) 1f else 0f, UiMotion.settle(), label = "switch")
     val wide by animateFloatAsState(if (pressed) 1f else 0f, UiMotion.press(), label = "knob")
-    val track = androidx.compose.ui.graphics.lerp(p.label.copy(alpha = 0.16f), p.accent, at)
+    val track = androidx.compose.ui.graphics.lerp(p.secondary.copy(alpha = UiTokens.BUTTON_LINE), p.accent, at)
     Box(
-        Modifier.size(UiTokens.switchWidth, UiTokens.switchHeight).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(track)
+        Modifier.size(UiTokens.switchWidth, UiTokens.switchHeight).alpha(if (enabled) 1f else 0.4f).pillLine(track, CircleShape)
             .let { m -> if (onChange != null) m.toggleable(checked, src, null, enabled, Role.Switch) { onChange(it) } else m },
     ) {
-        val knob = UiTokens.switchHeight - 4.dp
+        val knob = UiTokens.switchHeight - 8.dp
         val knobWidth = knob + 6.dp * wide
-        val travel = UiTokens.switchWidth - knobWidth - 4.dp
+        val travel = UiTokens.switchWidth - knobWidth - 8.dp
         Box(
-            Modifier.offset { IntOffset((2.dp.toPx() + travel.toPx() * at).roundToInt(), 2.dp.roundToPx()) }
+            Modifier.offset { IntOffset((4.dp.toPx() + travel.toPx() * at).roundToInt(), 4.dp.roundToPx()) }
                 .size(knobWidth, knob).clip(CircleShape)
-                .background(if (pressed) Color.White.copy(alpha = 0.55f) else Color.White),
+                .background(androidx.compose.ui.graphics.lerp(p.secondary, p.accent, at).copy(alpha = if (pressed) 0.7f else 1f)),
         )
     }
 }
@@ -491,35 +491,35 @@ fun UiDownloadHead(name: String, line: String, button: String?, part: Float?, er
     }
 }
 
-/** A row that is one action, its label in the label color or red (Apple: a button in a list). */
+/** A row that is one action, its icon in the accent or red. */
 @Composable
 fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, info: String? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     @Suppress("NAME_SHADOWING") val destructive = destructive || saysNo(label)
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
-    val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
+    val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.accent }
     Row(
         Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = ink); Spacer(Modifier.width(UiTokens.gap)) }
-        Text(uiTitle(label), Modifier.weight(1f, fill = false), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        (icon ?: buttonIcon(label))?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = ink); Spacer(Modifier.width(UiTokens.gap)) }
+        Text(uiTitle(label), Modifier.weight(1f, fill = false), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = if (enabled) p.label else p.secondary)
         info?.let { UiInfoMark(uiTitle(label), it) }
     }
 }
 
 /**
- * A capsule button in the colour of its [ButtonKind]. [prominent]: the one main action of a page. [go]: it starts something. [destructive]: Delete, Stop;
- * a [small] one is grey with red words, as many can stand in a list. [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
+ * A capsule button with no fill: its line and icon have the color of what it does ([ButtonKind]), the words stay quiet. [icon]: else the one of
+ * its first word ([buttonIcon]). [prominent]: the one main action of a page. [go]: it starts something. [destructive]: Delete, Stop. [small]: a button
+ * under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
  */
 @Composable
 fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
-    // A change of state (Start to Stop, enabled to disabled) fades: the fill and ink move, the label and icon cross fade.
-    val no = !destructive && saysNo(label)
-    val quietRed = destructive && small || no
-    val kind = if (go) ButtonKind.Go else if (no) ButtonKind.Plain else if (prominent) ButtonKind.Main else if (destructive && !small) ButtonKind.Danger else ButtonKind.Plain
-    val ink by androidx.compose.animation.animateColorAsState(if (quietRed && enabled) MaterialTheme.colorScheme.error else buttonColors(kind, enabled).second, UiMotion.fade(), label = "buttonInk")
+    val p = uiPaletteOf()
+    val kind = if (go) ButtonKind.Go else if (destructive || saysNo(label)) ButtonKind.Danger else if (prominent) ButtonKind.Main else ButtonKind.Plain
+    // A change of state (Start to Stop, enabled to disabled) fades: the line and the ink move, the label and icon cross fade.
+    val ink by androidx.compose.animation.animateColorAsState(buttonInk(kind, enabled), UiMotion.fade(), label = "buttonInk")
     Box(
         modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(UiMotion.PRESS_PILL)
             .heightIn(min = if (small) UiTokens.smallButton else UiTokens.hit)
@@ -527,10 +527,10 @@ fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = 
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) UiTokens.gap else UiTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.animation.Crossfade(label to icon, animationSpec = UiMotion.fade(), label = "buttonLabel") { (text, mark) ->
+        androidx.compose.animation.Crossfade(label to (icon ?: buttonIcon(label)), animationSpec = UiMotion.fade(), label = "buttonLabel") { (text, mark) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 mark?.let { Icon(it, null, Modifier.size(if (small) 16.dp else 20.dp), tint = ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
-                Text(if (copy) uiTitle(text) else text, style = if (small) UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else UiTokens.headline, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (copy) uiTitle(text) else text, style = if (small) UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else UiTokens.headline, color = if (enabled) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -625,7 +625,7 @@ fun UiClear(onClear: () -> Unit) {
 @Composable
 fun UiStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
     val p = uiPaletteOf()
-    Row(Modifier.clip(Corners.pill).background(p.label.copy(alpha = 0.10f)), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.pillLine(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(UiTokens.hit + 4.dp, UiTokens.hit - 8.dp).combinedClickable(enabled = canDown, role = Role.Button, onClick = onDown).semantics { contentDescription = "Less" }, contentAlignment = Alignment.Center) {
             Text("−", style = UiTokens.title2.copy(fontWeight = FontWeight.Normal), color = if (canDown) p.label else p.secondary)
         }
@@ -730,7 +730,7 @@ enum class PillTone { Neutral, Act, Good, Bad }
 
 /**
  * The status pill: a small capsule with a short state or fact ("Update available", "main", "3 changed"), sentence case. It does not
- * react to a touch. Color is never the only sign: the text says it. A pill that opens a choice is a [UiPickPill].
+ * react to a touch. The icon or a dot has the color, the words stay quiet. A pill that opens a choice is a [UiPickPill].
  */
 @Composable
 fun UiPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? = null) {
@@ -742,17 +742,18 @@ fun UiPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? =
         PillTone.Bad -> MaterialTheme.colorScheme.error
     }
     Row(
-        Modifier.clip(Corners.pill).background(if (tone == PillTone.Neutral) p.label.copy(alpha = 0.10f) else ink.copy(alpha = 0.16f))
+        Modifier.pillLine(if (tone == PillTone.Neutral) Color.Unspecified else ink.copy(alpha = UiTokens.BUTTON_LINE))
             .padding(horizontal = Space.sm, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        icon?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
-        UiSwapText(text, UiTokens.caption1, if (tone == PillTone.Neutral) p.label else ink, Modifier.widthIn(max = 160.dp))
+        if (icon != null) Icon(icon, null, Modifier.size(UiTokens.pillIcon), tint = ink)
+        else if (tone != PillTone.Neutral) Box(Modifier.size(UiTokens.statusDot).background(ink, CircleShape))
+        UiSwapText(text, UiTokens.caption1, p.label, Modifier.widthIn(max = 160.dp))
     }
 }
 
 /**
- * The pick pill: a grey capsule that taps to act or to open a short choice (the folder, agent and model of New Chat, the branch of a
+ * The pick pill: a capsule that taps to act or to open a short choice (the folder, agent and model of New Chat, the branch of a
  * folder row, an attachment, a suggestion). A [leading] mark (an icon or a brand), the [text] (a name, kept as it is) and at the end
  * a [trailing] icon (an arrow for a choice; null for none). It is [height] high; the touch area is 48 dp.
  * [label] is the accessibility label.
@@ -769,7 +770,7 @@ fun UiPickPill(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = height).clip(Corners.pill).background(p.label.copy(alpha = UiTokens.SELECTED)).padding(horizontal = Space.md),
+            Modifier.heightIn(min = height).pillLine().padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             leading?.invoke()
@@ -824,9 +825,9 @@ fun UiInfoRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
-            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = if (error != null) red else p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = if (error != null) red else p.accent); Spacer(Modifier.width(UiTokens.gap)) }
             Column(Modifier.weight(1f)) {
-                Text(if (copy) uiTitle(title) else title, style = UiTokens.body, color = if (error != null) red else p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (copy) uiTitle(title) else title, style = UiTokens.body, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, style = UiTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else if (loading) UiSkeleton(Modifier.padding(top = Space.xs).fillMaxWidth(0.5f))

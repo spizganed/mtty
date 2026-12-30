@@ -384,8 +384,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { AgentMark(s.window, p.label, UiTokens.menuMark) }
                     Column(Modifier.weight(1f)) {
                         Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.chatRow, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val (words, said) = listWords(s, status)
-                        Text(listOfNotNull(words, folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = statusColor(said), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(rowWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     StatusMark(status)
                 } else {
@@ -515,7 +514,7 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(ButtonKind.Agent)
                     .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.compactMark), tint = buttonColors(ButtonKind.Agent).second) }
+            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.compactMark), tint = buttonInk(ButtonKind.Agent)) }
         }
         // The keyboard takes their place: the search stands on it, and the hits have the room.
         UiReveal(!(typing && WindowInsets.isImeVisible)) { MenuTools(mttyd, nav, page, menu::close) }

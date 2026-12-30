@@ -83,14 +83,14 @@ class ScriptsWidget : AppWidgetProvider() {
             val runs = name in running
             look.tint(this, R.id.row_line) { it.edge }
             setImageViewResource(R.id.row_mark, when {
-                runs -> R.drawable.widget_glass
+                runs -> R.drawable.widget_spinner
                 ok == null -> R.drawable.widget_play
                 ok -> R.drawable.widget_check
                 else -> R.drawable.widget_close
             })
             look.tint(this, R.id.row_mark) { p ->
                 when {
-                    runs -> p.blue
+                    runs -> p.accent
                     ok == null -> p.secondary
                     ok -> p.green
                     else -> look.failed(p)

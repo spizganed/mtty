@@ -124,7 +124,7 @@ internal fun LimitDialog(limit: UsageLimit, session: Session, mttyd: Mttyd, onDi
             Spacer(Modifier.height(Space.sm))
             if (limit.coldTokens != null) {
                 Row(
-                    Modifier.clip(Corners.pill).background(warn.copy(alpha = 0.16f)).padding(horizontal = Space.sm, vertical = Space.xs),
+                    Modifier.pillLine(warn.copy(alpha = UiTokens.BUTTON_LINE)).padding(horizontal = Space.sm, vertical = Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val cold = if (limit.coldTokens < 1000) "<1k" else "${limit.coldTokens / 1000}k"

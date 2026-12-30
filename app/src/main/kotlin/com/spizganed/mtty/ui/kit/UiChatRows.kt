@@ -368,7 +368,7 @@ internal fun UiWorkingRow(
                     .takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
                     .any { it is ChatItem.Tool && isMonitorTool(it) }
                 if (waiting) {
-                    HourglassMark(22.dp)
+                    UiSpinner(22.dp)
                 } else {
                     WorkingMark(22.dp)
                 }
@@ -415,8 +415,8 @@ internal fun UiChatItem(
 ) {
     CountRedraws("UiChatItem")
     when (item) {
-        // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
-        // A message that waits for the running turn ([queuedNow], read once for the list): its bubble says "Queued", and a tap
+        // The words of the user are in the accent, at the end of the line, with no bubble: that is how a person sees whose turn it is.
+        // A message that waits for the running turn ([queuedNow], read once for the list): it says "Queued", and a tap
         // takes it back to the box.
         is ChatItem.User -> {
             val failed = item.send == Send.Failed
@@ -434,14 +434,14 @@ internal fun UiChatItem(
             // a message on its way or queued.
             val pics = images.ifEmpty { item.images }
             val text = remember(item.text) { cleanPaste(item.text) }
-            // On the accent tint the default accent wash of a selection would vanish: a wash of the label colour shows.
+            // On the accent words the accent wash of a selection would vanish: a wash of the label colour shows.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(p.label, p.label.copy(alpha = 0.3f))) {
                 if (text.isNotBlank()) {
-                    Box(Modifier.widthIn(max = 300.dp).clip20().background(p.bubble).animateContentSize(UiMotion.settle())) {
+                    Box(Modifier.widthIn(max = 300.dp).animateContentSize(UiMotion.settle())) {
                         SelectionContainer {
                             Text(
-                                text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
-                                style = UiTokens.subhead, color = p.label, // the size of a reply
+                                text, Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
+                                style = UiTokens.subhead, color = p.accentText, // the size of a reply
                             )
                         }
                     }
@@ -621,7 +621,7 @@ private fun ReactionMark(reaction: String, key: String, p: UiTokens.Palette) {
     val pop = remember(key) { ChatMotionMemory.firstPop(session, key) }
     Text(
         reaction,
-        Modifier.popIn(pop, from = 0.3f).clip(Corners.pill).background(p.bubble).padding(horizontal = Space.sm, vertical = Space.xxs)
+        Modifier.popIn(pop, from = 0.3f).padding(horizontal = Space.sm, vertical = Space.xxs)
             .semantics { contentDescription = "Agent reacted $reaction" },
         style = UiTokens.body,
     )

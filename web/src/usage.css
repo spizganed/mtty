@@ -8,7 +8,7 @@
 .us-account > small { display: block; padding: 6px var(--margin) 0; }
 .us-account-head { display: flex; align-items: center; gap: 6px; padding: 4px var(--margin); color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
 .us-account-head .mark { fill: var(--secondary); }
-.us-page .set-row > .icon { flex: none; color: var(--secondary); }
+.us-page .set-row > .icon { flex: none; color: var(--accent); }
 .us-page .set-row > .grow { flex: 1; min-width: 0; }
 .us-page .set-row b { white-space: nowrap; }
 .us-high .set-row > .icon, .us-high .us-percent { color: var(--error); }

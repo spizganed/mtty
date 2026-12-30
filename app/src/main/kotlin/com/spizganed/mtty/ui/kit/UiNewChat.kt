@@ -606,9 +606,8 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
         }
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
-                text, Modifier.widthIn(max = 300.dp).clip(Corners.box).background(p.bubble)
-                    .padding(horizontal = UiTokens.margin, vertical = 10.dp),
-                style = UiTokens.subhead, color = p.label, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                text, Modifier.widthIn(max = 300.dp).padding(horizontal = Space.sm, vertical = Space.xs),
+                style = UiTokens.subhead, color = p.accentText, maxLines = 8, overflow = TextOverflow.Ellipsis,
             )
         }
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -47,6 +47,9 @@ internal class WidgetLook(context: Context) {
     /** The ground of a widget: that of the app, and in light mode the white of a card. */
     fun ground(p: UiTokens.Palette) = if (p.isDark) p.content else p.group
 
+    /** The line of a button in the color [c], quieter than its icon. */
+    fun line(p: UiTokens.Palette, c: Color) = c.copy(alpha = UiTokens.BUTTON_LINE).compositeOver(ground(p))
+
     /** The color of a text. */
     fun ink(v: RemoteViews, id: Int, color: (UiTokens.Palette) -> Color) = v.setColorInt(id, "setTextColor", color(day).toArgb(), color(night).toArgb())
 

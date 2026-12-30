@@ -4,15 +4,7 @@
 .working .grow { flex: 1; min-width: 0; } .working .ch-many { color: var(--accent-text); } .ch-words { display: block; } .ch-done { display: flex; }
 .ch-facts { color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 
-/* The sand runs for the first 74 % of a turn of 2.4 s, then the glass turns over. */
-.ch-hourglass { flex: none; fill: none; animation: ch-flip 2.4s cubic-bezier(.45, 0, .55, 1) infinite; }
-.ch-glass { fill: color-mix(in srgb, var(--accent) 30%, transparent); }
-.ch-ends { stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; }
-.ch-sand-top, .ch-sand-low { fill: var(--label); transform-origin: 12px 12px; animation: ch-drain 2.4s linear infinite; }
-.ch-sand-low { transform-origin: 12px 21px; animation-name: ch-fill; }
-@keyframes ch-flip { 0%, 74% { transform: none; } 100% { transform: rotate(180deg); } }
-@keyframes ch-drain { 0% { transform: scale(1); } 74%, 100% { transform: scale(0); } }
-@keyframes ch-fill { 0% { transform: scaleY(0); } 74%, 100% { transform: scaleY(1); } }
+.ch-spin { flex: none; width: 16px; height: 16px; margin: 0 2px; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 
 .ch-pill { position: absolute; top: 8px; left: var(--margin); z-index: 2; display: flex; align-items: center; gap: 8px; min-height: var(--hit); max-width: calc(100% - 2 * var(--margin)); padding: 0 16px 0 6px; border-radius: 99px; background: var(--group); border: 1px solid var(--edge); font: var(--t-footnote) system-ui, sans-serif; }
 .ch-pill b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; font-weight: 600; } .ch-pill .ch-clock { color: var(--secondary); }
@@ -26,7 +18,7 @@
 .ch-task small { color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; }
 .ch-task pre { padding: 8px 10px; border-radius: var(--r-small); background: color-mix(in srgb, var(--content) 60%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .ch-task pre.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.ch-task-head .ch-clock { padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--label) 9%, transparent); }
+.ch-task-head .ch-clock { padding: 2px 8px; border: 1px solid var(--edge); border-radius: 99px; }
 
 .card.helper.ch-failed { border-color: var(--error); }
 .ch-plan p small { color: var(--secondary); } .ch-plan li > span { display: flex; flex: none; margin-top: 1px; }
@@ -34,7 +26,7 @@
 .ch-notice pre { margin-top: 4px; padding: 2px 8px; border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 6%, transparent); color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ch-ask-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ch-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, var(--label) 9%, transparent); color: var(--secondary); font: 11px/15px ui-monospace, monospace; }
+.ch-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border: 1px solid var(--edge); border-radius: 99px; color: var(--secondary); font: 11px/15px ui-monospace, monospace; }
 .ch-left { display: flex; align-items: center; gap: 3px; margin-left: auto; color: var(--secondary); font: 11px/15px ui-monospace, monospace; }
 /* Not collapsed, a thought is text like a reply, only grey. */
 .thinking-text.ch-thought { padding: 0; }

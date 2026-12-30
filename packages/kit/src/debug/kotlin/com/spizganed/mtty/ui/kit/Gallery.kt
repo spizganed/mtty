@@ -101,13 +101,13 @@ private fun Type() = UiGroup(header = "Type") {
 @Composable
 private fun Buttons() {
     Shelf("Buttons") {
-        UiButton("Main", prominent = true) {}
-        UiButton("Plain") {}
-        UiButton("With icon", icon = UiIcons.Pen) {}
+        UiButton("Save", prominent = true) {}
+        UiButton("Rename") {}
+        UiButton("Cancel") {}
         UiButton("Delete", destructive = true) {}
-        UiButton("Go", go = true) {}
-        UiButton("Off", enabled = false) {}
-        UiButton("Small", small = true) {}
+        UiButton("Start", go = true) {}
+        UiButton("Copy", enabled = false) {}
+        UiButton("Try Again", small = true) {}
         UiIconButton(UiIcons.Settings, "Settings", {})
         UiIconButton(UiIcons.NewChat, "New", {}, prominent = true)
     }
@@ -126,8 +126,6 @@ private fun Rows() {
         row { UiExpandRow("Row that unfolds", if (fold) null else "3 parts", fold, { fold = !fold }, UiIcons.Layers) { repeat(3) { UiRow("Part ${it + 1}", compact = true) } } }
         row { UiActionRow("Action", UiIcons.Rewind) {} }
         row { UiActionRow("Action that deletes", UiIcons.Close, destructive = true) {} }
-        row { UiInfoRow("Server", detail = "Port 8080", icon = UiIcons.Servers, status = "Running", tone = PillTone.Good, facts = listOf("2 h", "41 MB"), actions = listOf(RowAction("Open") {}, RowAction("Stop", destructive = true) {})) }
-        row { UiInfoRow("Server", icon = UiIcons.Servers, status = "Failed", tone = PillTone.Bad, error = "The port is taken.", actions = listOf(RowAction("Try Again") {})) }
     }
     UiNote("A note for one short line.")
     UiNote("A note for what went wrong.", error = true)
@@ -165,7 +163,6 @@ private fun Marks() {
     val p = uiPaletteOf()
     Shelf("Marks") {
         Named("Working") { WorkingMark(28.dp) }
-        Named("Hourglass") { HourglassMark(24.dp) }
         Named("Spinner") { UiSpinner() }
         Named("Done") { AnimatedCheckMark(24.dp, p.green, animate = true) }
         Named("Failed") { AnimatedErrorXMark(24.dp, androidx.compose.material3.MaterialTheme.colorScheme.error, animate = true) }

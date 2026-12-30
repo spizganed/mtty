@@ -204,7 +204,7 @@ fun LocalServersDialog(visible: Boolean, servers: List<LocalServerEntry>, onKeep
                         Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin - UiTokens.gap)) {
                             ServerRow(s.label, entry?.let(::svcKind) ?: SvcKind.Web, state, "Port ${s.port}", null)
                             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                if (on) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label} in the browser", ButtonKind.Main) { openLink(context, s.url) }
+                                if (on) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label} in the browser") { openLink(context, s.url) }
                                 if (id != null) {
                                     if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger) { services.stop(id) }
                                     else CircleButton(Icons.Rounded.PlayArrow, "Start ${s.label}", ButtonKind.Go) { services.start(id) }

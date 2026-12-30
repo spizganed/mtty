@@ -69,50 +69,6 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
     }
 }
 
-/**
- * The hourglass of a step that runs or waits ([label] says which to a screen reader): the sand runs down, then the glass turns
- * over by 180 degrees with a small overshoot. A full lower half turned over is a full upper half, so the loop has no seam.
- */
-@Composable
-fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Waiting") {
-    val p = uiPaletteOf()
-    val clock = if (Motion.off()) null else rememberMarkClock(true, 2400, FAST_FPS)
-    val sand = remember { androidx.compose.ui.graphics.Path() }
-    Canvas(modifier.size(size).graphicsLayer {}.semantics { contentDescription = label }) {
-        val t = clock?.value ?: (HOURGLASS_RUN / 2)
-        val run = (t / HOURGLASS_RUN).coerceAtMost(1f)
-        val back = ((t - HOURGLASS_RUN) / (1f - HOURGLASS_RUN)).coerceAtLeast(0f) - 1f
-        val turn = 180f * (1f + 2.4f * back * back * back + 1.4f * back * back)
-        val s = this.size.minDimension
-        val c = center
-        val stroke = (s * 0.13f).coerceAtLeast(1.8f) // as bold as the check and the X
-        val slope = 0.74f // the half width of the glass at a distance from its neck
-        val deep = s * 0.38f
-        val level = deep * sqrt(1f - run) // both halves: the area goes with the square of the height
-        fun fill(a: Float, b: Float, color: Color) {
-            sand.rewind()
-            sand.moveTo(c.x - a * slope, c.y + a); sand.lineTo(c.x + a * slope, c.y + a)
-            sand.lineTo(c.x + b * slope, c.y + b); sand.lineTo(c.x - b * slope, c.y + b)
-            sand.close()
-            drawPath(sand, color)
-        }
-        rotate(turn) {
-            // No thin lines: the glass is a quiet shape in the accent, the sand and the two ends are solid.
-            val glass = p.accent.copy(alpha = GLASS)
-            fill(-deep, 0f, glass)
-            fill(deep, 0f, glass)
-            if (run < 1f) fill(-level, 0f, p.label)
-            if (run > 0f) fill(level, deep, p.label)
-            if (run > 0f && run < 1f) drawLine(p.label, c, Offset(c.x, c.y + deep), strokeWidth = stroke * 0.5f, cap = StrokeCap.Round)
-            val halfW = deep * slope
-            drawLine(p.accent, Offset(c.x - halfW, c.y - deep), Offset(c.x + halfW, c.y - deep), strokeWidth = stroke, cap = StrokeCap.Round)
-            drawLine(p.accent, Offset(c.x - halfW, c.y + deep), Offset(c.x + halfW, c.y + deep), strokeWidth = stroke, cap = StrokeCap.Round)
-        }
-    }
-}
-
-/** The part of the loop of [HourglassMark] in which the sand runs. In the rest the glass turns. */
-private const val HOURGLASS_RUN = 0.74f
 private const val GLASS = 0.3f
 
 /** Animated green checkmark that draws itself left -> corner -> right once when [animate] is true. */

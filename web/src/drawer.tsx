@@ -269,7 +269,8 @@ const menuOf = (open?: (at: HTMLElement) => void) => (e: MouseEvent & { currentT
 /** An open chat with what mttyd says of it. The new chat screen shows the same row. */
 export function OpenRow(p: { s: Session; here?: boolean; pinned?: boolean; onPick: () => void; onClose?: () => void; onMenu?: (at: HTMLElement) => void }) {
   const status = () => statusOf(p.s)
-  const said = () => (p.s.external ? ([OUTSIDE, "idle"] as [string, Status]) : listWords(p.s, status()))
+  // The mark says what works and what is done. Words come only for what the user must do something about (rowWords in ChatStatus.kt).
+  const said = () => (p.s.external ? ([OUTSIDE, "idle"] as [string, Status]) : ["idle", "working", "done"].includes(status()) ? (["", status()] as [string, Status]) : listWords(p.s, status()))
   const time = () => (p.s.replyAt && status() === "idle" && !p.s.external ? ` · ${when(p.s.replyAt)}` : "")
   return <ChatRow agent={p.s.window} title={p.s.title || "New Chat"} words={said()[0]} said={said()[1]} status={status()} outside={!!p.s.external} folder={folderName(p.s.path) + time()} here={p.here} pinned={p.pinned} onPick={p.onPick} onClose={p.onClose} onMenu={p.onMenu} />
 }
@@ -284,7 +285,7 @@ function ChatRow(p: { agent: string; title: string; words: string; said?: Status
           <b class="dr-row-title"><Show when={p.pinned}><PinIcon size={14} class="dr-pin" /></Show><Swap text={p.title} /></b>
           <small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.said ?? p.status}${p.status === "idle" ? " seen" : ""}`} text={p.words} /> · </Show>{p.folder}</small>
         </span>
-        <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><i /></Show></span>
+        <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><Show when={p.status === "done" || p.status === "failed"} fallback={<i role="img" aria-label={p.status} />}><Icon name={p.status === "done" ? "Check" : "Close"} size={14} /></Show></Show></span>
       </button>
       <Show when={p.onClose}><Button kind="bar" class="small no" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>
     </div>

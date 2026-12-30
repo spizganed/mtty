@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,12 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.spizganed.mtty.platform.VoiceHear
 import com.spizganed.mtty.platform.VoiceState
+import com.spizganed.mtty.ui.kit.ButtonKind
 import com.spizganed.mtty.ui.kit.KitGallery
 import com.spizganed.mtty.ui.kit.MeowTheme
 import com.spizganed.mtty.ui.kit.UiGroup
 import com.spizganed.mtty.ui.kit.UiSegmented
 import com.spizganed.mtty.ui.kit.UiTokens
 import com.spizganed.mtty.ui.kit.VoiceWave
+import com.spizganed.mtty.ui.settings.CircleButton
+import com.spizganed.mtty.ui.settings.ServerRow
+import com.spizganed.mtty.ui.settings.SvcKind
+import com.spizganed.mtty.ui.settings.SvcState
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
@@ -39,6 +48,7 @@ class KitActivity : ComponentActivity() {
             MeowTheme {
                 KitGallery(::finish) {
                     VoiceLine()
+                    ServerRows()
                     if (Build.VERSION.SDK_INT >= 31) UiGroup(header = "Widgets") {
                         row {
                             Column(Modifier.padding(UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
@@ -48,6 +58,19 @@ class KitActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The states of a server. */
+@Composable
+private fun ServerRows() = UiGroup(header = "Servers", separate = true) {
+    listOf(SvcState.Running to "Web app", SvcState.Starting to "Database", SvcState.Failed to "Bot", SvcState.Stopped to "Old site").forEach { (st, name) ->
+        row {
+            ServerRow(name, SvcKind.Web, st, "Port 8080", if (st == SvcState.Failed) "The port is taken." else null, onClick = {}) {
+                if (st == SvcState.Running) CircleButton(Icons.Rounded.OpenInBrowser, "Open") {}
+                if (st == SvcState.Running || st == SvcState.Starting) CircleButton(Icons.Rounded.Stop, "Stop", ButtonKind.Danger) {} else CircleButton(Icons.Rounded.PlayArrow, "Start", ButtonKind.Go) {}
             }
         }
     }

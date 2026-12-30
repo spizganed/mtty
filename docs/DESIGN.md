@@ -13,8 +13,9 @@ What to build toward, and what never to do. Values live in code: `UiTokens`, `Ui
 
 ## The look
 - **The message box is the reference.** What holds content is `Modifier.glass`: its fill, its 1 dp line, a corner of `Corners` (`box` for groups, cards, dialogs and menus, `row` for one row that stands alone, `small` inside a row, `pill` for buttons and bars). A state changes the tint or the line, never the shape.
-- **Color means something.** `accent`: act now, you, links. `blue`: works. `green`: done, on. `error`: failed, stop. `Hue` tells kinds apart (modes, tasks, terminal keys) and is never a state. The mark of an agent keeps its own color in lists of chats. The rest is grey.
-- **Buttons** get their color from their role (`ButtonKind`). What says no, closes or destroys is red.
+- **Color means something, and the icon carries it.** `accent`: runs, act now, the main action, what you can tap, your own words. `green`: done, start, accept. `error`: failed, stop, cancel, delete. Gray: off. Words stay in `label` or `secondary`. `Hue` tells kinds apart (modes, tasks, terminal keys) and is never a state. The mark of an agent keeps its own color in lists of chats.
+- **Buttons and pills have no fill:** a line (`pillLine`, `uiButtonSurface`) and an icon in the color of what they do (`ButtonKind`, `buttonInk`). A label never stands alone: `buttonIcon` finds the icon by its first word, a small place gets the icon only.
+- **A state is one mark in one place:** the spinner turns into the check or the X. No word beside it that says the same, only what the user must know or do.
 - **Motion** comes from `UiMotion`: springs follow the finger, fades change what you read. `UiSwapText`, `UiCountText` and `UiReveal` do the usual cases.
 - **A quick look or pick** is a `UiDialog` at what opened it, a list of actions is a `UiDropdownMenu` under its button, a question is a `UiAlert`, and what does not fit is a page (`UiCover`).
 - **A page** is `UiFrame` with `UiGroup` and rows of `UiKit.kt`. Touch targets are 48 dp or more.
@@ -28,7 +29,7 @@ Look
 - A bottom sheet (lint).
 - An outline inside an outline. A dialog, an alert or a card is the box: its groups are bare rows with lines between them, and what stands out in it has a fill (`trayColor`). A text field has a line only with the focus or an error.
 - Blur, or anything that shines through a floating control. A gradient, except the fade at the edge of what scrolls. A tint or rim on a button.
-- Colored icons in Settings and menus. Only a destructive row is red.
+- A filled pill or button, also a tinted one. The hourglass.
 - Color as the only sign: a mark or a word goes with it.
 - An X in place of the menu button, or a More button in the top bar of a chat: the title opens the menu.
 - Permission modes anywhere but at the shield of the message box, or a mode, a name or a rule that the agent does not have itself.
@@ -59,7 +60,7 @@ Motion and speed
 - Rows that rise in history, on a switch of the chat or on scroll-back. Only what arrives live rises, once.
 - A jump of one frame, more than 25% of a change in one frame, or a pause over 50 ms (`pp motion`, release build).
 - Movement with Motion Off, or bounce, slides and rising text with Less.
-- A mark that moves while the app is not in front. More than 30 fps for one, except the wave, the hourglass and `ShimmerText`.
+- A mark that moves while the app is not in front. More than 30 fps for one, except the wave, the spinner and `ShimmerText`.
 - Work on the main thread when a screen opens.
 
 Browser (`web/`)

@@ -371,7 +371,7 @@ private fun FormPage(form: KeyForm, vault: KeyVault, onBack: () -> Unit, onKind:
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (f.file == null) f.label else "", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
                                 Row(
-                                    Modifier.clip(Corners.small).background(p.control).clickable { open = if (open === f) null else f }.padding(horizontal = Space.sm, vertical = Space.xs),
+                                    Modifier.pillLine().clickable { open = if (open === f) null else f }.padding(horizontal = Space.sm, vertical = Space.xs),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                                 ) {

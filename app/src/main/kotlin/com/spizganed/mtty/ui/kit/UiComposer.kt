@@ -213,7 +213,7 @@ internal fun UiComposer(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 helpers.forEach { a ->
                     Row(
-                        Modifier.pressScale(UiMotion.PRESS_PILL).clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = draft.dropLast(typed.length) + "@${a.name.replace(" ", "")} " }
+                        Modifier.pressScale(UiMotion.PRESS_PILL).pillLine().clickable { draft = draft.dropLast(typed.length) + "@${a.name.replace(" ", "")} " }
                             .heightIn(min = UiTokens.chip).padding(horizontal = UiTokens.gap),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -350,7 +350,7 @@ internal fun UiComposer(
                     Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Plain).clickable(role = Role.Button, onClick = onVoice)
                         .semantics { contentDescription = "Voice mode" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(UiIcons.Voice, null, Modifier.size(20.dp), tint = p.label) }
+                ) { Icon(UiIcons.Voice, null, Modifier.size(20.dp), tint = p.accent) }
             }
             AnimatedVisibility(
                 sendShown,
@@ -382,8 +382,8 @@ internal fun UiComposer(
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Danger).second)
-                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonColors(ButtonKind.Agent, enabled = sendable).second)
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = buttonInk(ButtonKind.Danger))
+                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonInk(ButtonKind.Agent, sendable))
                     }
                 }
             }

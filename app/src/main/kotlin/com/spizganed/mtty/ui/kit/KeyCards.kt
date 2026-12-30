@@ -92,7 +92,7 @@ private fun KeyCard(a: KeyAsk) {
             a.staysInMtty?.let { stays ->
                 val tint = if (stays) p.green else p.accent
                 Row(
-                    Modifier.clip(Corners.pill).background(p.control).padding(horizontal = Space.sm, vertical = Space.xs),
+                    Modifier.pillLine().padding(horizontal = Space.sm, vertical = Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {

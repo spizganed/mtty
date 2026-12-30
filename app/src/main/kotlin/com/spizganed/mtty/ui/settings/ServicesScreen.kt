@@ -183,7 +183,7 @@ private fun ServiceList(
                                 sv.label, svcKind(sv), state, sv.port?.let { "Port $it" },
                                 sv.error ?: reasons[sv.id], onClick = { onOpen(sv.id) },
                             ) {
-                                if (sv.port != null && state == SvcState.Running) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${sv.label}", ButtonKind.Main) { openLink(context, "http://127.0.0.1:${sv.port}/") }
+                                if (sv.port != null && state == SvcState.Running) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${sv.label}") { openLink(context, "http://127.0.0.1:${sv.port}/") }
                                 if (on) CircleButton(Icons.Rounded.Stop, "Stop ${sv.label}", ButtonKind.Danger) { services.stop(sv.id) }
                                 else CircleButton(Icons.Rounded.PlayArrow, "Start ${sv.label}", ButtonKind.Go, enabled = sv.error == null) { services.start(sv.id) }
                             }
@@ -196,7 +196,7 @@ private fun ServiceList(
     }
 }
 
-/** A server as a card or a head of a card: the badge of its kind, its name, its state in words and colour, then [actions]. */
+/** A server as a card or a head of a card: the badge of its kind, its name, then [actions]. The icon has the color of the state, and a server that starts has the spinner. */
 @Composable
 internal fun ServerRow(
     name: String, kind: SvcKind, state: SvcState, facts: String?, reason: String?, onClick: (() -> Unit)? = null,
@@ -207,38 +207,26 @@ internal fun ServerRow(
         Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(UiTokens.gap),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
-        ServerBadge(kind)
+        ServerBadge(kind, state = state)
         Column(Modifier.weight(1f)) {
             Text(name, style = UiTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            StateLine(state, facts)
-            reason?.let { Text(it, style = UiTokens.footnote, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            facts?.let { Text(it, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            reason?.let { Text(it, style = UiTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         actions()
     }
 }
 
-/** A dot and the word of the state in its colour, then [facts] in grey. */
-@Composable
-private fun StateLine(state: SvcState, facts: String?) {
-    val color = stateColor(state)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Box(Modifier.size(Space.sm).clip(CircleShape).background(color))
-        Text(stateText(state), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
-        facts?.let { Text("· $it", style = UiTokens.footnote, color = uiPaletteOf().secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
+/** Yellow (the accent) runs, red failed, gray is off. */
 @Composable
 private fun stateColor(state: SvcState) = when (state) {
-    SvcState.Running -> uiPaletteOf().green
-    SvcState.Starting -> uiPaletteOf().accent
+    SvcState.Running, SvcState.Starting -> uiPaletteOf().accent
     SvcState.Failed -> MaterialTheme.colorScheme.error
     SvcState.Stopped -> uiPaletteOf().secondary
 }
 
 @Composable
-internal fun ServerBadge(kind: SvcKind, size: Dp = 40.dp) {
-    val p = uiPaletteOf()
+internal fun ServerBadge(kind: SvcKind, size: Dp = 40.dp, state: SvcState = SvcState.Stopped) {
     val icon = when (kind) {
         SvcKind.Web -> Icons.Rounded.Public
         SvcKind.Script -> UiIcons.Terminal
@@ -246,19 +234,21 @@ internal fun ServerBadge(kind: SvcKind, size: Dp = 40.dp) {
         SvcKind.Game -> Icons.Rounded.SportsEsports
         SvcKind.Other -> UiIcons.Servers
     }
-    UiBadge(size = size) { androidx.compose.material3.Icon(icon, null, Modifier.size(size * 0.55f), tint = p.label) }
+    val ink by androidx.compose.animation.animateColorAsState(stateColor(state), UiMotion.fade(), label = "serverInk")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (state == SvcState.Starting) UiSpinner(size * 0.55f) else androidx.compose.material3.Icon(icon, stateText(state), Modifier.size(size * 0.6f), tint = ink)
+    }
 }
 
-/** A round action button in the colour of its role. With a [caption] it is the big one of a page; [label] is what a screen reader says. */
+/** A round action button: a line and an icon in the color of its role, no fill. With a [caption] it is the big one of a page; [label] is what a screen reader says. */
 @Composable
 internal fun CircleButton(
     icon: ImageVector, label: String, kind: ButtonKind = ButtonKind.Plain, enabled: Boolean = true, caption: String? = null, onClick: () -> Unit,
 ) {
-    val (fill, ink) = buttonColors(kind, enabled)
-    val shown by androidx.compose.animation.animateColorAsState(fill, UiMotion.fade(), label = "circleFill")
+    val ink by androidx.compose.animation.animateColorAsState(buttonInk(kind, enabled), UiMotion.fade(), label = "circleInk")
     Column(Modifier.widthIn(min = UiTokens.hit), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Box(
-            Modifier.pressScale(UiMotion.PRESS_PILL).size(if (caption != null) 56.dp else UiTokens.hit).clip(CircleShape).background(shown)
+            Modifier.pressScale(UiMotion.PRESS_PILL).size(if (caption != null) 56.dp else UiTokens.hit).uiButtonSurface(kind, enabled)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) { androidx.compose.material3.Icon(icon, null, Modifier.size(if (caption != null) 26.dp else 22.dp), tint = ink) }
@@ -323,12 +313,12 @@ private fun ServiceDetail(
             UiGroup {
                 row {
                     Column(Modifier.fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        ServerBadge(svcKind(s), 64.dp)
+                        ServerBadge(svcKind(s), 64.dp, if (s.error != null) SvcState.Failed else state)
                         Text(s.label, style = UiTokens.title2, color = p.label)
-                        StateLine(if (s.error != null) SvcState.Failed else state, up?.let { "up $it" })
+                        up?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
                         (s.error ?: reason)?.let { Text(it, style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Center) }
                         Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            if (s.port != null) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", ButtonKind.Main, enabled = state == SvcState.Running, caption = "Open") {
+                            if (s.port != null) CircleButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", enabled = state == SvcState.Running, caption = "Open") {
                                 openLink(context, "http://127.0.0.1:${s.port}/")
                             }
                             if (on) CircleButton(Icons.Rounded.Stop, "Stop ${s.label}", ButtonKind.Danger, caption = "Stop") { services.stop(s.id) }

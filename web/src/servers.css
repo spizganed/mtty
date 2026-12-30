@@ -30,20 +30,16 @@
 .sv-state { display: flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; overflow: hidden; min-width: 0; }
 .sv-state small { color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.sv-running { color: var(--green); } .sv-starting { color: var(--accent-text); } .sv-failed { color: var(--error); }
+.sv-running, .sv-starting { color: var(--accent-text); } .sv-failed { color: var(--error); }
 
-.sv-round { flex: none; width: var(--hit); height: var(--hit); padding: 0; border-radius: 50%; color: var(--label); }
+.sv-round { flex: none; width: var(--hit); height: var(--hit); padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: none; color: var(--label); }
 .sv-card .sv-round { width: 40px; height: 40px; }
 .sv-round.sv-big { width: 48px; height: 48px; }
-.sv-r-main { background: color-mix(in srgb, var(--label) 26%, var(--group)); }
-.sv-r-stop { background: color-mix(in srgb, var(--error) 55%, #000); color: #fff; }
-.sv-r-go { background: color-mix(in srgb, var(--green) 55%, #000); color: #fff; }
+.sv-r-stop { border-color: color-mix(in srgb, var(--error) 55%, transparent); color: var(--error); }
+.sv-r-go { border-color: color-mix(in srgb, var(--green) 55%, transparent); color: var(--green); }
 @media (hover: hover) {
   .sv-card:not(.sv-on):hover { background: color-mix(in srgb, var(--label) 5%, var(--group)); }
-  .sv-r-stop:not(:disabled):hover { background: color-mix(in srgb, var(--error) 65%, #000); }
-  .sv-r-go:not(:disabled):hover { background: color-mix(in srgb, var(--green) 65%, #000); }
-  .sv-r-main:not(:disabled):hover { background: color-mix(in srgb, var(--label) 34%, var(--group)); }
-  .sv-tap:hover, .sv-more:hover { background: color-mix(in srgb, var(--label) 5%, transparent); }
+  .sv-round:not(:disabled):hover, .sv-tap:hover, .sv-more:hover { background: color-mix(in srgb, var(--label) 5%, transparent); }
 }
 
 .sv-cap { display: grid; justify-items: center; gap: 4px; }

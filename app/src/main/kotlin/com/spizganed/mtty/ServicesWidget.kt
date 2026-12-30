@@ -20,7 +20,6 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
-import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
@@ -30,34 +29,27 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** One chat in the widget. [status] gives its mark, [state] is the word for it, [words] is that word with the question that waits. */
-internal class WidgetChat(val session: Session, val status: ChatStatus, val state: String, val words: String)
+/** One chat in the widget. [status] gives its mark, [state] is the word for it that a screen reader says, [asks] is the question that waits. */
+internal class WidgetChat(val session: Session, val status: ChatStatus, val state: String, val asks: String?)
 
-/** What the chats widget says. [count] chats have the [status] of the headline [title], and [top] is the first of them. No news: [top] is null and [count] is 0. */
-internal class WidgetNews(val chats: List<WidgetChat>, val status: ChatStatus, val count: Int, val title: String, val sub: String, val top: WidgetChat?)
+/** What the chats widget says: every chat, how many have each kind of news, the most urgent kind first, and the first chat of that kind. */
+internal class WidgetNews(val chats: List<WidgetChat>, val counts: List<Pair<ChatStatus, Int>>, val top: WidgetChat?) {
+    /** The words for the marks and counts, for a screen reader. */
+    val words get() = if (counts.isEmpty()) "${chats.size} open" else counts.joinToString { (st, n) -> "$n ${if (st == ChatStatus.NeedsYou) "waiting for you" else st.name.lowercase()}" }
+}
 
-/** What the user wants to know first. The list has the order of [activeOrder]; a headline has room for one thing, and a result says more than work. */
-private val HEADLINES = listOf(ChatStatus.NeedsYou, ChatStatus.Failed, ChatStatus.Done, ChatStatus.Working, ChatStatus.Limit)
+/** What the user wants to know first. The list has the order of [activeOrder]; a result says more than work. */
+private val URGENT = listOf(ChatStatus.NeedsYou, ChatStatus.Failed, ChatStatus.Done, ChatStatus.Working, ChatStatus.Limit)
 
-/** The chats, counts and words of the widget, from the open [sessions]. A terminal is no chat. */
+/** The news of the open [sessions]. A terminal is no chat. */
 internal fun widgetNews(sessions: List<Session>, unread: Set<String>): WidgetNews {
     val open = activeOrder(sessions.filter { it.window != SHELL }, unread).map { it to chatStatus(it, it.name in unread) }
     val chats = open.map { (s, st) ->
         val (state, shown) = listWords(s, st)
-        val asks = s.prompt?.question?.replace(Regex("\\s+"), " ")?.trim()?.take(QUESTION)
-        WidgetChat(s, shown, state, if (asks.isNullOrEmpty()) state else "$state · $asks")
+        WidgetChat(s, shown, state, s.prompt?.question?.replace(Regex("\\s+"), " ")?.trim()?.take(QUESTION)?.ifEmpty { null })
     }
-    val news = open.map { it.second }.groupingBy { it }.eachCount()
-    val first = HEADLINES.firstOrNull { it in news }
-        ?: return WidgetNews(chats, ChatStatus.Idle, 0, "All quiet", if (chats.isEmpty()) "No chats open" else if (chats.size == 1) "1 chat open" else "${chats.size} chats open", null)
-    val count = news.getValue(first)
-    fun word(st: ChatStatus) = when (st) {
-        ChatStatus.NeedsYou -> if (news[st] == 1) "Needs you" else "Need you"
-        ChatStatus.Limit -> "At the limit"
-        else -> st.name
-    }
-    val rest = ChatStatus.entries.filter { it != ChatStatus.Idle && it != first && it in news }.joinToString(" · ") { "${news[it]} ${word(it).lowercase()}" }
-    return WidgetNews(chats, first, count, word(first), rest, chats[open.indexOfFirst { it.second == first }])
+    val counts = URGENT.mapNotNull { st -> open.count { it.second == st }.takeIf { it > 0 }?.let { st to it } }
+    return WidgetNews(chats, counts, counts.firstOrNull()?.let { (st, _) -> chats[open.indexOfFirst { it.second == st }] })
 }
 
 /** The longest question that goes to the launcher. */
@@ -109,38 +101,40 @@ class ServicesWidget : AppWidgetProvider() {
         @RequiresApi(31)
         private fun line(app: App, look: WidgetLook, news: WidgetNews, voice: Boolean) = frame(app, look, R.layout.widget_chats_line, voice).apply {
             val top = news.top
-            setTextViewText(R.id.widget_title, top?.let { chatName(it.session, it.session.name) } ?: news.title)
-            setTextViewText(R.id.widget_sub, top?.state ?: news.sub)
+            setTextViewText(R.id.widget_title, top?.let { chatName(it.session, it.session.name) } ?: news.chats.size.toString())
             look.ink(this, R.id.widget_title) { it.label }
-            look.ink(this, R.id.widget_sub) { if (news.status == ChatStatus.NeedsYou) it.accentText else it.secondary }
-            mark(this, R.id.widget_mark, look, news.status, top?.state)
+            setViewVisibility(R.id.widget_sub, if (top?.asks != null) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.widget_sub, top?.asks)
+            look.ink(this, R.id.widget_sub) { it.secondary }
+            if (top != null) mark(this, R.id.widget_mark, look, news.counts.first().first, top.state) else openChats(this, R.id.widget_mark, look, news)
             if (top != null) setOnClickPendingIntent(android.R.id.background, tap(app, OPEN_CODE, "chat", top.session.name))
         }
 
         @RequiresApi(31)
         private fun small(app: App, look: WidgetLook, news: WidgetNews, voice: Boolean) = frame(app, look, R.layout.widget_chats_small, voice).apply {
-            setViewVisibility(R.id.widget_count, if (news.count > 0) View.VISIBLE else View.GONE)
-            setTextViewText(R.id.widget_count, news.count.toString())
-            setTextViewText(R.id.widget_title, news.title)
-            setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (news.count > 0) 14.5f else 16f)
-            setTextViewText(R.id.widget_sub, news.sub)
-            look.ink(this, R.id.widget_count) { p ->
-                when (news.status) {
-                    ChatStatus.NeedsYou -> p.accent
-                    ChatStatus.Failed -> look.failed(p)
-                    ChatStatus.Done -> p.green
-                    ChatStatus.Working -> p.blue
-                    else -> p.label
-                }
-            }
-            look.ink(this, R.id.widget_title) { it.label }
-            look.ink(this, R.id.widget_sub) { it.secondary }
-            if (news.count == 1 && news.top != null) setOnClickPendingIntent(android.R.id.background, tap(app, OPEN_CODE, "chat", news.top.session.name))
+            removeAllViews(R.id.widget_tallies)
+            setContentDescription(R.id.widget_tallies, news.words)
+            fun tally(n: Int, mark: RemoteViews.() -> Unit) = addView(R.id.widget_tallies, RemoteViews(app.packageName, R.layout.widget_tally).apply {
+                mark()
+                setTextViewText(R.id.tally_count, n.toString())
+                look.ink(this, R.id.tally_count) { it.label }
+            })
+            news.counts.take(3).forEach { (st, n) -> tally(n) { mark(this, R.id.tally_mark, look, st, null) } }
+            if (news.counts.isEmpty()) tally(news.chats.size) { openChats(this, R.id.tally_mark, look, news) }
+            if (news.counts.firstOrNull()?.second == 1 && news.top != null) setOnClickPendingIntent(android.R.id.background, tap(app, OPEN_CODE, "chat", news.top.session.name))
+        }
+
+        /** No news: the count of the open chats has the icon of a chat. */
+        @RequiresApi(31)
+        private fun openChats(v: RemoteViews, id: Int, look: WidgetLook, news: WidgetNews) {
+            v.setImageViewResource(id, R.drawable.widget_chat)
+            look.tint(v, id) { it.accent }
+            v.setContentDescription(id, news.words)
         }
 
         @RequiresApi(31)
         private fun chats(app: App, look: WidgetLook, news: WidgetNews, voice: Boolean, servers: Boolean) = frame(app, look, R.layout.widget_chats, voice).apply {
-            look.ink(this, R.id.widget_new_text) { it.onAccent }
+            look.ink(this, R.id.widget_new_text) { it.label }
             look.ink(this, R.id.widget_voice_text) { it.label }
             val rows = news.chats.take(CHATS).map { it.session.name.hashCode().toLong() to chatRow(app, look, it) }.toMutableList()
             val list = if (servers) app.services.list.value else emptyList()
@@ -148,7 +142,7 @@ class ServicesWidget : AppWidgetProvider() {
             list.forEach { rows += it.id.hashCode().toLong() to serverRow(app, look, it, app.services.state(it.id)) }
             setViewVisibility(R.id.widget_list, if (rows.isEmpty()) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widget_empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
-            setTextViewText(R.id.widget_empty, news.sub)
+            setTextViewText(R.id.widget_empty, "No chats open")
             look.ink(this, R.id.widget_empty) { it.secondary }
             setPendingIntentTemplate(
                 R.id.widget_list,
@@ -163,10 +157,10 @@ class ServicesWidget : AppWidgetProvider() {
         @RequiresApi(31)
         private fun frame(app: App, look: WidgetLook, layout: Int, voice: Boolean) = RemoteViews(app.packageName, layout).apply {
             look.box(this)
-            look.tint(this, R.id.widget_new_fill) { it.accent }
-            look.tint(this, R.id.widget_new_icon) { it.onAccent }
+            look.tint(this, R.id.widget_new_line) { look.line(it, it.accent) }
+            look.tint(this, R.id.widget_new_icon) { it.accent }
             look.tint(this, R.id.widget_voice_line) { it.edge }
-            look.tint(this, R.id.widget_voice_icon) { it.label }
+            look.tint(this, R.id.widget_voice_icon) { it.accent }
             setViewVisibility(R.id.widget_voice, if (voice) View.VISIBLE else View.GONE)
             setOnClickPendingIntent(R.id.widget_new, tap(app, NEW_CODE, "new"))
             setOnClickPendingIntent(R.id.widget_voice, tap(app, VOICE_CODE, "voice"))
@@ -189,20 +183,19 @@ class ServicesWidget : AppWidgetProvider() {
             app, code, WidgetAction.fill(action, id).setClass(app, WidgetAction::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        /** The mark of a [status]: a dot, the hourglass, a check or an X. [words] say it to a screen reader. */
+        /** The mark of a [status]: a dot, the spinner, a check or an X. [words] say it to a screen reader. */
         @RequiresApi(31)
         private fun mark(v: RemoteViews, id: Int, look: WidgetLook, status: ChatStatus, words: String?) {
             v.setViewVisibility(id, if (status == ChatStatus.Idle) View.GONE else View.VISIBLE)
             v.setImageViewResource(id, when (status) {
-                ChatStatus.Working -> R.drawable.widget_glass
+                ChatStatus.Working -> R.drawable.widget_spinner
                 ChatStatus.Done -> R.drawable.widget_check
                 ChatStatus.Failed -> R.drawable.widget_close
                 else -> R.drawable.widget_dot
             })
             look.tint(v, id) { p ->
                 when (status) {
-                    ChatStatus.NeedsYou -> p.accent
-                    ChatStatus.Working -> p.blue
+                    ChatStatus.NeedsYou, ChatStatus.Working -> p.accent
                     ChatStatus.Done -> p.green
                     ChatStatus.Failed -> look.failed(p)
                     else -> look.off(p)
@@ -224,8 +217,10 @@ class ServicesWidget : AppWidgetProvider() {
             look.tint(this, R.id.row_face_line) { it.edge }
             setTextViewText(R.id.row_title, chatName(s, s.name))
             look.ink(this, R.id.row_title) { it.label }
-            setTextViewText(R.id.row_words, c.words)
-            look.ink(this, R.id.row_words) { if (c.status == ChatStatus.NeedsYou) it.accentText else it.secondary }
+            // The mark says the state. Words come only with a question.
+            setViewVisibility(R.id.row_words, if (c.asks != null) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.row_words, c.asks)
+            look.ink(this, R.id.row_words) { it.secondary }
             mark(this, R.id.row_mark, look, c.status, c.state)
             setOnClickFillInIntent(R.id.row_chat, WidgetAction.fill("chat", s.name))
         }
@@ -236,8 +231,7 @@ class ServicesWidget : AppWidgetProvider() {
             look.tint(this, R.id.row_dot) {
                 when {
                     failed -> look.failed(it)
-                    state == SvcState.Running -> it.green
-                    state == SvcState.Starting -> it.accent
+                    state == SvcState.Running || state == SvcState.Starting -> it.accent
                     else -> look.off(it)
                 }
             }
@@ -246,16 +240,13 @@ class ServicesWidget : AppWidgetProvider() {
                 state == SvcState.Starting -> "Starting…"
                 else -> state.name
             }
+            setImageViewResource(R.id.row_dot, if (state == SvcState.Starting) R.drawable.widget_spinner else R.drawable.widget_dot)
             setContentDescription(R.id.row_dot, words)
             setTextViewText(R.id.row_label, s.label)
             look.ink(this, R.id.row_label) { it.label }
-            // The dot and the button show a plain state. The line shows only what needs words.
-            setViewVisibility(R.id.row_state, if (failed || state == SvcState.Starting) View.VISIBLE else View.GONE)
-            setTextViewText(R.id.row_state, words)
-            look.ink(this, R.id.row_state) { if (failed) look.failed(it) else it.secondary }
             val on = state == SvcState.Running || state == SvcState.Starting
             setImageViewResource(R.id.row_toggle, if (on) R.drawable.widget_stop else R.drawable.widget_play)
-            look.tint(this, R.id.row_toggle) { it.secondary }
+            look.tint(this, R.id.row_toggle) { if (on) look.failed(it) else it.green }
             setContentDescription(R.id.row_toggle, (if (on) "Stop " else "Start ") + s.label)
             setOnClickFillInIntent(R.id.row_toggle, WidgetAction.fill(if (on) "stop" else "start", s.id))
             val page = s.port != null && state == SvcState.Running

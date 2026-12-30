@@ -1,21 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The chats widget, 2x2: how many chats want you, and two buttons. -->
+<!-- The chats widget, 2x2: a mark and a count for each kind of news, and two buttons. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_clip" android:clipToOutline="true">
   <include layout="@layout/widget_box" />
   <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
-      <TextView android:id="@+id/widget_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:textColor="@color/widget_accent" android:textSize="30sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:layout_marginBottom="6dp" />
-      <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:textColor="@color/widget_text" android:textSize="14.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" />
-      <TextView android:id="@+id/widget_sub" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:textColor="@color/widget_muted" android:textSize="12.5sp" android:maxLines="1" android:ellipsize="end" />
-    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_tallies" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
     <FrameLayout android:id="@+id/widget_new" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="0dp" android:contentDescription="New Chat">
-      <ImageView android:id="@+id/widget_new_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_pill_fill" android:importantForAccessibility="no" />
+      <ImageView android:id="@+id/widget_new_line" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_pill_line" android:importantForAccessibility="no" />
       <ImageView android:id="@+id/widget_new_icon" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/widget_plus" android:importantForAccessibility="no" android:layout_gravity="center" />
     </FrameLayout>
     <FrameLayout android:id="@+id/widget_voice" android:layout_width="46dp" android:layout_height="46dp" android:layout_marginStart="8dp" android:contentDescription="Voice">

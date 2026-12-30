@@ -252,14 +252,14 @@ internal fun VoiceCard(
                 icon = volumeIcon(volume),
                 label = if (slider) "Hide volume" else if (volume == 0) "Volume, muted" else "Volume",
                 tint = if (slider || volume == 0) p.accentText else p.secondary,
-                pill = if (slider) p.accent.copy(alpha = 0.14f) else Color.Transparent,
+                pill = if (slider) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else Color.Transparent,
                 onClick = { slider = !slider },
             )
             VoiceActionButton(
                 icon = if (micOff) UiIcons.MicOff else UiIcons.Mic,
                 label = if (micOff) "Unmute microphone" else "Mute microphone",
                 tint = if (micOff) p.accentText else p.secondary,
-                pill = if (micOff) p.accent.copy(alpha = 0.16f) else Color.Transparent,
+                pill = if (micOff) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else Color.Transparent,
                 onClick = onMic,
             )
             Box(
@@ -267,7 +267,7 @@ internal fun VoiceCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Danger), contentAlignment = Alignment.Center) {
-                    Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = buttonColors(ButtonKind.Danger).second)
+                    Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = buttonInk(ButtonKind.Danger))
                 }
             }
         }
@@ -283,7 +283,7 @@ private fun VoiceActionButton(icon: ImageVector, label: String, tint: Color, pil
         Modifier.size(UiTokens.voiceButton).pressScale().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(UiTokens.composerButton).clip(Corners.pill).background(pill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(UiTokens.composerButton).pillLine(pill), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = tint)
         }
     }

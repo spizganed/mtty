@@ -47,9 +47,18 @@ export function Mark(p: { agent: string; size?: number }) {
 
 type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "bar" | "main" | "plain" | "stop" | "row" | "pill"; label?: string }
 /** `bar`: an icon with no ground. `main`: a tint of the accent. `label` names a button that shows only an icon. */
+/** The icon of a button by its first word, as buttonIcon in Ui.kt: a label never stands alone. */
+const BUTTON_ICONS: [RegExp, IconName][] = [
+  [/Password|^Sign In/, "Lock"], [/^(Cancel|Skip|No|Not|Dismiss|Deny|Abort|Discard|Leave|Close|Stop|Delete|Remove|Clean|Clear)\b/, "Close"],
+  [/^(Undo|Restore|Go Back|Try|Retry|Restart|Reset|Redo|Run Again|Check Again|Reload)\b/, "Rewind"], [/^(Add|Create|New)\b/, "Plus"], [/^Copy\b/, "Copy"], [/^Send\b/, "Send"],
+  [/^(Edit|Rename|Change)\b/, "Pen"], [/^(Fix|Check|Repair)\b/, "Tools"], [/^Ask\b/, "Chat"], [/^(Update|Download|Install|Get)\b/, "Down"],
+  [/^(Save|Done|Allow|Always|Keep|Use|OK|Yes|Apply|Accept|Got It|Turn On|Set)\b/, "Check"], [/^(Open|Next|Go|Continue|Only|Switch|Show|Move|Quit|Import|Export|Share|Pair)\b/, "Next"],
+]
 export function Button(props: ButtonProps) {
-  const [p, rest] = splitProps(props, ["kind", "label", "class"])
-  return <button type="button" class={`b b-${p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest} />
+  const [p, rest] = splitProps(props, ["kind", "label", "class", "children"])
+  const icon = () => { const c = p.children; return typeof c === "string" && ["plain", "main", "stop"].includes(p.kind ?? "plain") ? BUTTON_ICONS.find(([re]) => re.test(c))?.[1] : undefined }
+  const no = () => icon() === "Close" && !p.kind
+  return <button type="button" class={`b b-${no() ? "stop" : p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest}><Show when={icon()}>{n => <Icon name={n()} size={18} />}</Show>{p.children}</button>
 }
 
 /** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. A tap in the middle goes on from there. */

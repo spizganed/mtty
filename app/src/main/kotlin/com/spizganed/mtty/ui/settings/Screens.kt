@@ -271,7 +271,7 @@ internal fun QuitDialog(onDismiss: () -> Unit) {
 @Composable
 private fun DonateButton() {
     val context = LocalContext.current
-    val ink = buttonColors(ButtonKind.Plain).second
+    val ink = buttonInk(ButtonKind.Plain)
     Row(
         Modifier.minimumInteractiveComponentSize().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.smallButton).uiButtonSurface(ButtonKind.Plain)
             .clickable(role = Role.Button) { openLink(context, "https://ko-fi.com/spizganed") }.padding(horizontal = UiTokens.gap),

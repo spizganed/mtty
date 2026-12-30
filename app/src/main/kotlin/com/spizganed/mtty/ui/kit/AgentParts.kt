@@ -187,7 +187,6 @@ internal fun AgentStrip(
     onPick: (String) -> Unit,
 ) {
     val p = uiPaletteOf()
-    val shape = Corners.row
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -195,16 +194,16 @@ internal fun AgentStrip(
         items.forEach { item ->
             val selected = item.id == selectedId
             val bg by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accent.copy(alpha = UiTokens.TINT) else trayColor(),
-                UiMotion.fade(), label = "agentChipBg",
+                if (selected) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else p.edge,
+                UiMotion.fade(), label = "agentChipLine",
             )
             val ink by androidx.compose.animation.animateColorAsState(
-                if (selected) p.accentText else p.label,
+                if (selected) p.label else p.secondary,
                 UiMotion.fade(), label = "agentChipInk",
             )
             Row(
                 Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = 40.dp)
-                    .clip(shape).background(bg)
+                    .pillLine(bg)
                     .selectable(selected, role = Role.RadioButton) { if (!selected) onPick(item.id) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
