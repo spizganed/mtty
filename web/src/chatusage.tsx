@@ -1,21 +1,20 @@
-// The usage of one chat (UiUsage.kt): the ring in the bar of the chat, and the view that it opens. What the user hid, moved or
-// turned to bars is kept in this browser (UsageLook and UsageOrder of the app). RAM is not here: mttyd sends it to no PC.
+// The usage of one chat (UiUsage.kt): the button in the bar of the chat, and the view that it opens. What the user hid or moved is kept
+// in this browser (UsageLook and UsageOrder of the app). The context is under the title of the chat, the RAM only in the app.
 import "./chatusage.css"
-import { For, type JSX, Show, createMemo, createRoot, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createMemo, createRoot, createSignal, onCleanup, onMount } from "solid-js"
 import { type Account, type Limit, closeReview, current, data, openSide, review, roomy, send, session, show, side } from "./state"
 import { Button, Icon, Popup, Switch as Toggle, reduced } from "./ui"
-import { type ChatUse, type UsageBar, forecastClock, paceWords, tokens, uiTitle, usageBars, useNow } from "./words"
+import { type ChatUse, type UsageBar, paceWords, tokens, uiTitle, usageBars, useNow } from "./words"
 
 /** A limit at or above this percent shows in the error color (GLASS_USAGE_HIGH). */
 const HIGH = 90
 /** The sections under the limits, as USAGE_PARTS. */
 const PARTS = [["s:cost", "Cost of this chat"]] as const
 
-type Kept = { hidden: string[]; order: string[]; bars: boolean; number: boolean }
+type Kept = { hidden: string[]; order: string[] }
 const KEY = "mtty.usage"
 const read = (): Kept => {
-  // The number is on by default here: the user wants it in the button.
-  const none = { hidden: [], order: [], bars: false, number: true }
+  const none = { hidden: [], order: [] }
   try { return { ...none, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") } } catch { return none }
 }
 const [kept, setKept] = createSignal<Kept>(read())
@@ -27,8 +26,9 @@ const toggle = (key: string) => keep({ hidden: kept().hidden.includes(key) ? kep
 /** A bar that has no place yet keeps its usual place after the ones that have one. */
 const sorted = (bars: UsageBar[]) => { const at = (b: UsageBar) => { const i = kept().order.indexOf(b.key); return i < 0 ? 999 : i }; return [...bars].sort((a, b) => at(a) - at(b)) }
 
-/** The bar on the usage buttons, of the chat and of the list of chats: the first one that is not hidden. */
-export const firstBar = (bars: UsageBar[]) => sorted(bars).find(b => !kept().hidden.includes(b.key))
+/** The fullest limit near its end that is not hidden (highLimit in UiUsage.kt). */
+export const highLimit = (u: ChatUse | null | undefined, now: number) =>
+  u ? usageBars(u, now).filter(b => high(b) && !kept().hidden.includes(b.key)).sort((a, b) => b.percent - a.percent)[0] : undefined
 
 const liveLimit = (l: Limit | null | undefined, now: number) => (l && (!l.resets_at || l.resets_at > now) ? l : null)
 /** The limits of an account as the usage of a chat. */
@@ -58,36 +58,20 @@ const GLYPHS: Record<string, string> = {
 const Glyph = (p: { name: string; size?: number }) => <svg class="icon" width={p.size ?? 22} height={p.size ?? 22} viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPHS[p.name]} /></svg>
 /** usageIcon of the app. */
 function BarIcon(p: { k: string }) {
-  const own = () => (p.k === "5h" || p.k.endsWith(" 5 hours") ? "Clock" : p.k === "context" ? "Usage" : "")
+  const own = () => (p.k === "5h" || p.k.endsWith(" 5 hours") ? "Clock" : "")
   const glyph = () => (p.k === "7d" || p.k.endsWith(" 7 days") || p.k.startsWith("w:") ? "week" : "bolt")
   return <Show when={own()} fallback={<Glyph name={glyph()} />}><Icon name={own()} size={22} /></Show>
 }
 
-/** A ring that fills clockwise from the top. `mark`: a dot where an even rate would be now. */
-function Ring(p: { size: number; width: number; fill: number; mark?: number; high?: boolean; children?: JSX.Element }) {
-  const r = () => (p.size - p.width) / 2
-  const at = (f: number) => { const a = 2 * Math.PI * f - Math.PI / 2; return [p.size / 2 + r() * Math.cos(a), p.size / 2 + r() * Math.sin(a)] }
-  return (
-    <span class="cu-ring" classList={{ "cu-high": p.high }} style={{ width: `${p.size}px`, height: `${p.size}px` }}>
-      <svg width={p.size} height={p.size} aria-hidden="true">
-        <circle cx={p.size / 2} cy={p.size / 2} r={r()} stroke-width={p.width} />
-        <Show when={p.fill > 0}><circle class="cu-fill" cx={p.size / 2} cy={p.size / 2} r={r()} stroke-width={p.width} pathLength="100" stroke-dasharray={`${Math.min(100, p.fill)} 100`} transform={`rotate(-90 ${p.size / 2} ${p.size / 2})`} /></Show>
-        <Show when={p.mark !== undefined}><circle class="cu-mark" cx={at(p.mark! / 100)[0]} cy={at(p.mark! / 100)[1]} r={p.width * 0.6} stroke-width={p.width * 0.25} /></Show>
-      </svg>
-      <b>{p.children}</b>
-    </span>
-  )
-}
-
 /**
- * The usage button of a chat: a ring for the first limit that is not hidden (UiUsageButton). On a wide window it opens the view
+ * The usage button of a chat: its icon, and "5h 92%" in red while a limit is near its end (UiLimitButton). On a wide window it opens the view
  * beside the chat, else in a popup.
  */
 export function UsageButton() {
   const [open, setOpen] = createSignal(false)
   let at!: HTMLButtonElement
-  const now = useNow(() => !!use()?.cache)
-  const first = () => (use() ? sorted(usageBars(use(), now() / 1000)).find(b => !kept().hidden.includes(b.key)) : undefined)
+  const limit = () => highLimit(use(), Date.now() / 1000)
+  const short = (b: UsageBar) => `${b.key.startsWith("w:") ? b.label.split(" (")[0] : b.key} ${Math.floor(b.percent)}%`
   const beside = () => side() === "usage" && !review()
   const press = () => {
     if (!roomy()) return void setOpen(true)
@@ -96,8 +80,8 @@ export function UsageButton() {
     openSide(on ? "usage" : null)
   }
   return (<>
-    <Button ref={at} kind="bar" label={first() ? `Usage: ${first()!.label} ${Math.floor(first()!.percent)}%` : "Usage"} aria-pressed={roomy() ? beside() : undefined} onClick={press}>
-      <Ring size={kept().number ? 28 : 22} width={2.5} fill={first()?.percent ?? 0} high={!!first() && high(first()!)}>{kept().number && first() ? Math.floor(first()!.percent) : ""}</Ring>
+    <Button ref={at} kind="bar" class={limit() ? "cu-near" : undefined} label={limit() ? `Usage: ${limit()!.label} ${Math.floor(limit()!.percent)}%` : "Usage"} aria-pressed={roomy() ? beside() : undefined} onClick={press}>
+      <Show when={limit()} fallback={<Icon name="Usage" />}>{b => <b>{short(b())}</b>}</Show>
     </Button>
     <Popup at={() => at} open={open() && !roomy()} onClose={() => setOpen(false)} label="Usage" width={360}>
       <ChatUsage bare onLeave={() => setOpen(false)} />
@@ -105,7 +89,7 @@ export function UsageButton() {
   </>)
 }
 
-/** The view of UiUsage: the first limit as a big ring, the others as tiles, or all with bars. Then the pages, and the cost. */
+/** The view of UiUsage: the limits with bars, then the pages and the cost. */
 export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
   onMount(() => { send("usage-refresh"); send("usage-all") })
   const now = useNow()
@@ -113,9 +97,9 @@ export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
   const agent = () => session()?.window ?? ""
   const known = () => agent().startsWith("claude") || agent() === "codex" || agent() === "antigravity"
   const state = createMemo(() => {
-    const u = use(), reported = usageBars(u, now() / 1000).filter(b => b.key !== "context" || !!u?.context)
-    // The agent reports its limits and its context only after a while: the bars that it will report show until then.
-    const expected = [...(known() ? [["5h", "5 hours"], ["7d", "7 days"]] : []), ...(agent() && agent() !== "shell" && (!u || known()) ? [["context", "Context"]] : [])]
+    const u = use(), reported = usageBars(u, now() / 1000)
+    // The agent reports its limits only after a while: the bars that it will report show until then.
+    const expected = known() ? [["5h", "5 hours"], ["7d", "7 days"]] : []
     const waiting = expected.filter(([k]) => !reported.some(b => b.key === k)).map(([key, label]): UsageBar => ({ key, label, percent: 0, detail: "Waiting for the agent", value: "–" }))
     return sorted([...reported, ...waiting])
   })
@@ -156,13 +140,7 @@ export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
 
   return (
     <div ref={box} class="cu-view" classList={{ "cu-bare": p.bare }}>
-      <Show when={!keys().length}><p class="note">This agent reports no limits.</p></Show>
-      <Show when={editing()}>
-        <div class="segments cu-segments" role="radiogroup" aria-label="Limits as">
-          <For each={["Rings", "Bars"]}>{o => <button type="button" role="radio" aria-checked={(o === "Bars") === kept().bars} onClick={() => keep({ bars: o === "Bars" })}>{o}</button>}</For>
-        </div>
-      </Show>
-      <Show when={!editing() && !kept().bars} fallback={
+      <Show when={!state().some(b => b.warm === undefined)}><p class="note">This agent reports no limits.</p></Show>
         <Show when={shown().length}>
           <div class="group">
             <For each={shown()}>{k => {
@@ -175,7 +153,7 @@ export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
                         onKeyDown={e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); const at = e.currentTarget; move(k, keys().indexOf(k) + (e.key === "ArrowUp" ? -1 : 1)); at.focus() } }}><Glyph name="drag" /></button>
                     </Show>
                     <span class="grow">
-                      <span>{uiTitle(b().label)}<Show when={editing() && k === keys().find(x => !kept().hidden.includes(x))}><em class="cu-pill"><Glyph name="pin" size={12} />On the button</em></Show></span>
+                      <span>{uiTitle(b().label)}</span>
                       <small>{b().detail}</small>
                     </span>
                     <Show when={editing()} fallback={<b class="cu-value">{value(b())}</b>}>
@@ -191,30 +169,6 @@ export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
             }}</For>
           </div>
         </Show>
-      }>
-        <Show when={shown()[0]} keyed>{k => {
-          const b = bar(k)
-          return (
-            <div class="cu-first" role="group" aria-label={`${b().label} ${value(b())}`}>
-              <Ring size={148} width={12} fill={b().percent} mark={b().pace} high={high(b())}>{value(b())}</Ring>
-              <strong>{uiTitle(b().label)}</strong>
-              <small>{b().detail}</small>
-              <Show when={paceWords(b(), now() / 1000)}>{w => <small classList={{ "cu-out": !!b().runsOut }}>{w()}</small>}</Show>
-            </div>
-          )
-        }}</Show>
-        <div class="cu-tiles">
-          <For each={shown().slice(1)}>{k => {
-            const b = bar(k)
-            return (
-              <div class="cu-tile">
-                <Ring size={48} width={4} fill={b().percent} mark={b().pace} high={high(b())}>{value(b())}</Ring>
-                <span><strong>{uiTitle(b().label)}</strong><small>{b().detail}{b().runsOut ? ` · runs out ${forecastClock(b().runsOut!, now() / 1000)}` : ""}</small></span>
-              </div>
-            )
-          }}</For>
-        </div>
-      </Show>
       <Show when={editing()} fallback={<>
         <div class="group">
           <button type="button" class="set-row cu-go" onClick={stats}><Glyph name="stats" /><span class="grow">Usage Stats</span><Icon name="Next" size={18} /></button>
@@ -231,7 +185,6 @@ export function ChatUsage(p: { bare?: boolean; onLeave?: () => void }) {
         <div class="group">
           <For each={PARTS}>{([k, label]) => <div class="set-row"><span class="grow">{label}</span><Toggle label={label} on={!kept().hidden.includes(k)} onChange={() => toggle(k)} /></div>}</For>
         </div>
-        <div class="group"><div class="set-row"><span class="grow">Number in the usage button</span><Toggle label="Number in the usage button" on={kept().number} onChange={on => keep({ number: on })} /></div></div>
         <Button kind="main" onClick={() => setEditing(false)}>Done</Button>
       </Show>
     </div>

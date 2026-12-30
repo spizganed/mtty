@@ -44,11 +44,12 @@ const errors = { oled: `#${oledError}`, soft: `#${oledError}`, dark: `#${greyErr
 const code = [...theme.matchAll(/codeString = Color\(0xFF([0-9A-F]{6})\), codeNumber = Color\(0xFF([0-9A-F]{6})\)/g)]
 if (code.length !== 2) throw new Error("gen.mjs: the code colors are not where they were")
 for (const [name, i] of [["light", 0], ["oled", 1], ["soft", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
-// The hues of the effort ring, in the order of EFFORT_HUES.
+// The hues of the permission modes and of a few marks (modeHue in UiComposer.kt): --hue-blue and so on.
 const hue = Object.fromEntries([...ui.matchAll(/(\w+)\(Color\(0xFF([0-9A-F]{6})\), Color\(0xFF([0-9A-F]{6})\)\)/g)].map(([, n, d, l]) => [n, [d, l]]))
-const effortHues = find(agentParts, /EFFORT_HUES = listOf\(([^)]*)\)/, "the effort colors")[1].split(", ").map(h => hue[h.replace("Hue.", "")])
-if (effortHues.some(h => !h)) throw new Error("gen.mjs: a color of EFFORT_HUES is not in Hue")
-effortHues.forEach(([d, l], i) => { for (const n of ["oled", "soft", "dark", "light"]) themes[n][`effort${i}`] = `#${n === "light" ? l : d}` })
+for (const name of ["Blue", "Green", "Amber", "Red", "Violet"]) {
+  if (!hue[name]) throw new Error(`gen.mjs: ${name} is not in Hue`)
+  for (const n of ["oled", "soft", "dark", "light"]) themes[n][`hue${name}`] = `#${hue[name][n === "light" ? 1 : 0]}`
+}
 const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
 const vars = (p, error) => [...Object.entries(p), ["error", error]].map(([k, v]) => `--${kebab(k)}: ${v};`).join(" ")
 
@@ -125,7 +126,6 @@ const arms = (text, fun) => {
   const body = find(text, new RegExp(`fun ${fun}\\([\\s\\S]*?when \\(\\w+\\) \\{([\\s\\S]*?)\\n\\s*else`), fun)[1]
   return Object.fromEntries([...body.matchAll(/((?:"[^"]*"(?:, )?)+) -> "([^"]*)"/g)].flatMap(([, from, to]) => [...from.matchAll(/"([^"]*)"/g)].map(([, k]) => [k, to])))
 }
-const steps = [...find(agentParts, /EFFORT_STEPS = listOf\(([^)]*)\)/, "EFFORT_STEPS")[1].matchAll(/"(\w+)"/g)].map(m => m[1])
 const style = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt", import.meta.url), "utf8")
 const ansi = find(style, /val base = intArrayOf\(([\s\S]*?)\)/, "the terminal colors")[1].match(/0x[0-9A-F]{6}/g).map(c => c.replace("0x", "#"))
 if (ansi.length !== 16) throw new Error("gen.mjs: the terminal has not 16 colors")
@@ -140,7 +140,7 @@ const choices = (name, second) => {
   if (all.length < 2 || all.some(([k]) => !k)) throw new Error(`gen.mjs: the choices of ${name}`)
   return all
 }
-const LOOKS = { theme: choices("ThemeMode"), detail: choices("DetailLevel"), text: choices("ChatText"), scale: choices("UiScale", true), replies: choices("ReplyStyle"), steps: choices("ToolSteps"), words: choices("StepWords"), effort: choices("EffortStyle", true), effortColors: choices("EffortColors"), motion: choices("MotionLevel") }
+const LOOKS = { theme: choices("ThemeMode"), detail: choices("DetailLevel"), text: choices("ChatText"), scale: choices("UiScale", true), replies: choices("ReplyStyle"), steps: choices("ToolSteps"), words: choices("StepWords"), effort: choices("EffortStyle", true), motion: choices("MotionLevel") }
 /** The made-up turn of the preview. */
 const words = re => find(appearance, re, "PreviewTurn")[1]
 const PREVIEW = { user: words(/ChatItem\.User\("u1", "(.*?)"\)/), thinking: words(/ChatItem\.Thinking\("t1", "(.*?)"\)/), reply: words(/REPLY = "(.*?)"/), pace: Number(words(/PACE_MS = (\d+)/)),
@@ -152,8 +152,8 @@ const tiny = readFileSync(new URL("kotlin/com/spizganed/mtty/platform/TinyAsr.kt
 const VOICE_PACKS = [...tiny.matchAll(/Pack\("([^"]+)", "([^"]+)", ([\d_]+)L, "(\w{64})", listOf\(([\s\S]*?)\n {12}\)\)/g)].map(([, , file, bytes, sha, langs]) => ({ file, bytes: Number(bytes.replaceAll("_", "")), sha,
   languages: [...langs.matchAll(/Lang\("([^"]+)", "([^"]+)"/g)].map(([, code, name]) => [code, name]) }))
 if (VOICE_PACKS.length < 15 || !VOICE_PACKS.some(p => p.languages[0]?.[0] === "en") || VOICE_PACKS.some(p => !p.languages.length)) throw new Error("gen.mjs: the packs of TinyAsr.kt are not where they were")
-const out = { VOICE_PACKS, EFFORT_HUES: effortHues.length, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE"), plain: list("GREET_PLAIN") }, LOOKS, PREVIEW,
-  AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_STEPS: steps, EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
+const out = { VOICE_PACKS, ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), anytime: list("GREET_ANYTIME"), rare: list("GREET_RARE"), plain: list("GREET_PLAIN") }, LOOKS, PREVIEW,
+  AGENTS: arms(mttyd, "harnessLabelOf"), FOLDERS: arms(picker, "folderTitle"), EFFORT_TAGS: arms(agentParts, "effortTag"), EFFORT_TEXT: arms(agentParts, "effortText"),
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   RISE: { ms: Number(find(ui, /const val ROW_MS = (\d+)/, "ROW_MS")[1]), y: dp("rowRise"), scale: size("ROW_SCALE") },
   MOTION, REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }

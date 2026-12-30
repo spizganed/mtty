@@ -65,7 +65,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                     list == null -> UiSkeletonRows(3, "Checking accounts")
                     list!!.isEmpty() -> UiNote("No limits reported yet.")
                     else -> list!!.forEach { a ->
-                        val bars = usageBars(a.usage, now).filter { it.key != "context" }
+                        val bars = usageBars(a.usage, now)
                         // The keys of the limits that still count; a signed-out account gets no new numbers, so its ended ones go.
                         val live = usageBars(a.usage.live(now), now).mapTo(HashSet()) { it.key }
                         val footer = when {

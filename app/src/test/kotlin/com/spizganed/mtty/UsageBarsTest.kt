@@ -52,6 +52,21 @@ class UsageBarsTest {
         assertEquals(null, bar.runsOut)
     }
 
+    @Test fun contextIsWordsAndNoBar() {
+        val u = Usage.EMPTY.copy(context = Context(30f, 300_000, 1_000_000))
+        assertEquals("300k/1M", contextWords(u))
+        assertEquals(null, contextWords(Usage.EMPTY))
+        assertEquals(emptyList<String>(), usageBars(u, now = 1_000).map { it.key })
+    }
+
+    @Test fun onlyALimitNearItsEndShows() {
+        val at = 1_000L + 3600
+        val u = Usage.EMPTY.copy(model = "m", fiveHour = Limit(89f, at), sevenDay = Limit(95f, at))
+        assertEquals("7d", highLimit(u, 1_000)?.key)
+        assertEquals(null, highLimit(u, 1_000, setOf("7d")))
+        assertEquals(null, highLimit(u, at + 1)) // its window is over
+    }
+
     @Test fun effortsOfOneModelAreOneEntry() {
         fun t(n: Long) = UsageTotals(n, 0, 0, 0, 0.0, 1)
         assertEquals("gemini-4-neon" to "high", splitEffort("gemini-4-neon-high"))

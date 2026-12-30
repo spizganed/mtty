@@ -45,8 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The steps of [effortTag], low to high. */
-private val EFFORT_STEPS = listOf("min", "low", "med", "high", "xhigh", "ultra")
 
 /**
  * The short tag of an effort level for a pill: "min", "low", "med", "high", "xhigh" or "ultra". Null for no level or "default"
@@ -62,67 +60,6 @@ internal fun effortTag(level: String?): String? {
         "xhigh", "x-high", "extra-high", "extra high", "very high" -> "xhigh"
         "max", "ultra", "ultrathink", "maximum" -> "ultra"
         else -> l
-    }
-}
-
-/**
- * Where [level] stands among the [levels] of its model: how many parts of the ring are full, and how many it has. An agent has two levels or
- * seven: each is one part. "off" is no level. A level that the list does not name counts by its place in [EFFORT_STEPS]; with no list the ring has those steps.
- * Null: the level has no place.
- */
-internal fun effortParts(level: String?, levels: List<String>): Pair<Int, Int>? {
-    val tag = effortTag(level) ?: return null
-    fun off(l: String) = l.trim().lowercase() in setOf("off", "none", "default")
-    val all = levels.filterNot(::off).ifEmpty { listOf("low", "medium", "high", "xhigh", "max") }
-    if (off(level!!)) return 0 to all.size
-    val at = all.indexOfFirst { it.equals(level.trim(), ignoreCase = true) }.takeIf { it >= 0 } ?: all.indexOfFirst { effortTag(it) == tag }
-    if (at >= 0) return at + 1 to all.size
-    val rank = EFFORT_STEPS.indexOf(tag).takeIf { it >= 0 } ?: return null
-    return all.count { l -> EFFORT_STEPS.indexOf(effortTag(l)).let { it in 0..rank } }.coerceAtLeast(1) to all.size
-}
-
-/** The colors of the effort levels, from cool to hot. */
-private val EFFORT_HUES = listOf(Hue.Blue, Hue.Teal, Hue.Green, Hue.Amber, Hue.Red, Hue.Pink, Hue.Violet)
-
-/** The color of the level [i] of [parts] (from 0), spread over the [EFFORT_HUES]: an agent has two levels or seven. */
-@Composable
-internal fun effortColor(i: Int, parts: Int): Color {
-    val at = if (parts < 2) 0f else i.coerceIn(0, parts - 1) * (EFFORT_HUES.size - 1f) / (parts - 1)
-    val low = at.toInt()
-    return androidx.compose.ui.graphics.lerp(EFFORT_HUES[low].ink(), EFFORT_HUES[minOf(low + 1, EFFORT_HUES.lastIndex)].ink(), at - low)
-}
-
-/** The colors of a ring with [full] of [parts] on, one for each part, in the look of Settings, Look, Effort Colors ([EffortColors]). The highest level is a rainbow. */
-@Composable
-internal fun effortColors(full: Int, parts: Int): List<Color> {
-    val p = uiPaletteOf()
-    val each = List(parts) { effortColor(it, parts) }
-    return when {
-        ChatLook.effortColors == EffortColors.Parts || full == parts && parts > 1 -> each
-        ChatLook.effortColors == EffortColors.Level -> List(parts) { effortColor(full - 1, parts) }
-        else -> List(parts) { p.accent.copy(alpha = 0.45f + 0.55f * full / parts) }
-    }
-}
-
-/** The effort as a ring with a part for each level of the model, full from the top on. */
-@Composable
-internal fun EffortRing(full: Int, parts: Int, label: String) {
-    val p = uiPaletteOf()
-    val on = effortColors(full, parts)
-    val off = p.label.copy(alpha = UiTokens.SELECTED * 2)
-    androidx.compose.foundation.Canvas(Modifier.size(UiTokens.pillIcon).semantics { contentDescription = "Effort $label" }) {
-        // The line of our icons: 2 of 24.
-        val w = size.width / 12f * 1.15f
-        val r = (size.width - w) / 2
-        // The round ends stand out of each arc by half a line.
-        val cap = Math.toDegrees((w / r).toDouble()).toFloat()
-        val gap = if (parts == 1) 0f else cap + 360f * 0.035f
-        val sweep = 360f / parts - gap
-        for (i in 0 until parts) drawArc(
-            if (i < full) on[i] else off, -90f + gap / 2 + i * 360f / parts, sweep.coerceAtLeast(1f), false,
-            androidx.compose.ui.geometry.Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(r * 2, r * 2),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-        )
     }
 }
 
@@ -142,32 +79,30 @@ internal fun effortText(level: String?): String? {
     }
 }
 
-/** The effort mark of a pill in the style of Settings, Look: the full label, or the ring of the [levels] of the model. */
+/** The effort level in words, in quiet gray. */
 @Composable
-internal fun EffortMark(level: String?, levels: List<String>) {
+internal fun EffortMark(level: String?) {
     val tag = effortTag(level) ?: return
-    val ring = effortParts(level, levels).takeIf { ChatLook.effortStyle == EffortStyle.Ring }
-    if (ring != null) EffortRing(ring.first, ring.second, effortText(level) ?: tag)
-    else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = uiPaletteOf().secondary, maxLines = 1)
+    Text(effortText(level) ?: tag, style = UiTokens.subhead, color = uiPaletteOf().secondary, maxLines = 1, softWrap = false)
 }
 
 /**
- * The model pill of New Chat and of the message box: `[agent mark] Short name` and the effort mark ([EffortMark]).
+ * The model pill of New Chat and of the message box: `[agent mark] Short name Effort`, with no line round it: it sits in the message box. A long name gives way to the effort.
  * [harness] gives the single agent mark; a brand with no mark shows nothing. [name] is the short model or agent name.
  * [suffix] follows the name (the permission mode of a chat).
  */
 @Composable
 fun ModelAgentPill(
     harness: String?, name: String, effort: String?, label: String, modifier: Modifier = Modifier,
-    suffix: androidx.compose.ui.text.AnnotatedString? = null, maxWidth: Dp = 160.dp, levels: List<String> = emptyList(), onClick: () -> Unit,
+    suffix: androidx.compose.ui.text.AnnotatedString? = null, maxWidth: Dp = 160.dp, onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
     val harnessMark = harness?.let(::brandOfHarness)?.takeIf { hasBrandIcon(it) }
     val text = androidx.compose.ui.text.buildAnnotatedString { append(name); suffix?.let { append(" · "); append(it) } }
     UiPickPill(
-        text, label, modifier, trailing = null, maxWidth = maxWidth,
+        text, label, modifier, maxWidth = maxWidth, line = false,
         leading = harnessMark?.let { b -> { BrandIcon(b, p.label, UiTokens.pillIcon) } },
-        after = effortTag(effort)?.takeIf { ChatLook.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort, levels) } }, height = UiTokens.composerButton,
+        after = effortTag(effort)?.takeIf { ChatLook.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort) } }, height = UiTokens.composerButton,
         onClick = onClick,
     )
 }

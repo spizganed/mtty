@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -171,11 +172,21 @@ private fun ServiceList(
         PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes(list.map { it.id }.toSet()) } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             RamWarning(Modifier.padding(bottom = UiTokens.gap))
+            // The memory of the phone, with or without a server.
+            val phone by rememberMemory(true)
+            phone?.let { (used, total) ->
+                UiGroup {
+                    row {
+                        UiRow("RAM", icon = Icons.Rounded.Memory, value = "${bytesText(used)} of ${bytesText(total)}")
+                        UiBar(used.toFloat() / total.coerceAtLeast(1), Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap))
+                    }
+                }
+            }
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 UiNote("No servers yet.")
                 UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
-            } else UiGroup(separate = true, footer = if (memory > 0) "${bytesText(memory)} RAM" else null) {
+            } else UiGroup(separate = true, footer = if (memory > 0) "Servers use ${bytesText(memory)}" else null) {
                 sorted.forEach { sv ->
                     row {
                         // The key keeps a card's buttons with its server when the cards change places.

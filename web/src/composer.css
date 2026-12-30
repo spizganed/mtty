@@ -1,9 +1,9 @@
-/* The message box and the new chat screen. The mode hues are the Hue colors that gen.css has as effort colors (modeHue in UiComposer.kt). */
-.co-mode { color: var(--effort0); transition: scale var(--press), background var(--fade), color var(--fade); }
-.co-full { color: var(--effort4); }
-.co-edits { color: var(--effort3); }
-.co-plan { color: var(--effort6); }
-.co-auto { color: var(--effort2); }
+/* The message box and the new chat screen. The mode hues are the Hue colors of gen.css (modeHue in UiComposer.kt). */
+.co-mode { color: var(--hue-blue); transition: scale var(--press), background var(--fade), color var(--fade); }
+.co-full { color: var(--hue-red); }
+.co-edits { color: var(--hue-amber); }
+.co-plan { color: var(--hue-violet); }
+.co-auto { color: var(--hue-green); }
 .co-mode .b-row, .co-mode .b-row[aria-pressed], .co-mode .b-row .on { color: inherit; }
 /* Send comes and goes with what there is to send. */
 .send.co-send { transition: scale var(--settle), background var(--fade), color var(--fade), opacity var(--fade), display var(--fade) allow-discrete; } .send.co-send:active { transition: scale var(--press); }

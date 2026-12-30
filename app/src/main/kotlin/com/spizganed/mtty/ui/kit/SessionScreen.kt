@@ -426,7 +426,6 @@ internal fun ColumnScope.SessionColumnContent(
         sessions = if (host.tabs) sessions else emptyList(),
         connected = connected,
         usage = usage,
-        headless = current?.headless == true,
         onUsage = { window.usageOpen = true },
         onMenu = { if (terminalOnScreen) window.terminalMenu = true },
         menu = { if (terminalOnScreen) TerminalMenu(link, term, window, host, current, onTab) },
@@ -439,7 +438,7 @@ internal fun ColumnScope.SessionColumnContent(
     SessionPane(link, term, launch, name, terminal, snackbar, covered)
 }
 
-/** The usage screen of the session in front (the ring of the terminal bar, the Usage tile of the drawer). With no session it shows RAM and all accounts. */
+/** The usage screen of the session in front (the menu of the terminal, the Usage tile of the drawer). With no session it shows all accounts. */
 @Composable
 internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     val current by link.current.collectAsState()

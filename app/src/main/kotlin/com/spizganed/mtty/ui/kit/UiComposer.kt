@@ -127,7 +127,6 @@ internal fun UiComposer(
     LaunchedEffect(fresh?.commandsOf, connected) { fresh?.let { mttyd.send("commands", "harness" to it.commandsOf, "session" to "") } }
     val asked by mttyd.commands.collectAsState()
     val commands = if (fresh != null) asked else commands
-    val levels = fresh?.levels ?: sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts)
     var draft by state::draft
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -310,7 +309,7 @@ internal fun UiComposer(
             ) {
                 ModelAgentPill(
                     harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
-                    label = "Model and agent", maxWidth = Dp.Infinity, levels = levels, onClick = onOpenModel,
+                    label = "Model and agent", maxWidth = Dp.Infinity, onClick = onOpenModel,
                 )
             } }
             // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
@@ -369,8 +368,8 @@ internal fun UiComposer(
                 // A pasted key waits for the answer of the user ([PastedKeyBar]): it must not reach the chat by a fast tap.
                 val sendable = state.uploading == 0 && fresh?.ready != false && state.undecided.isEmpty()
                 Box(
-                    // Send is a bare icon; Stop has a ring, to be found at once.
-                    Modifier.pressScale().size(UiTokens.composerButton).then(if (stop) Modifier.pillLine(buttonInk(ButtonKind.Danger)) else Modifier.clip(Corners.pill))
+                    // Bare icons: the box has the outline. The square of Stop is big, to be found at once.
+                    Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill)
                         .clickable(enabled = stop || sendable, role = Role.Button) {
                             if (stop) mttyd.send("stop")
                             else if (fresh != null) { dictation.destroy(); fresh.start() }

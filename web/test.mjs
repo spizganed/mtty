@@ -223,7 +223,7 @@ test("a call that gets no result any more: stopped when the chat is idle or a la
 test("usage of a chat: the bars of the app, the forecast of a limit and the cache", async () => {
   const { usageBars, paceWords, runAgainPrompt, shellBroken } = await load("words.ts")
   const now = 1_000_000
-  assert.deepEqual(usageBars(null, now).map(b => b.key), ["context"])
+  assert.deepEqual(usageBars(null, now).map(b => b.key), [])
   const u = { model: "m", context: null, fiveHour: { used_percentage: 80, resets_at: now + 9000 }, sevenDay: null, windows: [{ label: "Opus", used_percentage: 0, resets_at: 0 }], cache: { ttl: "5m", expiresAt: now + 65, hitRatio: 0.5, coldTokens: 2000 } }
   const [five, opus, cache] = usageBars(u, now)
   assert.equal(five.pace, 50)

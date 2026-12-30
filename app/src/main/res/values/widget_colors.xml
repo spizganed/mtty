@@ -2,7 +2,7 @@
 <!-- The colors of a widget before its first draw: UiTokens.dark has the same values. WidgetLook puts the look of the user over them. -->
 <resources>
   <color name="widget_ground">#000000</color>
-  <color name="widget_line">#2A2A2D</color>
+  <color name="widget_line">#48484D</color>
   <color name="widget_text">#DEDEDE</color>
   <color name="widget_muted">#A8A8A8</color>
   <color name="widget_accent">#F0B454</color>

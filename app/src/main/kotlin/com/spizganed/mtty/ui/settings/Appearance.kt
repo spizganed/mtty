@@ -176,21 +176,9 @@ private fun LookRows() {
         row {
             UiChoiceRow(
                 "Effort badge", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(ChatLook.defaultEffort).map { it.label }, ChatLook.effortStyle.label,
-                info = "How the model button shows the agent's thinking effort: a ring, a word like High, or nothing.",
+                info = "How the model button shows the agent's thinking effort: a word like High, or nothing.",
             ) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortStyle)
-            }
-        }
-        if (ChatLook.effortStyle == EffortStyle.Ring) row {
-            UiChoiceRow(
-                "Ring colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, ChatLook.effortColors.label,
-                info = "Colors each slice of the effort ring on its own, the whole ring by level, or in your accent color.",
-            ) { l ->
-                EffortColors.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortColors)
-            }
-            // Every level of a model with six, side by side.
-            Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceBetween) {
-                repeat(EFFORT_SHOWN) { EffortRing(it + 1, EFFORT_SHOWN, "${it + 1}") }
             }
         }
         row {
@@ -320,7 +308,7 @@ private fun LookPreview(mttyd: Mttyd, modifier: Modifier) {
             UiChatRows(mttyd, state, null, remember(at) { PreviewTurn.items(at) }, current = true, working = Working(), busy = true, topBar = 0.dp, bottomBar = 0.dp)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            ModelAgentPill("claude", "Opus", "high", "Model", levels = listOf("low", "medium", "high", "xhigh", "max"), onClick = {})
+            ModelAgentPill("claude", "Opus", "high", "Model", onClick = {})
         }
     }
 }
@@ -362,5 +350,3 @@ internal fun <T> rememberPref(prefs: android.content.SharedPreferences, key: Str
     return value
 }
 
-/** The levels of the example rings under Effort Colors. */
-private const val EFFORT_SHOWN = 6

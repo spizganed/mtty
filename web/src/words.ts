@@ -2,7 +2,7 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { DelegateRun, Limit, Models, Row, Session, StepFile, Usage } from "./state"
 import { diff } from "./diff"
-import { AGENTS, EFFORT_HUES, EFFORT_STEPS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
+import { AGENTS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
 export type Tool = Row
 
@@ -497,25 +497,7 @@ export function effortTag(level: string | null | undefined): string | undefined 
   return l && l !== "default" ? EFFORT_TAGS[l] ?? l : undefined
 }
 export const effortText = (level: string) => EFFORT_TEXT[level.trim().toLowerCase()] ?? upper(level.trim())
-/** How many parts of the ring are full, and how many it has (effortParts in UiKit.kt). Null: the level has no place. */
-export function effortParts(level: string, levels: string[]): [number, number] | null {
-  const tag = effortTag(level)
-  if (!tag) return null
-  const off = (l: string) => ["off", "none", "default"].includes(l.trim().toLowerCase())
-  const list = levels.filter(l => !off(l)), all = list.length ? list : ["low", "medium", "high", "xhigh", "max"]
-  if (off(level)) return [0, all.length]
-  let at = all.findIndex(l => l.toLowerCase() === level.trim().toLowerCase())
-  if (at < 0) at = all.findIndex(l => effortTag(l) === tag)
-  if (at >= 0) return [at + 1, all.length]
-  const rank = EFFORT_STEPS.indexOf(tag)
-  return rank < 0 ? null : [Math.max(1, all.filter(l => { const i = EFFORT_STEPS.indexOf(effortTag(l) ?? ""); return i >= 0 && i <= rank }).length), all.length]
-}
-/** The colour of the part `index` of `count` of the effort ring, from cool to hot (`effortColor` in UiKit.kt). */
-export function effortColor(index: number, count: number): string {
-  const at = count < 2 ? 0 : (index * (EFFORT_HUES - 1)) / (count - 1)
-  const low = Math.floor(at)
-  return `color-mix(in srgb, var(--effort${Math.min(low + 1, EFFORT_HUES - 1)}) ${Math.round((at - low) * 100)}%, var(--effort${low}))`
-}
+
 
 export type Status = "needs" | "working" | "failed" | "done" | "limit" | "idle"
 export function chatStatus(s: Session, unread: boolean): Status {
@@ -580,7 +562,7 @@ export function ago(ms: number): string {
   const min = Math.floor((Date.now() - ms) / 60_000)
   return min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : when(ms)
 }
-export const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.floor(n / 1000)}k` : String(n))
+export const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".0", "")}M` : n >= 1000 ? `${Math.floor(n / 1000)}k` : String(n))
 const left = (s: number) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min` }
 const resetClock = (at: number, now: number) => (at - now < 86400 ? `at ${clock(at * 1000)}` : `${new Date(at * 1000).toLocaleDateString("en", { weekday: "short" })} ${clock(at * 1000)}`)
 /** When a limit starts again, and when it runs out at the rate so far (runsOutAt in Chat.kt). All in seconds. */
@@ -594,7 +576,9 @@ export function limitWords(l: { used_percentage: number; resets_at: number }, no
 /** A bar of the Usage view of one chat (UsageBar in Chat.kt). `runsOut`: when a limit is used up before its reset, in seconds. */
 export type UsageBar = { key: string; label: string; percent: number; detail: string; value?: string; warm?: boolean; pace?: number; runsOut?: number }
 export type ChatUse = Usage & { windows?: (Limit & { label: string })[]; cache?: { ttl: string; expiresAt: number; hitRatio: number | null; coldTokens: number | null } | null; tokens?: number | null }
-/** usageBars in Chat.kt, with no RAM: mttyd sends that to no PC. `now` in seconds. */
+/** contextWords in Chat.kt: "300k/1M", for the line under the title. */
+export const contextWords = (u: Usage | null | undefined) => (u?.context?.context_window_size ? `${tokens(u.context.total_input_tokens ?? 0)}/${tokens(u.context.context_window_size)}` : "")
+/** usageBars in Chat.kt. `now` in seconds. */
 export function usageBars(u: ChatUse | null | undefined, now: number): UsageBar[] {
   const out: UsageBar[] = []
   const limit = (key: string, label: string, l: Limit, length?: number) => {
@@ -608,11 +592,6 @@ export function usageBars(u: ChatUse | null | undefined, now: number): UsageBar[
   if (u?.fiveHour) limit("5h", "5 hours", u.fiveHour, 5 * 3600)
   if (u?.sevenDay) limit("7d", "7 days", u.sevenDay, 7 * 86400)
   for (const w of u?.windows ?? []) limit(`w:${w.label}`, w.label, w)
-  const c = u?.context
-  if (c || !u?.model) {
-    const size = c?.context_window_size ?? 0, used = c?.total_input_tokens ?? 0
-    out.push({ key: "context", label: "Context", percent: c?.used_percentage ?? 0, detail: `${tokens(used)} of ${tokens(size)}${size > 0 ? ` · ${tokens(Math.max(0, size - used))} free` : ""}` })
-  }
   const k = u?.cache
   if (k && !k.expiresAt) out.push({ key: "cache", label: "Cache", percent: 100 * (k.hitRatio ?? 0), detail: "of the context came from the cache", warm: true })
   else if (k) {

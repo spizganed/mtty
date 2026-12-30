@@ -8,7 +8,7 @@ import { MOTION, SPRING } from "./gen"
 import { prefs as voicePrefs } from "./voice/prefs"
 import { fluidField, hide, show } from "./motion"
 import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, Turn, flow, focusSelf, glides, leaving, move, reduced } from "./ui"
-import { agentName, effortColor, effortParts, effortTag, effortText, effortsFor, modelName, OUTSIDE, tokens } from "./words"
+import { agentName, effortTag, effortText, effortsFor, modelName, OUTSIDE, tokens } from "./words"
 import "./composer.css"
 
 /** The voice part is large: it loads with the first use. */
@@ -555,32 +555,9 @@ export function ModePill(p: { mode: string; modes: Mode[]; onPick: (id: string) 
   )
 }
 
-/** The effort on the model button, as Settings, Look says: the words, or a ring with a part for each level of the model. */
-function Effort(p: { level: string; levels: string[] }) {
-  const ring = () => (look.effort_style === "bars" ? effortParts(p.level, p.levels) : null)
-  return (
-    <Show when={effortTag(p.level) && look.effort_style !== "hidden"}>
-      <Show when={ring()} fallback={<small class="effort-text">{effortText(p.level)}</small>}>{r => <Ring full={r()[0]} parts={r()[1]} label={effortText(p.level)} />}</Show>
-    </Show>
-  )
-}
-/** effortColors in AgentParts.kt: the highest level is a rainbow. */
-const effortStroke = (i: number, full: number, parts: number) => look.effort_colors === "Parts" || (full === parts && parts > 1) ? effortColor(i, parts)
-  : look.effort_colors === "Level" ? effortColor(full - 1, parts) : `color-mix(in srgb, var(--accent) ${Math.round(45 + (55 * full) / parts)}%, transparent)`
-/** EffortRing in UiKit.kt: the line of the icons, round ends, full from the top on. */
-export function Ring(p: { full: number; parts: number; label: string }) {
-  const W = 2.3, R = (24 - W) / 2, cap = (W / R) * (180 / Math.PI)
-  const arc = (i: number) => {
-    const gap = p.parts === 1 ? 0 : cap + 360 * 0.035, sweep = Math.min(359.9, Math.max(1, 360 / p.parts - gap))
-    const from = -90 + gap / 2 + (i * 360) / p.parts
-    const at = (deg: number) => `${12 + R * Math.cos((deg * Math.PI) / 180)} ${12 + R * Math.sin((deg * Math.PI) / 180)}`
-    return `M${at(from)}A${R} ${R} 0 ${sweep > 180 ? 1 : 0} 1 ${at(from + sweep)}`
-  }
-  return (
-    <svg class="effort" viewBox="0 0 24 24" role="img" aria-label={`Effort ${p.label}`} stroke-width={W}>
-      <For each={Array.from({ length: p.parts }, (_, i) => i)}>{i => <path d={arc(i)} style={i < p.full ? { stroke: effortStroke(i, p.full, p.parts) } : undefined} />}</For>
-    </svg>
-  )
+/** The effort on the model button in words, or nothing, as Settings, Look says. */
+function Effort(p: { level: string }) {
+  return <Show when={effortTag(p.level) && look.effort_style !== "hidden"}><small class="effort-text">{effortText(p.level)}</small></Show>
 }
 
 export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; levels?: string[]; own?: string; onModel: (id?: string) => void; onEffort: (level?: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {
@@ -613,7 +590,7 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
   })
   return (
     <>
-      <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} levels={levels()} /></Show></Button>
+      <Button ref={at} kind="pill" class="co-model" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} /></Show><Icon name="Down" size={16} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Model and agent" width={340}>
         <Show when={p.agents}><h3>Agent</h3><div class="agents"><For each={p.agents}>{h => <button type="button" class="agent" aria-pressed={h === p.agent} onClick={() => p.onAgent!(h)}><Mark agent={h} size={16} />{agentName(h)}</button>}</For></div></Show>
         <Show when={(list()?.list.length ?? 0) > 10}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search models" autofocus={!TOUCH} /></label></Show>

@@ -280,7 +280,7 @@ private fun ScheduleEditor(
                             UiRow(
                                 s.model?.let(::modelName) ?: harnessLabel(agent.harness), copy = false, chevron = true,
                                 leading = brandOfHarness(agent.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
-                                trailing = { EffortMark(startEffort(real, s.model, s.effort, models), newChatEfforts(real, s.model, models)) },
+                                trailing = { EffortMark(startEffort(real, s.model, s.effort, models)) },
                             ) { choice = choiceOf(s); sheet = "agent" }
                         }
                     }

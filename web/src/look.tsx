@@ -2,7 +2,7 @@
 import { For, type JSX, Show, Suspense, createEffect, createMemo, createRoot, createSignal, lazy, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { RowView, blocksOf } from "./chat"
-import { ModelPill, Ring } from "./composer"
+import { ModelPill } from "./composer"
 import "./wide.css"
 import { ACCENTS, CHAT_TEXT, GROUNDS, LOOKS, PREVIEW } from "./gen"
 import { type Look, look, own, pick, separate } from "./prefs"
@@ -115,12 +115,8 @@ export function LookSection() {
               {choice("chat.toolSteps", "Steps", "Agent steps", LOOKS.steps, undefined, "Grouped combines a run of steps into one summary card. Every step shows each action on its own row.")}
               {choice("chat.stepWords", "TextFields", "Step labels", LOOKS.words, undefined, "Plain words describe what happened, like \"Edited 2 files\". Tool names show the raw commands the agent called.")}
               {toggle("collapse_thinking", "Mind", "Hide thinking", "Folds the agent's thinking behind one row. Tap the row whenever you want to read it.")}
-              {choice("effort_style", "Effort", "Effort badge", [...LOOKS.effort].sort((a, b) => Number(b[0] === "bars") - Number(a[0] === "bars")), undefined, "How the model button shows the agent's thinking effort: a ring, a word like High, or nothing.")}
+              {choice("effort_style", "Effort", "Effort badge", LOOKS.effort, undefined, "How the model button shows the agent's thinking effort: a word like High, or nothing.")}
               {toggle("chat.diffSummary", "Difference", "Changed files", "Shows a summary of edited files at the end of each turn.")}
-              <Fold open={look.effort_style === "bars"}>
-                {choice("effort_colors", "Palette", "Ring colors", LOOKS.effortColors, undefined, "Colors each slice of the effort ring on its own, the whole ring by level, or in your accent color.")}
-                <div class="rings"><For each={[1, 2, 3, 4, 5, 6]}>{n => <Ring full={n} parts={6} label={String(n)} />}</For></div>
-              </Fold>
               <Fold open={look["chat.diffSummary"]}>{toggle("chat.reviewChanges", "Checklist", "Review changes", "Adds Keep and Undo buttons to each change so you can review edits one by one.")}</Fold>
               <div class="look-chat-wide"><Speed /></div>
             </div>

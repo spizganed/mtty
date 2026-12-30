@@ -1236,16 +1236,10 @@ private fun limitBar(key: String, label: String, l: Limit, length: Long?, now: L
 /** The clock time of [at] (epoch s) for a forecast: "at 14:05" or "Mon 14:05". */
 internal fun forecastClock(at: Long, now: Long) = resetClock(at, now)
 
-internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): List<UsageBar> = buildList {
+internal fun usageBars(u: Usage, now: Long): List<UsageBar> = buildList {
     u.fiveHour?.let { add(limitBar("5h", "5 hours", it, FIVE_HOURS, now)) }
     u.sevenDay?.let { add(limitBar("7d", "7 days", it, SEVEN_DAYS, now)) }
     u.windows.forEach { add(limitBar("w:${it.label}", it.label, it.limit, null, now)) }
-    // No usage yet: the ring shows 0 of 0. A usage with no context (OpenCode) has no context bar.
-    if (u.context != null || u.model == null) {
-        val c = u.context
-        val free = c?.let { (it.size - it.used).coerceAtLeast(0) }
-        add(UsageBar("context", "Context", c?.percent ?: 0f, "${tokens(c?.used ?: 0)} of ${tokens(c?.size ?: 0)}" + (free?.takeIf { c.size > 0 }?.let { " · ${tokens(it)} free" } ?: "")))
-    }
     // No end is known (OpenCode): only the part of the context that came from the cache.
     u.cache?.takeIf { it.expiresAt == 0L }?.let { c -> add(UsageBar("cache", "Cache", 100f * (c.hitRatio ?: 0.0).toFloat(), "of the context came from the cache", warm = true)) }
     u.cache?.takeIf { it.expiresAt > 0 }?.let { c ->
@@ -1258,13 +1252,9 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
         }
         add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", (100f * remaining / (if (c.ttl == "1h") 3600f else 300f)).coerceAtMost(100f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
     }
-    memory?.let { (used, total) ->
-        val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
-        add(UsageBar("memory", "RAM", 100f * used / total.coerceAtLeast(1), "${gb(used)} of ${gb(total)}"))
-    }
 }
 
-/** The order of the bars: the user moves a bar by holding it. The top bar shows on the ring. */
+/** The order of the bars: the user moves a bar by holding it. */
 internal object UsageOrder {
     private const val PREF = "usage.order"
     val keys = MutableStateFlow<List<String>?>(null)
@@ -1298,7 +1288,7 @@ internal fun rememberUsageOrder(): List<String> {
 }
 
 /**
- * The usage of the session in front, from the ring of the terminal bar: [UiUsage] over the app in its own window. The close
+ * The usage of the session in front, from the terminal bar: [UiUsage] over the app in its own window. The close
  * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable
@@ -1352,10 +1342,13 @@ internal fun formatMillis(ms: Long, pattern: String): String {
 internal fun formatTime(ts: Long): String = formatMillis(ts, "HH:mm")
 
 internal fun tokens(n: Long) = when {
-    n >= 1_000_000 -> "%.1fM".format(n / 1_000_000f)
+    n >= 1_000_000 -> String.format(Locale.US, "%.1f", n / 1_000_000f).removeSuffix(".0") + "M"
     n >= 1000 -> "${n / 1000}k"
     else -> "$n"
 }
+
+/** How full the context is, for the line under the title: "300k/1M". Null: the agent did not say. */
+internal fun contextWords(u: Usage?): String? = u?.context?.takeIf { it.size > 0 }?.let { "${tokens(it.used)}/${tokens(it.size)}" }
 
 /** Scales the text of the chat rows by the Chat text size setting (Appearance). Sizes in dp stay: touch targets keep 48 dp. */
 @Composable

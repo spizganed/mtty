@@ -100,6 +100,8 @@ internal fun UiSessionTop(
     menu: @Composable () -> Unit = {},
     leading: @Composable RowScope.() -> Unit = {},
     subMark: (@Composable () -> Unit)? = null,
+    /** The context of the chat ([contextWords]), at the end of the line under the title. */
+    context: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val p = uiPaletteOf()
@@ -149,6 +151,7 @@ internal fun UiSessionTop(
                     val ink by androidx.compose.animation.animateColorAsState(subColor, UiMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     tabs.firstOrNull { it.name == current }?.startedAt?.takeIf { it > 0 }?.let { OpenFor(it, ink, "· ", active) }
+                    context?.let { Text("· $it", style = UiTokens.caption1, color = p.secondary, maxLines = 1, softWrap = false) }
                 }
             }
         }
@@ -234,7 +237,7 @@ private fun shellsOf(session: Session?, sessions: List<Session>): List<Session> 
  */
 @Composable
 internal fun UiTerminalBar(
-    session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
+    session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?,
     onUsage: () -> Unit, onMenu: () -> Unit, menu: @Composable () -> Unit, onTab: (Session) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (() -> Unit)? = null,
@@ -259,13 +262,13 @@ internal fun UiTerminalBar(
                 ?: if (shellTabs.size > 1) "Terminal ${shellTabs.indexOfFirst { it.name == session?.name } + 1}" else "Terminal",
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
             titleLabel = if (harness != null) "Chat options" else "Terminal options", onTitle = onMenu, menu = menu,
-            tabs = sessions, current = session?.name, onTab = onTab,
+            tabs = sessions, current = session?.name, onTab = onTab, context = contextWords(usage).takeIf { harness != null },
         ) {
             if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New Terminal", onNewTab)
-            // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
+            // A bubble: the cat opens the app on this session (as in the bubble chat), before the limit.
             if (onOpenApp != null) UiOpenAppButton(onOpenApp)
-            // A shell window has no chat and no usage: no usage button.
-            if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
+            // A shell window has no chat and no usage.
+            if (harness != null) UiLimitButton(usage, onUsage)
         }
         // One terminal needs no strip: its chat is in the menu of the title.
         if (shellTabs.size > 1) Row(
@@ -322,6 +325,7 @@ internal fun TerminalMenu(link: Mttyd, term: Term, window: SessionWindow, host: 
         val shell = session?.window == SHELL
         val pick = { go: () -> Unit -> { close(); go() } }
         if (host.tabs) chatOf(session, sessions)?.let { chat -> UiMenuItem("Show Chat", UiIcons.Chat, onClick = pick { onTab(chat) }) }
+        if (session != null && !shell) UiMenuItem("Usage", UiIcons.Usage, onClick = pick { window.usageOpen = true })
         UiMenuItem("Search", Icons.Rounded.Search, onClick = pick { term.finding.value = true })
         UiMenuItem("Copy All", Icons.Rounded.ContentCopy, onClick = pick { term.copyAll(); Haptic.confirm(view); term.view.requestFocus() })
         // Ctrl+L: the shell draws a clean screen and keeps the line in work. The program of an agent has its own screen.

@@ -60,6 +60,5 @@
   .look-sec-chat .fold:empty { display: none; }
   .look-sec-chat .fold > * { border-top: 1px solid var(--separator); margin-top: -1px; }
   /* The rings stand under their choice, and a slider is no longer than a hand moves a mouse. */
-  .look-sec-chat .rings { justify-content: flex-end; gap: 22px; padding: 8px 24px; border-top: 0; }
   .look-sec-chat .set-row.slide { flex-wrap: nowrap; } .look-sec-chat .set-row.slide small { order: 3; width: 36px; text-align: right; } .look-sec-chat .set-row.slide input { flex: 0 1 380px; }
 }

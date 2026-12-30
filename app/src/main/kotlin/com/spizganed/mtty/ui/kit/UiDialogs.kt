@@ -531,7 +531,6 @@ internal fun UiModels(
                     ) {
                         Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
                         UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
-                        effortParts(pick, levels)?.let { (full, parts) -> EffortRing(full, parts, pick) }
                         Text(effortChoice(pick), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1)
                         UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
                     }

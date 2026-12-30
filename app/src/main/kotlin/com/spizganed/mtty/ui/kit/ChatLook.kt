@@ -21,11 +21,8 @@ enum class ReplyStyle(val label: String) { Plain("Plain"), Bubble("Bubble") }
 /** How much the app shows. A pick sets the look options of [ChatLook.pickDetail]; each one can still be changed alone. */
 enum class DetailLevel(val label: String) { Simple("Simple"), Detailed("Detailed") }
 
-/** The colors of the effort ring: each part its own, all parts in the color of the level, or the accent, brighter with each level. */
-enum class EffortColors(val label: String) { Parts("Each part"), Level("By level"), One("One color") }
-
-/** How a pill shows the effort level: a text ("Medium"), a ring with a part for each level, or nothing. */
-enum class EffortStyle(val label: String, val key: String) { Tag("Text", "tag"), Ring("Ring", "bars"), Hidden("Off", "hidden") }
+/** How a pill shows the effort level: a word ("Medium"), or nothing. */
+enum class EffortStyle(val label: String, val key: String) { Tag("Text", "tag"), Hidden("Off", "hidden") }
 
 /** The pref of Settings, Look: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
 const val COLLAPSE_THINKING = "collapse_thinking"
@@ -38,14 +35,12 @@ const val DEFAULT_SHELL = "fish"
 
 /** How the user wants the chats to look: the part of Settings, Look that only mtty has. The rest is [AppTheme] in the kit. */
 object ChatLook {
-    val defaultEffort = EffortStyle.Ring
+    val defaultEffort = EffortStyle.Tag
     var chatText by mutableStateOf(ChatText.Compact)
         private set
     var toolSteps by mutableStateOf(ToolSteps.Compact)
         private set
     var effortStyle by mutableStateOf(defaultEffort)
-        private set
-    var effortColors by mutableStateOf(EffortColors.Parts)
         private set
     var replyStyle by mutableStateOf(ReplyStyle.Plain)
         private set
@@ -78,7 +73,6 @@ object ChatLook {
         chatText = p.pick(CHAT_TEXT, ChatText.Compact)
         toolSteps = p.pick(TOOL_STEPS, ToolSteps.Compact)
         effortStyle = p.pick(EFFORT_STYLE, defaultEffort) { it.key }
-        effortColors = p.pick(EFFORT_COLORS, EffortColors.Parts)
         replyStyle = p.pick(REPLY_STYLE, ReplyStyle.Plain)
         ownBubble = p.getBoolean(OWN_BUBBLE, true)
         stepWords = p.pick(STEP_WORDS, StepWords.Plain)
@@ -88,7 +82,7 @@ object ChatLook {
 
     private fun own(): Map<String, Any> = mapOf(
         DETAIL to detail.name, CHAT_TEXT to chatText.name, REPLY_STYLE to replyStyle.name, OWN_BUBBLE to ownBubble, TOOL_STEPS to toolSteps.name, STEP_WORDS to stepWords.name,
-        COLLAPSE_THINKING to (prefs?.getBoolean(COLLAPSE_THINKING, false) ?: false), EFFORT_STYLE to effortStyle.key, EFFORT_COLORS to effortColors.name,
+        COLLAPSE_THINKING to (prefs?.getBoolean(COLLAPSE_THINKING, false) ?: false), EFFORT_STYLE to effortStyle.key,
         DIFF_SUMMARY to diffSummary, REVIEW_CHANGES to (prefs?.getBoolean(REVIEW_CHANGES, false) ?: false),
     )
 
@@ -105,7 +99,6 @@ object ChatLook {
     fun pickStepWords(w: StepWords) { stepWords = w; keep(STEP_WORDS, w.name) }
     fun pickToolSteps(t: ToolSteps) { toolSteps = t; keep(TOOL_STEPS, t.name) }
     fun pickEffortStyle(e: EffortStyle) { effortStyle = e; keep(EFFORT_STYLE, e.key) }
-    fun pickEffortColors(e: EffortColors) { effortColors = e; keep(EFFORT_COLORS, e.name) }
     fun pickDiffSummary(on: Boolean) { diffSummary = on; prefs?.edit()?.putBoolean(DIFF_SUMMARY, on)?.apply() }
 
     /** Sets the starting values of the level: the tool steps and their words, and the thinking. */
@@ -125,5 +118,4 @@ object ChatLook {
     private const val CHAT_TEXT = "chat.text"
     private const val TOOL_STEPS = "chat.toolSteps"
     private const val EFFORT_STYLE = "effort_style"
-    private const val EFFORT_COLORS = "effort_colors"
 }

@@ -757,12 +757,12 @@ fun UiPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? =
  * The pick pill: a capsule that taps to act or to open a short choice (the folder, agent and model of New Chat, the branch of a
  * folder row, an attachment, a suggestion). A [leading] mark (an icon or a brand), the [text] (a name, kept as it is) and at the end
  * a [trailing] icon (an arrow for a choice; null for none). It is [height] high; the touch area is 48 dp.
- * [label] is the accessibility label.
+ * [label] is the accessibility label. [line] false: bare, for a place that has an outline of its own.
  */
 @Composable
 fun UiPickPill(
     text: androidx.compose.ui.text.AnnotatedString, label: String, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
-    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, after: (@Composable () -> Unit)? = null, height: Dp = UiTokens.smallButton, onClick: () -> Unit,
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, after: (@Composable () -> Unit)? = null, height: Dp = UiTokens.smallButton, line: Boolean = true, onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
     Box(
@@ -771,7 +771,7 @@ fun UiPickPill(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = height).pillLine().padding(horizontal = Space.md),
+            Modifier.heightIn(min = height).then(if (line) Modifier.pillLine().padding(horizontal = Space.md) else Modifier.padding(horizontal = Space.sm)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             leading?.invoke()

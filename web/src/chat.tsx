@@ -16,7 +16,7 @@ import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, startHere, beside, go, newTerminal, start } from "./state"
 import { hide, show } from "./motion"
 import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, copy, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
-import { LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
+import { contextWords, LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
 
 /** The rows of the chat on screen, with the calls that get no result any more marked as stopped. */
 const chatRows = createRoot(() => {
@@ -62,7 +62,7 @@ function Bar(p: { menu: () => void }) {
           onClick={() => setMenu(true)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMenu(true) } }}>
           <h1><Swap text={s() ? s()!.title || "New Chat" : current() ?? ""} /><Icon name="Down" size={16} /></h1>
           <Show when={s()}>
-            <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span><Show when={s()!.startedAt}>{at => <OpenFor at={at()} status={status()} />}</Show></p>
+            <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span><Show when={s()!.startedAt}>{at => <OpenFor at={at()} status={status()} />}</Show><Show when={contextWords(data.usage[current()!])}>{w => <span class="ch-context"> · {w()}</span>}</Show></p>
           </Show>
         </div>
         <Popup at={() => title} open={menu()} onClose={() => setMenu(false)} label="Chat" width={300}><ChatMenu close={() => setMenu(false)} /></Popup>

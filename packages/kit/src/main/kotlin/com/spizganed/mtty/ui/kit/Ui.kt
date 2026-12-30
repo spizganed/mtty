@@ -246,7 +246,7 @@ object UiTokens {
      */
     val dark = Palette(
         content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF222225), sheet = Color(0xFF121212), menu = Color(0xFF121212),
-        edge = Color(0xFF2A2A2D), label = Color(0xFFDEDEDE), secondary = Color(0xFFA8A8A8), separator = Color(0x28FFFFFF),
+        edge = Color(0xFF48484D), label = Color(0xFFDEDEDE), secondary = Color(0xFFA8A8A8), separator = Color(0x28FFFFFF),
         accent = Color(0xFFF0B454), onAccent = Color(0xFF000000), green = Color(0xFF6FCF8A), blue = Color(0xFF7DB4F5),
     )
     /** OLED with [AppTheme.softBlack]. */
@@ -258,12 +258,12 @@ object UiTokens {
     /** Dark: a grey ground. */
     val grey = Palette(
         content = Color(0xFF1C1C1E), group = Color(0xFF2C2C2E), control = Color(0xFF2C2C2E), sheet = Color(0xFF242426), menu = Color(0xFF3A3A3C),
-        edge = Color(0xFF3A3A3C), label = Color(0xFFF2F2F2), secondary = Color(0xFFA8A8AD), separator = Color(0x33FFFFFF),
+        edge = Color(0xFF5A5A5F), label = Color(0xFFF2F2F2), secondary = Color(0xFFA8A8AD), separator = Color(0x33FFFFFF),
         accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000), green = Color(0xFF30D158), blue = Color(0xFF64B0FF),
     )
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), control = Color(0xFFFFFFFF), sheet = Color(0xFFFFFFFF), menu = Color(0xFFFFFFFF),
-        edge = Color(0xFFD3D3D8), label = Color(0xFF000000), secondary = Color(0xFF66666B), separator = Color(0x4A3C3C43),
+        edge = Color(0xFFB4B4BC), label = Color(0xFF000000), secondary = Color(0xFF66666B), separator = Color(0x4A3C3C43),
         accent = Color(0xFFC77700), onAccent = Color(0xFF000000), green = Color(0xFF1F7A35), blue = Color(0xFF1A62B3), accentText = Color(0xFF9A5C00),
     )
 
