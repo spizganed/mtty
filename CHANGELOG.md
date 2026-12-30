@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.2.1
 
 - The More button of the side menu no longer stands alone in a row of its own when the second shortcut row is empty.
 - The side menu has Search and New Chat at the top: tap the search icon and the field opens. Only the tools are at the bottom, and the marks of servers and the PC are gone from the top.
@@ -20,7 +20,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Icons that only name a row, a menu item or a list are gray. Your accent color is for what runs, what you picked, links and main actions.
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.
 - After a restart or an update of the app a chat shows its model, effort, permission mode, context and limits at once, not only after the next reply.
-- Chats get the title that their agent gives them, as soon as it sets it, also Claude Code. Until then the chat is called "New Chat", not by your first message.
+- Chats get the title that their agent gives them, as soon as it sets it, also Claude Code. Until then the chat is called "New Chat", not by your first message. For Claude Code this is one small request more in each new chat.
 - "Thinking for 2 min" no longer shows in red as if something broke. Red under a working chat now means a real problem.
 - When the engine of mtty stops, the app notices at once and starts it again. It took up to 15 seconds, and a message sent in that time could fail.
 - A chat opens right where you left it, with no jumps, and one that you left at its end shows the newest message at once, with no scroll.
@@ -36,6 +36,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Agents and Check & Logs: an agent that is not signed in has no green check and is no problem either.
 - One look for all: search fields, sliders, form fields, effort levels, dates and names. Each setting has an icon of its own, terminals are called "Terminal 2", and Usage Stats has no gradient.
 - Settings, Voice: no big Phonon banner, Play Voice and Test Microphone are plain rows, and all icons stand in one line.
+- Tried with Claude Code and OpenCode. Codex, Antigravity, Oh My Pi and pi were not tried with this version.
 
 ## 4.2.0
 
