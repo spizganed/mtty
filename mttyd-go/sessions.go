@@ -640,7 +640,10 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		return "", errors.New(why)
 	}
 	want := SessionInfo{Name: cmp.Or(replaces, sessionBaseName(strings.TrimSpace(m.Str("name")), cwd)), Path: cwd, Window: harness, Headless: o.headless, Ready: true, Resume: o.resume}
-	want.StartedAt = h.startOf(want.Name, cwd, harness)
+	// Only a session that comes back names itself: a second new chat in a folder must not get the time of the first.
+	if want.StartedAt = time.Now().UnixMilli(); replaces != "" || m.Str("name") != "" {
+		want.StartedAt = h.startOf(want.Name, cwd, harness)
+	}
 	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
 		want.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
 	}

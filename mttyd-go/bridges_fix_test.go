@@ -70,7 +70,11 @@ func fixACP(mode string) {
 				later(Msg{"result": Msg{}})
 			}
 		case "session/set_model":
-			later(Msg{"result": Msg{}})
+			if p["modelId"] == "gone" {
+				later(Msg{"error": Msg{"code": -1, "message": "no such model"}})
+			} else {
+				later(Msg{"result": Msg{}})
+			}
 		case "session/cancel":
 			fixLog("CANCEL")
 			end("cancelled")
@@ -220,6 +224,16 @@ func TestBridgeFixARefusedModeShows(t *testing.T) {
 	same(t, "mode", r.one("status", ofSubtype("status"))["permissionMode"], "default")
 	r.one("turn", turnEnd)
 	if got := chatTexts(transcriptItems(t, filepath.Join(dir, "s1.jsonl"))); !strings.HasPrefix(got, "The agent did not change to the mode plan: no plan today.") {
+		t.Errorf("transcript: %s", got)
+	}
+}
+
+func TestBridgeFixARefusedModelShows(t *testing.T) {
+	r, dir := fixBridge(t, "acp", map[string]string{"MTTY_AGY_MODEL": "gone"})
+	same(t, "model", r.one("init", ofSubtype("init"))["model"], "big")
+	r.user("one")
+	r.one("turn", turnEnd)
+	if got := chatTexts(transcriptItems(t, filepath.Join(dir, "s1.jsonl"))); !strings.HasPrefix(got, "The agent did not take the model gone. This chat runs on big.") {
 		t.Errorf("transcript: %s", got)
 	}
 }

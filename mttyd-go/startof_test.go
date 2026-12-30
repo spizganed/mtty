@@ -18,3 +18,16 @@ func TestStartOfASessionThatComesBack(t *testing.T) {
 		}
 	}
 }
+
+func TestASecondNewChatStartsNow(t *testing.T) {
+	h := chatHub(t)
+	h.writeOpen([]map[string]any{{"name": sessionBaseName("", h.home), "cwd": h.home, "harness": "shell", "started": int64(1234)}}, false)
+	name, err := h.newSession(Msg{"cwd": h.home, "harness": "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.killSession(name)
+	if got := h.sessionByName(name).StartedAt; got == 1234 {
+		t.Error("a new chat has the time of an old one")
+	}
+}

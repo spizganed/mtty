@@ -567,6 +567,9 @@ func contextNote(n float64) string {
 	if n <= 0 {
 		return ""
 	}
+	if n >= 1e6 {
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", n/1e6), ".0") + "M context"
+	}
 	return fmt.Sprintf("%.0fK context", n/1000)
 }
 

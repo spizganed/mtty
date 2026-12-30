@@ -2625,7 +2625,11 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 		}
 	}
 	if want != "" {
-		warn("set_model", b.setModel(want))
+		if err := b.setModel(want); err != "" {
+			b.mu.Lock()
+			b.modelFailedLocked(want, err)
+			b.mu.Unlock()
+		}
 	}
 	if mode != "" {
 		if err := b.setMode(mode); err != "" {
@@ -2946,6 +2950,12 @@ func (b *acpBridge) setMode(mode string) string {
 func (b *acpBridge) modeFailedLocked(mode, err string) {
 	_, _ = fmt.Fprintf(b.errw, "set_mode: %s\n", err)
 	b.lineLocked("assistant", []any{map[string]any{"type": "text", "text": fmt.Sprintf("The agent did not change to the mode %s: %s. The mode is still %s.", mode, err, b.shownModeLocked())}})
+}
+
+// modelFailedLocked tells the user that the chat runs on another model than the one they picked.
+func (b *acpBridge) modelFailedLocked(model, err string) {
+	_, _ = fmt.Fprintf(b.errw, "set_model: %s\n", err)
+	b.lineLocked("assistant", []any{map[string]any{"type": "text", "text": fmt.Sprintf("The agent did not take the model %s. This chat runs on %s.", model, cmp.Or(b.model, "its default model"))}})
 }
 
 func (b *acpBridge) setEffort(level string) string {
