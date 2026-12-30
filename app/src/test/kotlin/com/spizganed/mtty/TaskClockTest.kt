@@ -76,42 +76,19 @@ class TaskClockTest {
         assertFalse(isMonitorTool(ChatItem.Tool("4", "Bash", mapOf("command" to "cargo test"))))
     }
 
-    @Test fun backgroundTasksIncludesForegroundMonitorsAndWakeups() {
+    @Test fun backgroundTasksHasNoStepOfTheTurn() {
         val now = from.toInstant().toEpochMilli()
-        val busySession = Session("a", "/", "claude", "", busy = true, mode = null, prompt = null, login = null)
-        val idleSession = busySession.copy(busy = false)
-        val sleepTool = ChatItem.Tool("1", "Bash", mapOf("command" to "sleep 30"), ts = now - 5_000)
-        val doneSleep = ChatItem.Tool("2", "Bash", mapOf("command" to "sleep 5"), result = "", ts = now - 10_000)
+        val busy = Session("a", "/", "claude", "", busy = true, mode = null, prompt = null, login = null)
+        val sleep = ChatItem.Tool("1", "Bash", mapOf("command" to "sleep 30"), ts = now - 5_000)
+        val build = ChatItem.Tool("2", "Bash", mapOf("command" to "cargo test"), ts = now - 12_000)
         val wakeup = ChatItem.Tool("3", "ScheduleWakeup", mapOf("delaySeconds" to "60"), result = "ok", ts = now - 5_000)
-        val fastBuild = ChatItem.Tool("4", "Bash", mapOf("command" to "cargo build"), ts = now - 4_000)
-        val slowBuild = ChatItem.Tool("5", "Bash", mapOf("command" to "cargo test"), ts = now - 12_000)
-        val active = backgroundTasks(listOf(sleepTool, doneSleep, wakeup, fastBuild, slowBuild), busySession, now)
-        // A message that waits for the turn does not hide the call that runs.
-        assertEquals(listOf(slowBuild), backgroundTasks(listOf(slowBuild, ChatItem.User(PENDING + "1", "hi")), busySession, now))
-        assertEquals(listOf("1", "3", "5"), active.map { it.id })
-        assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(fastBuild), busySession, now))
-        assertEquals(now - 5_000 + 60_000, nextLongToolAt(listOf(wakeup), idleSession, now))
-        assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(wakeup, fastBuild), busySession, now))
-        assertNull(nextLongToolAt(listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now)), idleSession, now))
-
+        assertEquals(listOf("3"), backgroundTasks(listOf(sleep, wakeup, build), busy, now).map { it.id })
+        assertEquals(listOf("2"), backgroundTasks(listOf(sleep, build), busy.copy(shellTools = listOf("2")), now).map { it.id })
+        assertEquals(now + 55_000, nextWakeupAt(listOf(sleep, wakeup, build), now))
         // Once the user speaks or the agent replies after ScheduleWakeup, it is no longer waiting.
-        val afterReply = backgroundTasks(listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now)), idleSession, now)
-        assertEquals(emptyList<String>(), afterReply.map { it.id })
-
-        // An interrupted/stale running foreground tool from an earlier turn must not be pinned in backgroundTasks or nextLongToolAt.
-        val staleLong = ChatItem.Tool("6", "Bash", mapOf("command" to "cargo test"), ts = now - 20_000)
-        val staleFast = ChatItem.Tool("7", "Bash", mapOf("command" to "cargo build"), ts = now - 3_000)
-        val userTurn = ChatItem.User("u1", "next question", ts = now)
-        val replyTurn = ChatItem.Reply("r2", "answer", ts = now)
-        assertEquals(emptyList<String>(), backgroundTasks(listOf(staleLong, userTurn), busySession, now).map { it.id })
-        assertEquals(emptyList<String>(), backgroundTasks(listOf(staleLong, replyTurn), busySession, now).map { it.id })
-        assertNull(nextLongToolAt(listOf(staleFast, userTurn), busySession, now))
-        assertNull(nextLongToolAt(listOf(staleFast, replyTurn), busySession, now))
-        // A running tool after the latest turn still counts.
-        val currentLong = ChatItem.Tool("8", "Bash", mapOf("command" to "cargo test"), ts = now - 15_000)
-        val currentFast = ChatItem.Tool("9", "Bash", mapOf("command" to "cargo build"), ts = now - 2_000)
-        assertEquals(listOf("8"), backgroundTasks(listOf(staleLong, userTurn, currentLong), busySession, now).map { it.id })
-        assertEquals(now - 2_000 + LONG_TOOL_MS, nextLongToolAt(listOf(staleFast, userTurn, currentFast), busySession, now))
+        val woke = listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now))
+        assertEquals(emptyList<ChatItem.Tool>(), backgroundTasks(woke, busy.copy(busy = false), now))
+        assertNull(nextWakeupAt(woke, now))
     }
 
     @Test fun toolRunsFoldsInterleavedThinking() {

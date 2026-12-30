@@ -330,8 +330,8 @@ internal fun UiChat(
         val localServers = rememberLocalServers(done)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
         var longTick by remember { mutableStateOf(0) }
-        LaunchedEffect(done, session, longTick) {
-            val at = nextLongToolAt(done, session) ?: return@LaunchedEffect
+        LaunchedEffect(done, longTick) {
+            val at = nextWakeupAt(done) ?: return@LaunchedEffect
             kotlinx.coroutines.delay((at - System.currentTimeMillis()).coerceAtLeast(0L))
             longTick++
         }

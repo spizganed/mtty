@@ -483,15 +483,15 @@ function Thinking(p: { r: Row }) {
   )
 }
 
-/** The state of a step or a subagent: the spinner while it runs, then the check, the cross or, stopped, a square. */
-function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean }) {
+/** The state of a step or a subagent: the spinner while it runs (quiet: nothing, the tag has the color), then the check, the cross or, stopped, a square. */
+function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean; quiet?: boolean }) {
   // Only what ends while it is on screen draws its mark: a step of the history has it.
   let ran = false
   createEffect(() => { if (p.on) ran = true })
   return (
     <Switch fallback={<span class="ch-done good"><CheckMark size={16} play={ran} /></span>}>
       <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
-      <Match when={p.on}><Spinner /></Match>
+      <Match when={p.on}>{!p.quiet && <Spinner />}</Match>
       <Match when={p.stopped}><span class="stop-mark dim" role="img" aria-label="Stopped" /></Match>
       <Match when={p.bad}><span class="ch-done bad"><CrossMark size={16} play={ran} /></span></Match>
     </Switch>
@@ -555,7 +555,7 @@ function Step(p: { t: Row; flat?: boolean }) {
       <div class="ch-head">
         <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /></button>
         <StepTools t={p.t} />
-        <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
+        <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} quiet /></button>
       </div>
       <Show when={!open() && peek().length}><div class="peeks mono" classList={{ live: running(p.t) && peek()[0][0] === " " }}><For each={peek()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : k === "!" ? "why" : ""}>{k === "+" ? "+ " : k === "-" ? "− " : ""}{l}</div>}</For></div></Show>
       <Fold open={open()}><Details t={p.t} /></Fold>
@@ -578,7 +578,7 @@ function Run(p: { tools: Row[] }) {
             <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
           </button>
           <StepTools t={now()} />
-          <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
+          <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State quiet on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
         </div>
         <Fold open={open()}><For each={p.tools}>{t => <Step t={t} flat />}</For></Fold>
       </div>

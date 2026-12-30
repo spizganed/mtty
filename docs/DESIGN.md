@@ -16,7 +16,7 @@ What to build toward, and what never to do. Values live in code: `UiTokens`, `Ui
 - **Color means something, and the icon carries it.** `accent`: runs, act now, the main action, what you can tap, the outline of your own messages. `green`: done, start, accept. `error`: failed, stop, cancel, delete. Gray: off. Words stay in `label` or `secondary`. `Hue` tells kinds apart (modes, tasks, terminal keys) and is never a state. The mark of an agent keeps its own color in lists of chats.
 - **Your own messages** sit in a bubble with no fill, a 1 dp line in `accent`, and words in `label`.
 - **Buttons and pills have no fill:** a line (`pillLine`, `uiButtonSurface`) and an icon in the color of what they do (`ButtonKind`, `buttonInk`). A label never stands alone: `buttonIcon` finds the icon by its first word, a small place gets the icon only.
-- **A state is one mark in one place:** the spinner turns into the check or the X. No word beside it that says the same, only what the user must know or do.
+- **A state is one mark in one place:** the spinner turns into the check or the X. No word beside it that says the same, only what the user must know or do. A step that runs has its kind in `accent` and its clock, no spinner, and no second place that shows it.
 - **Motion** comes from `UiMotion`: springs follow the finger, fades change what you read. `UiSwapText`, `UiCountText` and `UiReveal` do the usual cases.
 - **A quick look or pick** is a `UiDialog` at what opened it, a list of actions is a `UiDropdownMenu` under its button, a question is a `UiAlert`, and what does not fit is a page (`UiCover`).
 - **A page** is `UiFrame` with `UiGroup` and rows of `UiKit.kt`. Touch targets are 48 dp or more.

@@ -350,20 +350,15 @@ export const modelLine = (model?: string | null, effort?: string | null) => [mod
 /** The grey line of a subagent card: model, effort and the total time. While it runs, its clock follows. */
 export const subagentLine = (x: Sub) => (x.waiting ? "Waiting for a job" : [modelLine(x.d?.model ?? x.t.model, x.d?.effort ?? x.t.effort), !x.working && x.took && x.took >= 1000 ? runTime(Math.floor(x.took / 1000)) : ""].filter(Boolean).join(" · "))
 
-/** Tools that wait for the user: their card says it, they are no task that runs. */
-const asksUser = (t: Tool) => t.name === "AskUserQuestion" || !!t.name?.startsWith("mcp__mtty__ask_")
 export const OWNER = "_subagent"
-/** What runs for long beside the turn: background shells, monitors, scheduled jobs, and a step that runs over 10 s. */
+/** What runs for long beside the turn: background shells, monitors, and scheduled jobs. A step of the turn is not here: its row has the clock. */
 export function backgroundTasks(rows: Row[], s: Session, now: number): Row[] {
   const ids = new Set([...(s.shellTools ?? []), ...(s.cronTools ?? [])])
   const said = (r: Row) => r.kind === "reply" && !!r.text?.trim()
   const lastTurn = rows.findLastIndex(r => r.kind === "user" || said(r))
-  // A message that still waits does not end a call that runs.
-  const lastCall = rows.findLastIndex(r => (r.kind === "user" && !r.id.startsWith("mine-")) || said(r))
   const out = rows.filter((t, i) => {
     if (t.kind !== "tool") return false
-    const fg = s.busy && !s.prompt && !t.subagent && !asksUser(t) && running(t) && String(t.input?.run_in_background) !== "true"
-    return ids.has(t.id) || (fg && isMonitor(t)) || (fg && i > lastCall && !!t.ts && now - t.ts >= LONG_TOOL_MS)
+    return ids.has(t.id)
       || (t.name === "ScheduleWakeup" && i > lastTurn && (taskExpiry(t, now) ?? 0) > now)
   })
   const seen = new Set(out.map(t => t.id))

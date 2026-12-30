@@ -191,7 +191,7 @@ private fun StepPeek(peek: List<DiffLine>, running: Boolean, p: UiTokens.Palette
 }
 
 /**
- * A tool call: a strip with its kind, what it worked on, the facts and its state (a spinner while it runs, a green
+ * A tool call: a strip with its kind, what it worked on, the facts and its state (a green
  * check when done, a red X on an error), and under it what helps with no tap ([StepNews.peek]). A tap opens it in place and shows
  * what ran, what came back and the facts ([ToolDetails]); a second tap closes it. [flat]: a plain row of an open run.
  * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
@@ -275,26 +275,26 @@ private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (S
 internal fun Modifier.stepHead() = fillMaxWidth().heightIn(min = UiTokens.capsuleMin).padding(horizontal = Space.md, vertical = Space.sm)
 
 /**
- * The state of a tool call or a run, at the end of its strip: a spinner while it runs or waits ([waits] gives the word), a green check when done, a red mark on
+ * The state of a tool call or a run, at the end of its strip: nothing while it runs (the kind at the start has the color, and the clock ticks), a green check when done, a red mark on
  * an error (the color rule), then a chevron that turns when it is [open] (null: no chevron). The state changes cross-fade.
  */
 @Composable
 private fun ToolState(running: Boolean, error: Boolean, open: Boolean?, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
-    StepMark(running, error, p, held, waiting)
+    StepMark(running, error, p, held, waiting, spin = false)
     if (open == null) return
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
-/** The state of a step or a subagent: the spinner while it runs, then the check, the X or, [stopped], a square. */
+/** The state of a step or a subagent: the spinner while it runs ([spin]), then the check, the X or, [stopped], a square. */
 @Composable
-internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false) {
+internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false, spin: Boolean = true) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
     androidx.compose.animation.Crossfade(when { held -> 3; running -> 4; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
-        Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
+        if (st != 4 || spin) Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
         when (st) {
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
             4 -> Box(Modifier.semantics { contentDescription = if (waiting) "Waiting" else "Running step" }) { UiSpinner(UiTokens.toolIcon) }
@@ -736,23 +736,17 @@ private const val SUBAGENT_OWNER_KEY = "_subagent"
 internal fun subagentShellOwner(t: ChatItem.Tool): String? = t.input[SUBAGENT_OWNER_KEY]
 
 /**
- * The active background tasks, monitors, and long-running (>10s) foreground tools: shells (Bash with run_in_background),
- * subagent-owned background shells, monitors (`Monitor`, `ScheduleWakeup`, `Bash` running `sleep`/`time.sleep`/`timeout`),
- * scheduled jobs (`CronCreate`), and any non-subagent foreground tool running for at least [LONG_TOOL_MS].
+ * What runs beside the turn: shells (Bash with run_in_background), shells of subagents, monitors, scheduled jobs (`CronCreate`) and a
+ * wakeup that is set. A step of the turn is not here, also not a long one: its row in the chat has the clock.
  */
 internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): List<ChatItem.Tool> {
     if (session == null) return emptyList()
     val ids = session.shellTools.toSet() + session.cronTools
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
-    // A message that still waits does not end a call that runs.
-    val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
     val fromItems = items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
-        val fg = session.busy && session.prompt == null && !t.subagent && !asksUser(t) && toolRunning(t) && t.input["run_in_background"] != "true"
-        val fgMonitor = fg && isMonitorTool(t)
-        val fgLong = fg && idx > lastCallIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
-        if (t.id in ids || fgMonitor || fgLong || activeWakeup) t else null
+        if (t.id in ids || activeWakeup) t else null
     }
     if (session.subagentShells.isEmpty()) return fromItems
     val seen = fromItems.mapTo(HashSet()) { it.id }
@@ -776,22 +770,10 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
     return fromItems + fromSubagents
 }
 
-/** Next timestamp (ms) when a running foreground non-subagent tool reaches [LONG_TOOL_MS] or an active `ScheduleWakeup` expires, or null. */
-internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): Long? {
-    if (session == null) return null
-    val ids = session.shellTools.toSet() + session.cronTools
+/** When (ms) the next `ScheduleWakeup` that is set expires, or null. */
+internal fun nextWakeupAt(items: List<ChatItem>, now: Long = System.currentTimeMillis()): Long? {
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
-    // A message that still waits does not end a call that runs.
-    val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
-    return items.withIndex().mapNotNull { (idx, item) ->
-        val t = item as? ChatItem.Tool ?: return@mapNotNull null
-        when {
-            t.name == "ScheduleWakeup" && idx > lastTurnIdx -> taskExpiryMs(t, now)?.takeIf { it > now }
-            session.busy && idx > lastCallIdx && !t.subagent && !asksUser(t) && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
-                t.ts + LONG_TOOL_MS
-            else -> null
-        }
-    }.minOrNull()
+    return items.drop(lastTurnIdx + 1).filterIsInstance<ChatItem.Tool>().filter { it.name == "ScheduleWakeup" }.mapNotNull { t -> taskExpiryMs(t, now)?.takeIf { it > now } }.minOrNull()
 }
 
 private val CRON_JOB = Regex("""Scheduled (recurring |one-shot )?job (\w+)""")
@@ -814,9 +796,6 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     "Bash" -> shellName(t)
     else -> t.name.substringAfterLast("__").replace('_', ' ').replaceFirstChar(Char::uppercase)
 }
-
-/** Tools that wait for the user: their card says it, they are no task that runs. */
-private fun asksUser(t: ChatItem.Tool) = t.name == "AskUserQuestion" || t.name.startsWith("mcp__mtty__ask_")
 
 /** The look of what runs now, under the title bar at the start ([RunningPill]): a mark that moves, then words. */
 @Composable

@@ -394,7 +394,7 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
         }
         var longTick by remember(queryId) { mutableIntStateOf(0) }
         LaunchedEffect(all, subSession, longTick) {
-            val due = nextLongToolAt(all, subSession) ?: return@LaunchedEffect
+            val due = nextWakeupAt(all) ?: return@LaunchedEffect
             val wait = (due - System.currentTimeMillis()).coerceAtLeast(50L)
             delay(wait)
             longTick++

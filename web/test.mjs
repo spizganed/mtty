@@ -173,8 +173,8 @@ test("run times: the form of the app, the threshold, and the end of a wait that 
   assert.equal(new Date(cronNext("7 * * * *", new Date(2026, 0, 1, 10, 30).getTime())).getHours(), 11)
   assert.equal(cronNext("bad", 0), undefined)
   const session = { busy: true, prompt: null }, rows = [bash("make")]
-  assert.equal(backgroundTasks(rows, session, 10_999).length, 0)
-  assert.equal(backgroundTasks(rows, session, 11_000).length, 1)
+  assert.equal(backgroundTasks(rows, session, 60_000).length, 0)
+  assert.equal(backgroundTasks(rows, { ...session, shellTools: ["b"] }, 60_000).length, 1)
 })
 
 test("a delegate and its row: each call takes its own run, a known id wins, a run with no call stays", async () => {
