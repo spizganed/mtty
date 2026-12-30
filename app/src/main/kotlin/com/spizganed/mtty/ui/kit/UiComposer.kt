@@ -354,7 +354,7 @@ internal fun UiComposer(
                 exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
             ) {
                 Box(
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Plain).clickable(role = Role.Button, onClick = onVoice)
+                    Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, onClick = onVoice)
                         .semantics { contentDescription = "Voice mode" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(UiIcons.Voice, null, Modifier.size(20.dp), tint = p.accent) }
@@ -369,8 +369,8 @@ internal fun UiComposer(
                 // A pasted key waits for the answer of the user ([PastedKeyBar]): it must not reach the chat by a fast tap.
                 val sendable = state.uploading == 0 && fresh?.ready != false && state.undecided.isEmpty()
                 Box(
-                    // Send goes to the agent; Stop ends the turn.
-                    Modifier.pressScale().size(UiTokens.composerButton).then(if (stop) Modifier.pillLine(buttonInk(ButtonKind.Danger)) else Modifier.uiButtonSurface(ButtonKind.Agent, enabled = sendable))
+                    // Send is a bare icon; Stop has a ring, to be found at once.
+                    Modifier.pressScale().size(UiTokens.composerButton).then(if (stop) Modifier.pillLine(buttonInk(ButtonKind.Danger)) else Modifier.clip(Corners.pill))
                         .clickable(enabled = stop || sendable, role = Role.Button) {
                             if (stop) mttyd.send("stop")
                             else if (fresh != null) { dictation.destroy(); fresh.start() }

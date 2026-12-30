@@ -488,7 +488,7 @@ private fun HelperBox(onSend: (String) -> Unit) {
         }
         val ready = text.isNotBlank()
         Box(
-            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Agent, ready)
+            Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill)
                 .clickable(enabled = ready, role = Role.Button) { onSend(text.trim()); text = ""; sent++ }.semantics { contentDescription = "Send" },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = buttonInk(ButtonKind.Agent, ready)) }

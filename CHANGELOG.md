@@ -11,6 +11,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - TinyASR now hears English too, in place of Parakeet: one engine for all languages, and the voice download is 100 MB, not 204. It knows names like Claude and OpenCode. After the update, download the speech model once more; the old one goes away by itself. On the PC, English comes once more too.
 - A step that runs shows once, in its row: no spinner next to its label, and no second bar at the top of the chat.
 - An open step shows only what ran and what came back, a long script in 12 lines. The changed files are in one place: under the last reply of the turn.
+- Send, Voice mode, the buttons inside voice mode and the ones at the bottom of the side menu are plain icons, with no ring around them.
 - The Stop button is easier to see: a full red ring and a bigger square.
 - The icons of the usage window use your accent color.
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.

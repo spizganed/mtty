@@ -228,7 +228,7 @@ internal fun VoiceCard(
         )
         // What it is set to at the start, what a talk needs at the end.
         Row(Modifier.fillMaxWidth().padding(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            if (onSettings != null) VoiceActionButton(UiIcons.Settings, "Voice settings", p.secondary, Color.Transparent, onSettings)
+            if (onSettings != null) VoiceActionButton(UiIcons.Settings, "Voice settings", p.secondary, onSettings)
             Box {
                 val context = LocalContext.current
                 // What Android really uses: a picked one that is gone gives way to another.
@@ -237,7 +237,7 @@ internal fun VoiceCard(
                 VoiceActionButton(
                     icon = micIcon((using ?: picked?.device)?.let(Microphones::kind) ?: MicKind.PHONE),
                     label = "Choose microphone, ${used ?: Microphones.shortName(picked, micKey)}",
-                    tint = p.secondary, pill = Color.Transparent, onClick = { micMenu = true },
+                    tint = p.secondary, onClick = { micMenu = true },
                 )
                 UiDropdownMenu(expanded = micMenu, onDismissRequest = { micMenu = false }) {
                     val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
@@ -252,41 +252,28 @@ internal fun VoiceCard(
                 icon = volumeIcon(volume),
                 label = if (slider) "Hide volume" else if (volume == 0) "Volume, muted" else "Volume",
                 tint = if (slider || volume == 0) p.accentText else p.secondary,
-                pill = if (slider) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else Color.Transparent,
                 onClick = { slider = !slider },
             )
             VoiceActionButton(
                 icon = if (micOff) UiIcons.MicOff else UiIcons.Mic,
                 label = if (micOff) "Unmute microphone" else "Mute microphone",
                 tint = if (micOff) p.accentText else p.secondary,
-                pill = if (micOff) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else Color.Transparent,
                 onClick = onMic,
             )
-            Box(
-                Modifier.size(UiTokens.voiceButton).pressScale().clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End voice mode" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(UiTokens.composerButton).uiButtonSurface(ButtonKind.Danger), contentAlignment = Alignment.Center) {
-                    Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = buttonInk(ButtonKind.Danger))
-                }
-            }
+            VoiceActionButton(UiIcons.Close, "End voice mode", buttonInk(ButtonKind.Danger), onEnd)
         }
     }
 }
 
 private fun micIcon(kind: MicKind) = when (kind) { MicKind.PHONE -> UiIcons.Phone; MicKind.HEADSET -> UiIcons.Headset; else -> UiIcons.Mic }
 
-/** A 48 dp reachable action button with a compact visual icon (and optional active pill). */
+/** A bare icon with a touch area of 48 dp. */
 @Composable
-private fun VoiceActionButton(icon: ImageVector, label: String, tint: Color, pill: Color, onClick: () -> Unit) {
+private fun VoiceActionButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Box(
         Modifier.size(UiTokens.voiceButton).pressScale().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(UiTokens.composerButton).pillLine(pill), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = tint)
-        }
-    }
+    ) { Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = tint) }
 }
 
 private fun volumeIcon(volume: Int) = when {

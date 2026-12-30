@@ -57,7 +57,7 @@ pre, code, .mono { font-family: ui-monospace, Consolas, monospace; font-variant-
 .b-bar.small { width: 32px; height: 32px; min-height: 0; border-radius: var(--r-small); color: var(--secondary); }
 .round { width: var(--composer-button); height: var(--composer-button); padding: 0; border-radius: 99px; }
 .dim { color: var(--secondary); } .warm { color: var(--accent); }
-.b-main { border-color: color-mix(in srgb, var(--accent) 55%, transparent); } .b-main.round, .b-main > .icon:first-child { color: var(--accent); }
+.b-main { border-color: color-mix(in srgb, var(--accent) 55%, transparent); } .b-main.round { border-color: transparent; } .b-main.round, .b-main > .icon:first-child { color: var(--accent); }
 @media (hover: hover) { .b-main:not(:disabled):hover, .b-stop:not(:disabled):hover { opacity: .88; } }
 .b-stop { border-color: color-mix(in srgb, var(--error) 55%, transparent); } .b-stop.round, .b-stop > .icon:first-child { color: var(--error); }
 .b-go { border-color: color-mix(in srgb, var(--green) 55%, transparent); } .b-go > .icon:first-child { color: var(--green); }

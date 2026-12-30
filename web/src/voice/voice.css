@@ -6,6 +6,7 @@
 .vo-lang { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }
 .vo-lang select { min-height: 38px; max-width: 65%; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r-row); background: var(--group); color: var(--label); font: var(--t-body) system-ui, sans-serif; }
 .vo-bar { height: 6px; border-radius: 3px; background: var(--control); overflow: hidden; margin-top: 14px; } .vo-bar i { display: block; height: 100%; background: var(--accent); }
+.vo-end { color: var(--error); }
 .vo-on { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .vo-tune .group { border: 0; border-radius: 0; background: none; } .vo-tune .group + .group { border-top: 1px solid var(--separator); }
 .vo-page { display: flex; flex-direction: column; gap: 8px; } .vo-page h3 { margin: 12px var(--margin) 0; color: var(--secondary); font: 600 var(--t-footnote) system-ui, sans-serif; } .vo-page h3:first-child { margin-top: 0; }

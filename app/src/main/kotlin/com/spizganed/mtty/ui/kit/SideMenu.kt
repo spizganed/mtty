@@ -637,11 +637,11 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     }
 }
 
-/** One button of the foot: round, as New Chat over it. [here]: its page is on screen. */
+/** One button of the foot: a bare icon. [here]: its page is on screen. */
 @Composable
 private fun MenuButton(words: String, here: Boolean, onClick: () -> Unit, icon: @Composable (ink: Color) -> Unit) {
     Box(
-        Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(if (here) ButtonKind.Main else ButtonKind.Plain)
+        Modifier.pressScale().size(UiTokens.hit).clip(Corners.pill)
             .clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } },
         contentAlignment = Alignment.Center,
     ) { icon(if (here) uiPaletteOf().accent else uiPaletteOf().label) }

@@ -206,7 +206,7 @@ export function Panel() {
         <span class="grow" />
         <span class="vo-state" role="status">{micOff() && state() === "listening" ? "Microphone off" : WORDS[state()]}</span>
         <Button kind="bar" class="round" label={micOff() ? "Unmute microphone" : "Mute microphone"} aria-pressed={micOff()} onClick={() => { setMicOff(!micOff()); if (ears) ears.muted = micOff() }}><Icon name={micOff() ? "MicOff" : "Mic"} size={20} /></Button>
-        <Button ref={end_} kind="stop" class="round" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
+        <Button ref={end_} kind="bar" class="round vo-end" label="End voice mode" onClick={stopVoice}><Icon name="Close" size={20} /></Button>
       </div>
     </div>
   )
