@@ -57,8 +57,8 @@ const BUTTON_ICONS: [RegExp, IconName][] = [
 export function Button(props: ButtonProps) {
   const [p, rest] = splitProps(props, ["kind", "label", "class", "children"])
   const icon = () => { const c = p.children; return typeof c === "string" && ["plain", "main", "stop"].includes(p.kind ?? "plain") ? BUTTON_ICONS.find(([re]) => re.test(c))?.[1] : undefined }
-  const no = () => icon() === "Close" && !p.kind
-  return <button type="button" class={`b b-${no() ? "stop" : p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest}><Show when={icon()}>{n => <Icon name={n()} size={18} />}</Show>{p.children}</button>
+  const no = () => icon() === "Close" && !p.kind, yes = () => typeof p.children === "string" && /^(Allow|Always|Accept|Approve|Yes|Start|Keep)\b/.test(p.children) && p.kind !== "stop"
+  return <button type="button" class={`b b-${no() ? "stop" : yes() ? "go" : p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest}><Show when={icon()}>{n => <Icon name={n()} size={18} />}</Show>{p.children}</button>
 }
 
 /** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. A tap in the middle goes on from there. */

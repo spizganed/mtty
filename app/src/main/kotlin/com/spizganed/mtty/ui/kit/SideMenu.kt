@@ -585,9 +585,6 @@ internal fun pinTool(prefs: SharedPreferences, id: String, on: Boolean) {
     saveSecond(prefs, now.second || on && id in rows[1])
 }
 
-/** Ours: this many buttons in a row of the foot have room for their names. */
-private const val NAMED_MAX = 6
-
 /**
  * The foot of the menu: one row of tools or two, as the user set them (Settings, Navigation), and More at the end. More holds the other
  * tools, and Edit Tools.
@@ -601,22 +598,19 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     val rows = layout.shownRows.map { row -> row.mapNotNull { id -> all.firstOrNull { it.id == id } } }
     var more by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().drawBehind {
-            val h = UiTokens.hairline.toPx()
-            drawLine(p.separator, Offset(0f, h / 2f), Offset(size.width, h / 2f), h)
-        }.padding(horizontal = UiTokens.margin, vertical = Space.xs).animateContentSize(UiMotion.settle()),
+        Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm).animateContentSize(UiMotion.settle()),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         rows.forEachIndexed { i, row ->
             val last = i == rows.lastIndex
-            val named = row.size + (if (last) 1 else 0) <= NAMED_MAX
-            if (last || row.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (last || row.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 row.forEach { t ->
                     val usage = toolUsage(mttyd, prefs, t)
                     val words = if (t.id == "usage") usageWords(usage) else t.name
-                    MenuButton(t.label, named, page == t.id, { close(); if (page != t.id) t.go() }, words) { ToolIcon(t, usage, it) }
+                    MenuButton(words, page == t.id, { close(); if (page != t.id) t.go() }) { ToolIcon(t, usage, it) }
                 }
-                if (last) Box(Modifier.weight(1f)) {
-                    Row { MenuButton("More", named, false, { more = true }) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
+                if (last) Box {
+                    MenuButton("More", false, { more = true }) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) }
                     UiDropdownMenu(more, { more = false }) {
                         (all - rows.flatten().toSet()).forEach { t -> UiMenuItem(t.name, t.icon) { more = false; close(); t.go() } }
                         nav.settings?.let { open -> UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; close(); open("Navigation") } }
@@ -627,19 +621,14 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     }
 }
 
-/** One button of the foot: its icon, and its name under it when [named]. */
+/** One button of the foot: round, as New Chat over it. [here]: its page is on screen. */
 @Composable
-private fun RowScope.MenuButton(label: String, named: Boolean, here: Boolean, onClick: () -> Unit, words: String = label, icon: @Composable (ink: Color) -> Unit) {
-    val p = uiPaletteOf()
-    Column(
-        Modifier.weight(1f).pressScale().heightIn(min = UiTokens.rowHeight).clip(Corners.row)
-            .clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } }
-            .padding(vertical = Space.xs),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
-    ) {
-        icon(if (here) p.accentText else p.label)
-        if (named) Text(label, style = UiTokens.caption2, color = if (here) p.accentText else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+private fun MenuButton(words: String, here: Boolean, onClick: () -> Unit, icon: @Composable (ink: Color) -> Unit) {
+    Box(
+        Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(if (here) ButtonKind.Main else ButtonKind.Plain)
+            .clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } },
+        contentAlignment = Alignment.Center,
+    ) { icon(if (here) uiPaletteOf().accent else uiPaletteOf().label) }
 }
 
 /** What the usage ring of the menu shows: the chat that was on screen last, else the account of the last new chat. */

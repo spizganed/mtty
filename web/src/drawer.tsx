@@ -109,6 +109,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <b class="grow">mtty</b>
       </header>
       <div class="list" ref={flow}>
+        <Show when={above()}><h2 class="past-head"><Icon name="Chats" size={14} />Active</h2></Show>
         <For each={pinnedLive()}>{s => <OpenRow s={s} here={s.name === current()} pinned onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} onMenu={sessionMenu(s, "Close Chat")} />}</For>
         <For each={pinnedEarlier()}>{h => <PastRow h={h} pinned detail={query().text ? folderName(h.cwd) : undefined} onPick={() => pick(h)} onMenu={pastMenu(h)} />}</For>
         <For each={liveOpen()}>{s => <OpenRow s={s} here={s.name === current()} onPick={() => { go(s.name); p.onDone() }} onClose={() => send("kill", { session: s.name })} onMenu={sessionMenu(s, "Close Chat")} />}</For>
@@ -128,19 +129,18 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Button kind="main" class="round" label="New Chat" onClick={() => { go(null); p.onDone() }}><Icon name="NewChat" size={20} /></Button>
       </footer>
       <div class="places">
-        <button type="button" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" size={24} />Terminal</button>
+        <button type="button" aria-label="Terminal" title="Terminal" onClick={() => { newTerminal(session()?.path ?? terminal()?.path ?? "/root"); p.onDone() }}><Icon name="Terminal" size={22} /></button>
         <For each={PAGES}>{([id, text, icon]) => (
           <button
             type="button"
             aria-current={page() === id || (id === "settings" && page() === "look") ? "page" : undefined}
-            aria-label={id === "usage" ? usageWords(firstUsage()) : undefined}
-            title={id === "usage" ? usageWords(firstUsage()) : undefined}
+            aria-label={id === "usage" ? usageWords(firstUsage()) : text}
+            title={id === "usage" ? usageWords(firstUsage()) : text}
             onClick={() => { show(id); p.onDone() }}
           >
-            <Show when={id === "usage" && firstUsage()} fallback={<Icon name={icon} size={24} />}>
+            <Show when={id === "usage" && firstUsage()} fallback={<Icon name={icon} size={22} />}>
               {u => <UsageDial bar={u()} />}
             </Show>
-            {text}
           </button>
         )}</For>
       </div>

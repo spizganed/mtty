@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -214,7 +215,6 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
-    val chipShape = Corners.pill
     val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
     val simple = ChatLook.detail == DetailLevel.Simple
     // "Claude Code wants to delete files": only for the plain "Allow TOOL?" of mttyd. A plan or a question of the agent keeps its words.
@@ -231,19 +231,19 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
         if (isPermission) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
-                    Modifier.clip(chipShape).background(p.accent.copy(alpha = 0.16f), chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                    Modifier.pillLine(p.accent.copy(alpha = UiTokens.BUTTON_LINE)).padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accentText)
                     Text(
                         prompt.agent?.let { "$it subagent" } ?: if (prompt.kind == "form") "Question" else "Approval needed",
-                        style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (!simple) prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
                     Text(
                         tool,
-                        Modifier.clip(chipShape).background(trayColor()).padding(horizontal = 8.dp, vertical = 3.dp),
+                        Modifier.pillLine().padding(horizontal = 8.dp, vertical = 3.dp),
                         style = UiTokens.caption2.copy(fontFamily = FontFamily.Monospace), color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -292,7 +292,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
             // The rules ("Always allow ...") as rows, then No and Allow side by side.
             val last = prompt.options.lastIndex
             if (last > 1) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-                (1 until last).forEach { i -> UiRow(askLabel(prompt.options[i]), copy = false, compact = true) { pick(i, prompt.options[i]) } }
+                (1 until last).forEach { i -> UiRow(askLabel(prompt.options[i]), icon = UiIcons.Guard, iconTint = p.green, copy = false, compact = true) { pick(i, prompt.options[i]) } }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 UiButton(askLabel(prompt.options[last]), Modifier.weight(1f), copy = false) { pick(last, prompt.options[last]) }
@@ -306,7 +306,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
             // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
             if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
                 rest.forEach { (i, label) ->
-                    UiRow(if (isTypedOption(label)) "Type Something" else label, copy = false, compact = true) { pick(i, label) }
+                    UiRow(if (isTypedOption(label)) "Type Something" else label, icon = if (isTypedOption(label)) UiIcons.Pen else buttonIcon(label) ?: Icons.AutoMirrored.Rounded.ArrowForward, copy = false, compact = true) { pick(i, label) }
                 }
             }
         }
@@ -414,9 +414,9 @@ private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
 @Composable
 private fun FormOption(label: String, description: String, on: Boolean, multi: Boolean, onPick: () -> Unit) {
     val p = uiPalette()
-    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.TINT) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).clip(Corners.row).background(bg)
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).pillLine(bg, Corners.row)
             .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onPick() }
             .padding(horizontal = UiTokens.gap, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),

@@ -138,9 +138,6 @@ object UiTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
-    /** Ours: the fill and edge of a chat that needs you, and the dimmed inks of past chats in the side menu. */
-    const val NEEDS_FILL = 0.09f
-    const val NEEDS_EDGE = 0.24f
     const val PAST_TITLE = 0.72f
     /** Font scale from which chat titles wrap to two lines and terminal pills take a full row. */
     const val LARGE_FONT_SCALE = 1.3f
@@ -774,6 +771,15 @@ fun Modifier.uiButtonSurface(kind: ButtonKind, enabled: Boolean = true): Modifie
     return pillLine(line)
 }
 
+private val SAYS_YES = Regex("^(Allow|Always|Accept|Approve|Yes|Start|Keep)\\b")
+/** What a button does, by its word when the caller does not say: no is red, yes is green. */
+fun buttonKind(label: String, main: Boolean = false, destructive: Boolean = false, go: Boolean = false) = when {
+    destructive || saysNo(label) -> ButtonKind.Danger
+    go || SAYS_YES.containsMatchIn(label) -> ButtonKind.Go
+    main -> ButtonKind.Main
+    else -> ButtonKind.Plain
+}
+
 /** The icon of a button by its first word: a label never stands alone. Null: no word that we know. */
 fun buttonIcon(label: String): ImageVector? = BUTTON_ICONS.firstOrNull { it.first.containsMatchIn(label) }?.second?.invoke()
 private val BUTTON_ICONS: List<Pair<Regex, () -> ImageVector>> = listOf(
@@ -901,7 +907,7 @@ fun saysNo(label: String) = SAYS_NO.containsMatchIn(label)
 fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val p = uiPaletteOf()
-    val kind = if (destructive || saysNo(label)) ButtonKind.Danger else if (main) ButtonKind.Main else ButtonKind.Plain
+    val kind = buttonKind(label, main, destructive)
     Row(
         Modifier.fillMaxWidth().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
             .uiButtonSurface(kind, enabled)

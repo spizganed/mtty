@@ -563,7 +563,12 @@ private fun Main(
                 // App posts the notification. With the app in front, a chat that needs you and is not on screen says so here.
                 is Event.Alert -> if (e.kind == "waiting" && appContext.foreground && !appContext.unread.isShown(e.session) && !(screen == Screen.Glass && uiChat == null && uiNewChat.value)) launch { // Home shows it as a card
                     val name = mttyd.sessions.value.firstOrNull { it.name == e.session }
-                    if (snackbar.showSnackbar("${chatName(name, e.session)} needs you", actionLabel = "Open", withDismissAction = true) == androidx.compose.material3.SnackbarResult.ActionPerformed) openChat(e.session)
+                    val words = "${chatName(name, e.session)} needs you"
+                    // It goes when the user opens the chat another way.
+                    val watch = launch { while (!appContext.unread.isShown(e.session)) kotlinx.coroutines.delay(300); snackbar.currentSnackbarData?.takeIf { it.visuals.message == words }?.dismiss() }
+                    val open = snackbar.showSnackbar(words, actionLabel = "Open", withDismissAction = true) == androidx.compose.material3.SnackbarResult.ActionPerformed
+                    watch.cancel()
+                    if (open) openChat(e.session)
                 }
                 is Event.Uploaded -> {} // The session pane makes the chip
             }

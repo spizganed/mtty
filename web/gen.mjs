@@ -105,7 +105,7 @@ writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from 
 :root {
   ${Object.entries(px).map(([k, v]) => `--${k}: ${v}px;`).join(" ")}
   ${["title2", "headline", "body", "chatRow", "subhead", "footnote", "caption1", "caption2"].map(t => `--t-${kebab(t)}: ${type(t)};`).join(" ")}
-  --needs-fill: ${size("NEEDS_FILL") * 100}%; --needs-edge: ${size("NEEDS_EDGE") * 100}%; --past-title: ${size("PAST_TITLE") * 100}%; --selected: ${size("SELECTED") * 100}%;
+  --past-title: ${size("PAST_TITLE") * 100}%; --selected: ${size("SELECTED") * 100}%;
   --press-button: ${size("PRESS_BUTTON")}; --press-pill: ${size("PRESS_PILL")}; --press-card: ${size("PRESS_CARD")};
   --fade: ${ms("SMALL")}ms ease; --spin: ${MOTION.mark / 6}ms; --check: ${MOTION.check}ms; --cross: ${MOTION.cross}ms; --shimmer: ${MOTION.shimmer}ms; --sink: ${(1 - MOTION.sink).toFixed(3)}; --dim: ${MOTION.dim}; --page-corner: ${MOTION.corner}px;
   ${Object.entries(springs).map(([k, s]) => `--${k}: ${s.ms}ms ${s.curve};`).join("\n  ")}

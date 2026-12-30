@@ -790,7 +790,7 @@ function Ask(p: { prompt: Prompt }) {
       <Show when={p.prompt.detail}><Show when={whole()} fallback={<button type="button" class="ask-detail mono cut" onClick={() => setWhole(true)}>{p.prompt.detail.trim().replace(/\s*\n\s*/g, " ")}</button>}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show></Show>
       <Show when={!form} fallback={<Form questions={p.prompt.form ?? []} armed={armed()} answer={a => answer(-1, a ? { answers: a } : {})} />}>
         <div class="ask-act">
-        <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}>{askLabel(o)}</Button>}</For></div>
+        <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}><Icon name="Guard" size={18} class="good" />{askLabel(o)}</Button>}</For></div>
         <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus={!TOUCH} /><Button kind="main" type="submit">Send</Button></form></Show>
         <div class="ask-buttons">
           <Show when={last > 0}><Button kind="stop" disabled={!armed()} onClick={() => pick(last)}>{askLabel(p.prompt.options[last])}</Button></Show>

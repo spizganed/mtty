@@ -204,7 +204,7 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
                     Modifier.size(52.dp).glass(Corners.row),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Key, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+                    Icon(Icons.Rounded.Key, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
                 }
                 Text("No keys yet", style = UiTokens.body, color = p.secondary)
                 UiButton("Add", icon = Icons.Rounded.Add, prominent = true, onClick = onAdd)

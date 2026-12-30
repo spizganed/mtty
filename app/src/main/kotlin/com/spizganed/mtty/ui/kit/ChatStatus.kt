@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.height
 import com.spizganed.mtty.*
@@ -201,17 +202,14 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
     val p = uiPaletteOf()
     val needs = status == ChatStatus.NeedsYou
     val shape = Corners.row
-    val fill by animateColorAsState(
-        when { needs -> p.accent.copy(alpha = UiTokens.NEEDS_FILL); current -> p.control; else -> p.control.copy(alpha = 0f) }, UiMotion.fade(), label = "chatFill",
-    )
-    val edge by animateColorAsState(if (needs) p.accent.copy(alpha = UiTokens.NEEDS_EDGE) else p.edge, UiMotion.fade(), label = "chatEdge")
+    val edge by animateColorAsState(if (needs) p.accent.copy(alpha = UiTokens.BUTTON_LINE) else if (current) p.secondary else p.edge, UiMotion.fade(), label = "chatEdge")
     // The mark at the end says what works and what is done. Words come only for what the user must do something about.
     val words = if (s.external) OUTSIDE_LABEL else rowWords(s, status)
     ChatRow(
         { AgentMark(s.window, if (s.external) p.secondary else p.label, UiTokens.menuMark, useTint = s.external) },
         s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" },
         if (current || needs) UiTokens.chatRow.copy(fontWeight = FontWeight.SemiBold) else UiTokens.chatRow, p.label, pinned,
-        Modifier.pressScale(UiMotion.PRESS_CARD).glass(shape, tint = fill, line = edge).semantics { selected = current },
+        Modifier.pressScale(UiMotion.PRESS_CARD).glass(shape, line = edge).semantics { selected = current },
         onLongClick, onClick,
         line = {
             val folder = folderName(s.path)
@@ -270,12 +268,12 @@ internal fun TerminalPill(s: Session, status: ChatStatus, current: Boolean, pinn
     }
 }
 
-/** The head of the closed chats, under the open ones. */
+/** The head of a part of the chat list: the open chats, the closed ones. */
 @Composable
-internal fun HistoryHead(modifier: Modifier = Modifier) = Row(
+internal fun ListHead(text: String, icon: ImageVector, modifier: Modifier = Modifier) = Row(
     modifier.fillMaxWidth().padding(start = UiTokens.menuRowPad, end = UiTokens.menuRowPad, top = Space.md, bottom = Space.xs).semantics { heading() },
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
 ) {
-    Icon(UiIcons.History, null, Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().secondary)
-    Text("History", style = UiTokens.footnote, color = uiPaletteOf().secondary)
+    Icon(icon, null, Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().accent)
+    Text(text, style = UiTokens.footnote, color = uiPaletteOf().secondary)
 }

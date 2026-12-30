@@ -517,7 +517,7 @@ fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean =
 fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val p = uiPaletteOf()
-    val kind = if (go) ButtonKind.Go else if (destructive || saysNo(label)) ButtonKind.Danger else if (prominent) ButtonKind.Main else ButtonKind.Plain
+    val kind = buttonKind(label, prominent, destructive, go)
     // A change of state (Start to Stop, enabled to disabled) fades: the line and the ink move, the label and icon cross fade.
     val ink by androidx.compose.animation.animateColorAsState(buttonInk(kind, enabled), UiMotion.fade(), label = "buttonInk")
     Box(
