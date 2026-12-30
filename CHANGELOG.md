@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- The More button of the side menu no longer stands alone in a row of its own when the second shortcut row is empty.
+
 ## 4.2.0
 
 - An open chat no longer stands still for good after the link to Ubuntu dropped for a moment: new messages show again by themselves.

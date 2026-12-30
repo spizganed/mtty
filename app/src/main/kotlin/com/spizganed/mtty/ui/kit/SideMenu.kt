@@ -624,7 +624,8 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     val prefs: SharedPreferences = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     val all = remember(nav) { menuTools(nav) }
     val layout = rememberNavLayout(prefs)
-    val rows = layout.shownRows.map { row -> row.mapNotNull { id -> all.firstOrNull { it.id == id } } }
+    // An empty row does not show: More would stand alone in it.
+    val rows = layout.shownRows.map { row -> row.mapNotNull { id -> all.firstOrNull { it.id == id } } }.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
     var more by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm).animateContentSize(UiMotion.settle()),
@@ -632,7 +633,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     ) {
         rows.forEachIndexed { i, row ->
             val last = i == rows.lastIndex
-            if (last || row.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 row.forEach { t ->
                     val usage = toolUsage(mttyd, prefs, t)
                     val words = if (t.id == "usage") usageWords(usage) else t.name
