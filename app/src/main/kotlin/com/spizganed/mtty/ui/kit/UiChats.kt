@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,9 @@ internal fun ChatList(
     var menuOf by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf<HistoryEntry?>(null) }
     var continueOf by remember { mutableStateOf<HistoryEntry?>(null) }
+    var deleteOf by remember { mutableStateOf<HistoryEntry?>(null) }
+    // The hits of a search come from before the delete.
+    var deleted by remember { mutableStateOf(emptySet<String>()) }
     val cq = remember(query) { chatQuery(query) }
     val unread = unreadSessions()
     // The name too: a chat with no title shows its name in the row.
@@ -70,6 +74,7 @@ internal fun ChatList(
     val terminals = remember(shells, pins) { shells.sortedByDescending { Pins.of(it) in pins } }
     val openChats = remember(sessions) { sessions.mapNotNull { it.chat }.toSet() }
     val search = rememberHistorySearch(mttyd, history, cq, open = openChats)
+    val inText = remember(search.inText, deleted) { search.inText.filter { it.entry.id !in deleted } }
     val pinnedEarlier = remember(search.matches, pins) { search.matches.filter { it.id in pins } }
     val (outside, earlier) = remember(search, pins) { search.byTime(pins).partition { it.external } }
     val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
@@ -97,10 +102,11 @@ internal fun ChatList(
                 e, e.id in pins, detail = hit?.snippet?.ifBlank { null } ?: historyFolder(e.cwd).takeIf { cq.text.isNotEmpty() }, note = hit?.count?.takeIf { it > 1 }?.let { "$it hits" },
                 onLongClick = { held = e },
             ) { close(); nav?.resume?.invoke(e) }
-            UiDropdownMenu(held === e, { held = null }) {
+            UiDropdownMenu(held == e, { held = null }) {
                 UiMenuItem(if (e.id in pins) "Unpin" else "Pin", Icons.Rounded.PushPin) { held = null; app.pins.toggle(e.id) }
                 if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { held = null; close(); nav.newChat(e.cwd) }
                 if (installed.any { it != e.harness }) UiMenuItem("Continue with…", Icons.AutoMirrored.Rounded.ArrowForward) { held = null; continueOf = e }
+                if (!e.external) UiMenuItem("Delete Chat", Icons.Rounded.Delete, destructive = true) { held = null; deleteOf = e }
             }
         }
     }
@@ -120,24 +126,43 @@ internal fun ChatList(
             Row(uiItem(), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { line.forEach { row(it, Modifier.weight(1f)) } }
         }
         if (history == null) item(key = "h-loading") { UiSkeletonRows() }
-        else if (!above && earlier.isEmpty() && search.inText.isEmpty()) item(key = "h-none") {
+        else if (!above && earlier.isEmpty() && inText.isEmpty()) item(key = "h-none") {
             UiNote(if (query.isBlank()) "No chats yet. Tap the pen above." else if (cq.text.length >= 2) "No chat matches \"${cq.text}\"." else "No chat matches.")
         }
-        if (above && earlier.size + search.inText.size > 0) item(key = "s-history") { ListHead("History", UiIcons.History, uiItem()) }
+        if (above && earlier.size + inText.size > 0) item(key = "s-history") { ListHead("History", UiIcons.History, uiItem()) }
         val searching = cq.text.isNotEmpty()
         val shown = earlier.take(if (searching) limit else if (all) earlier.size else EARLIER)
         items(shown, key = key) { past(it, null, uiItem()) }
         if (searching && earlier.size > shown.size) item(key = "h-more") { MoreRow("Show ${minOf(HISTORY_PAGE, earlier.size - shown.size)} More", false, uiItem()) { limit += HISTORY_PAGE } }
         if (!searching && earlier.size > EARLIER) item(key = "h-all") { MoreRow(if (all) "Show Less" else "Show All ${earlier.size}", all, uiItem()) { all = !all } }
-        items(search.inText, key = { "text:${key(it.entry)}" }) { past(it.entry, it, uiItem()) }
-        if (search.more && search.inText.isNotEmpty()) item(key = "in-text-more") {
+        items(inText, key = { "text:${key(it.entry)}" }) { past(it.entry, it, uiItem()) }
+        if (search.more && inText.isNotEmpty()) item(key = "in-text-more") {
             Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(horizontal = UiTokens.menuRowPad, vertical = Space.sm), style = UiTokens.footnote, color = p.secondary)
         }
+    }
+    deleteOf?.let { e ->
+        UiAlert(
+            { deleteOf = null },
+            { Text("Delete Chat?") },
+            { Text("${e.title.ifBlank { "Chat" }}. " + if (e.harness in KEEPS_COPY) "${agentLabel(e.harness)} can keep its own copy." else "You cannot undo this.") },
+            {
+                UiAlertButton("Delete", destructive = true, main = true) {
+                    deleteOf = null
+                    deleted = deleted + e.id
+                    if (e.id in pins) app.pins.toggle(e.id)
+                    mttyd.send("history-delete", "harness" to e.harness, "id" to e.id)
+                }
+            },
+            { UiAlertButton("Cancel") { deleteOf = null } },
+        )
     }
     continueOf?.let { e ->
         ContinueIn(mttyd, e, installed.filter { it != e.harness }, onDone = { started -> continueOf = null; if (started) { close(); nav?.openNew?.invoke {} } })
     }
 }
+
+/** These agents have a store of their own that mtty does not write to (`historydelete.go`). */
+private val KEEPS_COPY = setOf("hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /** The longest wait for the messages of an earlier chat, also a long one, before the picker says that they did not come. */
 private const val PEEK_WAIT_MS = 15_000L

@@ -9,6 +9,8 @@ import { type ChatUse, OUTSIDE, openClock, type Status, type UsageBar, agentName
 import "./drawer.css"
 
 /** EARLIER and HISTORY_PAGE in UiHistory.kt. */
+/** These agents have a store of their own that mtty does not write to (historydelete.go). */
+const KEEPS_COPY = ["hermes", "antigravity", "cursor", "grok", "deepseek"]
 const SHORT = 15, SEARCH_PAGE = 40, PEEK_WAIT_MS = 15_000, USAGE_HIGH = 90
 const RANK: Status[] = ["needs", "working", "failed", "done", "limit", "idle"]
 const statusOf = (s: Session) => chatStatus(s, !!data.unread[s.name])
@@ -31,6 +33,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   const [menu, setMenu] = createSignal<Menu | null>(null)
   const [big, setBig] = createSignal<{ chat: Past; tokens: number } | null>(null)
   const [continueOf, setContinueOf] = createSignal<Past | null>(null)
+  const [gone, setGone] = createSignal<Past | null>(null), [deleted, setDeleted] = createSignal<string[]>([])
   const [keptUsage, setKeptUsage] = createSignal<ChatUse | null>(null)
 
   // rememberMenuUsage in SideMenu.kt: current chat usage, kept across terminal switches, else last new-chat account.
@@ -76,7 +79,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
   const inText = createMemo(() => {
     const f = found(), text = query().text
     return f && text.length >= 2 && f.q === text
-      ? (f.list as Hit[]).filter(x => !live().has(x.id) && agentOk(x.harness) && !past().some(h => h.id === x.id && h.harness === x.harness))
+      ? (f.list as Hit[]).filter(x => !live().has(x.id) && !deleted().includes(x.id) && agentOk(x.harness) && !past().some(h => h.id === x.id && h.harness === x.harness))
       : []
   })
   const searchMore = () => { const f = found(), text = query().text; return !!f?.more && text.length >= 2 && f.q === text && inText().length > 0 }
@@ -155,12 +158,20 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Show when={menu()?.unread}>{name => <MenuItem icon="Check" text="Mark as Read" onPick={() => { markRead(name()); setMenu(null) }} />}</Show>
         <MenuItem icon="NewChat" text="New Chat Here" onPick={() => { keep({ cwd: menu()!.cwd }); setMenu(null); go(null); p.onDone() }} />
         <Show when={menu()?.past && continueAgents(menu()!.past!).length > 0}><MenuItem icon="Next" text="Continue with…" onPick={() => { setContinueOf(menu()!.past!); setMenu(null) }} /></Show>
+        <Show when={menu()?.past && !menu()!.past!.external}><MenuItem icon="Close" text="Delete Chat" bad onPick={() => { setGone(menu()!.past!); setMenu(null) }} /></Show>
         <Show when={menu()?.close}>{c => <MenuItem icon="Close" text={c().words} bad onPick={() => { send("kill", { session: c().session }); setMenu(null) }} />}</Show>
       </Popup>
       <Show when={big()}>{b => (
         <Dialog title="This chat went idle" onClose={() => setBig(null)} buttons={<><Button onClick={() => { start({ cwd: b().chat.cwd, harness: b().chat.harness }); setBig(null) }}>New Chat</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Continue Here</Button></>}>
           <p>~{tokens(b().tokens)} tokens: next message uses more of your plan.</p>
         </Dialog>
+      )}</Show>
+      <Show when={gone()}>{h => (
+        <Dialog title="Delete Chat?" onClose={() => setGone(null)} buttons={<><Button onClick={() => setGone(null)}>Cancel</Button><Button kind="main" class="no" onClick={() => {
+          send("history-delete", { harness: h().harness, id: h().id })
+          if (pins().has(h().id)) togglePin(h().id)
+          setDeleted([...deleted(), h().id]); setGone(null)
+        }}>Delete</Button></>}><p>{h().title || "Chat"}. {KEEPS_COPY.includes(h().harness) ? `${agentName(h().harness)} can keep its own copy.` : "You cannot undo this."}</p></Dialog>
       )}</Show>
       <Show when={continueOf()}>{chat => (
         <ContinueDialog chat={chat()} agents={continueAgents(chat())} onDone={started => { setContinueOf(null); if (started) p.onDone() }} />

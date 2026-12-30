@@ -47,7 +47,7 @@ var pcMay = func() map[string]bool {
 	m := make(map[string]bool)
 	for _, t := range []string{
 		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
-		"history-search", "history-peek", "chat-size", "projects", "project-files", "models", "agents", "subagent", "subagent-stop", "subagent-say", "skip-step", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
+		"history-search", "history-peek", "history-delete", "chat-size", "projects", "project-files", "models", "agents", "subagent", "subagent-stop", "subagent-say", "skip-step", "rewind-look", "rewind", "rewind-chat", "turn-diff", "turn-hunks", "turn-hunk", "usage-refresh",
 		"usage-all", "usage-history", "svc", "key",
 		"chat-pins",                // the pinned chats of the list: names only
 		"chat-names",               // the names that the user gave to chats

@@ -16,6 +16,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.
 - When an agent refuses the model that you picked, the chat says so and names the model it runs on.
 - A new chat shows its own time, not that of another chat in the same folder. Until it has a title it is called "New Chat".
+- Delete a chat from History: hold it, Delete Chat (on a PC: a right click). Hermes, Antigravity, Cursor, Grok and DeepSeek can keep a copy of their own.
+- The menu of a closed chat opens each time you hold it, also after the list has changed.
 - Slash commands show also in a new chat, before the first message.
 - Scheduled Chats: a clock and a calendar in the look of the app, and Save at the top as in the other forms.
 - Agents and Check & Logs: an agent that is not signed in has no green check and is no problem either.

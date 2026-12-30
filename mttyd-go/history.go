@@ -53,6 +53,15 @@ func (h *Hub) handleChatHistoryMsg(c *Client, t string, m Msg) bool {
 	case "history":
 		h.refreshACPLists()
 		_ = c.SendJSON(Msg{"t": "history", "list": h.buildHistory(historyMax)})
+	case "history-delete":
+		if err := h.deleteChat(m.Str("harness"), m.Str("id")); err != nil {
+			c.SendError(err.Error())
+			return true
+		}
+		list := h.buildHistory(historyMax)
+		for _, o := range h.clientList(func(*Client) bool { return true }) {
+			_ = o.SendJSON(Msg{"t": "history", "list": list})
+		}
 	case "history-search":
 		q := strings.TrimSpace(m.Str("q"))
 		stop := func() bool { return c.waits("search") } // a newer search: nobody wants this one
@@ -310,7 +319,25 @@ func newChatFile(path, harness, id, kind string, fi os.FileInfo) chatFile {
 }
 
 // chatFiles lists the chat files of this machine, newest first, each chat once. It reads no file.
+// chatFiles are the chat files of every agent, newest first, each chat once.
 func (h *Hub) chatFiles() []chatFile {
+	all := h.allChatFiles()
+	newestFirst(all)
+	seen := map[[2]string]bool{}
+	return slices.DeleteFunc(all, func(f chatFile) bool {
+		family := f.harness
+		if isClaudeHarness(family) {
+			family = kindClaude
+		}
+		k := [2]string{family, f.id}
+		dup := seen[k]
+		seen[k] = true
+		return dup
+	})
+}
+
+// allChatFiles are the same with the copies that other accounts have.
+func (h *Hub) allChatFiles() []chatFile {
 	var all []chatFile
 	h.eachClaudeProject(func(harness, dir string) {
 		eachJSONL(dir, 0, func(p string, fi os.FileInfo) {
@@ -326,18 +353,7 @@ func (h *Hub) chatFiles() []chatFile {
 	for _, f := range h.piFiles() {
 		all = append(all, f)
 	}
-	newestFirst(all)
-	seen := map[[2]string]bool{}
-	return slices.DeleteFunc(all, func(f chatFile) bool {
-		family := f.harness
-		if isClaudeHarness(family) {
-			family = kindClaude
-		}
-		k := [2]string{family, f.id}
-		dup := seen[k]
-		seen[k] = true
-		return dup
-	})
+	return all
 }
 
 func (h *Hub) codexFiles() (all []chatFile) {
@@ -614,19 +630,18 @@ func (h *Hub) scanOpenCodeHistory() []historyEntry {
 
 // buildHistory is the History list, newest first.
 func (h *Hub) buildHistory(limit int) []Msg {
-	idx := h.delegateHistoryIndex()
-	open := h.openChatIDs()
+	hidden := h.hiddenChats()
 	var entries []historyEntry
 	for _, f := range h.chatFiles() {
 		if len(entries) >= limit {
 			break
 		}
-		if e, ok := chatHead(f); ok && !h.isDelegateHidden(idx, open, e) {
+		if e, ok := chatHead(f); ok && !hidden(e) {
 			entries = append(entries, e)
 		}
 	}
 	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats()) {
-		if !h.isDelegateHidden(idx, open, e) {
+		if !hidden(e) {
 			entries = append(entries, e)
 		}
 	}
@@ -702,11 +717,10 @@ func (h *Hub) searchHistory(q string, stop func() bool) ([]Msg, bool) {
 	if n := ceUTF16Len(q); n < 2 || n > 200 {
 		return hits, false
 	}
-	idx := h.delegateHistoryIndex()
-	open := h.openChatIDs()
+	hidden := h.hiddenChats()
 	titles := h.savedTitles()
 	add := func(e historyEntry, snip string, count int) {
-		if h.isDelegateHidden(idx, open, e) {
+		if hidden(e) {
 			return
 		}
 		if t, _ := titles[e.id].(string); t != "" {
@@ -735,7 +749,7 @@ func (h *Hub) searchHistory(q string, stop func() bool) ([]Msg, bool) {
 			wg.Go(func() {
 				defer h.guard("search")
 				e, ok := chatHead(f)
-				if !ok || h.isDelegateHidden(idx, open, e) {
+				if !ok || hidden(e) {
 					return
 				}
 				snip, count := searchJSONLFile(f, q, match)
@@ -1873,6 +1887,15 @@ func (h *Hub) delegateContinued(run *dlgHistRun, chatID string, modMs int64) boo
 	}
 	end := run.over()
 	return end > 0 && modMs > end+dlgContinueGraceMs
+}
+
+// hiddenChats tells which chats stay out of History and its search: runs of delegates, and the ones that the user deleted.
+func (h *Hub) hiddenChats() func(historyEntry) bool {
+	idx, open, deleted := h.delegateHistoryIndex(), h.openChatIDs(), h.deletedChats()
+	return func(e historyEntry) bool {
+		_, gone := deleted[deletedKey(e.harness, e.id)]
+		return gone && !open[e.id] || h.isDelegateHidden(idx, open, e)
+	}
 }
 
 func (h *Hub) isDelegateHidden(idx *dlgHistoryIndex, open map[string]bool, e historyEntry) bool {

@@ -123,6 +123,7 @@ Agents, history, settings:
 - `agents_providers_extra.go`: the agent list and `apCapsFor`, install, sign-in, keys, Antigravity usage, own providers.
 - `models.go`: the model lists.
 - `notes.go`: the agent notes and the pi config folders.
+- `historydelete.go`: deletes a closed chat.
 - `history.go`: the chat list, search, usage history, the OpenCode and Hermes databases.
 - `delegates.go`: the helper messages, the MCP delegate calls, and the marks that make a hand-over a card (`markDelegate`, `delegatePage`).
 - `settings.go`: processes, system update, self-check, skills, MCP servers, agent settings, installed agents, the `api` relay, sound.
