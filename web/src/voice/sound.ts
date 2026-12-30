@@ -1,4 +1,5 @@
 // The microphone with its recognizer, and the voice. Both engines run in workers of their own and stay loaded for a while after the last use.
+import { VoiceBands } from "./bands"
 import { VOICE_PACKS } from "../gen"
 import micUrl from "./mic.worklet.js?url"
 import playUrl from "./play.worklet.js?url"
@@ -81,6 +82,8 @@ export class Ears {
   voiceAt = 0
   /** The loudness now, 0 to 1 of a loud syllable of this user. */
   loud = 0
+  /** What the user sounds like now, for the line. Null: no speech. */
+  bands: Float32Array | null = null
   private live = true
   private spoke = false // the voice of the page plays: only clear speech gets through
   private over = new TalkOver(level)
@@ -104,7 +107,7 @@ export class Ears {
       if (!this.live) return this.close()
       this.worker = worker
       worker.postMessage({ t: "fresh" })
-      const node = new AudioWorkletNode(ctx, "mtty-mic", { numberOfOutputs: 0 }), gate = new VoiceGate(level), before: Float32Array<ArrayBuffer>[] = []
+      const node = new AudioWorkletNode(ctx, "mtty-mic", { numberOfOutputs: 0 }), gate = new VoiceGate(level), look = new VoiceBands(16_000), silence = new Float32Array(512), before: Float32Array<ArrayBuffer>[] = []
       node.port.onmessage = ({ data }: { data: Float32Array<ArrayBuffer> }) => {
         if (!this.live) return
         let sq = 0
@@ -116,7 +119,9 @@ export class Ears {
         if (this.spoke) this.to.onOver?.(pass)
         if (talks && pass) this.voiceAt = now
         // A clock is too short for the gate, and it gets used to the noise of a room.
-        this.loud = now - this.voiceAt < SHOW_MS ? Math.min(1, Math.max(0, rms / level.usual - 0.12) ** 0.55) : 0
+        const shows = now - this.voiceAt < SHOW_MS, sound = look.feed(shows ? data : silence, 0.03 / level.usual)
+        this.bands = shows ? sound : null
+        this.loud = shows ? Math.min(1, Math.max(0, rms / level.usual - 0.12) ** 0.55) : 0
         if (talks && pass && !this.feeding) { this.feeding = true; for (const f of before.splice(0)) this.pcm(f) }
         if (this.feeding) {
           this.pcm(pass ? data : new Float32Array(data.length))
@@ -137,14 +142,16 @@ export class Ears {
   /** Ends the line now: its words still come (onTurn). */
   finish() { if (this.worker) { this.feeding = false; this.worker.postMessage({ t: "end" }) } else this.to.onTurn("") }
   private fail(why: string) { if (!this.live) return; this.close(); this.to.onError(why) }
-  close() { this.live = false; this.loud = 0; for (const f of this.stop_.splice(0)) f() }
+  close() { this.live = false; this.loud = 0; this.bands = null; for (const f of this.stop_.splice(0)) f() }
 }
 
 let player: Player | undefined
 /** The voice (VoicePlayer). */
 export class Player {
   speaking = false
-  loudness = 0
+  /** What is heard of it now, for the line. */
+  bands: Float32Array | null = null
+  private look = new VoiceBands(24_000)
   private gen = 0
   private live = true
   /** Phonon has 24 kHz. */
@@ -160,14 +167,14 @@ export class Player {
       const [worker] = await Promise.all([tts.use(), this.ctx.audioWorklet.addModule(playUrl), this.ctx.resume()])
       if (!this.live) return
       this.node = new AudioWorkletNode(this.ctx, "mtty-play", { numberOfInputs: 0, outputChannelCount: [1] })
-      this.node.port.onmessage = ({ data: m }) => { if (m.t === "loud") this.loudness = Math.min(1, (m.rms * 9.5) ** 0.58); else if (m.t === "end" && m.gen === this.gen) this.set(false) }
+      this.node.port.onmessage = ({ data: m }) => { if (m.t === "heard") this.bands = this.look.feed(m.pcm); else if (m.t === "end" && m.gen === this.gen) this.set(false) }
       this.node.connect(this.gain).connect(this.ctx.destination)
       this.loud()
       worker.postMessage({ t: "stop", gen: this.gen })
       this.worker = worker
     } catch (e) { if (this.live) this.onError(e instanceof Error ? e.message : String(e)) }
   }
-  private set(on: boolean) { if (!on) this.loudness = 0; if (on !== this.speaking) { this.speaking = on; this.onSpeaking(on) } }
+  private set(on: boolean) { if (!on) this.bands = null; if (on !== this.speaking) { this.speaking = on; this.onSpeaking(on) } }
   say(text: string) { if (this.worker) { this.set(true); this.worker.postMessage({ t: "say", gen: this.gen, text }) } }
   /** Quieter while it is not clear yet if the user talks over it. */
   duck(on: boolean) { if (on !== this.low) { this.low = on; this.loud() } }

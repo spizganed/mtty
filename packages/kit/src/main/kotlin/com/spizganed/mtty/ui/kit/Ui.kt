@@ -374,9 +374,8 @@ object UiMotion {
     private const val WIGGLE_MS = 140
 
     /** Voice mode visualizer smoothing rates (1/s): snappy rise like FluidText, the color changes calmly. */
-    const val VOICE_ATTACK = 36f
-    const val VOICE_USER_ATTACK = 42f
-    const val VOICE_DECAY = 11f
+    const val VOICE_ATTACK = 58f
+    const val VOICE_DECAY = 8.5f
     const val VOICE_BLEND_RATE = 7f
 
     /** The spring that moves the tab pages when a tab is tapped. */

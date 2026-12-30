@@ -153,7 +153,7 @@ class VoicePlayer(private val context: Context) {
 
     /** The sound of the sentences that follow each other. Only the worker has it. */
     private class Talk(val gen: Int, val track: AudioTrack) {
-        val loudness = VoiceLoudness(SR)
+        val bands = VoiceBands(SR)
         val pauses = VoicePauses(SR)
         var gain = -1f
         var samples = 0L
@@ -219,7 +219,7 @@ class VoicePlayer(private val context: Context) {
             // When each slice is heard: what is written before it still has to play.
             val ahead = t.ahead
             val now = SystemClock.elapsedRealtime()
-            t.loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
+            t.bands.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
             val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
             if (want != t.gain) { t.gain = want; track.setVolume(min(1f, want)) }
             if (want > 1f) boost(pcm, n, want)
@@ -259,10 +259,11 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private var player: VoicePlayer? = null
     /** Reads both voices once for this frame into [out]. Each meter is a queue, so call once per frame. */
     fun hear(now: Long, out: VoiceLevels) {
-        val u = ears.meter.read(now)
-        val d = player?.meter?.read(now) ?: 0f
-        out.user = if (micOff.value) 0f else u
-        out.voice = if (quiet.value) 0f else d
+        ears.meter.read(now, out.user)
+        if (micOff.value) out.user.fill(0f)
+        val p = player
+        if (p == null) out.voice.fill(0f) else p.meter.read(now, out.voice)
+        if (quiet.value) out.voice.fill(0f)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

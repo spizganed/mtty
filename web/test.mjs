@@ -234,6 +234,12 @@ test("keyboard shortcuts: what each place keeps for itself", async () => {
 
 test("voice: lines, the wait for the end of a turn, what is spoken and what the agent knows", async () => {
   const { Transcript, turnWait, Speech, Notes, Dictated, TalkOver, SpeechLevel, VoiceGate, pauses } = await load("voice/turns.ts")
+  // Each sound has its bands, as in VoiceMeterTest.kt.
+  const { VoiceBands } = await load("voice/bands.ts"), { Hills } = await load("voice/hills.ts"), sound = (rate, hz, amp) => { const v = new VoiceBands(rate); for (let k = 0; k < 15; k++) v.feed(Float32Array.from({ length: 512 }, (_, i) => Math.sin(2 * Math.PI * hz * (k * 512 + i) / rate) * amp)); return v.out }, top = b => b.indexOf(Math.max(...b))
+  for (const rate of [16000, 24000]) assert.deepEqual([[250, .06, 1, 4], [1200, .03, 9, 13], [5000, .02, 20, 23]].map(([hz, amp, from, to]) => { const b = sound(rate, hz, amp); return top(b) >= from && top(b) <= to && Math.max(...b) > .6 }), [true, true, true])
+  const line = b => { const h = new Hills(); for (let k = 0; k < 30; k++) h.step(.016, "speaking", null, b, false); return h }
+  const oo = line(sound(24000, 250, .06)), ss = line(sound(24000, 5000, .02))
+  assert.ok(oo.height(0) > .4 && oo.height(.74) < .05 && ss.height(0) < .05 && Math.max(...[.5, .6, .7, .75, .8].map(x => ss.height(x))) > .3)
   // A pause of the voice longer than 0.42 s is cut to it, and 0.28 s stay at the end.
   const ms = (n, v) => Array(n * 24).fill(v), cut = pauses(), all = Float32Array.from([...ms(130, 0), ...ms(500, .5), ...ms(900, 0), ...ms(300, .25), ...ms(650, 0)]), kept = []
   for (let i = 0; i < all.length; i += 1920) kept.push(...cut(all.subarray(i, i + 1920)))

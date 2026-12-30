@@ -261,7 +261,7 @@ class Ears(private val context: Context) {
                 val before = ArrayDeque<FloatArray>()
                 var open = true
                 val gate = VoiceGate(speech)
-                val loudness = VoiceLoudness(RATE, speech)
+                val bands = VoiceBands(RATE)
                 while (live) {
                     var got = if (tape != null) tape(raw) else 0
                     while (got < raw.size && live) {
@@ -298,7 +298,7 @@ class Ears(private val context: Context) {
                     recognizer.feed(if (pass) frame else silence)
                     // The frame shows over the next 32 ms, slice by slice, and only speech shows: no clock, no car, no echo of the voice.
                     if (pass && !muted && recognizer.speech >= SPEECH) speechAt = at
-                    loudness.feed(if (at - speechAt < SPEECH_HOLD_MS) raw else quiet, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
+                    bands.feed(if (at - speechAt < SPEECH_HOLD_MS) raw else quiet, raw.size, SpeechLevel.NORMAL / speech.usual) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                 }
             } finally {
                 main.post { if (live) this@Ears.open.value = false } // the microphone went away by itself

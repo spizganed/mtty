@@ -1,7 +1,6 @@
 package com.spizganed.mtty
 
-import com.spizganed.mtty.platform.SpeechLevel
-import com.spizganed.mtty.platform.VoiceLoudness
+import com.spizganed.mtty.platform.VoiceBands
 import com.spizganed.mtty.platform.VoiceMeter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,29 +9,35 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class VoiceMeterTest {
-    private fun loud(amp: Int, user: SpeechLevel?) = buildList { VoiceLoudness(16_000, user).feed(ShortArray(8_000) { (sin(2 * PI * 420 * it / 16_000) * amp).toInt().toShort() }, 8_000) { _, l -> add(l) } }
+    private fun tone(rate: Int, amp: Int, vararg hz: Int) = ShortArray(rate / 2) { i -> hz.sumOf { sin(2 * PI * it * i / rate) * amp }.toInt().toShort() }
+    private fun bands(rate: Int, pcm: ShortArray, gain: Float = 1f): FloatArray { var last = FloatArray(0); VoiceBands(rate).feed(pcm, pcm.size, gain) { _, b -> last = b.copyOf() }; return last }
+    private fun FloatArray.top() = indices.maxBy { this[it] }
 
-    @Test fun louderIsLarger() {
-        assertTrue(loud(1800, SpeechLevel()).size in 42..48)
-        val (breath, soft, normal, shout) = listOf(120, 600, 1400, 5000).map { loud(it, SpeechLevel())[20] }
-        assertTrue("$breath $soft $normal $shout", breath < 0.18f && soft in 0.3f..0.55f && normal in 0.7f..0.9f && shout > 0.9f)
-        // A quiet microphone that it knows gives the same picture.
-        val quiet = SpeechLevel().also { l -> repeat(6) { List(60) { 0.006f }.forEach(l::frame); l.lineEnd(true) } }
-        assertEquals(normal, loud(280, quiet)[20], 0.03f)
+    @Test fun eachSoundHasItsBands() {
+        for (rate in listOf(16_000, 24_000)) {
+            val low = bands(rate, tone(rate, 2_000, 250)); val mid = bands(rate, tone(rate, 1_000, 1_200)); val high = bands(rate, tone(rate, 700, 5_000))
+            assertTrue("$rate: ${low.top()} ${mid.top()} ${high.top()}", low.top() in 1..4 && mid.top() in 9..13 && high.top() in 20..23)
+            assertTrue(listOf(low, mid, high).all { it.max() > 0.6f && it.count { x -> x > 0.3f } <= 6 })
+            assertEquals(0f, bands(rate, ShortArray(rate)).max())
+        }
+        var n = 0
+        VoiceBands(16_000).feed(ShortArray(16_000), 16_000) { _, _ -> n++ }
+        assertEquals(60, n)
     }
 
-    @Test fun aGapBetweenWordsFallsSoftly() {
-        val pcm = ShortArray(16_000) { if (it < 8_000) (sin(2 * PI * 420 * it / 16_000) * 1400).toInt().toShort() else 0 }
-        val l = buildList { VoiceLoudness(16_000, SpeechLevel()).feed(pcm, pcm.size) { _, x -> add(x) } }
-        assertTrue(l[49] in 0.3f..0.7f) // 0.05 s after the word
-        assertTrue(l.last() < 0.05f)
+    @Test fun aQuietMicrophoneShowsTheSame() {
+        val usual = bands(16_000, tone(16_000, 1_400, 420)); val quiet = bands(16_000, tone(16_000, 280, 420), gain = 5f)
+        usual.zip(quiet).forEach { (a, b) -> assertEquals(a, b, 0.03f) }
     }
 
     @Test fun meterWaitsForTheSound() {
         val m = VoiceMeter()
-        m.put(100, 0.4f); m.put(110, 0.9f); m.put(120, 0.2f); m.put(300, 1f)
-        assertEquals(listOf(0f, 0.9f, 0.2f, 0f), listOf(50L, 125L, 130L, 250L).map(m::read))
-        m.clear(); assertEquals(0f, m.read(400))
+        val out = FloatArray(VoiceBands.BANDS)
+        fun put(at: Long, x: Float) = m.put(at, FloatArray(VoiceBands.BANDS) { x })
+        fun read(at: Long): Float { m.read(at, out); return out[5] }
+        put(100, 0.4f); put(110, 0.9f); put(120, 0.2f); put(300, 1f)
+        assertEquals(listOf(0f, 0.9f, 0.2f, 0f), listOf(50L, 115L, 130L, 250L).map(::read))
+        m.clear(); assertEquals(0f, read(400))
     }
 
     @Test fun talkingOverTheVoice() {

@@ -26,7 +26,7 @@ class VoiceVisualizerTest {
         assertEquals(VoiceFloor.LOADING, voiceFloorOf(VoiceState.LOADING, 0f, 0f, micOff = false))
     }
 
-    private fun VoiceVisualEngine.run(state: VoiceState, user: Float = 0f, voice: Float = 0f, micOff: Boolean = false, frames: Int = 60) = apply { repeat(frames) { step(0.016f, state, user, voice, micOff) } }
+    private fun VoiceVisualEngine.run(state: VoiceState, user: Float = 0f, voice: Float = 0f, micOff: Boolean = false, frames: Int = 60) = apply { repeat(frames) { step(0.016f, state, FloatArray(24) { user }, FloatArray(24) { voice }, micOff) } }
     private fun VoiceVisualEngine.line() = (-50..50).map { heightAt(it / 50f) }
     private fun VoiceVisualEngine.accent() = (-50..50).map { accentAt(it / 50f) }
 
@@ -63,6 +63,13 @@ class VoiceVisualizerTest {
         val load = VoiceVisualEngine().run(VoiceState.LOADING)
         val lights = (1..100).map { load.run(VoiceState.LOADING, frames = 1); load.accent().max() }
         assertTrue(lights.max() > 0.9f && load.line().max() < 0.2f)
+    }
+
+    @Test fun eachSoundHasAShapeOfItsOwn() {
+        fun shape(of: IntRange) = VoiceVisualEngine().apply { repeat(30) { step(0.016f, VoiceState.SPEAKING, FloatArray(24), FloatArray(24) { if (it in of) 0.8f else 0f }, false) } }
+        val low = shape(0..5); val high = shape(19..23)
+        assertTrue(low.heightAt(0f) > 0.5f && low.heightAt(0.74f) < 0.05f)
+        assertTrue(high.heightAt(0f) < 0.05f && high.line().takeLast(25).max() > 0.4f)
     }
 
     @Test fun onlyTheSoundMovesAHill() {

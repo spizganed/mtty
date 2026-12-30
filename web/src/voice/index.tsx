@@ -186,7 +186,7 @@ export function Panel() {
       const dt = Math.min(0.05, (now - last) / 1000), by = devicePixelRatio * look.ui_scale, wide = Math.round(canvas.clientWidth * by), high = Math.round(canvas.clientHeight * by)
       last = now
       const shows: Shows = state() === "listening" ? "quiet" : state() as Shows
-      hills.step(reduced() ? 0.05 : dt, shows, ears?.loud ?? 0, voice?.speaking ? voice.loudness : 0, micOff())
+      hills.step(reduced() ? 0.05 : dt, shows, ears?.bands ?? null, voice?.speaking ? voice.bands : null, micOff())
       if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high }
       const css = getComputedStyle(canvas), ink = (name: string) => rgb(css.getPropertyValue(name).trim()), black = ink("--content"), gray = ink("--secondary"), part = micOff() ? 0.25 : 0.5
       hills.draw(g, wide, high, by, { ground: black.map((c, k) => c + (gray[k] - c) * part) as Rgb, voice: ink("--accent"), user: ink("--label") })

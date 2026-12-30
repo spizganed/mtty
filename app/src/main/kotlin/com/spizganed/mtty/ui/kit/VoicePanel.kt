@@ -97,6 +97,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -420,7 +421,7 @@ private fun ModelAsk(voice: VoiceMode) {
 }
 
 /**
- * One thin line over the whole width of the card. Speech pushes hills up out of it: in the color of the text for the user, in the accent
+ * One thin line over the whole width of the card. Each sound pushes hills of its own up out of it: in the color of the text for the user, in the accent
  * for the voice, and the color spreads from the middle to the ends. A hill walks from side to side while the agent thinks, a light runs
  * along the line while it loads. `web/src/voice/hills.ts` draws the same. Draw phase only, stops when hidden.
  */
@@ -522,69 +523,102 @@ internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boo
     }
 }
 
-/** What the line of voice mode looks like, from the loudness of both voices and the state. Allocates nothing for a frame. */
+/**
+ * What the line of voice mode looks like, from the bands of both voices ([com.spizganed.mtty.platform.VoiceBands]) and the state. Each hill belongs to a
+ * part of the sound: the lows stand in the middle, the highs at the ends, so each sound has a shape of its own. Allocates nothing for a frame.
+ */
 internal class VoiceVisualEngine {
-    private val userTrail = FloatArray(TRAIL)
-    private val voiceTrail = FloatArray(TRAIL)
-    private val tall = FloatArray(2 * SIDE + 1)
-    private var shift = 0f
+    private val userNow = FloatArray(BANDS)
+    private val voiceNow = FloatArray(BANDS)
+    private val now = FloatArray(BANDS)
+    private val before = FloatArray(BANDS)
+    /** A band that jumps up: the start of a "t" or a "k". */
+    private val burst = FloatArray(BANDS)
+    private val place = PLACE.copyOf()
+    private val wide = WIDE.copyOf()
+    private val tall = FloatArray(PLACE.size)
     private var think = 0f
     private var load = 0f
     private var clock = 0f
 
-    var userLevel = 0f; private set
-    var voiceLevel = 0f; private set
     /** 0 the ground is dim, 1 someone has it. */
     var live = 0f; private set
     /** 0 the color of the user, 1 the accent: it spreads from the middle to the ends. */
     var tint = 0f; private set
     var floor = VoiceFloor.QUIET; private set
 
-    fun step(dt: Float, state: VoiceState, rawUser: Float, rawVoice: Float, micOff: Boolean) {
-        val stepDt = dt.coerceIn(0f, 0.05f)
-        val uTarget = if (micOff) 0f else rawUser.coerceIn(0f, 1f)
-        val dTarget = rawVoice.coerceIn(0f, 1f)
-        userLevel += (uTarget - userLevel) * (1f - exp(-stepDt * if (uTarget > userLevel) UiMotion.VOICE_USER_ATTACK else UiMotion.VOICE_DECAY))
-        voiceLevel += (dTarget - voiceLevel) * (1f - exp(-stepDt * if (dTarget > voiceLevel) UiMotion.VOICE_ATTACK else UiMotion.VOICE_DECAY))
-
-        shift += stepDt
-        while (shift >= TRAIL_STEP) {
-            shift -= TRAIL_STEP
-            userTrail.copyInto(userTrail, 1, 0, TRAIL - 1)
-            userTrail[0] = userLevel
-            voiceTrail.copyInto(voiceTrail, 1, 0, TRAIL - 1)
-            voiceTrail[0] = voiceLevel
+    fun step(dt: Float, state: VoiceState, user: FloatArray, voice: FloatArray, micOff: Boolean) {
+        val t = dt.coerceIn(0f, 0.05f)
+        val fade = exp(-t * 22f)
+        for (b in 0 until BANDS) {
+            // Fast up, soft down; the highs are quicker than the lows.
+            val high = b / (BANDS - 1f)
+            val up = 1f - exp(-t * (UiMotion.VOICE_ATTACK + 26f * high))
+            val down = 1f - exp(-t * (UiMotion.VOICE_DECAY + 7f * high))
+            val u = if (micOff) 0f else user[b]
+            userNow[b] += (u - userNow[b]) * if (u > userNow[b]) up else down
+            voiceNow[b] += (voice[b] - voiceNow[b]) * if (voice[b] > voiceNow[b]) up else down
+            now[b] = maxOf(userNow[b], voiceNow[b])
+            burst[b] = minOf(1f, burst[b] * fade + (now[b] - before[b]).coerceAtLeast(0f) * 1.4f)
+            before[b] = now[b]
         }
-        clock = (clock + stepDt) % CLOCK
-        settle(state, micOff, 1f - exp(-stepDt * UiMotion.VOICE_BLEND_RATE))
+        clock = (clock + t) % CLOCK
+        settle(state, micOff, 1f - exp(-t * UiMotion.VOICE_BLEND_RATE), 1f - exp(-t * 16f))
     }
 
     /** One still picture for Reduce Motion that shows who talks. */
     fun setReduced(state: VoiceState, micOff: Boolean) {
-        userLevel = if (state == VoiceState.HEARING && !micOff) REDUCED_LEVEL else 0f
-        voiceLevel = if (state == VoiceState.SPEAKING) REDUCED_LEVEL else 0f
-        userTrail.fill(userLevel)
-        voiceTrail.fill(voiceLevel)
+        for (b in 0 until BANDS) {
+            val x = 0.4f + 0.35f * sin(b * 0.9f)
+            userNow[b] = if (state == VoiceState.HEARING && !micOff) x else 0f
+            voiceNow[b] = if (state == VoiceState.SPEAKING) x else 0f
+            now[b] = maxOf(userNow[b], voiceNow[b])
+            burst[b] = 0f
+        }
         clock = REDUCED_CLOCK
-        settle(state, micOff, 1f)
+        settle(state, micOff, 1f, 1f)
     }
 
-    private fun settle(state: VoiceState, micOff: Boolean, blend: Float) {
-        floor = voiceFloorOf(state, userLevel, voiceLevel, micOff)
-        val accent = floor == VoiceFloor.VOICE || floor == VoiceFloor.THINKING || (floor == VoiceFloor.BOTH && voiceLevel >= userLevel)
+    private fun settle(state: VoiceState, micOff: Boolean, blend: Float, glide: Float) {
+        var mine = 0f
+        var its = 0f
+        for (b in 0 until BANDS) { mine = maxOf(mine, userNow[b]); its = maxOf(its, voiceNow[b]) }
+        floor = voiceFloorOf(state, mine, its, micOff)
+        val accent = floor == VoiceFloor.VOICE || floor == VoiceFloor.THINKING || (floor == VoiceFloor.BOTH && its >= mine)
         tint += ((if (accent) 1f else 0f) - tint) * blend
         live += ((if (floor == VoiceFloor.QUIET || floor == VoiceFloor.LOADING) 0f else 1f) - live) * blend
         think += ((if (floor == VoiceFloor.THINKING) 1f else 0f) - think) * blend
         load += ((if (floor == VoiceFloor.LOADING) 1f else 0f) - load) * blend
-        for (k in -SIDE..SIDE) tall[k + SIDE] = maxOf(hill(k, userLevel, userTrail), hill(k, voiceLevel, voiceTrail))
+        for (i in PLACE.indices) {
+            val from = FROM[i]
+            val to = TO[i]
+            var sum = 0f
+            var lean = 0f
+            var peak = 0f
+            var jump = 0f
+            for (b in from until to) {
+                val w = now[b] * now[b]
+                sum += w
+                lean += w * (b - 0.5f * (from + to - 1)) / maxOf(1f, 0.5f * (to - from))
+                peak = maxOf(peak, now[b])
+                jump = maxOf(jump, burst[b])
+            }
+            // It leans to where its part of the sound is, and a sharp sound makes it narrow.
+            if (sum > 1e-5f) lean /= sum else lean = 0f
+            place[i] += (PLACE[i] + (if (PLACE[i] < 0f) -LEAN else LEAN) * lean - place[i]) * glide
+            wide[i] += (WIDE[i] * (1f - 0.18f * jump) - wide[i]) * glide
+            tall[i] = (0.65f * peak + 0.35f * sqrt(sum / (to - from)) + 0.16f * jump) * GAIN[i]
+        }
     }
 
     /** The height 0 to 1 at [x], -1 to 1. */
     fun heightAt(x: Float): Float {
-        var y = 0f
-        for (k in -SIDE..SIDE) y += tall[k + SIDE] * bell((x - k * SPACING) / WIDTH)
+        // The root of the squares: two hills that meet make a round valley, no flat top.
+        var sum = 0f
+        for (i in tall.indices) { val h = tall[i] * bell((x - place[i]) / wide[i]); sum += h * h }
+        var y = tanh(sqrt(sum) * 1.15f) * ((1f - x * x) * 5.5f).coerceIn(0f, 1f)
         // A hill that walks from side to side, with two smaller ones behind it: they meet where it turns.
-        if (think > 0.01f) for (k in 0..2) y += think * (0.42f - 0.13f * k) * bell((x - 0.62f * sin(2f * clock - 0.45f * k)) / (WIDTH * 1.25f))
+        if (think > 0.01f) for (k in 0..2) y += think * (0.42f - 0.13f * k) * bell((x - 0.62f * sin(2f * clock - 0.45f * k)) / 0.095f)
         if (load > 0.01f) y += load * 0.12f * bell((x - glint()) / 0.16f)
         return y.coerceIn(0f, 1f)
     }
@@ -595,37 +629,22 @@ internal class VoiceVisualEngine {
     /** Where the light of loading is: it runs to the right, again and again. */
     private fun glint() = ((clock * 2f / Math.PI.toFloat()) % 1f) * 3f - 1.5f
 
-    /** Only the sound moves a hill: the farther out, the later it follows, up to 0.25 s. tanh: a loud voice comes near the edge and keeps its peaks. */
-    private fun hill(k: Int, level: Float, trail: FloatArray): Float {
-        val far = abs(k) / SIDE.toFloat()
-        val own = SHARE[k + SIDE]
-        return tanh((0.4f * level + 0.6f * sampleTrail(trail, 0.6f * far + 0.4f * (1f - own))) * (1f - 0.6f * far * far) * own * 2.3f)
-    }
-
     private fun bell(x: Float) = exp(-x * x)
-
-    private fun sampleTrail(trail: FloatArray, far: Float): Float {
-        val at = (far * (TRAIL - 1)).coerceIn(0f, (TRAIL - 1).toFloat())
-        val idx = at.toInt()
-        val next = minOf(idx + 1, TRAIL - 1)
-        return trail[idx] + (trail[next] - trail[idx]) * (at - idx)
-    }
 }
 
-/** The loudness of the last 0.25 s. */
-private const val TRAIL = 20
-private const val TRAIL_STEP = 0.0125f
+private const val BANDS = com.spizganed.mtty.platform.VoiceBands.BANDS
 private const val ACTIVE_FLOOR = 0.06f
-/** The hills on each side of the middle one, and how much of the loudness each gets, from the left to the right. */
-private const val SIDE = 4
-private const val SPACING = 0.2f
-private const val WIDTH = 0.075f
-private val SHARE = floatArrayOf(0.5f, 0.35f, 0.6f, 0.8f, 1f, 0.7f, 0.85f, 0.4f, 0.55f)
-/** Every part of the clock goes round a whole number of times in it. */
+/** The nine hills from the left to the right: where each stands, how wide it is, its bands and its share. The two sides hear other bands, so they are no mirror. */
+private val PLACE = floatArrayOf(-0.74f, -0.55f, -0.36f, -0.17f, 0f, 0.18f, 0.37f, 0.56f, 0.74f)
+private val WIDE = floatArrayOf(0.060f, 0.072f, 0.084f, 0.098f, 0.108f, 0.096f, 0.082f, 0.070f, 0.058f)
+private val FROM = intArrayOf(17, 11, 5, 2, 0, 4, 9, 14, 20)
+private val TO = intArrayOf(21, 15, 9, 6, 4, 8, 13, 18, 24)
+private val GAIN = floatArrayOf(0.74f, 0.86f, 0.96f, 0.98f, 0.94f, 0.98f, 0.94f, 0.84f, 0.72f)
+private const val LEAN = 0.065f
+/** Every part of the clock goes round a whole number of times in it. Only thinking and loading use it. */
 private const val CLOCK = 20f * Math.PI.toFloat()
 private const val INKS = 32
 private const val COMPACT_HEIGHT_DP = 520
-private const val REDUCED_LEVEL = 0.62f
 private const val REDUCED_CLOCK = 0.46f
 private const val LIVE_WORDS_MAX_LINES = 2
 private const val VOLUME_SNAP = 0.6f

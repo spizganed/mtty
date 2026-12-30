@@ -316,7 +316,7 @@ private fun TryItGroup() {
         onDispose { lifecycle.removeObserver(observer); stopAll() }
     }
 
-    val hear = remember(ears) { VoiceHear { now, out -> out.user = ears.meter.read(now); out.voice = 0f } }
+    val hear = remember(ears) { VoiceHear { now, out -> ears.meter.read(now, out.user) } }
     val canRun = enabled && !voiceActive
     UiGroup(header = "Try it") {
         row {
