@@ -37,3 +37,39 @@ internal class SharedModel<T : Any>(private val open: (Context) -> T, private va
 
     private companion object { const val KEEP_MS = 600_000L }
 }
+
+/** Where speech starts, pauses and ends, from the voice probability of each frame (32 ms). */
+internal class SpeechEdges(private val end: Int = END) {
+    enum class Edge { START, PAUSE, END }
+    var open = false
+        private set
+    private var loud = 0
+    private var quiet = 0
+    /** Open, but nobody talked for a moment. */
+    val pausing get() = quiet >= PAUSE
+
+    fun feed(voice: Float): Edge? {
+        if (!open) {
+            loud = if (voice >= ON) loud + 1 else 0
+            if (loud < START) return null
+            open = true; quiet = 0
+            return Edge.START
+        }
+        if (voice >= OFF) { quiet = 0; return null }
+        return when (++quiet) {
+            PAUSE -> Edge.PAUSE
+            end -> { reset(); Edge.END }
+            else -> null
+        }
+    }
+
+    fun reset() { open = false; loud = 0; quiet = 0 }
+
+    companion object {
+        private const val ON = 0.6f
+        private const val OFF = 0.5f
+        const val START = 3
+        const val PAUSE = 8
+        const val END = 14
+    }
+}

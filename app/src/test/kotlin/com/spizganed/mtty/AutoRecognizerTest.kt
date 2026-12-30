@@ -23,7 +23,7 @@ class AutoRecognizerTest {
         override fun onFail(why: String, e: Throwable?) { wrong += "$why $e" }
     }
 
-    /** As Parakeet: it calls out of its own thread with its lock held. It ends the line after [length] frames, or at a cut. */
+    /** It calls out of its own thread with its lock held. It ends the line after [length] frames, or at a cut. */
     private inner class Engine(private val turn: Heard, private val length: Int) : SpeechRecognizerEngine {
         override val speech = 0f
         private val lock = Object()

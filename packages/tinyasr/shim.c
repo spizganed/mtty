@@ -108,7 +108,7 @@ JNIEXPORT void JNICALL Java_com_spizganed_mtty_platform_TinyAsrNative_freeModel(
 }
 
 JNIEXPORT jlong JNICALL Java_com_spizganed_mtty_platform_TinyAsrNative_sessionNew(
-    JNIEnv *e, jclass c, jlong modelPtr, jstring jLang
+    JNIEnv *e, jclass c, jlong modelPtr, jstring jLang, jstring jHints
 ) {
     (void)c;
     const char *lang = (*e)->GetStringUTFChars(e, jLang, NULL);
@@ -117,6 +117,11 @@ JNIEXPORT jlong JNICALL Java_com_spizganed_mtty_platform_TinyAsrNative_sessionNe
     tinyasr_session *s = tinyasr_session_new((const tinyasr_models *)(uintptr_t)modelPtr, lang, NULL, 0, 1, err, sizeof err);
     (*e)->ReleaseStringUTFChars(e, jLang, lang);
     if (!s) { throw_err(e, err); return 0; }
+    const char *hints = (*e)->GetStringUTFChars(e, jHints, NULL);
+    if (hints) {
+        tinyasr_session_set_context(s, hints, NULL, NULL, 0);
+        (*e)->ReleaseStringUTFChars(e, jHints, hints);
+    }
     return (jlong)(uintptr_t)s;
 }
 

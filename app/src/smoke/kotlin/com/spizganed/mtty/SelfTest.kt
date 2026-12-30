@@ -9,7 +9,7 @@ import android.util.Log
 class SelfTest : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val bad = listOf(
-            "speech" to { fields("com.k2fsa.sherpa.onnx.OfflineRecognizerConfig", "modelConfig", "hotwordsFile"); fields("com.k2fsa.sherpa.onnx.VadModelConfig", "sileroVadModelConfig"); System.loadLibrary("sherpa-onnx-jni") },
+            "speech" to { fields("com.k2fsa.sherpa.onnx.VadModelConfig", "sileroVadModelConfig"); System.loadLibrary("sherpa-onnx-jni") },
             "languages" to { com.spizganed.mtty.platform.TinyAsrNative.run { ensureLoaded(); check(pinBigCores() >= 0) } },
             "voice" to { Class.forName("com.spizganed.mtty.platform.PhononNative"); Unit },
             "terminal" to { Class.forName("com.spizganed.mtty.term.GhosttyNative"); System.loadLibrary("mtty-vt") },

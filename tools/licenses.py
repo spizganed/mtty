@@ -37,7 +37,6 @@ add("BouncyCastle (The Legion of the Bouncy Castle)", get(f"{raw}/bcgit/bc-java/
 add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").decode())
 add("Simple Icons 16.42.0 (simple-icons, CC0 1.0)", get(f"{raw}/spdx/license-list-data/main/text/CC0-1.0.txt").decode())
 add("sherpa-onnx (k2-fsa)", APACHE)
-add("Parakeet TDT CTC 110M (NVIDIA), CC BY 4.0, converted to int8 ONNX", get("https://raw.githubusercontent.com/spdx/license-list-data/main/text/CC-BY-4.0.txt").decode())
 add("TinyASR and tinylid (dkaraush / TelegramMessenger), GPL-3.0-or-later with app store exception",
     get(f"{raw}/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/LICENSE").decode() + "\n\n" +
     get(f"{raw}/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/LICENSE-EXCEPTION.md").decode())

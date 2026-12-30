@@ -79,9 +79,9 @@ internal fun VoiceSettings() {
     val ready = model is SpeechModel.State.Ready
     val loading = model as? SpeechModel.State.Loading
     if (!ready) UiDownloadHead(
-        "Voice Mode", "Talk with your agents. It all runs on this phone.",
+        null, null,
         if (loading != null) null else "Download · ${SpeechModel.missing(app)} MB", loading?.part, (model as? SpeechModel.State.Failed)?.why, { SpeechModel.download(app) },
-    ) { Icon(UiIcons.Voice, null, Modifier.size(UiTokens.voiceLogo), tint = p.accent) }
+    )
     UiGroup {
         row {
             var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
@@ -99,7 +99,6 @@ internal fun VoiceSettings() {
     UiGroup(header = "About") {
         row { UiRow("Phonon", "The voices, by Gradium", icon = UiIcons.Voice, chevron = true, copy = false) { openLink(context, "https://github.com/gradium-ai/xn-ptts") } }
         row { UiRow("TinyASR", "Speech to text in 70 languages, from Telegram", icon = UiIcons.Mic, chevron = true, copy = false) { openLink(context, "https://github.com/dkaraush/tinyasr") } }
-        row { UiRow("Parakeet", "Speech to text in English, by NVIDIA", icon = UiIcons.Mic, chevron = true, copy = false) { openLink(context, "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m") } }
     }
 }
 

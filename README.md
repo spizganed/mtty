@@ -121,8 +121,8 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
   <img src="docs/img/appearance.png" width="30%" alt="Look settings with a live chat preview">
 </p>
 
-*   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Phonon](https://github.com/gradium-ai/xn-ptts) by Gradium speaks, with 42 English voices to pick from. With both models downloaded (204 MB, Settings → Voice), no audio leaves the phone.
-*   **More than 70 languages.** It understands them offline with [TinyASR](https://github.com/dkaraush/tinyasr) from Telegram, about 35 MB for each. The voice speaks English.
+*   **On the phone.** [TinyASR](https://github.com/dkaraush/tinyasr) from Telegram turns speech into text, [Phonon](https://github.com/gradium-ai/xn-ptts) by Gradium speaks, with 42 English voices to pick from. With both models downloaded (100 MB, Settings → Voice), no audio leaves the phone.
+*   **More than 70 languages.** It understands them offline, about 35 MB for each. The voice speaks English.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
 *   **Talk over it.** Start to speak and the voice stops.
 *   **On your PC too.** In mtty Remote the browser of the PC listens and speaks. The phone gets only text.

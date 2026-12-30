@@ -469,16 +469,16 @@ fun UiEnabled(on: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
- * The head of a page for something to download: its [mark], [name] and one [line]. Under it the download button with its size, or the progress
+ * The head of a page for something to download: its [mark], [name] and one [line], each only where it helps. Under it the download button with its size, or the progress
  * ([part], 0 to 1) while it loads. [button] null: nothing to download.
  */
 @Composable
-fun UiDownloadHead(name: String, line: String, button: String?, part: Float?, error: String? = null, onDownload: () -> Unit, mark: @Composable () -> Unit) {
+fun UiDownloadHead(name: String?, line: String?, button: String?, part: Float?, error: String? = null, onDownload: () -> Unit, mark: @Composable () -> Unit = {}) {
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(vertical = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         mark()
-        Text(name, style = UiTokens.title2, color = p.label)
-        Text(line, style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        name?.let { Text(it, style = UiTokens.title2, color = p.label) }
+        if (line != null) Text(line, style = UiTokens.footnote, color = p.secondary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         UiReveal(error != null) { UiNote(rememberKept(error), error = true) }
         UiReveal(part != null) {
             val now by animateFloatAsState(part ?: 0f, UiMotion.settle(), label = "download")

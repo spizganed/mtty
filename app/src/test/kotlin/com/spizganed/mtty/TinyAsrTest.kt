@@ -52,14 +52,14 @@ class TinyAsrTest {
         assertEquals("", t.apply("not-json", finish = true).line)
     }
 
-    @Test fun catalogHasPinnedHttpsSha256AndExcludesEnglish() {
+    @Test fun catalogHasPinnedHttpsSha256AndEnglish() {
         val shaRe = Regex("^[0-9a-f]{64}$")
         val ids = HashSet<String>()
         val langs = HashSet<String>()
 
         assertTrue(shaRe.matches(TinyAsr.LID_SHA))
         assertTrue(TinyAsr.LID_BYTES > 0L)
-        assertNull(TinyAsr.packFor(Stt.ENGLISH))
+        assertEquals("en-ru-uk", TinyAsr.packFor(Stt.ENGLISH)?.id)
 
         for (p in TinyAsr.packs) {
             assertTrue("duplicate pack id ${p.id}", ids.add(p.id))

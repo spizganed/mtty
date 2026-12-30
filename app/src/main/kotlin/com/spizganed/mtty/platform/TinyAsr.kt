@@ -34,7 +34,7 @@ internal object TinyAsrNative {
     @JvmStatic external fun pinBigCores(): Int
     @JvmStatic external fun loadModel(asrPath: String, vadPath: String): Long
     @JvmStatic external fun freeModel(modelPtr: Long)
-    @JvmStatic external fun sessionNew(modelPtr: Long, lang: String): Long
+    @JvmStatic external fun sessionNew(modelPtr: Long, lang: String, hints: String): Long
     @JvmStatic external fun sessionPush(sessionPtr: Long, pcm: FloatArray, len: Int): String?
     @JvmStatic external fun sessionFinish(sessionPtr: Long): String?
     @JvmStatic external fun sessionFree(sessionPtr: Long)
@@ -151,7 +151,7 @@ internal class TinyAsrTranscript {
 
 /**
  * TinyASR streaming recognizer (TelegramMessenger/TinyASR, GPL-3.0-or-later).
- * Same [SpeechRecognizerEngine] interface as [Parakeet]: [feed] never blocks the audio thread.
+ * [feed] never blocks the audio thread.
  * Silero VAD gates idle silence on the audio thread so the native recognizer sleeps between utterances
  * and finalizes promptly after a pause (~576 ms) even for packs without an end-of-turn head.
  */
@@ -226,7 +226,7 @@ internal class TinyAsr(
         var sessionPushed = false
         var scratch = FloatArray(FRAME * 8)
         try {
-            session = TinyAsrNative.sessionNew(handle.ptr, lang)
+            session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
             val batch = ArrayList<FloatArray>(16)
             while (true) {
                 var marker: FloatArray? = null
@@ -274,14 +274,14 @@ internal class TinyAsr(
                         heard.onLine(u.line.orEmpty())
                         TinyAsrNative.sessionFree(session)
                         session = 0L
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
                         sessionPushed = false
                     } else if (!transcript.inLine && sessionPushed) {
                         // Already committed natively or noise-only audio: reset session so old audio does not accumulate.
                         holdOpen = false
                         TinyAsrNative.sessionFree(session)
                         session = 0L
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
                         sessionPushed = false
                         quietAfterCommit = 0
                     }
@@ -294,7 +294,7 @@ internal class TinyAsr(
                         heard.onLine(u.line.orEmpty())
                         TinyAsrNative.sessionFree(session)
                         session = 0L // sessionNew can throw: never free the old one twice
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
                         sessionPushed = false
                     } else {
                         heard.onLine("")
@@ -337,6 +337,8 @@ internal class TinyAsr(
         private const val BEFORE = 16
         /** 576 ms of silence ends a line: longer than a normal pause, shorter than native 1.6 s fallback. */
         internal const val END_FRAMES = 18
+        /** Names that a coding agent hears all the time. `web/src/voice/sound.ts` has the same. */
+        private const val HINTS = "Claude, Claude Code, OpenCode, Codex, Gemini, Antigravity, GitHub, Kotlin, Gradle, APK, CLI, Tailscale, mtty, Doosha"
         private val END_MARKER = FloatArray(0)
         private val CUT_MARKER = FloatArray(0)
         private const val QUIET_FLUSH_SAMPLES = Ears.RATE / 2 // fallback if commit arrives without empty partial or eou
@@ -348,7 +350,7 @@ internal class TinyAsr(
         internal const val LID_SHA = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
         val lidMegabytes: Int = ((LID_BYTES + 500_000L) / 1_000_000L).toInt().coerceAtLeast(1)
 
-        /** All TinyASR language packs (excluding English, which stays on Parakeet). Pinned sizes and SHA-256 at [HF_COMMIT]. */
+        /** All language packs. Settings has English apart from the others, and [english] comes with the voice. Pinned sizes and SHA-256 at [HF_COMMIT]. */
         val packs: List<Pack> = listOf(
             Pack("fr-de", "fr-de.tzf.gz", 32_274_593L, "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226", listOf(
                 Lang("de", "Deutsch", "German"),
@@ -360,6 +362,7 @@ internal class TinyAsr(
                 Lang("pt", "Português", "Portuguese"),
             )),
             Pack("en-ru-uk", "en-ru-uk.tzf.gz", 33_400_935L, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", listOf(
+                Lang("en", "English", "English"),
                 Lang("ru", "Русский", "Russian"),
                 Lang("uk", "Українська", "Ukrainian"),
             )),
@@ -509,6 +512,13 @@ internal class TinyAsr(
         }
         private val langMap: Map<String, Lang> = languages.associateBy { it.code }
 
+        /** The pack that has English, as a part of the first download. */
+        internal val english = packFor(Stt.ENGLISH)!!.let { SpeechModel.Part(it.file, it.bytes, it.sha, it.url) }
+        internal fun unpackEnglish(context: Context) {
+            gunzipAtomic(File(dir(context), english.name), packFile(context, packFor(Stt.ENGLISH)!!.id))
+            installedTick.value++
+        }
+
         fun packFor(code: String): Pack? = langToPack[code]
         fun languageByCode(code: String): Lang? = langMap[code]
 
@@ -523,10 +533,11 @@ internal class TinyAsr(
         fun installedPacks(context: Context): List<Pack> = packs.filter { isPackInstalled(context, it.id) }
         fun installedLanguages(context: Context): List<String> = buildList {
             add(Stt.ENGLISH)
-            for (p in installedPacks(context)) for (l in p.languages) add(l.code)
+            val used = Stt.used(context)
+            for (p in installedPacks(context)) for (l in p.languages) if (l.code != Stt.ENGLISH && (p != packFor(Stt.ENGLISH) || l.code in used)) add(l.code)
         }
-        /** Automatic detection needs at least one installed TinyASR pack alongside English, plus tinylid.bin. */
-        fun hasExtraPacks(context: Context) = installedPacks(context).isNotEmpty()
+        /** Automatic detection needs a language beside English, plus tinylid.bin. */
+        fun hasExtraPacks(context: Context) = installedLanguages(context).size > 1
         fun canAuto(context: Context) = hasExtraPacks(context) && isLidInstalled(context)
 
         val downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
@@ -803,7 +814,7 @@ internal class AutoRecognizer(
         /** ~1.5 s of speech before running tinylid. */
         private const val DETECT_SAMPLES = Ears.RATE * 3 / 2
 
-        /** With tinylid over the installed packs (plus English), and [Parakeet] or [TinyAsr] for the turn. */
+        /** With tinylid over the installed packs (plus English), and [TinyAsr] for the turn. */
         fun open(context: Context, heard: Heard): AutoRecognizer {
             val lid = TinyAsr.lidModel.take(context)
             val vad = try {
@@ -812,7 +823,7 @@ internal class AutoRecognizer(
             return AutoRecognizer(heard, vad::compute, { pcm, turn ->
                 TinyAsrNative.pinBigCores()
                 val picked = TinyAsrNative.lidDetect(lid, pcm, pcm.size, TinyAsr.installedLanguages(context).joinToString(",")) ?: Stt.ENGLISH
-                if (picked == Stt.ENGLISH || !TinyAsr.isLanguageInstalled(context, picked)) Parakeet(context, turn, sharedVad = vad) else TinyAsr(context, picked, turn, sharedVad = vad)
+                TinyAsr(context, if (TinyAsr.isLanguageInstalled(context, picked)) picked else Stt.ENGLISH, turn, sharedVad = vad)
             }, vad::reset) { vad.release(); TinyAsr.lidModel.giveBack() }
         }
     }

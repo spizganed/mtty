@@ -36,7 +36,7 @@ import com.spizganed.mtty.platform.Stt
 import com.spizganed.mtty.platform.TinyAsr
 import com.spizganed.mtty.ui.kit.*
 
-/** Full-screen picker for the speech-to-text listening language: English (Parakeet), TinyASR packs, and Automatic (tinylid). */
+/** Full-screen picker for the speech-to-text listening language: English, the other packs, and Automatic (tinylid). */
 @Composable
 internal fun SpeechLanguagePage(app: App, onDismiss: () -> Unit) {
     val p = uiPaletteOf()
@@ -45,7 +45,7 @@ internal fun SpeechLanguagePage(app: App, onDismiss: () -> Unit) {
     val dl by TinyAsr.downloadState.collectAsState()
     val rawLang by Stt.languageFlow(context).collectAsState()
     val current = remember(rawLang, tick) { Stt.language(context) }
-    val hasExtra = remember(tick) { TinyAsr.hasExtraPacks(context) }
+    val hasExtra = remember(rawLang, tick) { TinyAsr.hasExtraPacks(context) }
     val lidInstalled = remember(tick) { TinyAsr.isLidInstalled(context) }
     val installedIds = remember(tick) { TinyAsr.installedPacks(context).mapTo(HashSet()) { it.id } }
 
@@ -59,9 +59,9 @@ internal fun SpeechLanguagePage(app: App, onDismiss: () -> Unit) {
     val showEnglish = q.isEmpty() || "English".contains(q, ignoreCase = true) || "en".equals(q, ignoreCase = true)
     val showAuto = hasExtra && (q.isEmpty() || "Automatic".contains(q, ignoreCase = true))
     val filtered = remember(q) {
-        if (q.isEmpty()) TinyAsr.packs.flatMap { pack -> pack.languages.map { pack to it } }
+        if (q.isEmpty()) TinyAsr.packs.flatMap { pack -> pack.languages.filter { it.code != Stt.ENGLISH }.map { pack to it } }
         else TinyAsr.packs.flatMap { pack ->
-            pack.languages.filter { it.nativeName.contains(q, ignoreCase = true) || it.search.contains(q, ignoreCase = true) || it.code.equals(q, ignoreCase = true) }
+            pack.languages.filter { it.code != Stt.ENGLISH }.filter { it.nativeName.contains(q, ignoreCase = true) || it.search.contains(q, ignoreCase = true) || it.code.equals(q, ignoreCase = true) }
                 .map { pack to it }
         }
     }
@@ -136,7 +136,7 @@ internal fun SpeechLanguagePage(app: App, onDismiss: () -> Unit) {
                                             enabled = !busy || packLoading != null,
                                             trailing = {
                                                 if (current == lang.code) check()
-                                                if (installed && packLoading == null) {
+                                                if (installed && packLoading == null && pack != TinyAsr.packFor(Stt.ENGLISH)) { // that one goes with Delete Models
                                                     DeletePackIcon("Delete ${lang.nativeName} pack") { deletePack = pack }
                                                 }
                                             },

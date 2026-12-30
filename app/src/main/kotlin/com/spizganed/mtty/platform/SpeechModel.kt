@@ -12,7 +12,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * The speech models of voice mode: the recognizer of this build ([Stt], English) and the voice ([Phonon]).
+ * The speech models of voice mode: the recognizer ([Stt], with the pack of English) and the voice ([Phonon]).
  */
 object SpeechModel {
     sealed interface State {
@@ -25,7 +25,6 @@ object SpeechModel {
     internal class Part(val name: String, val bytes: Long, val sha: String, val url: String)
 
 
-    val recognizer = Stt.NAME
     val megabytes = (all().sumOf { it.bytes } / 1_000_000).toInt()
 
     /** What a download still has to bring, in MB. */
@@ -37,12 +36,12 @@ object SpeechModel {
 
     fun dir(context: Context) = File(context.filesDir, "speech/${Stt.FOLDER}")
     fun file(context: Context, name: String) = File(dir(context), name).path
-    private fun all() = Stt.parts + Phonon.parts
-    private fun home(context: Context, p: Part) = if (p in Phonon.parts) Phonon.dir(context) else dir(context)
-    private fun has(context: Context, p: Part) = File(home(context, p), p.name).length() == p.bytes
+    private fun all() = Stt.parts + Phonon.parts + TinyAsr.english
+    private fun home(context: Context, p: Part) = if (p in Phonon.parts) Phonon.dir(context) else if (p === TinyAsr.english) TinyAsr.dir(context) else dir(context)
+    private fun has(context: Context, p: Part) = if (p === TinyAsr.english) TinyAsr.isLanguageInstalled(context, Stt.ENGLISH) else File(home(context, p), p.name).length() == p.bytes
 
     /** The recognizer is here: dictation needs no voice. */
-    fun hears(context: Context) = Stt.parts.all { has(context, it) }
+    fun hears(context: Context) = (Stt.parts + TinyAsr.english).all { has(context, it) }
 
     /** Looks at the files. Cheap: names and sizes only, the hash was checked at the download. */
     fun look(context: Context): Boolean {
@@ -62,14 +61,20 @@ object SpeechModel {
                 val parts = all()
                 val sum = parts.sumOf { it.bytes }
                 var before = 0L
+                // Up to 4.2.0 a pack was here only when the user picked one of its languages.
+                val old = File(app.filesDir, "speech/parakeet-110m")
+                if (old.exists() && has(app, TinyAsr.english)) Stt.markUsed(app, TinyAsr.packFor(Stt.ENGLISH)!!.languages.map { it.code })
                 for (p in parts) {
                     val to = home(app, p).apply { mkdirs() }
-                    fetch(p, to, forceReplace = false) { state.value = State.Loading((before + it).toFloat() / sum) }
+                    if (!has(app, p)) {
+                        fetch(p, to, forceReplace = false) { state.value = State.Loading((before + it).toFloat() / sum) }
+                        if (p === TinyAsr.english) TinyAsr.unpackEnglish(app)
+                    }
                     before += p.bytes
                 }
                 for (id in setOf(Phonon.DEFAULT, VoicePrefs.voice(app).value)) Phonon.fetchVoice(app, id)
-                // The voice Doosha and older recognizers.
-                listOf("moonshine-streaming-small-en", "moonshine-base-en").forEach { File(app.filesDir, "speech/$it").deleteRecursively() }
+                // Older recognizers.
+                listOf("parakeet-110m", "moonshine-streaming-small-en", "moonshine-base-en").forEach { File(app.filesDir, "speech/$it").deleteRecursively() }
                 State.Ready
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Logs.w("Speech", "download", e)

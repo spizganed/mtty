@@ -352,7 +352,7 @@ fun SettingsScreen(
             entry(SettingsPage.Navigation, "bottom bar hold menu button swipe to open from swipe feel swipe title chat strip change chats tabs second shortcut row"),
             entry(SettingsPage.Agents, "agents & accounts and claude codex opencode pi hermes antigravity cursor grok deepseek account key login sign in model skills mcp helper update install", value = agents.count { it.installed }.takeIf { it > 0 }?.toString()),
             entry(SettingsPage.AgentTools, "mcp phone tools prompt notes clipboard location delegate quick reactions project icons agentadb"),
-            entry(SettingsPage.Voice, "phonon gradium doosha parakeet speech microphone dictate speak volume pause noise model"),
+            entry(SettingsPage.Voice, "phonon gradium doosha tinyasr speech microphone dictate speak volume pause noise model"),
             entry(SettingsPage.Alerts, "alerts & bubbles and chats notifications sound bubble"),
             entry(SettingsPage.Schedules, "cron daily timer repeat chats"),
         ),
