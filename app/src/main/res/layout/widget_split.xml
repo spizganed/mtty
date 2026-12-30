@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The line between the chats and the servers. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="9dp" android:paddingStart="16dp" android:paddingEnd="16dp">
+  <ImageView android:id="@+id/row_split" android:layout_width="match_parent" android:layout_height="1dp" android:layout_gravity="center_vertical" android:src="@color/widget_line" android:importantForAccessibility="no" />
+</FrameLayout>

@@ -85,5 +85,5 @@ Each service writes to `~/.config/mtty/logs/<id>.log`. Past 512 KB the app moves
 
 ## Scripts widget
 
-"Scripts" in the widget list of the home screen (Android 12 or later): one row for each plain file in `~/.shortcuts` of the Linux system in use. A tap runs `bash ~/.shortcuts/<name>` in the background; a notification says "NAME finished" or "NAME failed (exit N)" with the last output line. Hidden files and names with a quote or a slash do not run.
+"Scripts" in the widget list of the home screen (Android 12 or later): one pill for each plain file in `~/.shortcuts` of the Linux system in use. A tap runs `bash ~/.shortcuts/<name>` in the background, once at a time. The mark shows the last run (play: none yet, hourglass, check, X), and a notification says "NAME finished" or "NAME failed (exit N)" with the last output line. Hidden files and names with a quote or a slash do not run.
 There is no "Start at phone boot" switch: a boot receiver is a suspect for the Play Protect warning.

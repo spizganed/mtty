@@ -255,6 +255,15 @@ internal fun UiChat(
     }
     // Voice mode from a new chat: the chat starts with no message, then the voice starts in it.
     LaunchedEffect(name, session?.ready) { if (fresh == null && session?.ready == true && VoiceFirst.take()) startVoice() }
+    // Voice on the home screen widget: the new chat starts as with the voice button here, when its folder and agent have settled. Words that wait in the message box stay for the user.
+    val voiceWanted by VoiceFirst.wanted.collectAsState()
+    val freshBox by androidx.compose.runtime.rememberUpdatedState(fresh?.box)
+    LaunchedEffect(voiceWanted, fresh?.box?.ready) {
+        if (voiceWanted == 0L || fresh?.box?.ready != true) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        val box = freshBox?.takeIf { it.ready } ?: return@LaunchedEffect
+        if (VoiceFirst.takeWanted() && state.draft.isBlank() && attachments.isEmpty()) { VoiceFirst.ask(); box.start() }
+    }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember(name) { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
@@ -693,8 +702,12 @@ internal fun UiOpenAppButton(onOpenApp: () -> Unit) {
 internal fun uiPalette() = uiPaletteOf()
 
 /** The new chat that starts now was asked for with the voice button. It holds for a moment only, so a start that failed talks to nobody later. */
-private object VoiceFirst {
+internal object VoiceFirst {
     private var at = 0L
+    /** When the widget asked for a new chat with voice mode, 0: it did not. The new chat screen takes it. */
+    val wanted = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    fun want() { wanted.value = android.os.SystemClock.elapsedRealtime() }
+    fun takeWanted(): Boolean = (android.os.SystemClock.elapsedRealtime() - wanted.value < WAIT_MS).also { wanted.value = 0 }
     fun ask() { at = android.os.SystemClock.elapsedRealtime() }
     fun take(): Boolean = (at > 0 && android.os.SystemClock.elapsedRealtime() - at < WAIT_MS).also { at = 0 }
     private const val WAIT_MS = 60_000L

@@ -188,6 +188,9 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
 /** The ring colours of a project bubble, one picked by the folder name, so each project keeps its colour. */
 private val PROJECT_RINGS = longArrayOf(0xFFFF9F0A, 0xFF30D158, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F, 0xFF64D2FF, 0xFFFFD60A, 0xFFAC8E68)
 
+/** The color of a project, by the name of its [folder]. */
+internal fun projectColor(folder: String) = Color(PROJECT_RINGS[Math.floorMod(folder.hashCode(), PROJECT_RINGS.size)])
+
 private val WORD_ENDS = Regex("[-_ .]+|(?<=[a-z])(?=[A-Z])")
 
 /** Up to 2 letters for a folder: the first letter of its first 2 words ("QuickBuds" "QB", "mtty-sync" "ms"), or its first 2 letters ("mtty" "mt"). */
@@ -224,7 +227,7 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
     val c = size / 2f
     paint.color = 0xFF111111.toInt()
     canvas.drawCircle(c, c, c, paint)
-    paint.color = PROJECT_RINGS[Math.floorMod(folder.hashCode(), PROJECT_RINGS.size)].toInt()
+    paint.color = projectColor(folder).toArgb()
     paint.style = android.graphics.Paint.Style.STROKE
     paint.strokeWidth = size * 0.035f
     canvas.drawCircle(c, c, size * 0.31f, paint)

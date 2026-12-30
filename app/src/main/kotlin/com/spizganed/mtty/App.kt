@@ -200,7 +200,9 @@ class App : Application() {
         mttyd.send("look", "set" to org.json.JSONObject(now), "hello" to hello)
     }
     // A pref goes in before the field of AppTheme: the look is read after both. Held here: Android keeps only a weak reference.
-    private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> scope.launch { tellLook(); tellNames() } }
+    private val lookChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        scope.launch { tellLook(); tellNames(); if (key in WIDGET_PREFS) { ServicesWidget.update(this@App); ScriptsWidget.update(this@App) } }
+    }
 
     /** The names of the chats, for the page of a PC. */
     private var namesTold: Map<String, String>? = null
@@ -339,8 +341,8 @@ class App : Application() {
                 }
             }
         }
-        // The home screen widget follows the list and the states.
-        scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
+        // The home screen widget follows the servers, their states, and the projects (the icons of the chats).
+        scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states, mttyd.projects) { l, st, p -> Triple(l, st, p) }.collect { ServicesWidget.update(this@App) } }
         // An alert comes when no window in front shows its chat. With the app in front, a chat that needs you says so inside the app
         // ([Event.Alert] in MainActivity) and a finished one marks the menu button.
         scope.launch {

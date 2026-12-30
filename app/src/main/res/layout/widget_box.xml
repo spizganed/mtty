@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ground and the line of every widget. WidgetLook gives both the look of the user. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+  <ImageView android:id="@+id/widget_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_box_fill" android:importantForAccessibility="no" />
+  <ImageView android:id="@+id/widget_line" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_box_line" android:importantForAccessibility="no" />
+</merge>

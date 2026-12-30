@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The services widget: the OLED look of the app. Theme.kt holds the same values for the screens. -->
+<!-- The colors of a widget before its first draw: UiTokens.dark has the same values. WidgetLook puts the look of the user over them. -->
 <resources>
-  <color name="widget_ground">#111312</color>
-  <color name="widget_row">#232627</color>
-  <color name="widget_text">#E8E4DE</color>
-  <color name="widget_muted">#9A958E</color>
-  <color name="widget_accent">#C88814</color>
+  <color name="widget_ground">#000000</color>
+  <color name="widget_line">#2A2A2D</color>
+  <color name="widget_text">#DEDEDE</color>
+  <color name="widget_muted">#A8A8A8</color>
+  <color name="widget_accent">#F0B454</color>
   <color name="widget_on_accent">#000000</color>
-  <color name="widget_ok">#6CC08B</color>
+  <!-- What failed, on a dark and on a light ground. The palette has no red. -->
   <color name="widget_failed">#F06A6A</color>
+  <color name="widget_failed_light">#B3261E</color>
 </resources>

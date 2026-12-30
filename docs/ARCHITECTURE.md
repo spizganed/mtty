@@ -41,7 +41,7 @@ The Linux system is a real ARM64 distribution in the app folder. sidepod lets it
 - **Kit** (`packages/kit/`, Gradle module `:kit`): the tokens, the theme, the rows, the dialogs and the motion. It imports no app code and needs no terminal: another app takes `packages/kit` and `packages/glide`, and gives `KitTheme` the name of its preferences.
 - **Terminal core** (`packages/term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
 - **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen`, `mtty-delegate`, `mtty-browser` (`mttyd-go/cli.go`, `cli_extra.go`; links to the one `mttyd` binary). The first four open a WebSocket to mttyd. `mtty-delegate` runs another signed-in agent over a structured protocol (`claude -p`, `mttyd acp-bridge`, or `mttyd pi-bridge`) in its own process group (`cli_extra.go`) and writes its stream to `~/.local/share/mtty/delegates/<session>/`. Stopping a delegate sends `SIGTERM` to its process group, then `SIGKILL` after 2 s. `mtty-help` prints the guides in `mttyd/help/<topic>.md` (`cli.go`). mttyd passes `mtty-svc`, `mtty-run`, and `mtty-api` to the app (`ApiCommand.kt`).
-- **Home screen**: `ServicesWidget.kt` (the chats with news, New chat, the servers) and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
+- **Home screen**: `ServicesWidget.kt` (the chats, New Chat, Voice, and the servers when it is high; one layout for each size) and `ScriptsWidget.kt` (the files of `~/.shortcuts`), in the look of the user (`WidgetLook.kt`). There is no start at boot (Play Protect).
 
 ## Main flows
 
