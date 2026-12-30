@@ -106,6 +106,7 @@ type ptySession struct {
 	busy     atomic.Bool  // the busy mark that the links know
 	calls    atomic.Int64 // the output with a tool call so far
 	stream   streamState  // chat only: what its output says
+	titling  atomic.Bool  // watchTitle looks for the title of the chat
 	// The bytes of the output that an mttyd before this one had, and when they were written. Set before the read.
 	oldBytes int64
 	oldAt    time.Time
@@ -308,6 +309,7 @@ func setWinsize(f *os.File, cols, rows int) error {
 // register makes the session known before its program starts to talk. The program of an older session with this name ends.
 func (pm *PTYManager) register(info *SessionInfo, ps *ptySession) {
 	ps.stream.sizes = ceReadJSONMap(pm.h.contextSizesFile())
+	pm.h.restoreChatState(info, ps)
 	pm.mu.Lock()
 	old := pm.sessions[info.Name]
 	pm.sessions[info.Name] = ps

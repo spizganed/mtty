@@ -551,16 +551,8 @@ internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
     MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") },
 )
 
-/** The first limit of the last chat for the tool Usage, null for any other one. */
 @Composable
-internal fun toolUsage(mttyd: Mttyd, prefs: SharedPreferences, tool: MenuTool) = if (tool.id == "usage") rememberMenuUsage(mttyd, prefs) else null
-
-/** The icon of a tool. Usage is its live ring ([toolUsage]). */
-@Composable
-internal fun ToolIcon(tool: MenuTool, usage: UsageBar?, ink: Color) {
-    if (usage != null) UsageDial(usage, UiTokens.barIcon, uiPaletteOf().accentText, number = true)
-    else Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = ink)
-}
+internal fun ToolIcon(tool: MenuTool, ink: Color) = Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = ink)
 
 /** The prefs of [NavLayout]. The last two are of 3.11.0 and 3.9.0: read only, until the first change. */
 private const val BAR_SETS = "bar_sets"
@@ -621,9 +613,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
             val last = i == rows.lastIndex
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 row.forEach { t ->
-                    val usage = toolUsage(mttyd, prefs, t)
-                    val words = if (t.id == "usage") usageWords(usage) else t.name
-                    MenuButton(words, page == t.id, { close(); if (page != t.id) t.go() }) { ToolIcon(t, usage, it) }
+                    MenuButton(t.name, page == t.id, { close(); if (page != t.id) t.go() }) { ToolIcon(t, it) }
                 }
                 if (last) Box {
                     MenuButton("More", false, { more = true }) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) }
@@ -647,15 +637,3 @@ private fun MenuButton(words: String, here: Boolean, onClick: () -> Unit, icon: 
     ) { icon(if (here) uiPaletteOf().accent else uiPaletteOf().label) }
 }
 
-/** What the usage ring of the menu shows: the chat that was on screen last, else the account of the last new chat. */
-@Composable
-internal fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar? {
-    LaunchedEffect(mttyd) { if (mttyd.usage.value == null) mttyd.send("usage-all") }
-    val chat by mttyd.usage.collectAsState()
-    val accounts by mttyd.usageAll.collectAsState()
-    val last = remember { LaunchPrefs(prefs).lastHarness }
-    // A terminal on screen has no usage: the numbers of the last chat stay.
-    var kept by remember { mutableStateOf(chat) }
-    androidx.compose.runtime.SideEffect { if (chat != null) kept = chat }
-    return rememberFirstUsage(chat ?: kept ?: accounts?.firstOrNull { it.harness == last }?.usage?.live(System.currentTimeMillis() / 1000))
-}

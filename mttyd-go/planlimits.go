@@ -42,7 +42,8 @@ type planState struct {
 	slow  bool
 	fails int // 429s in a row
 	next  time.Time
-	busy  chan struct{} // a request runs: closed at its end
+	busy  chan struct{}  // a request runs: closed at its end
+	kept  map[string]any // of limits.json, read once while there is no answer
 }
 
 type planPolls struct {
@@ -355,19 +356,30 @@ func (h *Hub) refreshPlans(force bool) {
 }
 
 // withPlan puts the last poll into the usage of a chat, when it is newer than what the chat heard itself (at, ms): Claude Code
-// tells its limits only while it answers.
+// tells its limits only with a request. A chat that heard none gets the last ones of its account, as the Usage page shows them.
 func (h *Hub) withPlan(harness string, usage any, at int64) any {
-	u, ok := usage.(Msg)
-	if !ok {
-		return usage
-	}
+	u, _ := usage.(Msg)
 	h.plans.mu.Lock()
 	defer h.plans.mu.Unlock()
-	data := h.plans.others[harness]
+	data := map[string]any(h.plans.others[harness])
 	if p := h.plans.accounts[harness]; p != nil {
-		if data = p.data; p.stale || p.at <= at {
-			return u
+		data = p.data
+		if old := p.stale || p.at <= at; old && (u["fiveHour"] != nil || u["sevenDay"] != nil) {
+			return usage
+		} else if data == nil || old {
+			if p.data == nil && p.kept == nil {
+				if p.kept = h.accountLimits(harness); p.kept == nil {
+					p.kept = map[string]any{}
+				}
+			}
+			data = runningLimits(data, p.kept, time.Now())
 		}
+	}
+	if data == nil {
+		return usage
+	}
+	if u == nil {
+		u = Msg{"context": nil, "cache": nil, "model": nil, "modelId": nil, "effort": nil, "fiveHour": nil, "sevenDay": nil, "windows": []Msg{}}
 	}
 	for _, k := range []string{"fiveHour", "sevenDay", "windows"} {
 		if v := data[k]; v != nil {
@@ -375,6 +387,26 @@ func (h *Hub) withPlan(harness string, usage any, at int64) any {
 		}
 	}
 	return u
+}
+
+// runningLimits is data, or else kept, without the windows that ended before now: nobody knows their new numbers.
+func runningLimits(data Msg, kept map[string]any, now time.Time) map[string]any {
+	from := map[string]any(data)
+	if from == nil {
+		from = kept
+	}
+	out := map[string]any{}
+	for _, k := range []string{"fiveHour", "sevenDay"} {
+		v := from[k]
+		m := mapOf(v)
+		if w, ok := v.(Msg); ok {
+			m = w
+		}
+		if at, _ := ceAsFloat(m["resets_at"]); m != nil && (at <= 0 || int64(at) > now.Unix()) {
+			out[k] = m
+		}
+	}
+	return out
 }
 
 // tellAccounts sends the limits of all accounts to the links that asked for them once. With no such link it reads the stores of

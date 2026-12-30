@@ -142,6 +142,7 @@ func limitRow(h *Hub, name string) Msg {
 
 func TestStepLimitPausesEachAgent(t *testing.T) {
 	h := limitHub(t)
+	quietTitles(h)
 	chatWrite(t, filepath.Join(h.configDir, "chat-prefs.json"), Msg{"stepLimit": 2})
 	l := chatDial(t, h)
 	for i, window := range []string{"claude", "codex", "pi", "grok"} {
@@ -324,6 +325,7 @@ while read -r line; do printf "%s\n" "$line" >> "`+h.home+`/got$(basename "${CLA
 
 func TestLimitGoesToAnotherAccount(t *testing.T) {
 	h := limitHub(t)
+	quietTitles(h)
 	chatWrite(t, h.claudeAccountsPath(), Msg{"accounts": []any{Msg{"id": "two", "name": "Two", "dir": "$HOME/.claude-two"}}})
 	chatWrite(t, filepath.Join(h.cacheDir, "limits.json"), Msg{"claude_two": Msg{"fiveHour": Msg{"used_percentage": 40, "resets_at": 5}, "sevenDay": Msg{"used_percentage": 100, "resets_at": 4e9}, "at": 5}})
 	got := limitClaude(t, h)

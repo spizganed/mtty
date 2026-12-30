@@ -326,6 +326,12 @@ class App : Application() {
                 if (up) {
                     val mins = getSharedPreferences("mtty", MODE_PRIVATE).getInt("subagent_perm_timeout_mins", 0)
                     mttyd.setSubagentTimeout(mins)
+                    // The programs of the chats can hold the socket of a dead mttyd open: the link itself would notice only at the next
+                    // ping. The end of the process says it at once. An end from before this link is old news.
+                    userland.mttydDied.tryReceive()
+                    userland.mttydDied.receive()
+                    userland.mttydDied.trySend(Unit) // for the start below, when the link is down
+                    mttyd.lost("mttyd ended")
                     return@collectLatest
                 }
                 var waited = 0L

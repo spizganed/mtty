@@ -192,6 +192,25 @@ internal fun UiChatRows(
     val shownRows by androidx.compose.runtime.rememberUpdatedState(rows)
     val restored = remember(name) { mutableStateOf(false) }
     val back = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // A chat that opens is at its place in its first frame, and stays there while mttyd sends it again: each new list of rows gets the
+    // place before it is measured. A scroll after the frame would show as a jump.
+    val opening = remember(state, name) { ChatOpening(places[name]) }
+    if (rows.isNotEmpty() && opening.takes(rows)) SideEffect {
+        // A send, or the button to the newest message: the end holds from now on.
+        if (opening.up && pinned) { opening.over = true; return@SideEffect }
+        val at = opening.place?.takeIf { !it.end }?.at(rows) ?: rows.lastIndex
+        if (at >= 0) {
+            pinned = opening.place?.end != false
+            opening.up = !pinned
+            list.requestScrollToItem(at, if (pinned) TO_THE_END else opening.place?.offset ?: 0)
+        }
+    }
+    LaunchedEffect(opening) {
+        val drag = launch { list.interactionSource.interactions.first { it is androidx.compose.foundation.interaction.DragInteraction.Start }; opening.over = true }
+        kotlinx.coroutines.delay(HOLD_PLACE_MS)
+        drag.cancel()
+        opening.over = true
+    }
     // The chat comes back, or the other window (the app, a bubble) scrolled it: go to the place where the user read. mttyd sends the whole
     // chat again at that moment, and a row can be missing for a while: the place holds for a moment, or until the user scrolls.
     LaunchedEffect(list, name) {
@@ -248,13 +267,14 @@ internal fun UiChatRows(
         // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
         snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
     }
-    // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps.
+    // A new message (yours or the agent's) glides into view. What came while the chat was closed (a chat that opens, a reload: Mttyd.resetIds)
+    // is there at once, and so is a bulk load (more than 3 rows).
     var count by remember { mutableStateOf(rows.size) }
     val still = Motion.reduced()
     LaunchedEffect(rows.size) {
         val added = rows.size - count
         count = rows.size
-        if (pinned && added in 1..3) { if (still) list.animateScrollToItem(rows.size) else list.glideToEnd() }
+        if (pinned && opening.over && added in 1..3 && !rows.takeLast(added).all { it.id in mttyd.resetIds }) { if (still) list.animateScrollToItem(rows.size) else list.glideToEnd() }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
@@ -455,7 +475,7 @@ internal fun UiChatItem(
                 // The text first, the pictures under it (the user asked).
                 if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp)) { UiImageRow(pics, mttyd) }
             }
-            // A clock while the message is on its way, a check when the window or its queue has it, then the time.
+            // A clock while the message is on its way, then only its time.
             // A failed message is red and a tap sends it again.
             val sending = item.send == Send.Sending || (item.send == null && item.id.startsWith(PENDING))
             val error = MaterialTheme.colorScheme.error
@@ -463,16 +483,15 @@ internal fun UiChatItem(
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
                 if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy", item.id.takeIf { !it.startsWith(PENDING) }, rewind = canRewind)
-                Icon(
-                    when { failed -> Icons.Rounded.ErrorOutline; sending -> UiIcons.Clock; else -> Icons.Rounded.Done },
+                if (failed || sending || queuedNow != null) Icon(
+                    if (failed) Icons.Rounded.ErrorOutline else UiIcons.Clock,
                     null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
                 )
                 val status = when {
                     failed -> "Not sent · tap to send again" + (item.error?.let { " · $it" } ?: "")
                     queuedNow != null -> "Queued · tap to edit"
                     sending -> "Sending"
-                    item.send == Send.Sent -> "Sent"
-                    else -> item.ts?.let { formatTime(it) } ?: "Delivered"
+                    else -> item.ts?.let { formatTime(it) }.orEmpty()
                 }
                 val tint = when { failed -> error; queuedNow != null -> p.accentText; else -> p.secondary }
                 // The words swap only under a message that was sent while it is on screen: a row of history costs a plain text.
@@ -752,8 +771,22 @@ private fun placeOf(list: androidx.compose.foundation.lazy.LazyListState, rows: 
     if (end) ChatPlaces.Place(true, by = by)
     else rows.getOrNull(list.firstVisibleItemIndex)?.let { ChatPlaces.Place(false, it.id, list.firstVisibleItemScrollOffset, by, it.key) }
 
+/** A chat that opens at [place] (null: at its end), until it is [over]: the time is up, or the user scrolls or sends. */
+private class ChatOpening(val place: ChatPlaces.Place?) {
+    var over = false
+    /** The list is at a [place] above the end. */
+    var up = false
+    private var last: List<ChatItem>? = null
+
+    /** True once for each new list of rows while the chat opens. */
+    fun takes(rows: List<ChatItem>): Boolean = !over && rows !== last.also { last = rows }
+}
+
 /** Ours: longer than mttyd takes to send a chat again. */
 private const val HOLD_PLACE_MS = 2_500L
+
+/** An offset past every row: the list stops at its end. */
+private const val TO_THE_END = 1_000_000
 
 private fun filterChatRows(
     items: List<ChatItem>,

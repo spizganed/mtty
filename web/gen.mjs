@@ -140,7 +140,7 @@ const choices = (name, second) => {
   if (all.length < 2 || all.some(([k]) => !k)) throw new Error(`gen.mjs: the choices of ${name}`)
   return all
 }
-const LOOKS = { theme: choices("ThemeMode"), detail: choices("DetailLevel"), text: choices("ChatText"), scale: choices("UiScale", true), replies: choices("ReplyStyle"), steps: choices("ToolSteps"), words: choices("StepWords"), effort: choices("EffortStyle", true), motion: choices("MotionLevel") }
+const LOOKS = { theme: choices("ThemeMode"), detail: choices("DetailLevel"), text: choices("ChatText"), scale: choices("UiScale", true), replies: choices("ReplyStyle"), steps: choices("ToolSteps"), words: choices("StepWords"), motion: choices("MotionLevel") }
 /** The made-up turn of the preview. */
 const words = re => find(appearance, re, "PreviewTurn")[1]
 const PREVIEW = { user: words(/ChatItem\.User\("u1", "(.*?)"\)/), thinking: words(/ChatItem\.Thinking\("t1", "(.*?)"\)/), reply: words(/REPLY = "(.*?)"/), pace: Number(words(/PACE_MS = (\d+)/)),

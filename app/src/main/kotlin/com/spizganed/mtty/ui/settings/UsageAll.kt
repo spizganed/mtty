@@ -61,6 +61,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, UiMotion.fade(), label = "usageIn")
         UiFrame("Usage", onBack = close) {
             Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
+                UiGroup { row { UiRow("Usage Stats", icon = Icons.Rounded.BarChart, chevron = true, copy = false) { stats = true } } }
                 when {
                     list == null -> UiSkeletonRows(3, "Checking accounts")
                     list!!.isEmpty() -> UiNote("No limits reported yet.")
@@ -89,7 +90,6 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                     }
                 }
-                UiGroup { row { UiRow("Usage Stats", icon = Icons.Rounded.BarChart, chevron = true, copy = false) { stats = true } } }
                 if (stats) UsageStatsPage(mttyd) { stats = false }
             }
         }

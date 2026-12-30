@@ -110,14 +110,14 @@ func TestStreamSkippableLifecycle(t *testing.T) {
 	s.feed([]byte(`{"type":"stream_event","event":{"type":"message_start"}}`), now)
 	s.feed([]byte(`{"type":"system","subtype":"tool_started","tool_use_id":"t1"}`), now)
 
-	w0 := s.working(now, false).(Msg)
+	w0 := s.working(now).(Msg)
 	if _, has := w0["skippable"]; has {
 		t.Fatalf("non-skippable tool should not appear in working: %v", w0)
 	}
 	sig0 := workingSig(w0)
 
 	s.feed([]byte(`{"type":"system","subtype":"tool_skippable","tool_use_id":"t1"}`), now)
-	w1 := s.working(now, false).(Msg)
+	w1 := s.working(now).(Msg)
 	sk, _ := w1["skippable"].([]string)
 	if !slices.Equal(sk, []string{"t1"}) {
 		t.Fatalf("expected skippable [t1], got %v", w1)
@@ -127,24 +127,24 @@ func TestStreamSkippableLifecycle(t *testing.T) {
 	}
 
 	s.feed([]byte(`{"type":"system","subtype":"tool_ended","tool_use_id":"t1"}`), now)
-	w2 := s.working(now, false).(Msg)
+	w2 := s.working(now).(Msg)
 	if _, has := w2["skippable"]; has {
 		t.Fatalf("expected skippable cleared after tool_ended: %v", w2)
 	}
 
 	// tool_progress must NOT mark a step skippable (Claude Code emits it for its own reasons).
 	s.feed([]byte(`{"type":"tool_progress","tool_use_id":"t2","output":"hi"}`), now)
-	w3 := s.working(now, false).(Msg)
+	w3 := s.working(now).(Msg)
 	if _, has := w3["skippable"]; has {
 		t.Fatalf("expected tool_progress not to mark t2 skippable, got %v", w3)
 	}
 	s.procSkippable = map[string]procTarget{"t2": {pid: 99999, start: 1}}
-	w4 := s.working(now, false).(Msg)
+	w4 := s.working(now).(Msg)
 	if sk4, _ := w4["skippable"].([]string); !slices.Equal(sk4, []string{"t2"}) {
 		t.Fatalf("expected procSkippable t2 in working, got %v", w4)
 	}
 	s.feed([]byte(`{"type":"result","subtype":"success","is_error":false}`), now)
-	if s.working(now, false) != nil {
+	if s.working(now) != nil {
 		t.Fatalf("expected nil working after result")
 	}
 	if len(s.skippable) != 0 || len(s.procSkippable) != 0 || len(s.runningCmds) != 0 {
@@ -326,11 +326,11 @@ func TestSkipStepRealSleepProcesses(t *testing.T) {
 	t0 := time.Now()
 	st.feed([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"sleep 61; true"}}]}}`), t0)
 	st.refreshSkippable(parentPid, t0.Add(5*time.Second))
-	if w := st.working(t0.Add(5*time.Second), false).(Msg); w["skippable"] != nil {
+	if w := st.working(t0.Add(5*time.Second)).(Msg); w["skippable"] != nil {
 		t.Fatalf("expected not skippable before 10 s, got %v", w)
 	}
 	st.refreshSkippable(parentPid, t0.Add(11*time.Second))
-	if w := st.working(t0.Add(11*time.Second), false).(Msg); !slices.Equal(w["skippable"].([]string), []string{"s1"}) {
+	if w := st.working(t0.Add(11*time.Second)).(Msg); !slices.Equal(w["skippable"].([]string), []string{"s1"}) {
 		t.Fatalf("expected s1 skippable after 10 s, got %v", w)
 	}
 

@@ -84,7 +84,8 @@ func TestTitleOfALiveChat(t *testing.T) {
 	file := filepath.Join(h.home, "chat1.jsonl")
 	chatWrite(t, file, chatUser("u1", longFirst))
 	h.updateSession("s", ps.gen, func(s *SessionInfo) bool { s.JSONLFile = file; return true })
-	h.nameChat(ps)
+	same(t, "no title yet", h.nameChat(ps, false), false)
+	same(t, "nothing in its place", h.sessionByName("s").Title, "s")
 	coreWait(t, "the made title", func() bool { return h.sessionByName("s").Title == "Fix The Build" })
 }
 

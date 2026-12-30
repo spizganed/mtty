@@ -19,8 +19,16 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Outlines are lighter in every theme (darker in the light one), so cards, buttons and fields stand apart.
 - The icons of the usage window use your accent color.
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.
+- After a restart or an update of the app a chat shows its model, effort, permission mode, context and limits at once, not only after the next reply.
+- Chats get the title that their agent gives them, as soon as it sets it, also Claude Code. Until then the chat is called "New Chat", not by your first message.
+- "Thinking for 2 min" no longer shows in red as if something broke. Red under a working chat now means a real problem.
+- When the engine of mtty stops, the app notices at once and starts it again. It took up to 15 seconds, and a message sent in that time could fail.
+- A chat opens right where you left it, with no jumps, and one that you left at its end shows the newest message at once, with no scroll.
+- No "Sent" and check under each of your messages: only what is on its way, waits or failed says so.
+- Usage in the side menu is a plain icon. It opens the limits of all accounts, with Usage Stats at the top.
+- Settings, Look: no Reply Speed and no Effort Badge. The speed stays at 1.4, and the effort always shows.
 - When an agent refuses the model that you picked, the chat says so and names the model it runs on.
-- A new chat shows its own time, not that of another chat in the same folder. Until it has a title it is called "New Chat".
+- A new chat shows its own time, not that of another chat in the same folder.
 - Delete a chat from History: hold it, Delete Chat (on a PC: a right click). Hermes, Antigravity, Cursor, Grok and DeepSeek can keep a copy of their own.
 - The menu of a closed chat opens each time you hold it, also after the list has changed.
 - Slash commands show also in a new chat, before the first message.

@@ -19,6 +19,7 @@ import (
 const (
 	titleWords = 6 // a first message this short is a title already
 	titleBatch = 5
+	titleTries = 60 // looks for the title of the agent after a message, one each second
 )
 
 var (
@@ -34,6 +35,9 @@ type titleMaker struct {
 	busy  bool            // one call at a time
 	tried map[string]bool // a chat that failed waits for the next start of mttyd
 }
+
+// noTitles: the file no-model-titles in the config folder turns every question for a title off.
+func (h *Hub) noTitles() bool { return pathExists(filepath.Join(h.configDir, "no-model-titles")) }
 
 func needsTitle(first string) bool { return len(strings.Fields(first)) > titleWords }
 
@@ -80,7 +84,7 @@ func (h *Hub) makeTitles(list []Msg) {
 	list = slices.DeleteFunc(slices.Clone(list), func(e Msg) bool {
 		return !slices.Contains(titleKinds, e.Str("harness")) || e.Str("id") == "" || !needsTitle(e.Str("title"))
 	})
-	if len(list) == 0 || pathExists(filepath.Join(h.configDir, "no-model-titles")) {
+	if len(list) == 0 || h.noTitles() {
 		return
 	}
 	saved := h.savedTitles()
@@ -150,6 +154,6 @@ func (h *Hub) saveTitle(id, title string) {
 	}
 	h.mu.RUnlock()
 	if ps := h.pty.get(name); ps != nil {
-		h.nameChat(ps)
+		h.nameChat(ps, true)
 	}
 }

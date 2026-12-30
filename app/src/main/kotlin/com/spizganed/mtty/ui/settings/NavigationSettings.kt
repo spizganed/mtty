@@ -170,7 +170,7 @@ private fun ToolEditor(title: String?, ids: List<String>, tools: List<MenuTool>,
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
                     ) {
                         Box {
-                            ToolIcon(tool, toolUsage(mttyd, prefs, tool), p.label)
+                            ToolIcon(tool, p.label)
                             Icon(UiIcons.Close, null, Modifier.align(Alignment.TopEnd).offset(Space.md, -Space.xs).size(Space.md), tint = p.secondary)
                         }
                         if (!chat) Text(tool.label, style = UiTokens.caption2, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

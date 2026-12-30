@@ -1049,6 +1049,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         })
     }
 
+    /** The process of mttyd ended: the link is down now, also when its socket does not say so. */
+    fun lost(reason: String) { ws?.let { dropped(it, reason); it.cancel() } }
+
     private fun dropped(socket: WebSocket, reason: String) = main.post {
         jobs.launch { stopRuns(socket) }
         if (socket !== ws) return@post

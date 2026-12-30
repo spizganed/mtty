@@ -320,6 +320,7 @@ func BenchmarkLook(b *testing.B) {
 // A real program in a chat, and a link that follows it.
 func TestStepChangesReachTheLink(t *testing.T) {
 	h := coreHub(t)
+	quietTitles(h)
 	dir := stepRepo(t, h)
 	info := h.reserveSession(SessionInfo{Name: "s", Path: dir, Window: "claude", Headless: true, Ready: true})
 	cmd := exec.Command("sh", "-c", `read x

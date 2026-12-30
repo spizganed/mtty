@@ -9,8 +9,9 @@ const CALM = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
 export const still = () => look.motion === "Off" || !!CALM?.matches
 /** Less: fades stay, nothing slides, grows or bounces. */
 export const reduced = () => look.motion !== "Full" || still()
-/** The chat has the speed of the user, all else 1 (LocalMotionSpeed). */
-const speed = (el: Element) => (reduced() || !el.closest(".rows, .dock") ? 1 : look["chat.speed"])
+/** The speed of a chat (Defaults.CHAT_SPEED), all else 1 (LocalMotionSpeed). */
+export const CHAT_SPEED = 1.4
+const speed = (el: Element) => (reduced() || !el.closest(".rows, .dock") ? 1 : CHAT_SPEED)
 type Spring = keyof typeof SPRING
 type Time = Spring | KeyframeAnimationOptions | number
 /** Moves an element with a spring of the app. */
@@ -97,7 +98,7 @@ export function glideToEnd(box: HTMLElement) {
   if (gliding.has(box)) return
   if (reduced()) return void (box.scrollTop = box.scrollHeight)
   gliding.add(box)
-  const at = new Glide(Math.sqrt(1500) * look["chat.speed"]), ends = ["wheel", "touchstart", "pointerdown", "keydown"]
+  const at = new Glide(Math.sqrt(1500) * CHAT_SPEED), ends = ["wheel", "touchstart", "pointerdown", "keydown"]
   at.jump(box.scrollTop)
   let last = 0, id = 0
   const stop = () => { gliding.delete(box); cancelAnimationFrame(id); for (const t of ends) box.removeEventListener(t, stop) }
@@ -179,8 +180,8 @@ function drawn(p: Piece, ground: boolean): HTMLElement {
   box.append(word)
   return box
 }
-const lift = (el: Element, ms: number) => el.animate([{ opacity: 0, transform: `translateY(${MOTION.lettersRise}px)` }, { opacity: 1, transform: "none" }], { duration: ms / look["chat.speed"], easing: RISE_EASE })
-const gone = (el: Element, ms: number, y: number) => el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${-y}px)` }], { duration: ms / look["chat.speed"], easing: RISE_EASE, fill: "forwards" })
+const lift = (el: Element, ms: number) => el.animate([{ opacity: 0, transform: `translateY(${MOTION.lettersRise}px)` }, { opacity: 1, transform: "none" }], { duration: ms / CHAT_SPEED, easing: RISE_EASE })
+const gone = (el: Element, ms: number, y: number) => el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${-y}px)` }], { duration: ms / CHAT_SPEED, easing: RISE_EASE, fill: "forwards" })
 /** Letters that still rise go with their word when it moves to another line. A part whose lines are others now ends. */
 const follow = (parts: Part[], measure: (p: Part) => Piece[]) => parts.filter(p => {
   const at = measure(p), ok = at.length > 0 && at.length === p.boxes.length
@@ -303,7 +304,7 @@ export function fluidField(field: HTMLTextAreaElement, mirror: HTMLElement, laye
   const glide = (now: number) => {
     loop = 0
     if (!goal) return
-    const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.008) * look["chat.speed"]
+    const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.008) * CHAT_SPEED
     const a = front.step(goal.x, dt), b = back.step(goal.x, dt), c = line.step(goal.y, dt), more = a || b || c
     last = more ? now : 0
     paint()

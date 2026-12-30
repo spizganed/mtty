@@ -108,9 +108,8 @@ enum class ThemeMode(val label: String) { Oled("Black"), Dark("Dark"), Light("Li
 object Defaults {
     val theme = ThemeMode.Oled
     val uiScale = UiScale.Normal
+    /** How fast the text and the rows of a chat move; 1.0 is the speed of 3.10 and older. */
     const val CHAT_SPEED = 1.4f
-    /** 1.0 is the speed of 3.10 and older. */
-    val chatSpeeds = 0.8f..2.5f
 }
 
 /** The order of a picker: the default is the first from the left, the others keep their order. */
@@ -133,8 +132,7 @@ object AppTheme {
     var motion by mutableStateOf(MotionLevel.Full)
         private set
     /** How fast the chat text comes in. */
-    var chatSpeed by mutableStateOf(Defaults.CHAT_SPEED)
-        private set
+    const val chatSpeed = Defaults.CHAT_SPEED
     val bottomBar = mutableStateOf(false)
     private var prefs: SharedPreferences? = null
 
@@ -153,11 +151,10 @@ object AppTheme {
         outlines = p.getBoolean(OUTLINES, true)
         // calm_motion: the switch of 3.9.0 and older.
         motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
-        chatSpeed = p.getFloat(CHAT_SPEED, Defaults.CHAT_SPEED).coerceIn(Defaults.chatSpeeds)
     }
 
     /** The look by the names of the prefs. */
-    fun look(): Map<String, Any> = mapOf(MODE to mode.name, SOFT_BLACK to softBlack, OUTLINES to outlines, ACCENT to accent, UI_SCALE to uiScale.factor, CHAT_SPEED to chatSpeed, MOTION to motion.name)
+    fun look(): Map<String, Any> = mapOf(MODE to mode.name, SOFT_BLACK to softBlack, OUTLINES to outlines, ACCENT to accent, UI_SCALE to uiScale.factor, MOTION to motion.name)
 
     /** Takes over a look from outside: names as in [look], a value of another kind is left out. */
     fun takeLook(o: org.json.JSONObject) { val p = prefs ?: return; p.take(look(), o); read(p) }
@@ -173,13 +170,11 @@ object AppTheme {
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
     fun pickMotion(m: MotionLevel) { motion = m; prefs?.edit()?.putString(MOTION, m.name)?.apply() }
 
-    fun pickChatSpeed(v: Float) { chatSpeed = v.coerceIn(Defaults.chatSpeeds); prefs?.edit()?.putFloat(CHAT_SPEED, chatSpeed)?.apply() }
 
     private const val ACCENT = "theme.accent"
     private const val SOFT_BLACK = "theme.softBlack"
     private const val OUTLINES = "theme.outlines"
     private const val MOTION = "motion"
-    private const val CHAT_SPEED = "chat.speed"
     private const val MODE = "theme.mode"
     private const val UI_SCALE = "ui_scale"
     fun pickUiScale(u: UiScale) { uiScale = u; prefs?.edit()?.putFloat(UI_SCALE, u.factor)?.apply() }

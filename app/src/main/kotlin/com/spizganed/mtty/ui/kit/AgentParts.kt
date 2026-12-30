@@ -102,7 +102,7 @@ fun ModelAgentPill(
     UiPickPill(
         text, label, modifier, maxWidth = maxWidth, line = false,
         leading = harnessMark?.let { b -> { BrandIcon(b, p.label, UiTokens.pillIcon) } },
-        after = effortTag(effort)?.takeIf { ChatLook.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort) } }, height = UiTokens.composerButton,
+        after = effortTag(effort)?.let { { EffortMark(effort) } }, height = UiTokens.composerButton,
         onClick = onClick,
     )
 }

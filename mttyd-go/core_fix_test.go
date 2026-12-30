@@ -123,6 +123,7 @@ func TestFixStopSparesTheNextTurn(t *testing.T) {
 
 func TestFixACidGoesOutOnce(t *testing.T) {
 	h := coreHub(t)
+	quietTitles(h)
 	fixAgent(t, h, "s", "claude", `cat > "$HOME/in"`, true)
 	send := func(h *Hub, cid any, text string) {
 		h.handleSend(&Client{}, Msg{"session": "s", "text": text, "cid": cid})

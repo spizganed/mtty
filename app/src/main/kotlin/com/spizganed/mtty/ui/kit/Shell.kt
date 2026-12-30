@@ -379,7 +379,7 @@ internal fun UiBottomBar(mttyd: Mttyd, layout: NavLayout, sets: PagerState, slid
                             }
                             .semantics { contentDescription = t.name; selected = front == id },
                         contentAlignment = Alignment.Center,
-                    ) { ToolIcon(t, toolUsage(mttyd, prefs, t), ink) }
+                    ) { ToolIcon(t, ink) }
                 }
             }
         }

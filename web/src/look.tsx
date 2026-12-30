@@ -115,26 +115,13 @@ export function LookSection() {
               {choice("chat.toolSteps", "Steps", "Agent steps", LOOKS.steps, undefined, "Grouped combines a run of steps into one summary card. Every step shows each action on its own row.")}
               {choice("chat.stepWords", "TextFields", "Step labels", LOOKS.words, undefined, "Plain words describe what happened, like \"Edited 2 files\". Tool names show the raw commands the agent called.")}
               {toggle("collapse_thinking", "Mind", "Hide thinking", "Folds the agent's thinking behind one row. Tap the row whenever you want to read it.")}
-              {choice("effort_style", "Effort", "Effort badge", LOOKS.effort, undefined, "How the model button shows the agent's thinking effort: a word like High, or nothing.")}
               {toggle("chat.diffSummary", "Difference", "Changed files", "Shows a summary of edited files at the end of each turn.")}
               <Fold open={look["chat.diffSummary"]}>{toggle("chat.reviewChanges", "Checklist", "Review changes", "Adds Keep and Undo buttons to each change so you can review edits one by one.")}</Fold>
-              <div class="look-chat-wide"><Speed /></div>
             </div>
           </div>
           <div class="group apart look-sec-motion">{choice("motion", "Motion", "Motion", LOOKS.motion, undefined, "Full plays all animations. Less keeps only simple fades. Off turns animations off.")}</div>
         </div>
       </div>
-    </div>
-  )
-}
-
-/** A slider shows its value while it moves, and gives it to the phone when it is let go. */
-function Speed() {
-  const [now, setNow] = createSignal<number | null>(null)
-  const at = () => now() ?? look["chat.speed"]
-  return (
-    <div class="set-row slide"><Icon name="Speed" size={22} class="dim" /><span class="grow"><b>Reply Speed</b></span><small>{at().toFixed(1)}x</small>
-      <input type="range" min="0.8" max="2.5" step="0.1" aria-label="Reply speed" value={at()} onInput={e => setNow(e.currentTarget.valueAsNumber)} onChange={e => { pick({ "chat.speed": e.currentTarget.valueAsNumber }); setNow(null) }} />
     </div>
   )
 }

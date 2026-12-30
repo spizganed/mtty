@@ -21,9 +21,9 @@ import (
 
 const (
 	// A turn with no line from the agent for this long counts as silent.
-	stallAfter = 20 * time.Second
 	// OpenCode names a chat a moment after its first turn.
 	titleAgain = 6 * time.Second
+	titleEvery = time.Second
 	// How far the words of a chat item and of its checkpoint can be apart (ms).
 	cpMatchEarly = 1500
 	cpMatchMs    = 10 * 60 * 1000
@@ -612,8 +612,8 @@ func (s *streamState) contextWindow() float64 {
 	return 0
 }
 
-// working is the line under a turn that runs. retries: the agent reports its failed requests, so its silence is a long think.
-func (s *streamState) working(now time.Time, retries bool) any {
+// working is the line under a turn that runs. detail: only what went wrong, the app shows it in red. A long silence is no error.
+func (s *streamState) working(now time.Time) any {
 	if !s.busy {
 		return nil
 	}
@@ -636,14 +636,6 @@ func (s *streamState) working(now time.Time, retries bool) any {
 			out["detail"] = fmt.Sprintf("%s · next try in %.0f s", s.retry, wait)
 		} else {
 			out["detail"] = s.retry
-		}
-		return out
-	}
-	if quiet := now.Sub(s.lastAt); !retries && len(s.asks) == 0 && len(s.running) == 0 && quiet >= stallAfter {
-		if quiet < time.Minute {
-			out["detail"] = fmt.Sprintf("Thinking for %d s", int(quiet.Seconds()))
-		} else {
-			out["detail"] = fmt.Sprintf("Thinking for %d min", int(quiet.Minutes()))
 		}
 		return out
 	}
@@ -809,7 +801,6 @@ func workingSig(w any) string {
 // text of this size does not go out now, so it comes with no message.
 func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg, later func(key string, size int) bool) []streamMsg {
 	claude := cm.h.isClaude(sess.Window)
-	retries := claude || sess.Window == "pi" || sess.Window == "pimono"
 	chat := func(item Msg) Msg { return Msg{"t": "chat", "session": ps.name, "items": []Msg{item}} }
 	// The transcript can have the text before the stream ends it.
 	stored := func(kind, live string) bool {
@@ -826,7 +817,7 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg,
 	s.refreshSkippable(ps.livePid(), now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(now, retries)
+	u, w := cm.h.withPlan(sess.Window, s.usage(), s.limitsAt), s.working(now)
 	out := []streamMsg{
 		{key: "usage", sig: sigOf(u), m: Msg{"t": "usage", "session": ps.name, "usage": u}},
 		{key: "working", sig: workingSig(w), m: Msg{"t": "working", "session": ps.name, "working": w}},
@@ -903,11 +894,11 @@ func (cm *ChatManager) sendStream(st *sessionTail, sess SessionInfo, joiner *Cli
 func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	h := pm.h
 	h.spawn("chat title", func() {
-		h.nameChat(ps)
+		h.nameChat(ps, false)
 		select {
 		case <-ps.exited:
 		case <-time.After(titleAgain):
-			h.nameChat(ps)
+			h.nameChat(ps, true)
 		}
 	})
 	s := h.sessionByName(ps.name)
@@ -925,6 +916,9 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	model, size := ps.stream.model, ps.stream.contextWindow()
 	ps.stream.mu.Unlock()
 	h.keepContextSize(model, size)
+	if id, _ := chatIDOf(s.JSONLFile).(string); id != "" {
+		h.keepChatState(ps, id)
+	}
 	if limits != nil && h.isClaude(ps.window) {
 		h.spawn("plan limits", func() { h.keepLimits(ps.window, limits, limitsAt) })
 	}
@@ -1015,26 +1009,40 @@ func (pm *PTYManager) streamAsks(ps *ptySession) {
 	pm.h.Broadcast(m)
 }
 
-// nameChat gives a session the title of its chat, as History shows it.
-func (h *Hub) nameChat(ps *ptySession) {
+// nameChat gives a session the title that its agent gave the chat. false: there is none yet. first: then the first message of the
+// user is the title, as in History.
+func (h *Hub) nameChat(ps *ptySession, first bool) bool {
 	s := h.sessionByName(ps.name)
 	if s == nil || s.Gen != ps.gen {
-		return
+		return false
 	}
 	id, _ := chatIDOf(s.JSONLFile).(string)
 	if id == "" {
-		return
+		return false
 	}
 	title, _ := h.savedTitles()[id].(string)
 	if title == "" {
 		title = h.ownTitle(*s, id)
 	}
+	own := title != ""
+	if !own {
+		text := h.firstMessage(*s)
+		if text != "" {
+			h.makeTitles([]Msg{{"id": id, "harness": s.Window, "title": plainText(text)}})
+		}
+		// An agent that writes no title: a short first message is one.
+		if own = slices.Contains(titleKinds, s.Window) && text != "" && !needsTitle(plainText(text)); own || first {
+			line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+			title = cutDots(plainText(line), 80)
+		}
+	}
 	if title = oneLine(title, 120); title == "" || title == s.Title {
-		return
+		return own
 	}
 	if h.updateSession(ps.name, ps.gen, func(s *SessionInfo) bool { s.Title = title; return true }) {
 		h.BroadcastSessions()
 	}
+	return own
 }
 
 func (h *Hub) ownTitle(s SessionInfo, id string) string {
@@ -1059,16 +1067,48 @@ func (h *Hub) ownTitle(s SessionInfo, id string) string {
 		if t := claudeTitle(path); t != "" {
 			return t
 		}
+	}
+	return ""
+}
+
+// firstMessage is the first message of the user in a chat, or "".
+func (h *Hub) firstMessage(s SessionInfo) string {
+	for _, path := range h.chat.transcripts(s) {
 		for _, it := range readChatStart(path) {
 			raw, _ := it["text"].(string)
 			if text := hideVoice(raw); it["kind"] == "user" && !strings.HasPrefix(text, "/") {
-				h.makeTitles([]Msg{{"id": id, "harness": s.Window, "title": plainText(text)}})
-				first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-				return cutDots(plainText(first), 80)
+				return text
 			}
 		}
 	}
 	return ""
+}
+
+// watchTitle shows the title of a chat as soon as its agent sets it, while the turn still runs. text: the message that went in.
+// Claude Code names a chat by itself only in a terminal: here it is asked to. It writes the title into the chat.
+func (h *Hub) watchTitle(name, text string) {
+	ps := h.pty.get(name)
+	if ps == nil || !ps.headless || ps.window == "shell" || !ps.titling.CompareAndSwap(false, true) {
+		return
+	}
+	h.spawn("chat title", func() {
+		defer ps.titling.Store(false)
+		for try := range titleTries {
+			if h.nameChat(ps, false) {
+				return
+			}
+			if s := h.sessionByName(name); try == 0 && s != nil && h.isClaude(ps.window) && !h.noTitles() {
+				if about := strings.TrimSpace(cmp.Or(h.firstMessage(*s), text)); about != "" && !strings.HasPrefix(about, "/") {
+					h.writeControlRequest(name, fmt.Sprintf("title-%d", time.Now().UnixMilli()), Msg{"subtype": "generate_session_title", "description": ssHead(about, 2000), "persist": true})
+				}
+			}
+			select {
+			case <-ps.exited:
+				return
+			case <-time.After(titleEvery):
+			}
+		}
+	})
 }
 
 // readChatStart gives the items at the start of a transcript, up to the first message of the user. A line counts whole: a

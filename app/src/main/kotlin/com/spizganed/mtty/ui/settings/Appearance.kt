@@ -174,14 +174,6 @@ private fun LookRows() {
             }
         }
         row {
-            UiChoiceRow(
-                "Effort badge", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(ChatLook.defaultEffort).map { it.label }, ChatLook.effortStyle.label,
-                info = "How the model button shows the agent's thinking effort: a word like High, or nothing.",
-            ) { l ->
-                EffortStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortStyle)
-            }
-        }
-        row {
             UiToggleRow(
                 "Changed files", null, ChatLook.diffSummary, icon = Icons.Rounded.Difference,
                 info = "Shows a summary of edited files at the end of each turn.",
@@ -194,8 +186,6 @@ private fun LookRows() {
                 info = "Adds Keep and Undo buttons to each change so you can review edits one by one.",
             ) { prefs.edit().putBoolean(REVIEW_CHANGES, it).apply() }
         }
-        // Temporary: the slider stays until the user settles on a speed, then the value becomes fixed.
-        row { ChatSpeedRow() }
     }
     UiGroup {
         row {
@@ -204,30 +194,6 @@ private fun LookRows() {
                 info = "Full plays all animations. Less keeps only simple fades. Off turns animations off.",
             ) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
         }
-    }
-}
-
-/** Temporary (see the row that calls it): how fast the chat text comes in, in steps of 0.1. */
-@Composable
-private fun ChatSpeedRow() {
-    val p = uiPaletteOf()
-    val range = Defaults.chatSpeeds
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
-        Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Speed, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
-            Spacer(Modifier.width(UiTokens.gap))
-            Text(uiTitle("Reply speed"), Modifier.weight(1f), style = UiTokens.body, color = p.label)
-            Text(String.format(java.util.Locale.US, "%.1fx", AppTheme.chatSpeed), style = UiTokens.subhead, color = p.secondary)
-        }
-        val pick = { v: Float -> AppTheme.pickChatSpeed(kotlin.math.round(v * 10) / 10) }
-        UiThinSlider(
-            (AppTheme.chatSpeed - range.start) / (range.endInclusive - range.start), { pick(range.start + it * (range.endInclusive - range.start)) },
-            Modifier.fillMaxWidth().semantics {
-                contentDescription = "Reply speed"
-                progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(AppTheme.chatSpeed, range)
-                setProgress { pick(it.coerceIn(range.start, range.endInclusive)); true }
-            },
-        )
     }
 }
 

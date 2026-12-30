@@ -27,9 +27,6 @@ const toggle = (key: string) => keep({ hidden: kept().hidden.includes(key) ? kep
 /** A bar that has no place yet keeps its usual place after the ones that have one. */
 const sorted = (bars: UsageBar[]) => { const at = (b: UsageBar) => { const i = kept().order.indexOf(b.key); return i < 0 ? 999 : i }; return [...bars].sort((a, b) => at(a) - at(b)) }
 
-/** The bar on the usage buttons, of the chat and of the list of chats: the first one that is not hidden. */
-export const firstBar = (bars: UsageBar[]) => sorted(bars).find(b => !kept().hidden.includes(b.key))
-
 const liveLimit = (l: Limit | null | undefined, now: number) => (l && (!l.resets_at || l.resets_at > now) ? l : null)
 /** The limits of an account as the usage of a chat. */
 export function accountUsage(a: Account | undefined, now: number): ChatUse | null {

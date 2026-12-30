@@ -21,7 +21,7 @@ func lineAgent(t *testing.T, h *Hub, name, window string) func() []any {
 		b, _ := os.ReadFile(in)
 		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 			var e map[string]any
-			if json.Unmarshal([]byte(l), &e) == nil {
+			if json.Unmarshal([]byte(l), &e) == nil && e["type"] != "control_request" {
 				out = append(out, mapOf(e["message"])["content"])
 			}
 		}

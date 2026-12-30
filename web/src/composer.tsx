@@ -557,7 +557,7 @@ export function ModePill(p: { mode: string; modes: Mode[]; onPick: (id: string) 
 
 /** The effort on the model button in words, or nothing, as Settings, Look says. */
 function Effort(p: { level: string }) {
-  return <Show when={effortTag(p.level) && look.effort_style !== "hidden"}><small class="effort-text">{effortText(p.level)}</small></Show>
+  return <Show when={effortTag(p.level)}><small class="effort-text">{effortText(p.level)}</small></Show>
 }
 
 export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; levels?: string[]; own?: string; onModel: (id?: string) => void; onEffort: (level?: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {

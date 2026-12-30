@@ -180,6 +180,7 @@ func TestQueueFailedMessageGoesAgain(t *testing.T) {
 
 func TestQueueOfClaudeCode(t *testing.T) {
 	h := limitHub(t)
+	quietTitles(h)
 	queueLoop(t, h)
 	in := filepath.Join(h.home, "in")
 	ps := fixAgent(t, h, "s", "claude", `while read -r line; do printf "%s\n" "$line" >> `+in+`; done`, true)

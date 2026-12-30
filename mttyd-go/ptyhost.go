@@ -617,7 +617,7 @@ func (pm *PTYManager) adoptHosted() {
 			}
 		}
 		pm.addHosted(ps)
-		h.spawn("chat title", func() { h.nameChat(ps) })
+		h.spawn("chat title", func() { h.nameChat(ps, true) })
 	}
 }
 

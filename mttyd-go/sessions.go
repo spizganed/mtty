@@ -326,6 +326,7 @@ func (h *Hub) sendAs(name string, m Msg, uuid string) string {
 		h.chat.userCids.cancel(name, jstr(m["cid"]))
 		return "The program in this window does not read its input."
 	}
+	h.watchTitle(name, text)
 	noted()
 	return ""
 }
@@ -744,13 +745,16 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		forget()
 		return fail(err)
 	}
+	if o.headless && text != "" {
+		h.watchTitle(info.Name, m.Str("text"))
+	}
 	if slash != "" {
 		if why := h.sendMessage(info.Name, Msg{"text": slash}); why != "" {
 			h.logError("first message", why)
 		}
 	}
 	if ps := h.pty.get(info.Name); o.resume != "" && ps != nil {
-		h.spawn("chat title", func() { h.nameChat(ps) })
+		h.spawn("chat title", func() { h.nameChat(ps, true) })
 	}
 	return info.Name, nil
 }

@@ -14,7 +14,7 @@ import { Hello } from "./home"
 import { look } from "./prefs"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, startHere, beside, go, newTerminal, start } from "./state"
-import { hide, show } from "./motion"
+import { CHAT_SPEED, hide, show } from "./motion"
 import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, copy, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
 import { contextWords, LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
 
@@ -406,7 +406,7 @@ function Mine(p: { r: Row }) {
         <Switch>
           <Match when={p.r.sent === "failed"}><span class="bad">Not sent{p.r.why ? ` · ${p.r.why}` : ""}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Queued</span><Button class="link" onClick={() => edit(p.r)}>Edit</Button><Button class="link no" onClick={() => forget(p.r)}>Remove</Button></Match>
-          <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.sent === "sending" ? "Sending" : p.r.ts ? clock(p.r.ts) : "Delivered"}</time></Match>
+          <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent === "sending"}><Icon name="Clock" size={14} /></Show><time>{p.r.sent === "sending" ? "Sending" : p.r.ts ? clock(p.r.ts) : ""}</time></Match>
         </Switch>
       </div>
     </>
@@ -439,7 +439,7 @@ function smooth(text: () => string, live: () => boolean) {
     if (from >= goal || reduced()) return
     let id = 0, last = 0, at = from
     const step = (now: number) => {
-      at += ((now - (last || now)) / 1000) * look["chat.speed"] * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
+      at += ((now - (last || now)) / 1000) * CHAT_SPEED * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
       last = now
       if (at >= goal) return void setN(live() ? goal : Infinity)
       setN(at)

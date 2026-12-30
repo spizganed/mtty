@@ -6,7 +6,7 @@ import { createStore } from "solid-js/store"
 /** The defaults of the app, until the phone says more. */
 const START = {
   detail: "Simple", "theme.mode": "Oled", "theme.softBlack": false, "theme.outlines": true, "theme.accent": 0, "chat.text": "Compact", ui_scale: 1, "chat.replyStyle": "Plain", "chat.ownBubble": true, "chat.toolSteps": "Compact", "chat.stepWords": "Plain",
-  collapse_thinking: false, effort_style: "tag", "chat.diffSummary": true, "chat.reviewChanges": false, "chat.speed": 1.4, motion: "Full",
+  collapse_thinking: false, "chat.diffSummary": true, "chat.reviewChanges": false, motion: "Full",
 }
 export type Look = typeof START
 const KEY = "mtty.look"
