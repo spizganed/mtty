@@ -297,7 +297,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                             val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
                             val fill = if (high) MaterialTheme.colorScheme.error else p.label
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (editing) Icons.Rounded.DragHandle else usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high && !editing) fill else p.secondary)
+                                Icon(if (editing) Icons.Rounded.DragHandle else usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (editing) p.secondary else if (high) fill else p.accent)
                                 Spacer(Modifier.width(UiTokens.gap))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

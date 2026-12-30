@@ -665,10 +665,10 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
 fun uiFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + UiTokens.margin * 2
 
 /**
- * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button.
+ * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button ([clear] false: a close button stands beside it).
  */
 @Composable
-fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search") {
+fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", clear: Boolean = true) {
     val p = uiPaletteOf()
     Row(modifier.fillMaxWidth().heightIn(min = UiTokens.hit).glass(Corners.pill).padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
@@ -680,7 +680,7 @@ fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier =
                 textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             )
         }
-        if (query.isNotEmpty()) UiClear { onQuery("") }
+        if (clear && query.isNotEmpty()) UiClear { onQuery("") }
     }
 }
 

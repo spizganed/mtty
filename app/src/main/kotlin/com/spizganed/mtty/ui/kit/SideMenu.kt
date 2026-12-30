@@ -1,6 +1,5 @@
 package com.spizganed.mtty.ui.kit
 
-import com.spizganed.mtty.ui.settings.SvcState
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
@@ -40,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -483,9 +485,10 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
     val p = uiPaletteOf()
     val mttyd = (LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     val keys = LocalFocusManager.current
-    BackHandler(query.isNotEmpty()) { query = ""; keys.clearFocus() }
+    BackHandler(searching) { searching = false; query = ""; keys.clearFocus() }
     Column(
         Modifier.fillMaxSize().background(p.content)
             .drawBehind {
@@ -496,24 +499,13 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             .pointerInput(Unit) {}
             .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
-            LogoHead(UiTokens.compactMark.value.toInt(), p.label)
-            Text("mtty", Modifier.weight(1f), style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            RunsNow(nav, menu::close)
-        }
-        ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.sm),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
-            // A new search starts at its first hit, also when the list was far down.
-            UiSearchField(query, { query = it; list.requestScrollToItem(0) }, Modifier.weight(1f).onFocusChanged { typing = it.hasFocus })
-            // A pen on a sheet and no word: the sign for a new chat in every chat app.
+        MenuHead(query, searching, { searching = it; if (!it) { query = ""; keys.clearFocus() } }, { typing = it }) { query = it; list.requestScrollToItem(0) }
+        Box(Modifier.weight(1f)) {
+            ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.fillMaxSize(), list)
+            // A pen on a sheet and no word: the sign for a new chat in every chat app. It floats over the list, near the thumb.
             Box(
-                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(ButtonKind.Agent)
+                Modifier.align(Alignment.BottomEnd).padding(horizontal = UiTokens.margin, vertical = Space.sm).pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit)
+                    .background(p.content, Corners.pill).uiButtonSurface(ButtonKind.Agent)
                     .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
                 contentAlignment = Alignment.Center,
             ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.compactMark), tint = buttonInk(ButtonKind.Agent)) }
@@ -523,30 +515,31 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
     }
 }
 
-/** What runs with no place in the list of chats: a PC that is connected, and the servers with their count. Nothing runs: nothing shows. */
+/** The head of the menu: the name, and a search button that opens the search field over it. A new search starts at its first hit. */
 @Composable
-private fun RunsNow(nav: SessionNav, close: () -> Unit) {
-    val app = LocalContext.current.applicationContext as App
-    val web by app.mttyd.web.state.collectAsState()
-    val list by app.services.list.collectAsState()
-    val states by app.services.states.collectAsState()
-    val pcs = if (web?.on == true) web?.pcs.orEmpty().filter { it.open } else emptyList()
-    val servers = list.count { states[it.id] == SvcState.Running || states[it.id] == SvcState.Starting }
-    val settings = nav.settings
-    if (pcs.isNotEmpty() && settings != null) RunMark(UiIcons.Laptop, null, "Connected: ${pcs.joinToString { it.name }}") { close(); settings("Browser") }
-    if (servers > 0) RunMark(UiIcons.Servers, servers, if (servers == 1) "1 server runs" else "$servers servers run") { close(); nav.services() }
-}
-
-@Composable
-private fun RunMark(icon: ImageVector, count: Int?, words: String, onClick: () -> Unit) {
+private fun MenuHead(query: String, searching: Boolean, onSearch: (Boolean) -> Unit, onFocus: (Boolean) -> Unit, onQuery: (String) -> Unit) {
     val p = uiPaletteOf()
+    val field = remember { FocusRequester() }
+    LaunchedEffect(searching) { if (searching) field.requestFocus() }
     Row(
-        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } }.padding(horizontal = Space.sm),
-        horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = Space.xs, top = MENU_TOP, bottom = MENU_TOP).heightIn(min = UiTokens.hit),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(UiTokens.compactMark), tint = p.accent)
-        count?.let { UiCountText(it, UiTokens.subhead, p.label) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(
+                Modifier.graphicsLayer { alpha = if (searching) 0f else 1f }.then(if (searching) Modifier.clearAndSetSemantics { } else Modifier),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                LogoHead(UiTokens.compactMark.value.toInt(), p.label)
+                Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                searching, Modifier.align(Alignment.CenterEnd),
+                enter = androidx.compose.animation.expandHorizontally(UiMotion.settle(), Alignment.End) + androidx.compose.animation.fadeIn(UiMotion.fade()),
+                exit = androidx.compose.animation.shrinkHorizontally(UiMotion.settle(), Alignment.End) + androidx.compose.animation.fadeOut(UiMotion.fade()),
+            ) { UiSearchField(query, onQuery, Modifier.focusRequester(field).onFocusChanged { onFocus(it.hasFocus) }, clear = false) }
+        }
+        UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", { onSearch(!searching) })
     }
 }
 
