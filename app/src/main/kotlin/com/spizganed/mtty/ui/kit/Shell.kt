@@ -463,18 +463,23 @@ fun UiMenuIconButton(label: String, news: ChatStatus?, onHold: (() -> Unit)? = n
 
 /** The theme of mtty: the kit with the splash styles, the links and the menu button of this app. */
 @Composable
-fun MeowTheme(content: @Composable () -> Unit) = KitTheme(
-    splash = {
-        when (it) {
-            ThemeMode.System -> R.style.Theme_mtty_System
-            ThemeMode.Oled -> R.style.Theme_mtty
-            ThemeMode.Dark -> R.style.Theme_mtty_Dark
-            ThemeMode.Light -> R.style.Theme_mtty_Light
-        }
-    },
-    // No app for a link shows a message, not a crash.
-    onLink = { context, url -> openLink(context, url) },
-) { androidx.compose.runtime.CompositionLocalProvider(LocalMenuButton provides { MenuButton(it) }, content = content) }
+fun MeowTheme(content: @Composable () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { ChatLook.load(context) }
+    KitTheme(
+        ChatLook.PREFS,
+        splash = {
+            when (it) {
+                ThemeMode.System -> R.style.Theme_mtty_System
+                ThemeMode.Oled -> R.style.Theme_mtty
+                ThemeMode.Dark -> R.style.Theme_mtty_Dark
+                ThemeMode.Light -> R.style.Theme_mtty_Light
+            }
+        },
+        // No app for a link shows a message, not a crash.
+        onLink = { context, url -> openLink(context, url) },
+    ) { androidx.compose.runtime.CompositionLocalProvider(LocalMenuButton provides { MenuButton(it) }, content = content) }
+}
 
 /** The menu button of a top page of the home: no session is in view, so every session with a new reply counts. */
 @Composable

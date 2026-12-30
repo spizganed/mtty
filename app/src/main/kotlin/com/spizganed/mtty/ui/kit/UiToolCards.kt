@@ -130,7 +130,7 @@ internal fun StepTag(text: String, p: UiTokens.Palette, color: Color? = null) {
 /** The head of a step: the kind, what it worked on over all the room that is left, and the facts or the clock at the end. */
 @Composable
 private fun StepLine(item: ChatItem.Tool, facts: List<StepFact>, p: UiTokens.Palette, held: Boolean, modifier: Modifier = Modifier) {
-    val plain = AppTheme.stepWords == StepWords.Plain
+    val plain = ChatLook.stepWords == StepWords.Plain
     val head = remember(item, plain) { stepHead(item, plain) }
     val running = toolRunning(item)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -666,7 +666,7 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
 @Composable
 private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean, skippable: Set<String>) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(run.first().key) { mutableStateOf(false) }
-    val plain = AppTheme.stepWords == StepWords.Plain
+    val plain = ChatLook.stepWords == StepWords.Plain
     val now = tools.lastOrNull(::toolRunning)
     val mttyd = LocalMttyd.current
     val session = LocalChatSession.current

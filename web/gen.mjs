@@ -7,10 +7,12 @@ const kit = name => readFileSync(new URL(`kotlin/com/spizganed/mtty/ui/kit/${nam
 const [newChat, picker, brands, agentParts] = ["UiNewChat.kt", "Picker.kt", "Brands.kt", "AgentParts.kt"].map(kit)
 const appearance = readFileSync(new URL("kotlin/com/spizganed/mtty/ui/settings/Appearance.kt", app), "utf8")
 // packages/kit: the parts with nothing of mtty in them.
-const [ui, theme, icons, motion] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "Motion.kt"].map(name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8"))
+const [ui, kitTheme, icons, motion] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "Motion.kt"].map(name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8"))
+// The options of the chats are in the app.
+const theme = kitTheme + readFileSync(new URL("../app/src/main/kotlin/com/spizganed/mtty/ui/kit/ChatLook.kt", import.meta.url), "utf8")
 const kitFile = name => readFileSync(new URL(`../packages/kit/src/main/kotlin/com/spizganed/mtty/ui/kit/${name}`, import.meta.url), "utf8")
 const [fluid, marksKt, dialogKt] = ["FluidText.kt", "WorkingMark.kt", "UiDialog.kt"].map(kitFile)
-const glideKt = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Glide.kt", import.meta.url), "utf8")
+const glideKt = readFileSync(new URL("../packages/glide/src/main/kotlin/com/spizganed/mtty/term/Glide.kt", import.meta.url), "utf8")
 const menuKt = kit("SideMenu.kt")
 const mttyd = readFileSync(new URL("kotlin/com/spizganed/mtty/daemon/Mttyd.kt", app), "utf8")
 const find = (text, re, what) => {
@@ -132,7 +134,7 @@ const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text 
   ...Object.fromEntries(ansi.map((c, i) => [i < 8 ? names[i] : `bright${names[i - 8][0].toUpperCase()}${names[i - 8].slice(1)}`, c])) }
 const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S]*?)\n\)/, "ACCENTS")[1].matchAll(/"(\w+)" to 0xFF([0-9A-F]{6})/g)].map(([, n, c]) => [n, `#${c}`])]
 const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
-/** The entries of an enum of Theme.kt that Settings, Look offers: [stored, shown]. The effort style and the UI scale store their second value. */
+/** The entries of an enum of Theme.kt or ChatLook.kt that Settings, Look offers: [stored, shown]. The effort style and the UI scale store their second value. */
 const choices = (name, second) => {
   const all = [...find(theme, new RegExp(`enum class ${name}\\(.*?\\) \\{(.*?)\\}`), name)[1].matchAll(/(\w+)\("([^"]+)"(?:, "?([\w.]+?)f?"?)?\)/g)].map(([, entry, label, value]) => [second ? value : entry, label])
   if (all.length < 2 || all.some(([k]) => !k)) throw new Error(`gen.mjs: the choices of ${name}`)

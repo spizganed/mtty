@@ -7,5 +7,7 @@
         <receiver android:name="com.spizganed.mtty.DebugInstall" android:exported="true" android:permission="android.permission.DUMP" />
         <!-- A sound file in place of the microphone, for tests with nobody there. -->
         <receiver android:name="com.spizganed.mtty.DebugVoice" android:exported="true" android:permission="android.permission.DUMP" />
+        <!-- The gallery of the kit (packages/kit/src/debug). -->
+        <activity android:name="com.spizganed.mtty.KitActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.mtty" />
     </application>
 </manifest>

@@ -633,6 +633,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 row { UiRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
                 row { UiRow("Licenses", icon = androidx.compose.material.icons.Icons.Rounded.Description, chevron = true) { licenses = true } }
                 row { UiRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
+                if (com.spizganed.mtty.BuildConfig.DEBUG) row { UiRow("Kit", icon = UiIcons.Layers, chevron = true) { context.startActivity(android.content.Intent().setClassName(context, "com.spizganed.mtty.KitActivity")) } }
             }
         }
     }

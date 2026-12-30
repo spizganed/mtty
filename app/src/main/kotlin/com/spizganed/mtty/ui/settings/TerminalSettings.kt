@@ -60,7 +60,7 @@ internal fun TerminalSettings(launch: LaunchPrefs, shells: List<String>, onKeys:
     if (shells.isNotEmpty()) UiGroup(header = "Shell") {
         row {
             val shell by launch.shell.collectAsState()
-            val ordered = shells.sortedBy { it != Defaults.SHELL }
+            val ordered = shells.sortedBy { it != DEFAULT_SHELL }
             UiChoiceRow(
                 "New terminals", UiIcons.Terminal, ordered, shell?.takeIf { it in shells } ?: ordered.first(),
                 info = "The shell reads your commands and runs them. fish suggests as you type; bash is the one most guides use. Open terminals keep their shell.",

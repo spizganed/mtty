@@ -661,12 +661,6 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
     ) { Icon(icon, null, Modifier.size(iconSize), tint = tint ?: if (prominent) p.onAccent else p.label) }
 }
 
-/** The pref of Settings, Look: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
-const val COLLAPSE_THINKING = "collapse_thinking"
-
-/** The setting Review Changes: Keep and Undo at each change of a turn. Off by default. */
-const val REVIEW_CHANGES = "chat.reviewChanges"
-
 /** The free space at the end of a home page: the system navigation bar and a margin. */
 @Composable
 fun uiFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + UiTokens.margin * 2

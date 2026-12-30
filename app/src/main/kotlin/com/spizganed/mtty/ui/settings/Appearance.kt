@@ -99,8 +99,8 @@ private fun LookRows() {
     var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
     UiGroup {
         row {
-            UiChoiceRow("Detail level", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
-                DetailLevel.entries.firstOrNull { it.label == l }?.let { AppTheme.pickDetail(it); fold = it == DetailLevel.Simple }
+            UiChoiceRow("Detail level", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, ChatLook.detail.label) { l ->
+                DetailLevel.entries.firstOrNull { it.label == l }?.let { ChatLook.pickDetail(it); fold = it == DetailLevel.Simple }
             }
         }
     }
@@ -118,36 +118,36 @@ private fun LookRows() {
         row { AccentRow() }
     }
     UiGroup(header = "Text") {
-        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
+        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, ChatLook.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(ChatLook::pickChatText) } }
         row {
             UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label) { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
         }
     }
     UiGroup(header = "Chat") {
-        row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
-        row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
-        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = null) { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
+        row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, ChatLook.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickReplyStyle) } }
+        row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, ChatLook.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(ChatLook::pickToolSteps) } }
+        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, ChatLook.stepWords.label, detail = null) { l -> StepWords.entries.firstOrNull { it.label == l }?.let(ChatLook::pickStepWords) } }
         row {
             UiToggleRow("Collapse thinking", null, fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(Defaults.effortStyle).map { it.label }, AppTheme.effortStyle.label) { l ->
-                EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
+            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(ChatLook.defaultEffort).map { it.label }, ChatLook.effortStyle.label) { l ->
+                EffortStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortStyle)
             }
         }
-        if (AppTheme.effortStyle == EffortStyle.Ring) row {
-            UiChoiceRow("Effort colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, AppTheme.effortColors.label) { l ->
-                EffortColors.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortColors)
+        if (ChatLook.effortStyle == EffortStyle.Ring) row {
+            UiChoiceRow("Effort colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, ChatLook.effortColors.label) { l ->
+                EffortColors.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortColors)
             }
             // Every level of a model with six, side by side.
             Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceBetween) {
                 repeat(EFFORT_SHOWN) { EffortRing(it + 1, EFFORT_SHOWN, "${it + 1}") }
             }
         }
-        row { UiToggleRow("Changed files", null, AppTheme.diffSummary, icon = Icons.Rounded.Difference, onChange = AppTheme::pickDiffSummary) }
-        if (AppTheme.diffSummary) row {
+        row { UiToggleRow("Changed files", null, ChatLook.diffSummary, icon = Icons.Rounded.Difference, onChange = ChatLook::pickDiffSummary) }
+        if (ChatLook.diffSummary) row {
             UiToggleRow("Review changes", null, rememberPref(prefs, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }, icon = Icons.Rounded.Checklist) { prefs.edit().putBoolean(REVIEW_CHANGES, it).apply() }
         }
         // Temporary: the slider stays until the user settles on a speed, then the value becomes fixed.

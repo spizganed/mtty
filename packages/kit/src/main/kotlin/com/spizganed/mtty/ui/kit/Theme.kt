@@ -89,35 +89,14 @@ object Sizes {
     val tableColumn = 260.dp
 }
 
-/** How the chat shows the tool steps of a turn: a run as one card that unfolds, or every step as its own card. */
-enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
-
-/** The size of the chat text. Compact fits more text on one screen. */
-enum class ChatText(val label: String, val scale: Float) { Small("Small", 0.8f), Compact("Compact", 0.87f), Normal("Normal", 1f), Large("Large", 1.15f) }
-
 /** How much moves: [Motion.reduced] and [Motion.off] read it. */
 enum class MotionLevel(val label: String) { Full("Full"), Less("Less"), Off("Off") }
-
-/** The words of the tool steps: what happened ("Edited 2 files") or the tools ("2 steps · Edit ×2"). */
-enum class StepWords(val label: String) { Plain("Plain words"), Tools("Tool names") }
-
-/** A reply of the agent: text on the ground, or in a bubble. */
-enum class ReplyStyle(val label: String) { Plain("Plain"), Bubble("Bubble") }
-
-/** How much the app shows. A pick sets the look options of [AppTheme.pickDetail]; each one can still be changed alone. */
-enum class DetailLevel(val label: String) { Simple("Simple"), Detailed("Detailed") }
 
 /** The accent colours to pick from. 0 is the amber of the theme; the rest are the colour on a dark ground (light darkens it). */
 val ACCENTS = listOf(
     "Amber" to 0, "Coral" to 0xFFFF8A73.toInt(), "Rose" to 0xFFF48FB1.toInt(), "Violet" to 0xFFB39DFF.toInt(),
     "Blue" to 0xFF8AB4F8.toInt(), "Teal" to 0xFF6FD3C7.toInt(), "Lime" to 0xFFB5D96B.toInt(), "Silver" to 0xFFC9C9CE.toInt(),
 )
-
-/** The colors of the effort ring: each part its own, all parts in the color of the level, or the accent, brighter with each level. */
-enum class EffortColors(val label: String) { Parts("Each Part"), Level("By Level"), One("One Color") }
-
-/** How a pill shows the effort level: a text ("Medium"), a ring with a part for each level, or nothing. */
-enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Ring("Ring", "bars"), Hidden("Hidden", "hidden") }
 
 /** The size of the whole UI: a factor on the screen density. Normal is the density of the phone. */
 enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f), Small("92%", 0.92f), Normal("100%", 1f), Large("108%", 1.08f), XLarge("115%", 1.15f) }
@@ -128,11 +107,7 @@ enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Lig
 /** The defaults of the app. */
 object Defaults {
     val theme = ThemeMode.Oled
-    val chatText = ChatText.Compact
-    val toolSteps = ToolSteps.Compact
-    val effortStyle = EffortStyle.Ring
     val uiScale = UiScale.Normal
-    const val SHELL = "fish"
     const val CHAT_SPEED = 1.4f
     /** 1.0 is the speed of 3.10 and older. */
     val chatSpeeds = 0.8f..2.5f
@@ -148,30 +123,14 @@ const val DEFAULT_ACCENT = 0xFFC88814.toInt()
 object AppTheme {
     var mode by mutableStateOf(Defaults.theme)
         private set
-    var chatText by mutableStateOf(Defaults.chatText)
-        private set
-    var toolSteps by mutableStateOf(Defaults.toolSteps)
-        private set
-    var effortStyle by mutableStateOf(Defaults.effortStyle)
-    var effortColors by mutableStateOf(EffortColors.Parts)
-        private set
     var uiScale by mutableStateOf(Defaults.uiScale)
         private set
     var accent by mutableStateOf(0)
-        private set
-    var replyStyle by mutableStateOf(ReplyStyle.Plain)
-        private set
-    var stepWords by mutableStateOf(StepWords.Plain)
-        private set
-    var detail by mutableStateOf(DetailLevel.Simple)
         private set
     /** The OLED ground is #0A0A0A, not pure black: the pixels stay on, so a scroll does not smear. */
     var softBlack by mutableStateOf(false)
         private set
     var motion by mutableStateOf(MotionLevel.Full)
-        private set
-    /** The list of changed files under a turn. */
-    var diffSummary by mutableStateOf(true)
         private set
     /** How fast the chat text comes in. */
     var chatSpeed by mutableStateOf(Defaults.CHAT_SPEED)
@@ -179,66 +138,34 @@ object AppTheme {
     val bottomBar = mutableStateOf(false)
     private var prefs: SharedPreferences? = null
 
-    fun load(context: Context) {
-        if (prefs != null) return
-        val p = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
-        prefs = p
-        // The terminal fonts that 3.10 and older downloaded, and the pick.
-        java.io.File(context.filesDir, "fonts").deleteRecursively()
-        if (p.contains("term.font")) p.edit().remove("term.font").apply()
-        read(p)
+    /** [name]: the preferences of the app that keep the look. */
+    fun load(context: Context, name: String) {
+        if (prefs == null) prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE).also(::read)
     }
 
     private fun read(p: SharedPreferences) {
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
-        chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
-        toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
-        effortColors = EffortColors.entries.firstOrNull { it.name == p.getString(EFFORT_COLORS, null) } ?: EffortColors.Parts
-        effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
         bottomBar.value = p.getBoolean("bottom_bar", false)
         accent = p.getInt(ACCENT, 0)
-        replyStyle = ReplyStyle.entries.firstOrNull { it.name == p.getString(REPLY_STYLE, null) } ?: ReplyStyle.Plain
-        stepWords = StepWords.entries.firstOrNull { it.name == p.getString(STEP_WORDS, null) } ?: StepWords.Plain
-        detail = DetailLevel.entries.firstOrNull { it.name == p.getString(DETAIL, null) } ?: DetailLevel.Simple
         softBlack = p.getBoolean(SOFT_BLACK, false)
         outlines = p.getBoolean(OUTLINES, true)
         // calm_motion: the switch of 3.9.0 and older.
         motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
-        diffSummary = p.getBoolean(DIFF_SUMMARY, true)
         chatSpeed = p.getFloat(CHAT_SPEED, Defaults.CHAT_SPEED).coerceIn(Defaults.chatSpeeds)
     }
 
-    /** All of Settings, Look by the names of the prefs: the page of mtty Remote has the same. */
-    fun look(): Map<String, Any> = mapOf(
-        DETAIL to detail.name, MODE to mode.name, SOFT_BLACK to softBlack, OUTLINES to outlines, ACCENT to accent, CHAT_TEXT to chatText.name, UI_SCALE to uiScale.factor,
-        REPLY_STYLE to replyStyle.name, TOOL_STEPS to toolSteps.name, STEP_WORDS to stepWords.name, COLLAPSE_THINKING to (prefs?.getBoolean(COLLAPSE_THINKING, false) ?: false),
-        EFFORT_STYLE to effortStyle.key, EFFORT_COLORS to effortColors.name, DIFF_SUMMARY to diffSummary, REVIEW_CHANGES to (prefs?.getBoolean(REVIEW_CHANGES, false) ?: false),
-        CHAT_SPEED to chatSpeed, MOTION to motion.name,
-    )
+    /** The look by the names of the prefs. */
+    fun look(): Map<String, Any> = mapOf(MODE to mode.name, SOFT_BLACK to softBlack, OUTLINES to outlines, ACCENT to accent, UI_SCALE to uiScale.factor, CHAT_SPEED to chatSpeed, MOTION to motion.name)
 
-    /** Takes over what a PC picked: names as in [look], a value of another kind is left out. */
-    fun takeLook(o: org.json.JSONObject) {
-        val p = prefs ?: return
-        val e = p.edit()
-        look().forEach { (k, now) -> if (o.has(k)) when (now) {
-            is Boolean -> e.putBoolean(k, o.optBoolean(k, now))
-            is Int -> e.putInt(k, o.optInt(k, now))
-            is Float -> e.putFloat(k, o.optDouble(k, now.toDouble()).toFloat())
-            is String -> e.putString(k, o.optString(k, now))
-        } }
-        e.apply()
-        read(p)
-    }
+    /** Takes over a look from outside: names as in [look], a value of another kind is left out. */
+    fun takeLook(o: org.json.JSONObject) { val p = prefs ?: return; p.take(look(), o); read(p) }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
 
-    fun pickChatText(t: ChatText) { chatText = t; prefs?.edit()?.putString(CHAT_TEXT, t.name)?.apply() }
 
     fun pickAccent(argb: Int) { accent = argb; prefs?.edit()?.putInt(ACCENT, argb)?.apply() }
-    fun pickReplyStyle(s: ReplyStyle) { replyStyle = s; prefs?.edit()?.putString(REPLY_STYLE, s.name)?.apply() }
-    fun pickStepWords(w: StepWords) { stepWords = w; prefs?.edit()?.putString(STEP_WORDS, w.name)?.apply() }
     /** OLED: boxes are a line on the clear ground. Off: they have a dark grey fill too. */
     var outlines by mutableStateOf(true)
         private set
@@ -246,36 +173,28 @@ object AppTheme {
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
     fun pickMotion(m: MotionLevel) { motion = m; prefs?.edit()?.putString(MOTION, m.name)?.apply() }
 
-    fun pickDiffSummary(on: Boolean) { diffSummary = on; prefs?.edit()?.putBoolean(DIFF_SUMMARY, on)?.apply() }
     fun pickChatSpeed(v: Float) { chatSpeed = v.coerceIn(Defaults.chatSpeeds); prefs?.edit()?.putFloat(CHAT_SPEED, chatSpeed)?.apply() }
 
-    /** Sets the starting values of the level: the tool steps and their words, and the thinking. */
-    fun pickDetail(d: DetailLevel) {
-        detail = d
-        prefs?.edit()?.putString(DETAIL, d.name)?.putBoolean(COLLAPSE_THINKING, d == DetailLevel.Simple)?.apply()
-        pickToolSteps(if (d == DetailLevel.Simple) ToolSteps.Compact else ToolSteps.Full)
-        pickStepWords(if (d == DetailLevel.Simple) StepWords.Plain else StepWords.Tools)
-    }
-
     private const val ACCENT = "theme.accent"
-    private const val REPLY_STYLE = "chat.replyStyle"
-    private const val STEP_WORDS = "chat.stepWords"
-    private const val DETAIL = "detail"
     private const val SOFT_BLACK = "theme.softBlack"
     private const val OUTLINES = "theme.outlines"
     private const val MOTION = "motion"
-    private const val DIFF_SUMMARY = "chat.diffSummary"
     private const val CHAT_SPEED = "chat.speed"
     private const val MODE = "theme.mode"
-    private const val CHAT_TEXT = "chat.text"
-    private const val TOOL_STEPS = "chat.toolSteps"
-    private const val EFFORT_STYLE = "effort_style"
-    private const val EFFORT_COLORS = "effort_colors"
-    fun pickEffortColors(e: EffortColors) { effortColors = e; prefs?.edit()?.putString(EFFORT_COLORS, e.name)?.apply() }
     private const val UI_SCALE = "ui_scale"
-    fun pickEffortStyle(e: EffortStyle) { effortStyle = e; prefs?.edit()?.putString(EFFORT_STYLE, e.key)?.apply() }
     fun pickUiScale(u: UiScale) { uiScale = u; prefs?.edit()?.putFloat(UI_SCALE, u.factor)?.apply() }
-    fun pickToolSteps(t: ToolSteps) { toolSteps = t; prefs?.edit()?.putString(TOOL_STEPS, t.name)?.apply() }
+}
+
+/** Puts the values of [o] in the preferences that [now] names, each as the kind that it has there. */
+fun SharedPreferences.take(now: Map<String, Any>, o: org.json.JSONObject) {
+    val e = edit()
+    now.forEach { (k, v) -> if (o.has(k)) when (v) {
+        is Boolean -> e.putBoolean(k, o.optBoolean(k, v))
+        is Int -> e.putInt(k, o.optInt(k, v))
+        is Float -> e.putFloat(k, o.optDouble(k, v.toDouble()).toFloat())
+        is String -> e.putString(k, o.optString(k, v))
+    } }
+    e.apply()
 }
 
 /** The colours that the Material scheme has no name for. */
@@ -369,12 +288,12 @@ fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
 
 /**
  * The theme of an app: the picked scheme, the extra colours, the system bars, the window ground and the next splash.
- * [splash] is the window style of a mode, [onLink] opens every link of a screen (LocalUriHandler.openUri).
+ * [prefs] names the preferences that keep the look, [splash] is the window style of a mode, [onLink] opens every link of a screen (LocalUriHandler.openUri).
  */
 @Composable
-fun KitTheme(splash: (ThemeMode) -> Int, onLink: (Context, String) -> Unit, content: @Composable () -> Unit) {
+fun KitTheme(prefs: String, splash: (ThemeMode) -> Int, onLink: (Context, String) -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    remember { AppTheme.load(context) }
+    remember { AppTheme.load(context, prefs) }
     val systemDark = isSystemInDarkTheme()
     val black = if (AppTheme.softBlack) Style.Soft else Style.Oled
     val style = when (AppTheme.mode) {

@@ -365,7 +365,7 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
         val all = steps?.items.orEmpty()
         val subPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
         val subCollapseThinking = rememberPref(subPrefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
-        val runs = remember(all, AppTheme.toolSteps, subCollapseThinking) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact, subCollapseThinking) }
+        val runs = remember(all, ChatLook.toolSteps, subCollapseThinking) { toolRuns(all, ChatLook.toolSteps == ToolSteps.Compact, subCollapseThinking) }
         val rows = remember(all, runs) { withoutRunMembers(all, runs) }
         val closeSteps = remember(rows, subCollapseThinking) { closeRows(rows, subCollapseThinking) }
         val list = rememberLazyListState()

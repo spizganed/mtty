@@ -31,5 +31,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation(project(":term")) // GlideCursor: the message box and the terminal have the same cursor
+    api(project(":glide")) // GlideCursor: the text fields and the terminal have the same cursor
 }

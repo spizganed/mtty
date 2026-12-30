@@ -98,8 +98,8 @@ internal fun effortColors(full: Int, parts: Int): List<Color> {
     val p = uiPaletteOf()
     val each = List(parts) { effortColor(it, parts) }
     return when {
-        AppTheme.effortColors == EffortColors.Parts || full == parts && parts > 1 -> each
-        AppTheme.effortColors == EffortColors.Level -> List(parts) { effortColor(full - 1, parts) }
+        ChatLook.effortColors == EffortColors.Parts || full == parts && parts > 1 -> each
+        ChatLook.effortColors == EffortColors.Level -> List(parts) { effortColor(full - 1, parts) }
         else -> List(parts) { p.accent.copy(alpha = 0.45f + 0.55f * full / parts) }
     }
 }
@@ -146,7 +146,7 @@ internal fun effortText(level: String?): String? {
 @Composable
 internal fun EffortMark(level: String?, levels: List<String>) {
     val tag = effortTag(level) ?: return
-    val ring = effortParts(level, levels).takeIf { AppTheme.effortStyle == EffortStyle.Ring }
+    val ring = effortParts(level, levels).takeIf { ChatLook.effortStyle == EffortStyle.Ring }
     if (ring != null) EffortRing(ring.first, ring.second, effortText(level) ?: tag)
     else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = uiPaletteOf().secondary, maxLines = 1)
 }
@@ -167,7 +167,7 @@ fun ModelAgentPill(
     UiPickPill(
         text, label, modifier, trailing = null, maxWidth = maxWidth,
         leading = harnessMark?.let { b -> { BrandIcon(b, p.label, UiTokens.pillIcon) } },
-        after = effortTag(effort)?.takeIf { AppTheme.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort, levels) } }, height = UiTokens.composerButton,
+        after = effortTag(effort)?.takeIf { ChatLook.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort, levels) } }, height = UiTokens.composerButton,
         onClick = onClick,
     )
 }

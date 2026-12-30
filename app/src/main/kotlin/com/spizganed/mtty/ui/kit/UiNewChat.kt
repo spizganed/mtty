@@ -167,7 +167,7 @@ internal fun newChat(
         pick.attach(s.files)
     }
     // One greeting for each visit of the screen.
-    val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default, plain = AppTheme.detail == DetailLevel.Simple) }
+    val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default, plain = ChatLook.detail == DetailLevel.Simple) }
     // After Start the home screen turns into the chat: the first message moves up as a bubble and the working mark shows, until
     // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
     var starting by remember { mutableStateOf<String?>(null) }

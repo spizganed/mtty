@@ -1360,7 +1360,7 @@ internal fun tokens(n: Long) = when {
 @Composable
 internal fun ChatTextScale(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
-    val scale = AppTheme.chatText.scale
+    val scale = ChatLook.chatText.scale
     if (scale == 1f) content()
     else {
         val scaled = remember(d, scale) { androidx.compose.ui.unit.Density(d.density, d.fontScale * scale) }

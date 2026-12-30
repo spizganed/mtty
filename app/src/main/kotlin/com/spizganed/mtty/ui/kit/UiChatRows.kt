@@ -109,7 +109,7 @@ internal fun UiChatRows(
     MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     val list = state.uiScroll.list
     // Compact tool steps (Settings, Look): a run of two or more tool calls in a row shows as one strip.
-    val compact = AppTheme.toolSteps == ToolSteps.Compact
+    val compact = ChatLook.toolSteps == ToolSteps.Compact
     // The live text changes several times a second and is always last: what reads the whole chat looks at the finished rows only.
     val settled = settled(items)
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -162,7 +162,7 @@ internal fun UiChatRows(
     val canGoBack by remember(name) { androidx.compose.runtime.derivedStateOf { sessions.value.any { it.name == name && it.headless } } }
     val compared = mttyd.rewind.changes.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
     val steps = mttyd.rewind.steps.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
-    val changes = remember(settled, busy, compared, rewinds, steps) { turnChanges(settled, busy, compared, rewinds, steps) }.takeIf { AppTheme.diffSummary }.orEmpty()
+    val changes = remember(settled, busy, compared, rewinds, steps) { turnChanges(settled, busy, compared, rewinds, steps) }.takeIf { ChatLook.diffSummary }.orEmpty()
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -488,7 +488,7 @@ internal fun UiChatItem(
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> UiImageRow(part.srcs, mttyd, start = true)
                 // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).
-                is ReplyPart.Text -> Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
+                is ReplyPart.Text -> Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                     // Inline code, file names and links take p.accentText directly without a per-bubble MaterialTheme wrapper.
                     SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false, codeColor = p.accentText) }
                 }
@@ -524,7 +524,7 @@ internal fun UiChatItem(
                 rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             }
             if (fold) UiThinkingStep(item, thinkingLive || item.id == "live-think", p)
-            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
                 val text = remember(item.text) { thought(item.text) }

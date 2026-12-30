@@ -1,6 +1,6 @@
 # mtty design
 
-What to build toward, and what never to do. Values live in code: `UiTokens`, `UiMotion`, `Hue` (`packages/kit/`, `Ui.kt`), `Corners`, `Space`, `AppTheme` (`Theme.kt` there). How each screen works: `docs/ARCHITECTURE.md`, "The app UI". A rule that changes is changed here in the same commit.
+What to build toward, and what never to do. Values live in code: `UiTokens`, `UiMotion`, `Hue` (`packages/kit/`, `Ui.kt`), `Corners`, `Space`, `AppTheme` (`Theme.kt` there). To see every part: mtty dev, Settings, About, Kit. How each screen works: `docs/ARCHITECTURE.md`, "The app UI". A rule that changes is changed here in the same commit.
 
 ## Principles
 1. Say what happened, not what ran.

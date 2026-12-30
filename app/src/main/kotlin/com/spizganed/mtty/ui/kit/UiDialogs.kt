@@ -216,7 +216,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     var text by remember(prompt) { mutableStateOf("") }
     val chipShape = Corners.pill
     val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
-    val simple = AppTheme.detail == DetailLevel.Simple
+    val simple = ChatLook.detail == DetailLevel.Simple
     // "Claude Code wants to delete files": only for the plain "Allow TOOL?" of mttyd. A plan or a question of the agent keeps its words.
     val asks = prompt.tool?.takeIf { prompt.kind == "permission" && it.isNotBlank() && prompt.question.endsWith("Allow $it?") }
         ?.let { askPhrase(prompt.agent?.let { a -> "$a, a subagent of $agent," } ?: agent, it, prompt.detail) }

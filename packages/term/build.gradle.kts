@@ -29,5 +29,6 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":glide"))
     testImplementation("junit:junit:4.13.2")
 }

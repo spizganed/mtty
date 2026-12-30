@@ -193,8 +193,8 @@ class App : Application() {
 
     /** Tells mttyd the look: the page of mtty Remote has the same. */
     private fun tellLook(hello: Boolean = false) {
-        com.spizganed.mtty.ui.kit.AppTheme.load(this)
-        val now = com.spizganed.mtty.ui.kit.AppTheme.look()
+        com.spizganed.mtty.ui.kit.ChatLook.load(this)
+        val now = com.spizganed.mtty.ui.kit.ChatLook.look()
         if (!hello && now == lookTold) return
         lookTold = now
         mttyd.send("look", "set" to org.json.JSONObject(now), "hello" to hello)
@@ -274,7 +274,7 @@ class App : Application() {
         scope.launch { pins.keys.collect { tellPins() } }
         mttyd.web.onNames = { if (it != com.spizganed.mtty.ui.kit.ChatNames.all()) { namesTold = it; com.spizganed.mtty.ui.kit.ChatNames.take(it); mttyd.send("list"); mttyd.send("history") } }
         mttyd.web.onPins = { pinsTold = it; pins.take(it) }
-        mttyd.web.onLook = { lookTold = null; com.spizganed.mtty.ui.kit.AppTheme.takeLook(it); lookTold = com.spizganed.mtty.ui.kit.AppTheme.look() }
+        mttyd.web.onLook = { lookTold = null; com.spizganed.mtty.ui.kit.ChatLook.takeLook(it); lookTold = com.spizganed.mtty.ui.kit.ChatLook.look() }
         getSharedPreferences("mtty", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(lookChanged)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { mttyd.web.state.collect { localName.turn(it?.on == true) } }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }

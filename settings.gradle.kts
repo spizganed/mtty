@@ -15,6 +15,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "mtty"
-include(":app", ":kit", ":term")
+include(":app", ":glide", ":kit", ":term")
+project(":glide").projectDir = file("packages/glide")
 project(":kit").projectDir = file("packages/kit")
 project(":term").projectDir = file("packages/term")
