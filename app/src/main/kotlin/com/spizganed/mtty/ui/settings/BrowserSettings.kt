@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
@@ -103,7 +103,7 @@ private fun PairCode(s: WebState, mttyd: Mttyd) {
                 style = UiTokens.title2.copy(fontFamily = FontFamily.Monospace), color = uiPaletteOf().accentText,
             )
         }
-        row { UiActionRow(if (code != null) "New Code" else "Show Code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Add, onClick = mttyd.web::newCode) }
+        row { UiActionRow(if (code != null) "New Code" else "Show Code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Visibility, onClick = mttyd.web::newCode) }
     }
     if (scanning) ScanPage(mttyd) { scanning = false }
 }

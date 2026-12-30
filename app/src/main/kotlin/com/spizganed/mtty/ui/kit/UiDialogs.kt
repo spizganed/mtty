@@ -489,7 +489,7 @@ internal fun UiModels(
                         if (choices.size > 10) {
                             Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
                                 UiTheme {
-                                    UiField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
+                                    UiSearchField(query, { query = it }, placeholder = "Search models")
                                 }
                             }
                         }
@@ -532,7 +532,7 @@ internal fun UiModels(
                         Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
                         UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
                         effortParts(pick, levels)?.let { (full, parts) -> EffortRing(full, parts, pick) }
-                        Text(effortText(pick) ?: pick.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1)
+                        Text(effortChoice(pick), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1)
                         UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
                     }
                 }

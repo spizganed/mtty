@@ -1034,7 +1034,7 @@ internal fun RepoPage(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     }
     UiCover(shown, "Clone from GitHub", onDismiss = { closing = true }) {
         Column {
-            UiField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
+            UiSearchField(filter, { filter = it }, placeholder = "Search repositories")
             Spacer(Modifier.height(UiTokens.gap))
             androidx.compose.animation.Crossfade(repos, animationSpec = UiMotion.fade(), label = "repos") { list ->
                 if (list == null) UiSkeletonRows()

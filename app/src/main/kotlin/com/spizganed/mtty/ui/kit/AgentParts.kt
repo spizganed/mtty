@@ -135,7 +135,7 @@ internal fun effortText(level: String?): String? {
         "low" -> "Low"
         "medium", "med" -> "Medium"
         "high" -> "High"
-        "xhigh", "x-high", "extra-high", "extra high", "very high" -> "Extra High"
+        "xhigh", "x-high", "extra-high", "extra high", "very high" -> "XHigh"
         "max", "maximum" -> "Max"
         "ultra", "ultrathink" -> "Ultra"
         else -> l.replaceFirstChar { it.uppercase() }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -386,7 +387,7 @@ internal fun FolderBrowser(start: String, onPick: (String) -> Unit, onSave: ((St
     }
     Text(shortPath(at), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
     UiButton("Use This Folder", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), prominent = true) { onPick(at) }
-    onSave?.let { save -> UiButton("Save to List", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap)) { save(at) } }
+    onSave?.let { save -> UiButton("Save to List", Modifier.fillMaxWidth().padding(bottom = UiTokens.gap), icon = Icons.Rounded.BookmarkAdd) { save(at) } }
     val now = read?.takeIf { it.first == at } ?: return
     UiGroup {
         if (at != "/") row { UiRow("Up", icon = Icons.AutoMirrored.Rounded.ArrowBack, copy = false) { at = at.substringBeforeLast('/').ifEmpty { "/" } } }
@@ -439,6 +440,9 @@ internal fun PickRow(
     )
 }
 
+/** An effort level as a choice words it. The value that goes to the agent stays as the agent names it. */
+internal fun effortChoice(level: String): String = effortText(level) ?: "Default"
+
 /** The model list and the effort of the agent. */
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
@@ -461,7 +465,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         UiGroup {
             row {
                 UiExpandRow("Model", current, open, { open = !open }, Icons.Rounded.AutoAwesome) {
-                    if (picks.size > 10) UiField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.xs), placeholder = { Text("Search models") }, singleLine = true)
+                    if (picks.size > 10) UiSearchField(query, { query = it }, Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs), placeholder = "Search models")
                     val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
                     PickRow("Default", "The model the agent picks", model == null, null) { pick(null, null) }
                     val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
@@ -485,7 +489,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         // "Default" only when nobody can tell which level that is.
         val real = if (owner == "claude") choice.account else owner
         val own = startEffort(real, model, null, models)
-        UiSegmented(if (own == null) listOf("Default") + levels else levels, startEffort(real, model, choice.effort, models) ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" && l != own } }
+        val shown = if (own == null) listOf("default") + levels else levels
+        val words = shown.map(::effortChoice)
+        UiSegmented(words, effortChoice(startEffort(real, model, choice.effort, models) ?: "default"), copy = false) { word ->
+            choice.effort = shown.getOrNull(words.indexOf(word))?.takeIf { it != "default" && it != own }
+        }
     }
 }
 

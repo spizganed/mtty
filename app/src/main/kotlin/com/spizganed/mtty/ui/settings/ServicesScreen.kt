@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -159,7 +160,9 @@ private fun ServiceList(
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
     val context = LocalContext.current
-    ScreenFrame("Servers", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = UiIcons.Servers, menu = onMenu) {
+    // With no server the row below adds the first one.
+    val add: (@Composable () -> Unit)? = if (list.isEmpty()) null else ({ UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) })
+    ScreenFrame("Servers", onBack, action = add, icon = UiIcons.Servers, menu = onMenu) {
         fun stateOf(s: SvcEntry) = if (s.error != null) SvcState.Failed else states[s.id] ?: SvcState.Stopped
         val sorted = list.sortedBy { when (stateOf(it)) { SvcState.Failed -> 0; SvcState.Running, SvcState.Starting -> 1; SvcState.Stopped -> 2 } }
         // The RAM counts every process that runs, also one with an entry error.
@@ -404,13 +407,13 @@ private fun PresetPicker(usedPorts: Set<Int>, onPick: (SvcEntry) -> Unit, onClos
         title = { Text("Add Server") },
         text = {
             UiGroup {
-                row { UiRow("Website From a Folder", leading = { ServerBadge(SvcKind.Web) }, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
+                row { UiRow("Website From a Folder", icon = Icons.Rounded.Public, chevron = true, copy = false, info = "Shows the files of a folder as a web page, in the browser of this phone.") {
                     scope.launch {
                         val port = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { freePort(usedPorts) }
                         onPick(SvcEntry("web", "", siteCommand(port, false), "", port, false, true, emptyMap()))
                     }
                 } }
-                row { UiRow("Command or Script", leading = { ServerBadge(SvcKind.Script) }, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
+                row { UiRow("Command or Script", icon = UiIcons.Terminal, chevron = true, copy = false, info = "Runs any program in the background, for example a bot, an API or a database. You type the command that starts it.") {
                     onPick(SvcEntry("service", "", "", "/root", null, false, false, emptyMap()))
                 } }
             }
@@ -459,6 +462,8 @@ internal fun ServiceEditScreen(
     val changed = label != s.label || run != s.command || cwd != s.cwd || port != (s.port?.toString() ?: "") || autostart != s.autostart ||
         restart != s.restart || parseEnv(env) != s.env
     val leave = discardGuard(changed, onBack)
+    // The room of the clear button stays when the field is empty: both one-line fields keep one height.
+    fun clear(value: String, onClear: () -> Unit): @Composable () -> Unit = { if (value.isEmpty()) Spacer(Modifier.size(UiTokens.hit)) else UiClear(onClear) }
     fun error(text: String?): (@Composable () -> Unit)? = text?.let { { Text(it, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error) } }
     Box(Modifier.fillMaxSize()) {
     ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, onClick = ::save) }) {
@@ -488,11 +493,20 @@ internal fun ServiceEditScreen(
                         UiField(
                             port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text(if (website) "8000" else "None") }, singleLine = true,
                             isError = shown != null, supportingText = error(shown), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            trailingIcon = clear(port) { port = "" },
                         )
                     }
                 }
-                if (website) row { UiToggleRow("Reach from other devices", checked = reach, info = REACH_INFO) { reach = it } }
-                row { UiField(label, { label = it }, field, placeholder = { Text(if (isNew) "Name: ${defaultServerName(cwd, run.takeUnless { website }.orEmpty())}" else "Name") }, singleLine = true) }
+                if (website) row { UiToggleRow("Reach from other devices", checked = reach, icon = Icons.Rounded.Wifi, info = REACH_INFO) { reach = it } }
+                row {
+                    Column {
+                        UiRow("Name", icon = UiIcons.Pen)
+                        UiField(
+                            label, { label = it }, field, placeholder = { Text(if (isNew) defaultServerName(cwd, run.takeUnless { website }.orEmpty()) else s.id) },
+                            singleLine = true, trailingIcon = clear(label) { label = "" },
+                        )
+                    }
+                }
             }
             UiGroup {
                 row {

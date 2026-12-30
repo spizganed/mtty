@@ -8,7 +8,6 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,7 +41,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -215,7 +231,6 @@ private fun ScheduleEditor(
         LaunchedEffect(saved) { if (saved) close() }
         val leave = discardGuard(s != opened && !sending && !saved, close)
         val p = uiPaletteOf()
-        val context = androidx.compose.ui.platform.LocalContext.current
         val models by mttyd.models.collectAsState()
         val (projects, lastChat) = folderChoices(mttyd)
         var sheet by remember { mutableStateOf<String?>(null) }
@@ -239,11 +254,15 @@ private fun ScheduleEditor(
             else -> Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(s.at)
         }
         val ok = s.prompt.isNotBlank() && s.cwd.startsWith("/") && timeOk
-        val ground = p.sheet
-        fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).showOn(ground)
+        var pickTimeOf by remember { mutableStateOf<Pair<java.time.LocalTime, (Int, Int) -> Unit>?>(null) }
+        var pickDate by remember { mutableStateOf<Pair<java.time.LocalDate, (java.time.LocalDate) -> Unit>?>(null) }
+        fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) { pickTimeOf = java.time.LocalTime.of(h.coerceIn(0, 23), m.coerceIn(0, 59)) to set }
         val field = Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm)
         Box(Modifier.fillMaxSize()) {
-            UiFrame(if (start.id.isEmpty()) "New Schedule" else "Scheduled Chat", onBack = leave) {
+            val save: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                UiButton(if (sending) "Saving…" else "Save", prominent = true, small = true, enabled = ok && !sending && !saved) { onSave(s.named()) }
+            }
+            UiFrame(if (start.id.isEmpty()) "New Schedule" else "Scheduled Chat", actions = save, onBack = leave) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
                     UiGroup {
                         row { UiField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
@@ -282,8 +301,8 @@ private fun ScheduleEditor(
                             "once" -> {
                                 val at = onceAt ?: java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)
                                 row {
-                                    UiRow("Date", icon = Icons.Rounded.Event, value = at.toLocalDate().toString(), chevron = true) {
-                                        android.app.DatePickerDialog(context, { _, y, mo, d -> s = s.copy(at = at.withYear(y).withMonth(mo + 1).withDayOfMonth(d).toString().take(16)) }, at.year, at.monthValue - 1, at.dayOfMonth).showOn(ground)
+                                    UiRow("Date", icon = Icons.Rounded.Event, value = dateText(at.toLocalDate()), chevron = true) {
+                                        pickDate = at.toLocalDate() to { day -> s = s.copy(at = at.with(day).toString().take(16)) }
                                     }
                                 }
                                 row { UiRow("Time", icon = UiIcons.Clock, value = "%02d:%02d".format(at.hour, at.minute), chevron = true) { pickTime(at.hour, at.minute) { hh, mm -> s = s.copy(at = at.withHour(hh).withMinute(mm).toString().take(16)) } } }
@@ -299,10 +318,6 @@ private fun ScheduleEditor(
                     }
                     if (!timeOk) UiNote(if (s.repeat == "once") "Pick a future time." else "Check the time.")
                     refused?.let { UiNote(it, error = true) }
-                    Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        UiButton("Cancel", Modifier.weight(1f)) { leave() }
-                        UiButton(if (sending) "Saving…" else "Save", Modifier.weight(1f), prominent = true, enabled = ok && !sending && !saved) { onSave(s.named()) }
-                    }
                 }
             }
             fun take(cwd: String) { s = s.copy(cwd = cwd); sheet = null; reposOf = null }
@@ -315,12 +330,71 @@ private fun ScheduleEditor(
             UiDialog(sheet == "agent", onDismiss = ::takePick) {
                 AgentPicker(mttyd, choice, chips, launch)
             }
+            pickTimeOf?.let { (at, set) -> TimeAlert(at, { pickTimeOf = null }) { h, m -> pickTimeOf = null; set(h, m) } }
+            pickDate?.let { (day, set) -> DateAlert(day, { pickDate = null }) { pickDate = null; set(it) } }
         }
     }
 }
 
-/** Shows a picker of Android on the ground of the app: it has a grey one of its own. */
-private fun android.app.Dialog.showOn(ground: androidx.compose.ui.graphics.Color) {
-    window?.decorView?.backgroundTintList = android.content.res.ColorStateList.valueOf(ground.toArgb())
-    show()
+/** A date as the app words it: "Wed 30 Dec", with the year only when it is another year. */
+internal fun dateText(day: java.time.LocalDate, today: java.time.LocalDate = java.time.LocalDate.now()): String =
+    day.format(java.time.format.DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy", java.util.Locale.US))
+
+/** A picker of Material in the alert of the app. On a screen narrower than the [PICKER_WIDTH] of Material it shrinks as a whole. */
+@Composable
+private fun PickerAlert(onDismiss: () -> Unit, onOk: () -> Unit, picker: @Composable () -> Unit) {
+    UiAlert(
+        onDismiss = onDismiss, wide = true, title = null,
+        text = {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val base = LocalDensity.current
+                val fit = (maxWidth / PICKER_WIDTH).coerceAtMost(1f)
+                CompositionLocalProvider(LocalDensity provides Density(base.density * fit, base.fontScale)) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { picker() }
+                }
+            }
+        },
+        confirm = { UiAlertButton("OK", main = true, onClick = onOk) },
+        dismiss = { UiAlertButton("Cancel", onClick = onDismiss) },
+    )
+}
+
+/** The width that the calendar of Material is made for. */
+private val PICKER_WIDTH = 360.dp
+
+/** The clock, 24 hours: the dial, or two fields to type in. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeAlert(at: java.time.LocalTime, onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
+    val p = uiPaletteOf()
+    val state = rememberTimePickerState(at.hour, at.minute, is24Hour = true)
+    var typing by rememberSaveable { mutableStateOf(false) }
+    val colors = TimePickerDefaults.colors(
+        clockDialColor = trayColor(), selectorColor = p.accent, clockDialSelectedContentColor = MaterialTheme.colorScheme.onPrimary, clockDialUnselectedContentColor = p.label,
+        timeSelectorSelectedContainerColor = p.accent.copy(alpha = UiTokens.BUTTON_LINE), timeSelectorUnselectedContainerColor = trayColor(),
+        timeSelectorSelectedContentColor = p.label, timeSelectorUnselectedContentColor = p.secondary,
+    )
+    PickerAlert(onDismiss, { onPick(state.hour, state.minute) }) {
+        if (typing) TimeInput(state, colors = colors) else TimePicker(state, colors = colors, layoutType = TimePickerLayoutType.Vertical)
+        UiIconButton(if (typing) UiIcons.Clock else Icons.Rounded.Keyboard, if (typing) "Use the clock" else "Type the time", { typing = !typing })
+    }
+}
+
+/** The calendar. The picker counts its days in UTC. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateAlert(day: java.time.LocalDate, onDismiss: () -> Unit, onPick: (java.time.LocalDate) -> Unit) {
+    val p = uiPaletteOf()
+    val state = rememberDatePickerState(initialSelectedDateMillis = day.toEpochDay() * 86_400_000L)
+    PickerAlert(onDismiss, { onPick(state.selectedDateMillis?.let { java.time.LocalDate.ofEpochDay(it / 86_400_000L) } ?: day) }) {
+        DatePicker(
+            state, title = null, showModeToggle = false,
+            colors = DatePickerDefaults.colors(
+                containerColor = Color.Transparent, headlineContentColor = p.label, weekdayContentColor = p.secondary, subheadContentColor = p.secondary,
+                navigationContentColor = p.label, yearContentColor = p.label, dayContentColor = p.label, dividerColor = p.separator,
+                selectedDayContainerColor = p.accent, selectedYearContainerColor = p.accent, todayContentColor = p.accent, todayDateBorderColor = p.accent,
+                currentYearContentColor = p.accent,
+            ),
+        )
+    }
 }
