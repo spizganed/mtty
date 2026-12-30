@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -607,7 +608,7 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
                 text, Modifier.widthIn(max = 300.dp).padding(horizontal = Space.sm, vertical = Space.xs),
-                style = UiTokens.subhead, color = p.accentText, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.accent, maxLines = 8, overflow = TextOverflow.Ellipsis,
             )
         }
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

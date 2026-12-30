@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.scrollBy
@@ -441,7 +442,7 @@ internal fun UiChatItem(
                         SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
-                                style = UiTokens.subhead, color = p.accentText, // the size of a reply
+                                style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.accent, // the size of a reply; thin strokes look darker than the accent
                             )
                         }
                     }

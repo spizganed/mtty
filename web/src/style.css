@@ -134,7 +134,7 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 .rows-in { max-width: var(--chat-width); margin: 0 auto; padding: 16px var(--chat-margin) 24px; display: flex; flex-direction: column; gap: 14px; }
 .row { display: flex; flex-direction: column; align-items: flex-start; transform-origin: 0 100%; }
 .row-user { transform-origin: 100% 100%; align-items: flex-end; margin-top: 10px; }
-.bubble { max-width: min(82%, 640px); padding: 4px 8px; color: var(--accent-text); font: calc(15px * var(--chat-scale))/1.47 var(--chat-font); white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 8px; transition: opacity var(--fade), background var(--fade); }
+.bubble { max-width: min(82%, 640px); padding: 4px 8px; color: var(--accent); font: 500 calc(15px * var(--chat-scale))/1.47 var(--chat-font); white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 8px; transition: opacity var(--fade), background var(--fade); }
 .bubble.waits { opacity: .7; }
 .meta { display: flex; align-items: center; gap: 2px; min-height: 32px; margin-left: -7px; color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; } .meta time { margin: 0 6px; } .meta.mine { margin: 0; gap: 6px; }
 @media (hover: hover) { .meta .b-bar { opacity: .75; } .row:hover .meta .b-bar, .meta .b-bar:focus-visible { opacity: 1; } }

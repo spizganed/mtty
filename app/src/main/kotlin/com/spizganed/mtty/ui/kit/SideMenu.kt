@@ -1,5 +1,6 @@
 package com.spizganed.mtty.ui.kit
 
+import com.spizganed.mtty.ui.settings.SvcState
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
@@ -500,7 +501,8 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             LogoHead(UiTokens.compactMark.value.toInt(), p.label)
-            Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("mtty", Modifier.weight(1f), style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            RunsNow(nav, menu::close)
         }
         ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
         Row(
@@ -518,6 +520,33 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
         }
         // The keyboard takes their place: the search stands on it, and the hits have the room.
         UiReveal(!(typing && WindowInsets.isImeVisible)) { MenuTools(mttyd, nav, page, menu::close) }
+    }
+}
+
+/** What runs with no place in the list of chats: a PC that is connected, and the servers with their count. Nothing runs: nothing shows. */
+@Composable
+private fun RunsNow(nav: SessionNav, close: () -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    val web by app.mttyd.web.state.collectAsState()
+    val list by app.services.list.collectAsState()
+    val states by app.services.states.collectAsState()
+    val pcs = if (web?.on == true) web?.pcs.orEmpty().filter { it.open } else emptyList()
+    val servers = list.count { states[it.id] == SvcState.Running || states[it.id] == SvcState.Starting }
+    val settings = nav.settings
+    if (pcs.isNotEmpty() && settings != null) RunMark(UiIcons.Laptop, null, "Connected: ${pcs.joinToString { it.name }}") { close(); settings("Browser") }
+    if (servers > 0) RunMark(UiIcons.Servers, servers, if (servers == 1) "1 server runs" else "$servers servers run") { close(); nav.services() }
+}
+
+@Composable
+private fun RunMark(icon: ImageVector, count: Int?, words: String, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    Row(
+        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } }.padding(horizontal = Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(UiTokens.compactMark), tint = p.accent)
+        count?.let { UiCountText(it, UiTokens.subhead, p.label) }
     }
 }
 

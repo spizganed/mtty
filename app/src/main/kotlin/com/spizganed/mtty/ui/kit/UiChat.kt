@@ -377,7 +377,7 @@ internal fun UiChat(
                     }
                 },
                 // A green dot: a server of this chat answers now.
-                subMark = if (liveServers.isEmpty()) null else ({ Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.green)) }),
+                subMark = if (liveServers.isEmpty()) null else ({ Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.accent)) }),
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
             ) {
                 // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Every other action is in the menu of the title.
