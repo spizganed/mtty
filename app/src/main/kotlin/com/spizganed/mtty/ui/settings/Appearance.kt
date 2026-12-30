@@ -222,7 +222,7 @@ private fun AccentRow() {
     val rainbow = remember { (0..6).map { Color.hsl(it * 60f % 360f, ACCENT_SATURATION, ACCENT_LIGHTNESS) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
-            Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
+            Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
             Text(uiTitle("Accent color"), Modifier.weight(1f), style = UiTokens.body, color = p.label)
             UiSwapText(if (own) "Custom" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)

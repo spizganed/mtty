@@ -124,7 +124,7 @@ private fun LimitRow(b: UsageBar, now: Long) {
     Column {
         UiRow(
             b.label, detail = b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""),
-            leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.accent) },
+            leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.secondary) },
             trailing = { Text("${b.percent.toInt()}%", style = UiTokens.title2, color = fill) },
         )
         UiBar(b.percent / 100f, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })

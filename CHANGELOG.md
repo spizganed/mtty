@@ -17,7 +17,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - The context of a chat is under its title, like "300k/1M".
 - Usage and its ring show only limits, the cache and the cost: put first what the ring shows (Customize). The RAM of the phone is at the top of Servers.
 - Outlines are lighter in every theme (darker in the light one), so cards, buttons and fields stand apart.
-- The icons of the usage window use your accent color.
+- Icons that only name a row, a menu item or a list are gray. Your accent color is for what runs, what you picked, links and main actions.
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.
 - After a restart or an update of the app a chat shows its model, effort, permission mode, context and limits at once, not only after the next reply.
 - Chats get the title that their agent gives them, as soon as it sets it, also Claude Code. Until then the chat is called "New Chat", not by your first message.
@@ -35,7 +35,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Scheduled Chats: a clock and a calendar in the look of the app, and Save at the top as in the other forms.
 - Agents and Check & Logs: an agent that is not signed in has no green check and is no problem either.
 - One look for all: search fields, sliders, form fields, effort levels, dates and names. Each setting has an icon of its own, terminals are called "Terminal 2", and Usage Stats has no gradient.
-- Settings, Voice: no big Phonon banner, Play Voice and Test Microphone are plain rows, and all icons stand in one line in your accent color.
+- Settings, Voice: no big Phonon banner, Play Voice and Test Microphone are plain rows, and all icons stand in one line.
 
 ## 4.2.0
 

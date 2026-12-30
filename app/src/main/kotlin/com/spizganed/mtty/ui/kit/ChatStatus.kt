@@ -302,6 +302,6 @@ internal fun ListHead(text: String, icon: ImageVector, modifier: Modifier = Modi
     modifier.fillMaxWidth().padding(start = UiTokens.menuRowPad, end = UiTokens.menuRowPad, top = Space.md, bottom = Space.xs).semantics { heading() },
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
 ) {
-    Icon(icon, null, Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().accent)
+    Icon(icon, null, Modifier.size(UiTokens.detailIcon), tint = uiPaletteOf().secondary)
     Text(text, style = UiTokens.footnote, color = uiPaletteOf().secondary)
 }

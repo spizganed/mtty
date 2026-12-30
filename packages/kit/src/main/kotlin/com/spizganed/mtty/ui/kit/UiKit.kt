@@ -282,7 +282,7 @@ fun UiRow(
     ) {
         leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
         icon?.let {
-            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else UiTokens.rowIcon), tint = if (destructive) ink else iconTint ?: if (enabled) p.accent else p.secondary)
+            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else UiTokens.rowIcon), tint = if (destructive) ink else iconTint ?: p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
@@ -325,7 +325,7 @@ fun UiMenuItem(
             .padding(horizontal = UiTokens.chatMargin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.composerGap),
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else tint ?: p.accent)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else tint ?: p.secondary)
         Text(label, Modifier.weight(1f), style = UiTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing?.let { Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { it() } }
     }
@@ -364,7 +364,7 @@ fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, select
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
-            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.accent); Spacer(Modifier.width(UiTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = p.label)
@@ -412,7 +412,7 @@ fun UiToggleRow(title: String, detail: String? = null, checked: Boolean, busy: B
             .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.accent); Spacer(Modifier.width(UiTokens.gap)) }
+        icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = if (enabled) p.label else p.secondary)
@@ -826,7 +826,7 @@ fun UiInfoRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
-            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = if (error != null) red else p.accent); Spacer(Modifier.width(UiTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = if (error != null) red else p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Text(if (copy) uiTitle(title) else title, style = UiTokens.body, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, style = UiTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)

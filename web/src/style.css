@@ -90,7 +90,7 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 
 .drawer header { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; } .drawer header b { font: 700 22px/28px system-ui, sans-serif; }
 .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 12px; } .list > * { flex: none; }
-.past-head .icon { color: var(--accent); } .past-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px var(--row-inset) 4px; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
+.past-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px var(--row-inset) 4px; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; }
 .slot { flex: none; display: grid; place-items: center; width: var(--mark-slot); }
 .chat-row { position: relative; border-radius: var(--r-row); border: 1px solid var(--edge); background: var(--group); transition: background var(--fade), border-color var(--fade), scale var(--press); }
 .chat-row.here { border-color: var(--secondary); }
