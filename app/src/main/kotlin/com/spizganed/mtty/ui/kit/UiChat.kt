@@ -365,7 +365,6 @@ internal fun UiChat(
                         session?.takeIf { !it.external && shellBroken(done) }?.let { s -> s.chat?.let { chat -> UiMenuItem("Restart Agent", Icons.Rounded.Refresh, onClick = pick { restartAgent(app, mttyd, s, chat) }) } }
                         if (session != null) UiMenuItem(if (Pins.of(session) in pins) "Unpin" else "Pin", Icons.Rounded.PushPin, onClick = pick { app.pins.toggle(Pins.of(session)) })
                         if (session?.chat != null) UiMenuItem("Rename", UiIcons.Pen, onClick = pick { renaming = true })
-                        if (session != null) UiMenuItem("Usage", UiIcons.Usage, onClick = pick { usageOpen = true })
                         if (localServers.isNotEmpty()) UiMenuItem("Servers", UiIcons.Servers, trailing = { Text("${liveServers.size}", style = UiTokens.subhead, color = if (liveServers.isEmpty()) p.secondary else p.green) }, onClick = pick { serversOpen = true })
                         if (session != null && canOpenTerminal(session)) UiMenuItem("Terminal Here", UiIcons.Terminal, onClick = pick(onTerminal))
                         summarize?.let { UiMenuItem("Summarize into New Chat", Icons.Rounded.AutoAwesome, onClick = pick(it)) }
@@ -382,9 +381,9 @@ internal fun UiChat(
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
                 context = if (fresh == null) contextWords(usage) else null,
             ) {
-                // A bubble: the cat opens the app on this chat, before the limit (the user asked). Every other action is in the menu of the title.
+                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Every other action is in the menu of the title.
                 if (onOpenApp != null) UiOpenAppButton(onOpenApp)
-                if (fresh == null) UiLimitButton(usage, onClick = { usageOpen = true })
+                if (fresh == null) UiUsageButton(usage, onClick = { usageOpen = true })
                 if (fresh != null) LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New Terminal", { nav.newShell() }) }
             }
             if (strip) ChatStrip(sessions, name, ::switchTo)

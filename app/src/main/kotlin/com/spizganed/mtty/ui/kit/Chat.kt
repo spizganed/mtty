@@ -1254,7 +1254,7 @@ internal fun usageBars(u: Usage, now: Long): List<UsageBar> = buildList {
     }
 }
 
-/** The order of the bars: the user moves a bar by holding it. */
+/** The order of the bars: the user moves a bar by holding it. The top bar shows on the ring. */
 internal object UsageOrder {
     private const val PREF = "usage.order"
     val keys = MutableStateFlow<List<String>?>(null)
@@ -1288,7 +1288,7 @@ internal fun rememberUsageOrder(): List<String> {
 }
 
 /**
- * The usage of the session in front, from the terminal bar: [UiUsage] over the app in its own window. The close
+ * The usage of the session in front, from the ring of the terminal bar: [UiUsage] over the app in its own window. The close
  * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable

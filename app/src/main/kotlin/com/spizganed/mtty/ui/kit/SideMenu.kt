@@ -551,14 +551,15 @@ internal fun menuTools(nav: SessionNav): List<MenuTool> = listOfNotNull(
     MenuTool("settings", "Settings", UiIcons.Settings) { nav.page("settings") },
 )
 
-/** The limit of the last chat that is near its end, for the tool Usage; null for any other one. */
+/** The first limit of the last chat for the tool Usage, null for any other one. */
 @Composable
 internal fun toolUsage(mttyd: Mttyd, prefs: SharedPreferences, tool: MenuTool) = if (tool.id == "usage") rememberMenuUsage(mttyd, prefs) else null
 
-/** The icon of a tool. Usage is red while a limit is near its end ([toolUsage]). */
+/** The icon of a tool. Usage is its live ring ([toolUsage]). */
 @Composable
 internal fun ToolIcon(tool: MenuTool, usage: UsageBar?, ink: Color) {
-    Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = if (usage != null) androidx.compose.material3.MaterialTheme.colorScheme.error else ink)
+    if (usage != null) UsageDial(usage, UiTokens.barIcon, uiPaletteOf().accentText, number = true)
+    else Icon(tool.icon, null, Modifier.size(UiTokens.barIcon), tint = ink)
 }
 
 /** The prefs of [NavLayout]. The last two are of 3.11.0 and 3.9.0: read only, until the first change. */
@@ -646,7 +647,7 @@ private fun MenuButton(words: String, here: Boolean, onClick: () -> Unit, icon: 
     ) { icon(if (here) uiPaletteOf().accent else uiPaletteOf().label) }
 }
 
-/** The limit near its end that turns Usage red in the menu: of the chat that was on screen last, else of the account of the last new chat. */
+/** What the usage ring of the menu shows: the chat that was on screen last, else the account of the last new chat. */
 @Composable
 internal fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar? {
     LaunchedEffect(mttyd) { if (mttyd.usage.value == null) mttyd.send("usage-all") }
@@ -656,5 +657,5 @@ internal fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar
     // A terminal on screen has no usage: the numbers of the last chat stay.
     var kept by remember { mutableStateOf(chat) }
     androidx.compose.runtime.SideEffect { if (chat != null) kept = chat }
-    return rememberHighLimit(chat ?: kept ?: accounts?.firstOrNull { it.harness == last }?.usage)
+    return rememberFirstUsage(chat ?: kept ?: accounts?.firstOrNull { it.harness == last }?.usage?.live(System.currentTimeMillis() / 1000))
 }

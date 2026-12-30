@@ -14,8 +14,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Send, Voice mode, the buttons inside voice mode and the ones at the bottom of the side menu are plain icons, with no ring around them.
 - The Stop button is easier to see: a bigger red square, with no ring.
 - The model in the message box has no outline, and the effort is a word next to it. A long model name is cut, the effort is not. The effort rings are gone.
-- The context of a chat is under its title, like "300k/1M". The usage ring is gone: Usage is in the menu of the title, and a limit above 90% shows there in red.
-- Usage shows only limits and cost, always as bars. The RAM of the phone is at the top of Servers.
+- The context of a chat is under its title, like "300k/1M".
+- Usage and its ring show only limits, the cache and the cost: put first what the ring shows (Customize). The RAM of the phone is at the top of Servers.
 - Outlines are lighter in every theme (darker in the light one), so cards, buttons and fields stand apart.
 - The icons of the usage window use your accent color.
 - OpenCode works also when another Linux system on the phone uses its port (mtty beside another build). Then its list shows the real models, not an old one.

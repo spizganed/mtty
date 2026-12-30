@@ -237,7 +237,7 @@ private fun shellsOf(session: Session?, sessions: List<Session>): List<Session> 
  */
 @Composable
 internal fun UiTerminalBar(
-    session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?,
+    session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
     onUsage: () -> Unit, onMenu: () -> Unit, menu: @Composable () -> Unit, onTab: (Session) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (() -> Unit)? = null,
@@ -265,10 +265,10 @@ internal fun UiTerminalBar(
             tabs = sessions, current = session?.name, onTab = onTab, context = contextWords(usage).takeIf { harness != null },
         ) {
             if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New Terminal", onNewTab)
-            // A bubble: the cat opens the app on this session (as in the bubble chat), before the limit.
+            // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
             if (onOpenApp != null) UiOpenAppButton(onOpenApp)
-            // A shell window has no chat and no usage.
-            if (harness != null) UiLimitButton(usage, onUsage)
+            // A shell window has no chat and no usage: no usage button.
+            if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
         }
         // One terminal needs no strip: its chat is in the menu of the title.
         if (shellTabs.size > 1) Row(
@@ -325,7 +325,6 @@ internal fun TerminalMenu(link: Mttyd, term: Term, window: SessionWindow, host: 
         val shell = session?.window == SHELL
         val pick = { go: () -> Unit -> { close(); go() } }
         if (host.tabs) chatOf(session, sessions)?.let { chat -> UiMenuItem("Show Chat", UiIcons.Chat, onClick = pick { onTab(chat) }) }
-        if (session != null && !shell) UiMenuItem("Usage", UiIcons.Usage, onClick = pick { window.usageOpen = true })
         UiMenuItem("Search", Icons.Rounded.Search, onClick = pick { term.finding.value = true })
         UiMenuItem("Copy All", Icons.Rounded.ContentCopy, onClick = pick { term.copyAll(); Haptic.confirm(view); term.view.requestFocus() })
         // Ctrl+L: the shell draws a clean screen and keeps the line in work. The program of an agent has its own screen.

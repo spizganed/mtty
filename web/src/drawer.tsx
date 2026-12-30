@@ -1,17 +1,17 @@
 // The list of chats: the connected side panel of the menu button (SideMenu in the app). On a wide page it stays beside the chat.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { rename } from "./rename"
-import { accountUsage, highLimit } from "./chatusage"
+import { accountUsage, firstBar } from "./chatusage"
 import { keep, newAgent, newAgents } from "./home"
 import { type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
 import { flow, Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, rise } from "./ui"
-import { type ChatUse, OUTSIDE, openClock, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, useNow, when } from "./words"
+import { type ChatUse, OUTSIDE, openClock, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, usageBars, useNow, when } from "./words"
 import "./drawer.css"
 
 /** EARLIER and HISTORY_PAGE in UiHistory.kt. */
 /** These agents have a store of their own that mtty does not write to (historydelete.go). */
 const KEEPS_COPY = ["hermes", "antigravity", "cursor", "grok", "deepseek"]
-const SHORT = 15, SEARCH_PAGE = 40, PEEK_WAIT_MS = 15_000
+const SHORT = 15, SEARCH_PAGE = 40, PEEK_WAIT_MS = 15_000, USAGE_HIGH = 90
 const RANK: Status[] = ["needs", "working", "failed", "done", "limit", "idle"]
 const statusOf = (s: Session) => chatStatus(s, !!data.unread[s.name])
 /** The chats that need you come first (activeOrder in UiTerminal.kt). */
@@ -46,7 +46,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
     if (u) return u
     return accountUsage(data.accounts?.find(a => a.harness === newAgent()), now() / 1000)
   })
-  const nearEnd = createMemo<UsageBar | null>(() => highLimit(menuUsage(), now() / 1000) ?? null)
+  const firstUsage = createMemo<UsageBar | null>(() => { const u = menuUsage(); return (u && firstBar(usageBars(u, now() / 1000))) ?? null })
 
   /** "codex: text" keeps one agent (chatQuery in UiHistory.kt). */
   const query = createMemo(() => {
@@ -137,11 +137,13 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
           <button
             type="button"
             aria-current={page() === id || (id === "settings" && page() === "look") ? "page" : undefined}
-            aria-label={id === "usage" ? usageWords(nearEnd()) : text}
-            title={id === "usage" ? usageWords(nearEnd()) : text}
+            aria-label={id === "usage" ? usageWords(firstUsage()) : text}
+            title={id === "usage" ? usageWords(firstUsage()) : text}
             onClick={() => { show(id); p.onDone() }}
           >
-            <Icon name={icon} size={22} class={id === "usage" && nearEnd() ? "dr-high" : undefined} />
+            <Show when={id === "usage" && firstUsage()} fallback={<Icon name={icon} size={22} />}>
+              {u => <UsageDial bar={u()} />}
+            </Show>
           </button>
         )}</For>
       </div>
@@ -195,6 +197,24 @@ function CatMark(p: { size?: number }) {
 
 function PinIcon(p: { size?: number; class?: string }) {
   return <svg class={`icon ${p.class ?? ""}`} width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" /></svg>
+}
+
+/** UsageDial in UiUsage.kt: 24 px ring in accent (or error near limit) with integer percent inside. */
+function UsageDial(p: { bar: UsageBar }) {
+  const size = 24, width = 2.5, r = (size - width) / 2
+  const pct = () => Math.min(100, Math.max(0, p.bar.percent))
+  const high = () => p.bar.warm === undefined && p.bar.percent >= USAGE_HIGH
+  return (
+    <span class="dr-dial" classList={{ "dr-dial-high": high() }} aria-hidden="true">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle cx={size / 2} cy={size / 2} r={r} stroke-width={width} />
+        <Show when={pct() > 0}>
+          <circle class="dr-dial-fill" cx={size / 2} cy={size / 2} r={r} stroke-width={width} pathLength="100" stroke-dasharray={`${pct()} 100`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        </Show>
+      </svg>
+      <b>{Math.floor(p.bar.percent)}</b>
+    </span>
+  )
 }
 
 /** Four placeholder rows while history loads (UiSkeletonRows in UiKit.kt). */
