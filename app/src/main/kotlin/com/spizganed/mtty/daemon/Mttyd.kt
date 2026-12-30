@@ -565,6 +565,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     fun rename(chat: String, name: String) { ChatNames.set(chat, name); send("list"); send("history") }
 
     val connected = MutableStateFlow(false)
+    /**
+     * Counts the links that opened; 0 while there is none. What a screen asks of each new link hangs on this, not on [connected]: a screen
+     * that is not drawn (the app in the background) misses a drop that is over when it comes back.
+     */
+    val link = MutableStateFlow(0)
+    private var links = 0
     val sessions = MutableStateFlow<List<Session>>(emptyList())
 
     /** True after the first session list of this run: before it, an empty list means nothing. */
@@ -902,6 +908,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         ws?.close(1000, null)
         ws = null
         connected.value = false
+        link.value = 0
         jobs.coroutineContext.cancelChildren()
     }
 
@@ -948,6 +955,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             override fun onOpen(webSocket: WebSocket, response: Response) = main.post {
                 if (webSocket !== ws) return@post
                 connected.value = true
+                link.value = ++links
                 refused = false
                 screens.value = emptyMap() // mttyd tells a new link only of the screens that are there
                 lastDrop = null
@@ -956,6 +964,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 // The schedules set the alarm for a run with the app closed (ScheduleAlarm); an alarm that started the app wakes them.
                 send("schedules")
                 ScheduleAlarm.wakeAt.takeIf { it > 0 }?.let { ScheduleAlarm.wakeAt = 0; send("schedule-wake", "at" to it) }
+                // mttyd forgets with the old link which chat it showed: the new one follows it here, whatever is on screen. Without it the chat stands still.
+                wanted.value?.let { pending.keep("follow", null, JSONObject().put("t", "follow").put("session", it).toString()) }
                 // The requests for state that came while the link was down.
                 pending.drain().forEach { webSocket.send(it) }
                 flushQueued(webSocket)
@@ -1044,6 +1054,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         if (socket !== ws) return@post
         if (reason != lastDrop) { lastDrop = reason; Logs.w("Mttyd", "link down: $reason") }
         connected.value = false
+        link.value = 0
         // A pending first message from an in-flight New Chat must not leak into a restored session after reconnect.
         if (firstMessage?.session == null) firstMessage = null
         if (reason == "bad token" && !refused) { refused = true; events.tryEmit(Event.Failed("mttyd refused the token")) }

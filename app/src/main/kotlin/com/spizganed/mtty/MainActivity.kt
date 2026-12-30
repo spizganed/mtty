@@ -404,6 +404,7 @@ private fun Main(
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by mttyd.connected.collectAsState()
+    val link by mttyd.link.collectAsState()
     val sessions by mttyd.sessions.collectAsState()
     val current by mttyd.current.collectAsState()
     val wanted by mttyd.wanted.collectAsState()
@@ -462,7 +463,7 @@ private fun Main(
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
-    LaunchedEffect(connected) { if (connected) { mttyd.send("history") } }
+    LaunchedEffect(link) { if (link > 0) mttyd.send("history") }
     val layout = rememberNavLayout(remember { appContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) })
     val sets = androidx.compose.foundation.pager.rememberPagerState { layout.sets.size }
     val slideScope = rememberCoroutineScope()
@@ -536,8 +537,8 @@ private fun Main(
     SessionGoneEffect(mttyd, wanted, host::onGone)
     SessionEvents(mttyd, window, snackbar, host)
     // Requests on connect (slash hints, models, agents) and the attach of the terminal: the same effect as in a bubble.
-    // With the bar on, the link follows the chat and the terminal keeps its own session.
-    SessionLinkEffects(mttyd, term, wanted, follow = bar, termView = !bar)
+    // With the bar on, the terminal keeps its own session.
+    SessionLinkEffects(mttyd, term, wanted, termView = !bar)
     // A Settings page from a bubble: Settings opens it.
     LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
     LaunchedEffect(wantPath) { wantPath?.let { host.openPath(it); pathOpened() } }
@@ -550,7 +551,7 @@ private fun Main(
         if (mttyd.sessions.value.firstOrNull { it.name == name }?.headless != false) { showChat(name); screen = Screen.Glass } else { terminalWanted = true; screen = Screen.Main }
     }
     // The Go plan models of OpenCode need the key before the first window. The model list loads once.
-    LaunchedEffect(connected) { if (connected) mttyd.send("models", "harness" to "opencode") }
+    LaunchedEffect(link) { if (link > 0) mttyd.send("models", "harness" to "opencode") }
     LaunchedEffect(Unit) {
         mttyd.events.collect { e ->
             when (e) {
@@ -669,7 +670,7 @@ private fun Main(
     ) {
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (onMain || screens.targetState == Screen.Main || slide?.inView(PAGE_TERMINAL) == true) terminalEver = true
-    if (bar) LaunchedEffect(terminalName, connected, terminalEver) { if (connected && terminalEver && terminalName != null) term.show(terminalName) }
+    if (bar) LaunchedEffect(terminalName, link, terminalEver) { if (link > 0 && terminalEver && terminalName != null) term.show(terminalName) }
     // Before that, only its snackbar host is here: the errors with no chat open show on it.
     if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { UiTheme(keepAccent = true) { UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
     else androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {

@@ -6,6 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- An open chat no longer stands still for good after the link to Ubuntu dropped for a moment: new messages show again by themselves.
 - The effort picker shows for Claude Code also before it has saved its own list of models, and that first list has the current models.
 - Voice mode says which microphone it really uses, also on Automatic, with an icon for the phone or a headset.
 - A new voice: Phonon by Gradium, with 42 English voices to pick from in Settings, Voice, on the phone and on the PC. It starts to speak at once. It takes the place of Doosha: download it once (65 MB), dictation works without it.

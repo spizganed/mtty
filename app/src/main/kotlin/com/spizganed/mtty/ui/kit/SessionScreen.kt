@@ -318,28 +318,27 @@ internal fun TermLookEffects(term: Term) {
 
 /**
  * The requests of a session screen when the link comes up, and again after each reconnect: the slash hints, the models of
- * the agent, and the agent list (the update card reads it). [follow]: the chat follows the session with no terminal (a
- * bubble). [termView]: the terminal view is on screen, so it attaches the session.
+ * the agent, and the agent list (the update card reads it). [termView]: the terminal view is on screen, so it attaches the
+ * session. The chat needs nothing here: the link itself follows it ([Mttyd.attach], and each new link).
  * The link also keeps these requests while it is down ([PendingRequests]), so a first request is never lost.
  */
 @Composable
-internal fun SessionLinkEffects(link: Mttyd, term: Term, name: String?, follow: Boolean, termView: Boolean) {
-    val connected by link.connected.collectAsState()
+internal fun SessionLinkEffects(link: Mttyd, term: Term, name: String?, termView: Boolean) {
+    val up by link.link.collectAsState()
     val current by link.current.collectAsState()
     val window = current?.window
-    LaunchedEffect(name, connected, follow) { if (connected && name != null && follow) link.send("follow", "session" to name) }
-    LaunchedEffect(name, connected, termView) { if (connected && name != null && termView) term.show(name) }
-    LaunchedEffect(name, window, connected) {
-        if (!connected || name == null) return@LaunchedEffect
+    LaunchedEffect(name, up, termView) { if (up > 0 && name != null && termView) term.show(name) }
+    LaunchedEffect(name, window, up) {
+        if (up == 0 || name == null) return@LaunchedEffect
         link.send("commands")
         window?.let { link.send("models", "harness" to it) }
     }
-    LaunchedEffect(connected) { if (connected) link.agentSetup.refreshAgents() }
+    LaunchedEffect(up) { if (up > 0) link.agentSetup.refreshAgents() }
     // A chat-only agent (Antigravity and the other ACP agents) writes its model list when its bridge starts, after this screen first
     // asked. The first status names the model in use: when the list lacks it, ask again, so the pill and the dialog show its name.
     val modelId = link.usage.collectAsState().value?.modelId
-    LaunchedEffect(window, modelId, connected) {
-        if (connected && window != null && modelId != null && link.models.value[window]?.list.orEmpty().none { selected(it, modelId) }) link.send("models", "harness" to window)
+    LaunchedEffect(window, modelId, up) {
+        if (up > 0 && window != null && modelId != null && link.models.value[window]?.list.orEmpty().none { selected(it, modelId) }) link.send("models", "harness" to window)
     }
 }
 

@@ -79,13 +79,11 @@ class BubbleActivity : ComponentActivity() {
                 // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
                 SessionEvents(mttyd, sessionWindow, snackbar, host)
                 SessionGoneEffect(mttyd, session, host::onGone)
-                // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
-                // has no terminal view at all. The terminal view attaches the session when it shows.
                 val terminal = terminalShown(current, chatAvailable)
                 // The bubble shows the Glass chat. Its terminal button opens a shell window of the chat in the app (one
                 // session per bubble).
                 // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9).
-                SessionLinkEffects(mttyd, term, session, follow = true, termView = terminal)
+                SessionLinkEffects(mttyd, term, session, termView = terminal)
                 TermLookEffects(term)
                 if (!terminal) {
                     // A bubble shows one chat: a chat that starts from it opens in the app.
