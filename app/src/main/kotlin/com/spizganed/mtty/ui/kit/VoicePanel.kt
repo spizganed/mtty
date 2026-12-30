@@ -476,19 +476,31 @@ internal fun VoiceWave(state: VoiceState, micOff: Boolean, quiet: Boolean, hear:
 private class HillLine {
     private val path = android.graphics.Path()
     private val inks = IntArray(INKS + 1)
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
     fun draw(canvas: android.graphics.Canvas, engine: VoiceVisualEngine, wide: Float, high: Float, dp: Float, ground: Color, user: Color, voice: Color) {
         if (wide <= 0f) return
         val base = lerp(ground, user, engine.live)
         for (i in 0..INKS) inks[i] = lerp(base, voice, engine.accentAt(2f * i / INKS - 1f)).toArgb()
         paint.shader = android.graphics.LinearGradient(0f, 0f, wide, 0f, inks, null, android.graphics.Shader.TileMode.CLAMP)
         paint.strokeWidth = UiTokens.voiceLine.value * dp
-        val y = high - 6f * dp
-        val room = y - 6f * dp
+        val groundY = high - 6f * dp
+        val room = (groundY - 6f * dp).coerceAtLeast(0f)
         path.rewind()
-        path.moveTo(0f, y - engine.heightAt(-1f) * room)
-        var x = 0f
-        while (x < wide) { x += 2f * dp; path.lineTo(x, y - engine.heightAt(2f * x / wide - 1f) * room) }
+        var px = 0f
+        var py = groundY - engine.heightAt(-1f) * room
+        path.moveTo(px, py)
+        for (i in 1..SEGMENTS) {
+            val x = wide * i / SEGMENTS
+            val y = groundY - engine.heightAt(2f * i / SEGMENTS - 1f) * room
+            path.quadTo(px, py, (px + x) * 0.5f, (py + y) * 0.5f)
+            px = x
+            py = y
+        }
+        path.lineTo(px, py)
         canvas.drawPath(path, paint)
     }
 }
@@ -531,9 +543,7 @@ internal class VoiceVisualEngine {
     private val userNow = FloatArray(BANDS)
     private val voiceNow = FloatArray(BANDS)
     private val now = FloatArray(BANDS)
-    private val before = FloatArray(BANDS)
-    /** A band that jumps up: the start of a "t" or a "k". */
-    private val burst = FloatArray(BANDS)
+    private val raw = FloatArray(PLACE.size)
     private val place = PLACE.copyOf()
     private val wide = WIDE.copyOf()
     private val tall = FloatArray(PLACE.size)
@@ -549,21 +559,26 @@ internal class VoiceVisualEngine {
 
     fun step(dt: Float, state: VoiceState, user: FloatArray, voice: FloatArray, micOff: Boolean) {
         val t = dt.coerceIn(0f, 0.05f)
-        val fade = exp(-t * 22f)
         for (b in 0 until BANDS) {
-            // Fast up, soft down; the highs are quicker than the lows.
+            // Soft rise, long soft fall; the highs move a little quicker than the lows.
             val high = b / (BANDS - 1f)
-            val up = 1f - exp(-t * (UiMotion.VOICE_ATTACK + 26f * high))
-            val down = 1f - exp(-t * (UiMotion.VOICE_DECAY + 7f * high))
+            val up = 1f - exp(-t * (UiMotion.VOICE_ATTACK + 6f * high))
+            val down = 1f - exp(-t * (UiMotion.VOICE_DECAY + 2.5f * high))
             val u = if (micOff) 0f else user[b]
             userNow[b] += (u - userNow[b]) * if (u > userNow[b]) up else down
             voiceNow[b] += (voice[b] - voiceNow[b]) * if (voice[b] > voiceNow[b]) up else down
             now[b] = maxOf(userNow[b], voiceNow[b])
-            burst[b] = minOf(1f, burst[b] * fade + (now[b] - before[b]).coerceAtLeast(0f) * 1.4f)
-            before[b] = now[b]
         }
         clock = (clock + t) % CLOCK
-        settle(state, micOff, 1f - exp(-t * UiMotion.VOICE_BLEND_RATE), 1f - exp(-t * 16f))
+        settle(
+            state, micOff,
+            1f - exp(-t * UiMotion.VOICE_BLEND_RATE),
+            1f - exp(-t * GLIDE),
+            1f - exp(-t * HILL_RISE),
+            1f - exp(-t * HILL_FALL),
+            MAX_RISE * t,
+            MAX_FALL * t,
+        )
     }
 
     /** One still picture for Reduce Motion that shows who talks. */
@@ -573,13 +588,12 @@ internal class VoiceVisualEngine {
             userNow[b] = if (state == VoiceState.HEARING && !micOff) x else 0f
             voiceNow[b] = if (state == VoiceState.SPEAKING) x else 0f
             now[b] = maxOf(userNow[b], voiceNow[b])
-            burst[b] = 0f
         }
         clock = REDUCED_CLOCK
-        settle(state, micOff, 1f, 1f)
+        settle(state, micOff, 1f, 1f, 1f, 1f, Float.MAX_VALUE, Float.MAX_VALUE)
     }
 
-    private fun settle(state: VoiceState, micOff: Boolean, blend: Float, glide: Float) {
+    private fun settle(state: VoiceState, micOff: Boolean, blend: Float, glide: Float, rise: Float, fall: Float, maxUp: Float, maxDn: Float) {
         var mine = 0f
         var its = 0f
         for (b in 0 until BANDS) { mine = maxOf(mine, userNow[b]); its = maxOf(its, voiceNow[b]) }
@@ -595,19 +609,25 @@ internal class VoiceVisualEngine {
             var sum = 0f
             var lean = 0f
             var peak = 0f
-            var jump = 0f
             for (b in from until to) {
-                val w = now[b] * now[b]
+                val x = now[b]
+                val w = x * x
                 sum += w
                 lean += w * (b - 0.5f * (from + to - 1)) / maxOf(1f, 0.5f * (to - from))
-                peak = maxOf(peak, now[b])
-                jump = maxOf(jump, burst[b])
+                if (x > peak) peak = x
             }
-            // It leans to where its part of the sound is, and a sharp sound makes it narrow.
             if (sum > 1e-5f) lean /= sum else lean = 0f
             place[i] += (PLACE[i] + (if (PLACE[i] < 0f) -LEAN else LEAN) * lean - place[i]) * glide
-            wide[i] += (WIDE[i] * (1f - 0.18f * jump) - wide[i]) * glide
-            tall[i] = (0.65f * peak + 0.35f * sqrt(sum / (to - from)) + 0.16f * jump) * GAIN[i]
+            raw[i] = (0.62f * peak + 0.38f * sqrt(sum / (to - from))) * GAIN[i]
+        }
+        for (i in PLACE.indices) {
+            val left = if (i > 0) raw[i - 1] else 0f
+            val right = if (i + 1 < PLACE.size) raw[i + 1] else 0f
+            val target = maxOf(raw[i], COUPLE * maxOf(left, right))
+            val diff = target - tall[i]
+            val delta = (diff * if (diff > 0f) rise else fall).coerceIn(-maxDn, maxUp)
+            tall[i] = (tall[i] + delta).coerceAtLeast(0f)
+            wide[i] += (WIDE[i] * (1f + 0.06f * tall[i]) - wide[i]) * glide
         }
     }
 
@@ -616,7 +636,8 @@ internal class VoiceVisualEngine {
         // The root of the squares: two hills that meet make a round valley, no flat top.
         var sum = 0f
         for (i in tall.indices) { val h = tall[i] * bell((x - place[i]) / wide[i]); sum += h * h }
-        var y = tanh(sqrt(sum) * 1.15f) * ((1f - x * x) * 5.5f).coerceIn(0f, 1f)
+        val edge = ((1f - x * x) * 3f).coerceIn(0f, 1f)
+        var y = tanh(sqrt(sum) * 1.15f) * edge * edge * (3f - 2f * edge)
         // A hill that walks from side to side, with two smaller ones behind it: they meet where it turns.
         if (think > 0.01f) for (k in 0..2) y += think * (0.42f - 0.13f * k) * bell((x - 0.62f * sin(2f * clock - 0.45f * k)) / 0.095f)
         if (load > 0.01f) y += load * 0.12f * bell((x - glint()) / 0.16f)
@@ -634,13 +655,20 @@ internal class VoiceVisualEngine {
 
 private const val BANDS = com.spizganed.mtty.platform.VoiceBands.BANDS
 private const val ACTIVE_FLOOR = 0.06f
-/** The nine hills from the left to the right: where each stands, how wide it is, its bands and its share. The two sides hear other bands, so they are no mirror. */
-private val PLACE = floatArrayOf(-0.74f, -0.55f, -0.36f, -0.17f, 0f, 0.18f, 0.37f, 0.56f, 0.74f)
-private val WIDE = floatArrayOf(0.060f, 0.072f, 0.084f, 0.098f, 0.108f, 0.096f, 0.082f, 0.070f, 0.058f)
-private val FROM = intArrayOf(17, 11, 5, 2, 0, 4, 9, 14, 20)
-private val TO = intArrayOf(21, 15, 9, 6, 4, 8, 13, 18, 24)
-private val GAIN = floatArrayOf(0.74f, 0.86f, 0.96f, 0.98f, 0.94f, 0.98f, 0.94f, 0.84f, 0.72f)
-private const val LEAN = 0.065f
+/** Five wide overlapping hills from left to right: lows in the middle, mids on the inner flanks, highs on the ends. Interleaved bands keep both sides balanced without mirroring. */
+private val PLACE = floatArrayOf(-0.66f, -0.33f, 0f, 0.33f, 0.66f)
+private val WIDE = floatArrayOf(0.135f, 0.150f, 0.165f, 0.150f, 0.135f)
+private val FROM = intArrayOf(14, 5, 0, 7, 16)
+private val TO = intArrayOf(21, 13, 6, 15, 24)
+private val GAIN = floatArrayOf(0.80f, 0.94f, 0.98f, 0.94f, 0.78f)
+private const val LEAN = 0.07f
+private const val COUPLE = 0.08f
+private const val HILL_RISE = 16f
+private const val HILL_FALL = 7.5f
+private const val GLIDE = 8f
+private const val MAX_RISE = 3.2f
+private const val MAX_FALL = 2.4f
+private const val SEGMENTS = 64
 /** Every part of the clock goes round a whole number of times in it. Only thinking and loading use it. */
 private const val CLOCK = 20f * Math.PI.toFloat()
 private const val INKS = 32

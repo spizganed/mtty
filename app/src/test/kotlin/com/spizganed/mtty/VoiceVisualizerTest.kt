@@ -79,6 +79,36 @@ class VoiceVisualizerTest {
         before.zip(engine.line()).forEach { (a, b) -> assertEquals(a, b, 0.01f) }
     }
 
+    @Test fun slopeAndPerFrameJumpStayBoundedOnSuddenBursts() {
+        val engine = VoiceVisualEngine()
+        val zero = FloatArray(24)
+        val burst = FloatArray(24) { 1f }
+        val high = FloatArray(24) { if (it >= 16) 1f else 0f }
+        var prev = engine.line()
+        var maxSlope = 0f
+        var maxJump = 0f
+        val dx = 2f / 100f
+        for (f in 0 until 80) {
+            val input = when {
+                f < 25 -> burst
+                f < 45 -> zero
+                f < 65 -> high
+                else -> zero
+            }
+            engine.step(0.016f, VoiceState.SPEAKING, zero, input, false)
+            val cur = engine.line()
+            for (i in 0 until cur.lastIndex) {
+                maxSlope = maxOf(maxSlope, kotlin.math.abs(cur[i + 1] - cur[i]) / dx)
+            }
+            for (i in cur.indices) {
+                maxJump = maxOf(maxJump, kotlin.math.abs(cur[i] - prev[i]))
+            }
+            prev = cur
+        }
+        assertTrue("maxSlope=$maxSlope", maxSlope < 5.0f)
+        assertTrue("maxJump=$maxJump", maxJump < 0.07f)
+    }
+
     @Test fun reducedMotionStandsStillAndShowsWhoTalks() {
         val engine = VoiceVisualEngine()
         engine.setReduced(VoiceState.HEARING, micOff = false)

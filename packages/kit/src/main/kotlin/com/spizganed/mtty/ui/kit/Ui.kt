@@ -375,9 +375,9 @@ object UiMotion {
     fun wiggle(): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> = androidx.compose.animation.core.tween(WIGGLE_MS)
     private const val WIGGLE_MS = 140
 
-    /** Voice mode visualizer smoothing rates (1/s): snappy rise like FluidText, the color changes calmly. */
-    const val VOICE_ATTACK = 58f
-    const val VOICE_DECAY = 8.5f
+    /** Voice mode visualizer smoothing rates (1/s): soft rise, long soft fall, calm color blend. */
+    const val VOICE_ATTACK = 22f
+    const val VOICE_DECAY = 5.5f
     const val VOICE_BLEND_RATE = 7f
 
     /** The spring that moves the tab pages when a tab is tapped. */
