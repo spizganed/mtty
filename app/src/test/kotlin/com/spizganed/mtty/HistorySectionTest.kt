@@ -21,14 +21,9 @@ class HistorySectionTest {
     @Test fun times() {
         assertEquals("08:30", historyTime(at(2026, 11, 29, 8, 30), now, zone))
         assertEquals("21:10", historyTime(at(2026, 11, 28, 21, 10), now, zone))
-        assertEquals("Fri", historyTime(at(2026, 11, 27), now, zone))
+        assertEquals("28 Nov", historyTime(at(2026, 11, 28, 8, 59), now, zone))
         assertEquals("1 Nov", historyTime(at(2026, 11, 1), now, zone))
         assertEquals("3 Dec 2025", historyTime(at(2025, 12, 3), now, zone))
-    }
-
-    @Test fun aRowWithNoDayHeaderNamesYesterday() {
-        assertEquals("Yesterday", groupTime(at(2026, 11, 28, 21, 10), now, zone))
-        assertEquals("08:30", groupTime(at(2026, 11, 29, 8, 30), now, zone))
     }
 }
 

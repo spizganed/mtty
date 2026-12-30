@@ -89,13 +89,15 @@ internal const val HISTORY_PAGE = 40
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
 internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
 
-/** The time at the end of an earlier chat row: the hour today and yesterday, the weekday in the last week, else the date. */
+/** The time of a closed chat: the hour in the last 24 hours, then the day and month. */
 internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
-    val days = java.time.temporal.ChronoUnit.DAYS.between(t.toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
-    val pattern = when { days <= 1 -> "HH:mm"; days < 7 -> "EEE"; t.year == java.time.Instant.ofEpochMilli(now).atZone(zone).year -> "d MMM"; else -> "d MMM yyyy" }
+    val pattern = when { isFresh(at, now) -> "HH:mm"; t.year == java.time.Instant.ofEpochMilli(now).atZone(zone).year -> "d MMM"; else -> "d MMM yyyy" }
     return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
 }
+
+/** In the last 24 hours. */
+internal fun isFresh(at: Long, now: Long) = now - at < 86_400_000L
 
 /** Ours: the earlier chats before "Show all". */
 internal const val EARLIER = 15
@@ -113,13 +115,4 @@ internal fun MoreRow(text: String, open: Boolean, modifier: Modifier, onClick: (
         Box(Modifier.size(UiTokens.menuMarkSlot), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.pillIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary) }
         Text(text, style = UiTokens.footnote, color = p.secondary)
     }
-}
-
-internal fun sameDay(a: Long, b: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
-    java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
-
-/** The time of a row in a list with no day headers: the hour today, "Yesterday", then as [historyTime]. */
-internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
-    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
-    return if (days == 1L) "Yesterday" else historyTime(at, now, zone)
 }

@@ -92,7 +92,7 @@ func (h *Hub) SessionsPayload() Msg {
 		}
 		row := Msg{
 			"name": s.Name, "path": s.Path, "project": h.projectOf(s.Path), "window": s.Window, "title": s.Title,
-			"busy": s.Busy, "headless": s.Headless, "ready": s.Ready, "attached": h.pty.attachedTo(s.Name), "hosted": true,
+			"busy": s.Busy, "headless": s.Headless, "ready": s.Ready, "attached": h.pty.attachedTo(s.Name), "hosted": true, "startedAt": s.StartedAt,
 			"caps":  apCapsFor(kind),
 			"guard": s.StatusFile != "" && pathExists(s.StatusFile+".guard"),
 			"chat":  chatIDOf(s.JSONLFile), "limit": nil, "external": nil, "update": nil, "prompt": h.pty.openRequest(s.Name), "mode": nil, "modes": orEmpty(h.agentModes(s.Window)), "shells": 0, "login": nil,
@@ -640,6 +640,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		return "", errors.New(why)
 	}
 	want := SessionInfo{Name: cmp.Or(replaces, sessionBaseName(strings.TrimSpace(m.Str("name")), cwd)), Path: cwd, Window: harness, Headless: o.headless, Ready: true, Resume: o.resume}
+	want.StartedAt = h.startOf(want.Name, cwd, harness)
 	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
 		want.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
 	}

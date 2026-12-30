@@ -73,6 +73,8 @@ data class Session(
     /** The first part of the last reply (mttyd keeps it from the end of each turn), and when that turn ended (ms). */
     val reply: String? = null,
     val replyAt: Long = 0,
+    /** When the user opened it (ms), also over a restart of mttyd. 0: an old mttyd. */
+    val startedAt: Long = 0,
     /** The project of [path] (the first folder under ~/projects); null: a folder of the phone. */
     val project: String? = null,
     /** Chat only: the subagents that work on after the turn, and whether the last turn ended with an error (a limit is [limit]). */
@@ -1507,6 +1509,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         o.optJSONObject("external") != null,
         o.text("reply"),
         o.optLong("replyAt"),
+        o.optLong("startedAt"),
         o.text("project"),
         helpers = o.optInt("helpers"), failed = o.optBoolean("failed"), paused = o.optInt("paused"), guard = o.optBoolean("guard"),
         subagentShells = o.optJSONArray("subagentShells")?.let { a ->

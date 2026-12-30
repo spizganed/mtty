@@ -13,6 +13,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - After an app update, agents that could no longer run commands ("/usr/bin/bash: no such file") and new chats that vanished at once: on some phones programs of the old version lived on. mtty ends them and opens your chats again (#9).
 - Check mtty says "Offline" only when really nothing answers, not when GitHub is slow, and asks Antigravity itself before it says "not signed in" (#9).
 - A calmer look: buttons and pills have no fill, a line and an icon show what they do. Yellow (your accent color) runs, green is done or starts, red stops. The spinner turns into the check or the cross, and no word repeats what a mark says. Icons, switches and picks use your accent color.
+- An open chat shows how long it is open. A closed one shows the hour for a day, then the day and month.
 - At the top of the chat menu a laptop shows while your PC is connected, and a server icon counts the servers that run. A tap opens them.
 - The chat menu has the heads Active and History, and its shortcuts are round icons.
 - Your own messages are plain words in your accent color, with no bubble.

@@ -97,6 +97,7 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 .open-main { width: 100%; min-height: var(--row-height); display: flex; align-items: center; gap: 12px; padding: 5px calc(var(--row-inset) - 1px); border-radius: inherit; }
 .open-main .grow { display: grid; } .open-main b, .open-main small, .past .grow, .term-pill .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-main b { font: var(--t-chat-row) system-ui, sans-serif; font-weight: 500; } .chat-row:is(.here, .needs) b, .open-main .st { font-weight: 600; } .open-main .st { color: var(--label); } .outside .mark { fill: var(--secondary); }
+.dr-open { flex: none; font-variant-numeric: tabular-nums; }
 .end { flex: none; display: grid; place-items: center; width: var(--state-mark); transition: opacity var(--fade); } .outside .end { color: var(--secondary); }
 .end i { width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; } .end.st-idle i { display: none; }
 .end.st-working i { width: var(--state-mark); height: var(--state-mark); background: none; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: turn 1200ms linear infinite; }

@@ -4,6 +4,7 @@
 .working .grow { flex: 1; min-width: 0; } .working .ch-many { color: var(--accent-text); } .ch-words { display: block; } .ch-done { display: flex; }
 .ch-facts { color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 
+.ch-open { color: var(--secondary); font-variant-numeric: tabular-nums; }
 .ch-spin { flex: none; width: 16px; height: 16px; margin: 0 2px; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 
 .ch-pill { position: absolute; top: 8px; left: var(--margin); z-index: 2; display: flex; align-items: center; gap: 8px; min-height: var(--hit); max-width: calc(100% - 2 * var(--margin)); padding: 0 16px 0 6px; border-radius: 99px; background: var(--group); border: 1px solid var(--edge); font: var(--t-footnote) system-ui, sans-serif; }

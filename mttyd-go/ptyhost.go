@@ -593,7 +593,7 @@ func (pm *PTYManager) adoptHosted() {
 			s.CWD = h.home
 		}
 		h.sessGen[s.ID]++
-		info := &SessionInfo{Name: s.ID, Title: s.ID, Path: s.CWD, Window: window, Ready: true, Gen: h.sessGen[s.ID],
+		info := &SessionInfo{Name: s.ID, Title: s.ID, Path: s.CWD, Window: window, Ready: true, Gen: h.sessGen[s.ID], StartedAt: h.startOf(s.ID, s.CWD, window),
 			StatusFile: filepath.Join(h.cacheDir, "status", s.ID+"."+window+".json")}
 		var marker struct {
 			SessionID string `json:"sessionId"`

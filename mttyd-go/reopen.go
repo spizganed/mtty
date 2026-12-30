@@ -64,7 +64,7 @@ func (h *Hub) writeOpen(list []map[string]any, restoring bool) {
 // openEntry is one session of the list as the file holds it.
 func (h *Hub) openEntry(row Msg) map[string]any {
 	name := row.Str("name")
-	e := map[string]any{"name": name, "cwd": row["path"], "harness": row["window"], "headless": row["headless"]}
+	e := map[string]any{"name": name, "cwd": row["path"], "harness": row["window"], "headless": row["headless"], "started": row["startedAt"]}
 	id := jstr(row["chat"])
 	if s := h.sessionByName(name); s != nil {
 		if id == "" { // a terminal has the chat that it resumed
@@ -84,6 +84,16 @@ func (h *Hub) openEntry(row Msg) map[string]any {
 		e["guard"] = true
 	}
 	return e
+}
+
+// startOf is when the user opened the session: a session that comes back after a restart keeps its time from the file, a new one starts now.
+func (h *Hub) startOf(name, cwd, harness string) int64 {
+	for _, e := range h.readOpen().Sessions {
+		if at, _ := e["started"].(float64); at > 0 && e["name"] == name && e["cwd"] == cwd && e["harness"] == harness {
+			return int64(at)
+		}
+	}
+	return time.Now().UnixMilli()
 }
 
 func (h *Hub) saveOpen(ctx context.Context) {

@@ -563,11 +563,16 @@ export function handoff(from: string, rows: Row[]): string {
 
 /** "15:38" today, "Yesterday", else "Nov 21". */
 export function when(ms: number): string {
-  const d = new Date(ms), now = new Date()
-  if (d.toDateString() === now.toDateString()) return clock(ms)
-  now.setDate(now.getDate() - 1)
-  if (d.toDateString() === now.toDateString()) return "Yesterday"
-  return d.toLocaleDateString("en", { month: "short", day: "numeric" })
+  if (isFresh(ms)) return clock(ms)
+  const d = new Date(ms)
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })
+}
+/** In the last 24 hours. */
+export const isFresh = (ms: number) => Date.now() - ms < 86_400_000
+/** How long something is open: "42 s", "12 min", "3 h 5 min", "2 d 4 h" (uptime in ServicesScreen.kt). */
+export function uptime(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600)
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${h} h ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 86400)} d ${h % 24} h`
 }
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
 

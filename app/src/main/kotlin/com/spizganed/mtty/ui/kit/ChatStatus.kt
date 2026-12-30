@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import com.spizganed.mtty.ui.settings.uptime
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.height
@@ -93,6 +94,13 @@ internal fun listWords(s: Session, status: ChatStatus): Pair<String, ChatStatus>
     s.failed -> "Failed" to ChatStatus.Failed
     s.replyAt > 0 -> "Done" to ChatStatus.Done
     else -> "Ready" to ChatStatus.Idle
+}
+
+/** How long a chat is open, since [at] (ms). Its own part: only this text changes each second. */
+@Composable
+internal fun OpenFor(at: Long, before: String = "", active: Boolean = true) {
+    val now by rememberNow(active)
+    Text(before + uptime(now * 1000 - at), style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = uiPaletteOf().secondary, maxLines = 1)
 }
 
 /** The words of a chat in a list that has [StatusMark] too: null for what the mark says alone. */
@@ -215,11 +223,13 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
             val folder = folderName(s.path)
             Row {
                 words?.let { UiSwapText(it, UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), p.label) }
-                val time = s.replyAt.takeIf { it > 0 && status == ChatStatus.Idle && !s.external }?.let { historyTime(it, System.currentTimeMillis()) }
-                listOfNotNull(folder, time).takeIf { it.isNotEmpty() }?.let { QuietLine(it.joinToString(" · ", prefix = if (words != null) " · " else "")) }
+                folder?.let { QuietLine((if (words != null) " · " else "") + it) }
             }
         },
-        end = { StatusMark(status, s.external) },
+        end = {
+            if (s.startedAt > 0) OpenFor(s.startedAt)
+            StatusMark(status, s.external)
+        },
     )
 }
 
@@ -240,7 +250,7 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
             else if (e.failed != null) Text(e.whenText(), style = UiTokens.caption1, color = MaterialTheme.colorScheme.error)
             else {
                 val now = System.currentTimeMillis()
-                Text(note ?: groupTime(e.modified, now), style = UiTokens.caption1, color = if (note == null && sameDay(e.modified, now)) p.accentText else p.secondary, maxLines = 1)
+                Text(note ?: historyTime(e.modified, now), style = UiTokens.caption1, color = if (note == null && isFresh(e.modified, now)) p.accentText else p.secondary, maxLines = 1)
             }
         },
     )

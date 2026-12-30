@@ -5,7 +5,7 @@ import { accountUsage, firstBar } from "./chatusage"
 import { keep, newAgent, newAgents } from "./home"
 import { type Past, type Row, type Session, current, data, found, go, historyLoaded, link, markRead, newTerminal, page, peek, send, session, setFound, setPeek, show, start, terminal, togglePin, wake } from "./state"
 import { flow, Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, TOUCH, rise } from "./ui"
-import { type ChatUse, OUTSIDE, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, usageBars, useNow, when } from "./words"
+import { type ChatUse, OUTSIDE, isFresh, uptime, type Status, type UsageBar, agentName, chatStatus, handoff, listWords, tokens, usageBars, useNow, when } from "./words"
 import "./drawer.css"
 
 /** EARLIER and HISTORY_PAGE in UiHistory.kt. */
@@ -271,12 +271,13 @@ export function OpenRow(p: { s: Session; here?: boolean; pinned?: boolean; onPic
   const status = () => statusOf(p.s)
   // The mark says what works and what is done. Words come only for what the user must do something about (rowWords in ChatStatus.kt).
   const said = () => (p.s.external ? ([OUTSIDE, "idle"] as [string, Status]) : ["idle", "working", "done"].includes(status()) ? (["", status()] as [string, Status]) : listWords(p.s, status()))
-  const time = () => (p.s.replyAt && status() === "idle" && !p.s.external ? ` · ${when(p.s.replyAt)}` : "")
-  return <ChatRow agent={p.s.window} title={p.s.title || "New Chat"} words={said()[0]} said={said()[1]} status={status()} outside={!!p.s.external} folder={folderName(p.s.path) + time()} here={p.here} pinned={p.pinned} onPick={p.onPick} onClose={p.onClose} onMenu={p.onMenu} />
+  const now = useNow(() => !!p.s.startedAt)
+  const open = () => (p.s.startedAt ? uptime(now() - p.s.startedAt) : undefined)
+  return <ChatRow agent={p.s.window} title={p.s.title || "New Chat"} words={said()[0]} said={said()[1]} status={status()} outside={!!p.s.external} folder={folderName(p.s.path)} open={open()} here={p.here} pinned={p.pinned} onPick={p.onPick} onClose={p.onClose} onMenu={p.onMenu} />
 }
 
 /** An open chat, or one that runs outside mtty: the mark, the title, the state with the folder, and the state as a mark. */
-function ChatRow(p: { agent: string; title: string; words: string; said?: Status; status: Status; folder: string; outside?: boolean; here?: boolean; pinned?: boolean; onPick: () => void; onClose?: () => void; onMenu?: (at: HTMLElement) => void }) {
+function ChatRow(p: { agent: string; title: string; words: string; said?: Status; status: Status; folder: string; open?: string; outside?: boolean; here?: boolean; pinned?: boolean; onPick: () => void; onClose?: () => void; onMenu?: (at: HTMLElement) => void }) {
   return (
     <div ref={rise} class="chat-row" classList={{ here: p.here, needs: p.status === "needs", outside: p.outside }} onContextMenu={menuOf(p.onMenu)}>
       <button type="button" class="open-main" aria-current={p.here ? "page" : undefined} onClick={p.onPick}>
@@ -285,6 +286,7 @@ function ChatRow(p: { agent: string; title: string; words: string; said?: Status
           <b class="dr-row-title"><Show when={p.pinned}><PinIcon size={14} class="dr-pin" /></Show><Swap text={p.title} /></b>
           <small><Show when={p.words}><Swap class={p.outside ? "" : `st st-${p.said ?? p.status}${p.status === "idle" ? " seen" : ""}`} text={p.words} /> · </Show>{p.folder}</small>
         </span>
+        <Show when={p.open}><small class="dr-open">{p.open}</small></Show>
         <span class={`end st-${p.status}`}><Show when={!p.outside} fallback={<Icon name="Laptop" size={14} />}><Show when={p.status === "done" || p.status === "failed"} fallback={<i role="img" aria-label={p.status} />}><Icon name={p.status === "done" ? "Check" : "Close"} size={14} /></Show></Show></span>
       </button>
       <Show when={p.onClose}><Button kind="bar" class="small no" label="Close Chat" onClick={p.onClose}><Icon name="Close" size={16} /></Button></Show>
@@ -301,7 +303,7 @@ function PastRow(p: { h: Past; pinned?: boolean; detail?: string; note?: string;
         <span class="dr-row-title"><Show when={p.pinned}><PinIcon size={14} class="dr-pin" /></Show><span>{p.h.title || "Chat"}</span></span>
         <Show when={p.detail}><small>{p.detail}</small></Show>
       </span>
-      <small classList={{ today: !p.note && !p.h.failed && new Date(p.h.modified).toDateString() === new Date().toDateString(), bad: !!p.h.failed }}>{p.note ?? when(p.h.modified)}</small>
+      <small classList={{ today: !p.note && !p.h.failed && isFresh(p.h.modified), bad: !!p.h.failed }}>{p.note ?? when(p.h.modified)}</small>
     </button>
   )
 }

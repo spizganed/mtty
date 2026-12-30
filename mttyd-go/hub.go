@@ -391,6 +391,7 @@ type SessionInfo struct {
 	JSONLFile  string `json:"-"`
 	Gen        int    `json:"-"`
 	Resume     string `json:"-"` // the chat that a terminal window resumed
+	StartedAt  int64  `json:"-"` // ms: the user opened it then (startOf)
 }
 
 type Hub struct {
