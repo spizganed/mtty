@@ -10,6 +10,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - A new voice: Phonon by Gradium, with 42 English voices to pick from in Settings, Voice, on the phone and on the PC. It starts to speak at once. It takes the place of Doosha: download it once (65 MB), dictation works without it.
 - Voice mode is one thin line: speech pushes hills up out of it, in white for you and in the accent color for the voice. It also shows by itself that the agent thinks or that the models load. All buttons are in one row below it, and the microphone is an icon: tap it for the names.
 - The voice no longer stops for a second between two sentences, on the phone and on the PC.
+- After an app update, agents that could no longer run commands ("/usr/bin/bash: no such file") and new chats that vanished at once: on some phones programs of the old version lived on. mtty ends them and opens your chats again (#9).
+- Check mtty says "Offline" only when really nothing answers, not when GitHub is slow, and asks Antigravity itself before it says "not signed in" (#9).
 - A chat bubble no longer goes away for good when the screen locks while it is open.
 - mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 100 MB). The microphone needs the https address. Settings, Voice on the page has the language, the microphone, the noise filter, the volume, how long it waits and a test; the gear in voice mode has them too.
 - The speech models stay loaded for 10 minutes after the last use: the next start is fast.

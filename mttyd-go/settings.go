@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -403,8 +404,7 @@ func (h *Hub) selfCheck(c *Client) {
 		send("host", m)
 	})
 	wg.Go(func() {
-		_, err := runCmdTimeout(8*time.Second, "curl", "-sS", "-o", "/dev/null", "--max-time", "6", "https://github.com")
-		send("network", Msg{"ok": err == nil})
+		send("network", Msg{"ok": online(8*time.Second, onlineHosts...)})
 	})
 	for _, id := range ssInstalledAgents(h.home) {
 		wg.Go(func() {
@@ -412,11 +412,47 @@ func (h *Hub) selfCheck(c *Client) {
 			if v := ssFirstVersion(ssShellCapture("timeout 8 " + ssToolBin(id) + " --version 2>&1 | head -1")); v != "" {
 				version = v
 			}
-			send("agent", Msg{"id": id, "version": version, "signedIn": h.agentSignedIn(id)})
+			signedIn, ok := h.activeSignedIn(id)
+			if !ok {
+				signedIn = h.agentSignedIn(id)
+			}
+			// agy can hold its login somewhere else than in its file: it answers with the limits only when it is signed in.
+			if id == "antigravity" && signedIn == false && version != nil {
+				signedIn = h.apAgyUsage(true)["ok"] == true
+			}
+			send("agent", Msg{"id": id, "version": version, "signedIn": signedIn})
 		})
 	}
 	wg.Wait()
 	send("done", Msg{})
+}
+
+// Two hosts of two companies: GitHub alone is down or slow at times.
+var onlineHosts = []string{"https://github.com", "https://cp.cloudflare.com/generate_204"}
+
+// online is true when one of the hosts answers, with any status.
+func online(limit time.Duration, hosts ...string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	got := make(chan bool, len(hosts))
+	for _, u := range hosts {
+		go func() {
+			req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+			if err == nil {
+				var res *http.Response
+				if res, err = planHTTP.Do(req); err == nil {
+					_ = res.Body.Close()
+				}
+			}
+			got <- err == nil
+		}()
+	}
+	for range hosts {
+		if <-got {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- Skills ----

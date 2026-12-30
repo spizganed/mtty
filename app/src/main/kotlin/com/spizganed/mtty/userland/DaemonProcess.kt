@@ -24,6 +24,11 @@ private const val DAEMON = "/opt/mtty/mttyd/mttyd"
 /** The pkill pattern of the daemon: the end of its command line. */
 private const val DAEMON_PATTERN = "$DAEMON$"
 
+private val INSTALL = Regex("^(/data/app/.+/lib/[^/]+)/lib[^/]+\\.so$")
+/** The program with this /proc command line was started from an install of the app that is gone. */
+internal fun fromOldInstall(cmdline: String, exists: (String) -> Boolean): Boolean =
+    INSTALL.find(cmdline.substringBefore('\u0000'))?.let { !exists(it.groupValues[1]) } == true
+
 internal class DaemonProcess(private val u: Userland) {
     private var mttyd: Process? = null
     /** The mttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
@@ -53,6 +58,28 @@ internal class DaemonProcess(private val u: Userland) {
         else { selfTested = true; Logs.tryLog("Userland", "self test mark") { mark.writeText(Build.FINGERPRINT) } }
         startProblem.value = problem
         return problem
+    }
+
+    /**
+     * An app update moves the launcher to a new folder. Android ends our programs then, but on some phones the PTY host and its agents
+     * live on: they start no program any more ("no such file"), and each new chat ends at once. They end here, before mttyd
+     * starts; it opens the saved sessions again, as after every update.
+     */
+    private fun endOldInstall() {
+        Logs.tryLog("Userland", "programs of an old install") {
+            fun old() = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter { pid ->
+                runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull()?.let { fromOldInstall(it) { dir -> File(dir).exists() } } == true
+            }
+            fun signal(pids: List<Int>, sig: Int) = pids.forEach { runCatching { android.system.Os.kill(it, sig) } }
+            // The daemon first: it must not see its sessions end, or it forgets them.
+            val all = old().ifEmpty { return@tryLog }
+            Logs.w("Userland", "${all.size} programs of an old install still ran: they end")
+            killDaemons()
+            Thread.sleep(300)
+            signal(old(), android.system.OsConstants.SIGTERM)
+            Thread.sleep(500)
+            signal(old(), android.system.OsConstants.SIGKILL)
+        }
     }
 
     /** The SHA-1 of the packed mttyd tar, once per process (startMttydOnce). */
@@ -134,6 +161,7 @@ internal class DaemonProcess(private val u: Userland) {
 
     private suspend fun startMttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = u.installed.value?.takeIf { !u.halted } ?: return@withContext null
+        endOldInstall()
         Logs.tryLog("Userland", "chmod 1777 of /tmp") { android.system.Os.chmod(File(u.root(d), "tmp").path, 1023) }
         // A system from an older install or a restore can still have "/" at 0700. Set it again at each start.
         Logs.tryLog("Userland", "mode of /") { u.fixRootMode(u.root(d)) }
