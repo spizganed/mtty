@@ -607,9 +607,10 @@ internal fun Markdown(
     live: Boolean = false,
     selectable: Boolean = true,
     codeColor: Color = MaterialTheme.colorScheme.primary,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     CountRedraws("Markdown")
-    val color = MaterialTheme.colorScheme.onSurface
+    val color = textColor
     val cache = remember { IncrementalBlocks() }
     val blocks = remember { RisingBlocks() }
     val rising = blocks.takeIf { !Motion.reduced() }
@@ -1356,7 +1357,7 @@ internal fun tokens(n: Long) = when {
     else -> "$n"
 }
 
-/** Scales the text of the chat rows by the Chat text setting (Appearance). Sizes in dp stay: touch targets keep 48 dp. */
+/** Scales the text of the chat rows by the Chat text size setting (Appearance). Sizes in dp stay: touch targets keep 48 dp. */
 @Composable
 internal fun ChatTextScale(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current

@@ -514,7 +514,7 @@ fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean =
  * under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
  */
 @Composable
-fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
+fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, leading: (@Composable (Color) -> Unit)? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, go: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val p = uiPaletteOf()
     val kind = buttonKind(label, prominent, destructive, go)
@@ -529,7 +529,8 @@ fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = 
     ) {
         androidx.compose.animation.Crossfade(label to (icon ?: buttonIcon(label)), animationSpec = UiMotion.fade(), label = "buttonLabel") { (text, mark) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                mark?.let { Icon(it, null, Modifier.size(if (small) 16.dp else 20.dp), tint = ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
+                if (leading != null) { leading(ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
+                else mark?.let { Icon(it, null, Modifier.size(if (small) 16.dp else 20.dp), tint = ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
                 Text(if (copy) uiTitle(text) else text, style = if (small) UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else UiTokens.headline, color = if (enabled) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

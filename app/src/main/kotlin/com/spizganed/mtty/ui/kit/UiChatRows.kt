@@ -416,7 +416,7 @@ internal fun UiChatItem(
 ) {
     CountRedraws("UiChatItem")
     when (item) {
-        // The words of the user are in the accent, at the end of the line, with no bubble: that is how a person sees whose turn it is.
+        // Mine: an outlined bubble in the accent color with no fill and plain words. That is how a person sees whose turn it is.
         // A message that waits for the running turn ([queuedNow], read once for the list): it says "Queued", and a tap
         // takes it back to the box.
         is ChatItem.User -> {
@@ -435,15 +435,20 @@ internal fun UiChatItem(
             // a message on its way or queued.
             val pics = images.ifEmpty { item.images }
             val text = remember(item.text) { cleanPaste(item.text) }
-            // On the accent words the accent wash of a selection would vanish: a wash of the label colour shows.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(p.label, p.label.copy(alpha = 0.3f))) {
                 if (text.isNotBlank()) {
-                    Box(Modifier.widthIn(max = 300.dp).animateContentSize(UiMotion.settle())) {
-                        SelectionContainer {
-                            Text(
-                                text, Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
-                                style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.accent, // the size of a reply; thin strokes look darker than the accent
-                            )
+                    if (ChatLook.ownBubble) {
+                        Box(Modifier.widthIn(max = 300.dp).pillLine(p.accent, Corners.box).animateContentSize(UiMotion.settle())) {
+                            SelectionContainer {
+                                Text(
+                                    text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
+                                    style = UiTokens.subhead, color = p.label, // the size of a reply
+                                )
+                            }
+                        }
+                    } else {
+                        Box(Modifier.widthIn(max = 300.dp).padding(horizontal = Space.sm, vertical = Space.xs).animateContentSize(UiMotion.settle())) {
+                            SelectionContainer { Markdown(text, selectable = false, codeColor = p.accent, textColor = p.accent) }
                         }
                     }
                 }
@@ -488,8 +493,8 @@ internal fun UiChatItem(
             val parts = remember(shown, item.pics) { replyParts(shown).map { part -> if (part is ReplyPart.Pictures) ReplyPart.Pictures(part.srcs.map { item.pics[it] ?: it }) else part } }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> UiImageRow(part.srcs, mttyd, start = true)
-                // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).
-                is ReplyPart.Text -> Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
+                // Plain: the text gets the whole width. Bubble: an outlined card with no fill (Settings, Look, Bubbles for agent replies).
+                is ReplyPart.Text -> Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.pillLine(p.edge, Corners.box).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                     // Inline code, file names and links take p.accentText directly without a per-bubble MaterialTheme wrapper.
                     SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false, codeColor = p.accentText) }
                 }
@@ -518,14 +523,14 @@ internal fun UiChatItem(
             }
         } }
         // What the agent writes between tool calls: shown whole, in the look of a reply (plain or a bubble, Settings, Look, Replies), in dimmer text: it is not the answer.
-        // With Settings, Look, Collapse thinking on, it folds into one row like a tool call.
+        // With Settings, Look, Hide thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {
             val fold = collapseThinking ?: run {
                 val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
                 rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             }
             if (fold) UiThinkingStep(item, thinkingLive || item.id == "live-think", p)
-            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (ChatLook.replyStyle == ReplyStyle.Bubble) Modifier.pillLine(p.edge, Corners.box).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
                 val text = remember(item.text) { thought(item.text) }

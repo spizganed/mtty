@@ -348,8 +348,8 @@ fun SettingsScreen(
     // The first page, group by group. The search reads the same lists.
     val groups = listOf(
         listOf(
-            entry(SettingsPage.Appearance, "appearance theme dark oled black light accent motion animation calm simple detailed effort bubbles colours changed files diff chat speed text size scale replies steps thinking", value = AppTheme.mode.label),
-            entry(SettingsPage.Navigation, "bottom bar hold menu button swipe title chat strip change chats tabs"),
+            entry(SettingsPage.Appearance, "appearance theme dark oled black soft black outline-only cards light accent color motion animation calm simple detailed chat detail effort badge ring colors bubbles for my messages bubbles for agent replies colours changed files diff reply speed chat text size app size scale agent steps step labels hide thinking", value = AppTheme.mode.label),
+            entry(SettingsPage.Navigation, "bottom bar hold menu button swipe to open from swipe feel swipe title chat strip change chats tabs second shortcut row"),
             entry(SettingsPage.Agents, "agents & accounts and claude codex opencode pi hermes antigravity cursor grok deepseek account key login sign in model skills mcp helper update install", value = agents.count { it.installed }.takeIf { it > 0 }?.toString()),
             entry(SettingsPage.AgentTools, "mcp phone tools prompt notes clipboard location delegate quick reactions project icons agentadb"),
             entry(SettingsPage.Voice, "phonon gradium doosha parakeet speech microphone dictate speak volume pause noise model"),

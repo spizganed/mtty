@@ -561,14 +561,18 @@ export function handoff(from: string, rows: Row[]): string {
   return `This chat goes on from a chat with ${from} in this folder. ${kept.length < lines.length ? "Here are its last messages (the older ones are left out):" : "Here is that chat:"}\n\n<previous-chat>\n${kept.join("\n\n")}\n</previous-chat>\n\nGo on from where it stopped. First say in one line what the task is and where it stands.`
 }
 
-/** "15:38" today, "Yesterday", else "Nov 21". */
-export function when(ms: number): string {
-  if (isFresh(ms)) return clock(ms)
-  const d = new Date(ms)
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })
+/** "13:18" today, "30/12" this year, else "30/12/25". */
+export function when(ms: number, now = Date.now()): string {
+  const d = new Date(ms), n = new Date(now)
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return clock(ms)
+  const dm = `${two(d.getDate())}/${two(d.getMonth() + 1)}`
+  return d.getFullYear() === n.getFullYear() ? dm : `${dm}/${two(d.getFullYear() % 100)}`
 }
-/** In the last 24 hours. */
-export const isFresh = (ms: number) => Date.now() - ms < 86_400_000
+/** A running clock from 00:00: "00:42", "12:05", "1:02:05", "2d 04:10" (openClock in ChatStatus.kt). */
+export function openClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
+  return s < 3600 ? `${two(m)}:${two(s % 60)}` : s < 86400 ? `${h}:${two(m)}:${two(s % 60)}` : `${Math.floor(s / 86400)}d ${two(h % 24)}:${two(m)}`
+}
 /** How long something is open: "42 s", "12 min", "3 h 5 min", "2 d 4 h" (uptime in ServicesScreen.kt). */
 export function uptime(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600)

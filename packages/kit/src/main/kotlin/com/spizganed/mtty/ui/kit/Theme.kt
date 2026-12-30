@@ -101,8 +101,8 @@ val ACCENTS = listOf(
 /** The size of the whole UI: a factor on the screen density. Normal is the density of the phone. */
 enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f), Small("92%", 0.92f), Normal("100%", 1f), Large("108%", 1.08f), XLarge("115%", 1.15f) }
 
-/** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
-enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Light"), System("System") }
+/** The look the user picks. System follows the phone: Black in dark mode, Light in light mode. */
+enum class ThemeMode(val label: String) { Oled("Black"), Dark("Dark"), Light("Light"), System("System") }
 
 /** The defaults of the app. */
 object Defaults {

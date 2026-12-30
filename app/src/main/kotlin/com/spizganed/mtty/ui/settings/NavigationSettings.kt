@@ -88,7 +88,7 @@ internal fun NavigationSettings() {
         }
         row {
             val area = rememberPref(prefs, MenuSwipe.AREA) { MenuSwipe.area(it) }
-            UiChoiceRow("Open With a Swipe From", Icons.Rounded.Swipe, MenuArea.entries.map { it.label }, area.label, info = "Swipe to the right to open the menu. With the bottom bar on, swipes outside this area change its pages, and a swipe to the left always goes to the next page.") { l ->
+            UiChoiceRow("Swipe to open from", Icons.Rounded.Swipe, MenuArea.entries.map { it.label }, area.label, info = "Swipe to the right to open the menu. With the bottom bar on, swipes outside this area change its pages, and a swipe to the left always goes to the next page.") { l ->
                 prefs.edit().putString(MenuSwipe.AREA, MenuArea.entries.first { it.label == l }.name).apply()
             }
         }
@@ -98,7 +98,7 @@ internal fun NavigationSettings() {
                 prefs.edit().putString(MenuSwipe.TOUCH, MenuTouch.entries.first { it.label == l }.name).apply()
             }
         }
-        row { UiToggleRow("Second row", null, layout.second, icon = Icons.Rounded.TableRows) { saveSecond(prefs, it) } }
+        row { UiToggleRow("Second shortcut row", null, layout.second, icon = Icons.Rounded.TableRows, info = "Adds a second row of shortcut buttons at the bottom of the side menu.") { saveSecond(prefs, it) } }
     }
     UiGroup(header = "Change Chats") {
         @Composable

@@ -28,7 +28,7 @@ export function MatIcon(p: { name: string; size?: number; class?: string }) {
   )
 }
 
-function InfoButton(p: { title: string; info: string }) {
+export function InfoButton(p: { title: string; info: string }) {
   const [open, setOpen] = createSignal(false)
   return (
     <>

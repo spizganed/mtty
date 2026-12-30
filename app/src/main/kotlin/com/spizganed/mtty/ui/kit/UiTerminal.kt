@@ -148,7 +148,7 @@ internal fun UiSessionTop(
                     subMark?.invoke()
                     val ink by androidx.compose.animation.animateColorAsState(subColor, UiMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    tabs.firstOrNull { it.name == current }?.startedAt?.takeIf { it > 0 }?.let { OpenFor(it, "· ", active) }
+                    tabs.firstOrNull { it.name == current }?.startedAt?.takeIf { it > 0 }?.let { OpenFor(it, ink, "· ", active) }
                 }
             }
         }

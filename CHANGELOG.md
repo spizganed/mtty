@@ -13,10 +13,11 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - After an app update, agents that could no longer run commands ("/usr/bin/bash: no such file") and new chats that vanished at once: on some phones programs of the old version lived on. mtty ends them and opens your chats again (#9).
 - Check mtty says "Offline" only when really nothing answers, not when GitHub is slow, and asks Antigravity itself before it says "not signed in" (#9).
 - A calmer look: buttons and pills have no fill, a line and an icon show what they do. Yellow (your accent color) runs, green is done or starts, red stops. The spinner turns into the check or the cross, and no word repeats what a mark says. Icons, switches and picks use your accent color.
-- An open chat shows how long it is open. A closed one shows the hour for a day, then the day and month.
+- An open chat shows a live timer (`00:42`, `1:02:05`) in the color of its state. A closed one shows the hour today (`13:18`), then the date (`30/12`, or `30/12/25` in another year), in quiet gray.
 - At the top of the chat menu a laptop shows while your PC is connected, and a server icon counts the servers that run. A tap opens them.
 - The chat menu has the heads Active and History, and its shortcuts are round icons.
-- Your own messages are plain words in your accent color, with no bubble.
+- Your own messages sit in an outlined bubble in your accent color, with no fill and plain words. Settings, Look has separate switches for bubbles on your messages and on agent replies (both outlined, with no fill; plain Markdown when off).
+- The folder picker of a new chat has a search bar on top that also finds new projects, and a single row for New and Clone (with the GitHub logo).
 - New home screen widgets in the look of the app. The chats widget changes with its size: one line, a small square, your chats, or the chats with your servers, with New Chat and Voice. The scripts widget is a grid of buttons, and each shows how its last run went.
 - A chat bubble no longer goes away for good when the screen locks while it is open.
 - mtty Remote: voice mode and dictation on your PC. The microphone, the speech models and the voice run in the browser of the PC, the phone gets only text. The first use downloads the models (about 100 MB). The microphone needs the https address. Settings, Voice on the page has the language, the microphone, the noise filter, the volume, how long it waits and a test; the gear in voice mode has them too.

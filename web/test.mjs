@@ -124,6 +124,39 @@ test("qr: the code of a pairing has its marks, and the same text gives the same 
   assert.throws(() => qr("x".repeat(43)))
 })
 
+test("look prefs: ownBubble and replyStyle round trip", async () => {
+  const { look, takeLook, pick, onPick } = await load("prefs.ts")
+  const sent = []
+  onPick(f => sent.push(f))
+  assert.equal(look["chat.ownBubble"], true)
+  assert.equal(look["chat.replyStyle"], "Plain")
+  pick({ "chat.ownBubble": false, "chat.replyStyle": "Bubble" })
+  assert.deepEqual(sent.at(-1), { "chat.ownBubble": false, "chat.replyStyle": "Bubble" })
+  assert.equal(look["chat.ownBubble"], false)
+  assert.equal(look["chat.replyStyle"], "Bubble")
+  takeLook({ "chat.ownBubble": true, "chat.replyStyle": "Plain", "chat.unknown": 123 })
+  assert.equal(look["chat.ownBubble"], true)
+  assert.equal(look["chat.replyStyle"], "Plain")
+  assert.equal("chat.unknown" in look, false)
+  // Wrong type is ignored.
+  takeLook({ "chat.ownBubble": "no", "chat.replyStyle": false })
+  assert.equal(look["chat.ownBubble"], true)
+  assert.equal(look["chat.replyStyle"], "Plain")
+})
+
+test("chat times: closed chat dates and open chat running clock", async () => {
+  const { when, openClock, uptime } = await load("words.ts")
+  const now = new Date(2026, 10, 29, 9, 0).getTime()
+  const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime()
+  assert.equal(when(at(2026, 11, 29, 8, 30), now), "08:30")
+  assert.equal(when(at(2026, 11, 29, 0, 0), now), "00:00")
+  assert.equal(when(at(2026, 11, 28, 23, 59), now), "28/11")
+  assert.equal(when(at(2026, 11, 1), now), "01/11")
+  assert.equal(when(at(2025, 12, 3), now), "03/12/25")
+  assert.deepEqual([-5000, 0, 42_900, 725_000, 3_725_000, (2 * 86_400 + 4 * 3600 + 10 * 60) * 1000].map(openClock), ["00:00", "00:00", "00:42", "12:05", "1:02:05", "2d 04:10"])
+  assert.equal(uptime(725_000), "12 min")
+})
+
 test("run times: the form of the app, the threshold, and the end of a wait that is known", async () => {
   const { taskElapsed, runTime, workTime, taskClock, sleepMs, cronNext, backgroundTasks } = await load("words.ts")
   assert.deepEqual([0, 42_900, 725_000, 3_900_000].map(taskElapsed), ["0 s", "42 s", "12:05", "1 h 05 min"])
@@ -240,6 +273,20 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   const line = b => { const h = new Hills(); for (let k = 0; k < 30; k++) h.step(.016, "speaking", null, b, false); return h }
   const oo = line(sound(24000, 250, .06)), ss = line(sound(24000, 5000, .02))
   assert.ok(oo.height(0) > .4 && oo.height(.74) < .05 && ss.height(0) < .05 && Math.max(...[.5, .6, .7, .75, .8].map(x => ss.height(x))) > .3)
+  // Sudden bursts stay calm: bounded slope and bounded per-frame jump at 60 fps.
+  {
+    const h = new Hills(), burst = new Float32Array(24).fill(1), hi = Float32Array.from({ length: 24 }, (_, i) => (i >= 16 ? 1 : 0))
+    const sample = () => Array.from({ length: 101 }, (_, i) => h.height((i - 50) / 50))
+    let prev = sample(), maxSlope = 0, maxJump = 0
+    for (let f = 0; f < 80; f++) {
+      h.step(.016, "speaking", null, f < 25 ? burst : f < 45 ? null : f < 65 ? hi : null, false)
+      const cur = sample()
+      for (let i = 0; i < cur.length - 1; i++) maxSlope = Math.max(maxSlope, Math.abs(cur[i + 1] - cur[i]) / .02)
+      for (let i = 0; i < cur.length; i++) maxJump = Math.max(maxJump, Math.abs(cur[i] - prev[i]))
+      prev = cur
+    }
+    assert.ok(maxSlope < 5 && maxJump < .07, `slope=${maxSlope} jump=${maxJump}`)
+  }
   // A pause of the voice longer than 0.42 s is cut to it, and 0.28 s stay at the end.
   const ms = (n, v) => Array(n * 24).fill(v), cut = pauses(), all = Float32Array.from([...ms(130, 0), ...ms(500, .5), ...ms(900, 0), ...ms(300, .25), ...ms(650, 0)]), kept = []
   for (let i = 0; i < all.length; i += 1920) kept.push(...cut(all.subarray(i, i + 1920)))

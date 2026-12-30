@@ -99,7 +99,10 @@ private fun LookRows() {
     var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
     UiGroup {
         row {
-            UiChoiceRow("Detail level", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, ChatLook.detail.label) { l ->
+            UiChoiceRow(
+                "Chat detail", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, ChatLook.detail.label,
+                info = "Simple hides thinking and describes steps in plain words. Detailed shows each step and tool name. You can still change each option below.",
+            ) { l ->
                 DetailLevel.entries.firstOrNull { it.label == l }?.let { ChatLook.pickDetail(it); fold = it == DetailLevel.Simple }
             }
         }
@@ -110,35 +113,77 @@ private fun LookRows() {
             UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label) { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
         row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
-            UiToggleRow("Soft black", null, AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
+            UiToggleRow(
+                "Soft black", null, AppTheme.softBlack, icon = Icons.Rounded.DarkMode,
+                info = "Uses near-black instead of pure black so text does not smear while scrolling on OLED screens.",
+                onChange = AppTheme::pickSoftBlack,
+            )
         } }
         row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
-            UiToggleRow("Outlines", null, AppTheme.outlines, icon = Icons.Rounded.CropSquare, onChange = AppTheme::pickOutlines)
+            UiToggleRow(
+                "Outline-only cards", null, AppTheme.outlines, icon = Icons.Rounded.CropSquare,
+                info = "Removes the gray fill behind cards and menus, leaving only their border on the black background.",
+                onChange = AppTheme::pickOutlines,
+            )
         } }
         row { AccentRow() }
     }
     UiGroup(header = "Text") {
-        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, ChatLook.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(ChatLook::pickChatText) } }
+        row { UiChoiceRow("Chat text size", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, ChatLook.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(ChatLook::pickChatText) } }
         row {
-            UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label) { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
+            UiChoiceRow(
+                "App size", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label,
+                info = "Scales buttons, icons, and text across the whole app.",
+            ) { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
         }
     }
     UiGroup(header = "Chat") {
-        row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, ChatLook.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickReplyStyle) } }
-        row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, ChatLook.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(ChatLook::pickToolSteps) } }
-        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, ChatLook.stepWords.label, detail = null) { l -> StepWords.entries.firstOrNull { it.label == l }?.let(ChatLook::pickStepWords) } }
         row {
-            UiToggleRow("Collapse thinking", null, fold, icon = Icons.Rounded.Psychology) {
+            UiToggleRow(
+                "Bubbles for my messages", null, ChatLook.ownBubble, icon = UiIcons.Chat,
+                info = "Puts your messages in an outlined bubble. Turn off for plain text in your accent color.",
+                onChange = ChatLook::pickOwnBubble,
+            )
+        }
+        row {
+            UiToggleRow(
+                "Bubbles for agent replies", null, ChatLook.replyStyle == ReplyStyle.Bubble, icon = UiIcons.Chat,
+                info = "Puts the agent's replies in an outlined card. Turn off for plain text.",
+            ) { ChatLook.pickReplyStyle(if (it) ReplyStyle.Bubble else ReplyStyle.Plain) }
+        }
+        row {
+            UiChoiceRow(
+                "Agent steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, ChatLook.toolSteps.label,
+                info = "Grouped combines a run of steps into one summary card. Every step shows each action on its own row.",
+            ) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(ChatLook::pickToolSteps) }
+        }
+        row {
+            UiChoiceRow(
+                "Step labels", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, ChatLook.stepWords.label, detail = null,
+                info = "Plain words describe what happened, like \"Edited 2 files\". Tool names show the raw commands the agent called.",
+            ) { l -> StepWords.entries.firstOrNull { it.label == l }?.let(ChatLook::pickStepWords) }
+        }
+        row {
+            UiToggleRow(
+                "Hide thinking", null, fold, icon = Icons.Rounded.Psychology,
+                info = "Folds the agent's thinking behind one row. Tap the row whenever you want to read it.",
+            ) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(ChatLook.defaultEffort).map { it.label }, ChatLook.effortStyle.label) { l ->
+            UiChoiceRow(
+                "Effort badge", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(ChatLook.defaultEffort).map { it.label }, ChatLook.effortStyle.label,
+                info = "How the model button shows the agent's thinking effort: a ring, a word like High, or nothing.",
+            ) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortStyle)
             }
         }
         if (ChatLook.effortStyle == EffortStyle.Ring) row {
-            UiChoiceRow("Effort colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, ChatLook.effortColors.label) { l ->
+            UiChoiceRow(
+                "Ring colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, ChatLook.effortColors.label,
+                info = "Colors each slice of the effort ring on its own, the whole ring by level, or in your accent color.",
+            ) { l ->
                 EffortColors.entries.firstOrNull { it.label == l }?.let(ChatLook::pickEffortColors)
             }
             // Every level of a model with six, side by side.
@@ -146,16 +191,28 @@ private fun LookRows() {
                 repeat(EFFORT_SHOWN) { EffortRing(it + 1, EFFORT_SHOWN, "${it + 1}") }
             }
         }
-        row { UiToggleRow("Changed files", null, ChatLook.diffSummary, icon = Icons.Rounded.Difference, onChange = ChatLook::pickDiffSummary) }
+        row {
+            UiToggleRow(
+                "Changed files", null, ChatLook.diffSummary, icon = Icons.Rounded.Difference,
+                info = "Shows a summary of edited files at the end of each turn.",
+                onChange = ChatLook::pickDiffSummary,
+            )
+        }
         if (ChatLook.diffSummary) row {
-            UiToggleRow("Review changes", null, rememberPref(prefs, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }, icon = Icons.Rounded.Checklist) { prefs.edit().putBoolean(REVIEW_CHANGES, it).apply() }
+            UiToggleRow(
+                "Review changes", null, rememberPref(prefs, REVIEW_CHANGES) { it.getBoolean(REVIEW_CHANGES, false) }, icon = Icons.Rounded.Checklist,
+                info = "Adds Keep and Undo buttons to each change so you can review edits one by one.",
+            ) { prefs.edit().putBoolean(REVIEW_CHANGES, it).apply() }
         }
         // Temporary: the slider stays until the user settles on a speed, then the value becomes fixed.
         row { ChatSpeedRow() }
     }
     UiGroup {
         row {
-            UiChoiceRow("Motion", Icons.Rounded.Animation, MotionLevel.entries.map { it.label }, AppTheme.motion.label) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
+            UiChoiceRow(
+                "Motion", Icons.Rounded.Animation, MotionLevel.entries.map { it.label }, AppTheme.motion.label,
+                info = "Full plays all animations. Less keeps only simple fades. Off turns animations off.",
+            ) { l -> MotionLevel.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMotion) }
         }
     }
 }
@@ -170,11 +227,11 @@ private fun ChatSpeedRow() {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Speed, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
             Spacer(Modifier.width(UiTokens.gap))
-            Text("Chat speed", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text("Reply speed", Modifier.weight(1f), style = UiTokens.body, color = p.label)
             Text(String.format(java.util.Locale.US, "%.1fx", AppTheme.chatSpeed), style = UiTokens.subhead, color = p.secondary)
         }
         androidx.compose.material3.Slider(
-            AppTheme.chatSpeed, { AppTheme.pickChatSpeed(kotlin.math.round(it * 10) / 10) }, Modifier.fillMaxWidth().semantics { contentDescription = "Chat speed" }, valueRange = range,
+            AppTheme.chatSpeed, { AppTheme.pickChatSpeed(kotlin.math.round(it * 10) / 10) }, Modifier.fillMaxWidth().semantics { contentDescription = "Reply speed" }, valueRange = range,
             colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.control),
         )
     }
@@ -207,7 +264,7 @@ private fun AccentRow() {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
             Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.accent)
             Spacer(Modifier.width(UiTokens.gap))
-            Text("Accent", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text("Accent color", Modifier.weight(1f), style = UiTokens.body, color = p.label)
             UiSwapText(if (own) "Custom" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)
         }
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, maxItemsInEachRow = 9) {

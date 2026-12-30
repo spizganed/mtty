@@ -89,15 +89,17 @@ internal const val HISTORY_PAGE = 40
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
 internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
 
-/** The time of a closed chat: the hour in the last 24 hours, then the day and month. */
+/** The time of a closed chat: the hour today ("13:18"), day/month this year ("30/12"), else day/month/year ("30/12/25"). */
 internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
-    val pattern = when { isFresh(at, now) -> "HH:mm"; t.year == java.time.Instant.ofEpochMilli(now).atZone(zone).year -> "d MMM"; else -> "d MMM yyyy" }
+    val n = java.time.Instant.ofEpochMilli(now).atZone(zone)
+    val pattern = when {
+        t.toLocalDate() == n.toLocalDate() -> "HH:mm"
+        t.year == n.year -> "dd/MM"
+        else -> "dd/MM/yy"
+    }
     return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
 }
-
-/** In the last 24 hours. */
-internal fun isFresh(at: Long, now: Long) = now - at < 86_400_000L
 
 /** Ours: the earlier chats before "Show all". */
 internal const val EARLIER = 15

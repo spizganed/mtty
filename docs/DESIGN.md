@@ -13,7 +13,8 @@ What to build toward, and what never to do. Values live in code: `UiTokens`, `Ui
 
 ## The look
 - **The message box is the reference.** What holds content is `Modifier.glass`: its fill, its 1 dp line, a corner of `Corners` (`box` for groups, cards, dialogs and menus, `row` for one row that stands alone, `small` inside a row, `pill` for buttons and bars). A state changes the tint or the line, never the shape.
-- **Color means something, and the icon carries it.** `accent`: runs, act now, the main action, what you can tap, your own words. `green`: done, start, accept. `error`: failed, stop, cancel, delete. Gray: off. Words stay in `label` or `secondary`. `Hue` tells kinds apart (modes, tasks, terminal keys) and is never a state. The mark of an agent keeps its own color in lists of chats.
+- **Color means something, and the icon carries it.** `accent`: runs, act now, the main action, what you can tap, the outline of your own messages. `green`: done, start, accept. `error`: failed, stop, cancel, delete. Gray: off. Words stay in `label` or `secondary`. `Hue` tells kinds apart (modes, tasks, terminal keys) and is never a state. The mark of an agent keeps its own color in lists of chats.
+- **Your own messages** sit in a bubble with no fill, a 1 dp line in `accent`, and words in `label`.
 - **Buttons and pills have no fill:** a line (`pillLine`, `uiButtonSurface`) and an icon in the color of what they do (`ButtonKind`, `buttonInk`). A label never stands alone: `buttonIcon` finds the icon by its first word, a small place gets the icon only.
 - **A state is one mark in one place:** the spinner turns into the check or the X. No word beside it that says the same, only what the user must know or do.
 - **Motion** comes from `UiMotion`: springs follow the finger, fades change what you read. `UiSwapText`, `UiCountText` and `UiReveal` do the usual cases.

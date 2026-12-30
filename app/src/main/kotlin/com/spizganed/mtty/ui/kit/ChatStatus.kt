@@ -1,5 +1,4 @@
 package com.spizganed.mtty.ui.kit
-import com.spizganed.mtty.ui.settings.uptime
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.height
@@ -96,11 +95,24 @@ internal fun listWords(s: Session, status: ChatStatus): Pair<String, ChatStatus>
     else -> "Ready" to ChatStatus.Idle
 }
 
+/** A running clock from 00:00: "00:42", "12:05", "1:02:05", "2d 04:10". */
+internal fun openClock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    return when {
+        s < 3600 -> "%02d:%02d".format(java.util.Locale.US, m, s % 60)
+        s < 86_400 -> "%d:%02d:%02d".format(java.util.Locale.US, h, m, s % 60)
+        else -> "%dd %02d:%02d".format(java.util.Locale.US, s / 86_400, h % 24, m)
+    }
+}
+
 /** How long a chat is open, since [at] (ms). Its own part: only this text changes each second. */
 @Composable
-internal fun OpenFor(at: Long, before: String = "", active: Boolean = true) {
+internal fun OpenFor(at: Long, color: Color = uiPaletteOf().secondary, before: String = "", active: Boolean = true) {
     val now by rememberNow(active)
-    Text(before + uptime(now * 1000 - at), style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = uiPaletteOf().secondary, maxLines = 1)
+    val ink by animateColorAsState(color, UiMotion.fade(), label = "openClock")
+    Text(before + openClock(now * 1000 - at), style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = ink, maxLines = 1)
 }
 
 /** The words of a chat in a list that has [StatusMark] too: null for what the mark says alone. */
@@ -227,14 +239,14 @@ internal fun OpenChatRow(s: Session, status: ChatStatus, current: Boolean = fals
             }
         },
         end = {
-            if (s.startedAt > 0) OpenFor(s.startedAt)
+            if (s.startedAt > 0) OpenFor(s.startedAt, statusColor(status))
             StatusMark(status, s.external)
         },
     )
 }
 
 /**
- * A closed chat: a quiet title, the mark of its agent in its color, and its time at the end (today's in the accent), or [note] in its place. [detail]: a line under the title. One that runs outside mtty
+ * A closed chat: a quiet title, the mark of its agent in its color, and its time at the end in quiet gray, or [note] in its place. [detail]: a line under the title. One that runs outside mtty
  * ([HistoryEntry.external]) looks open.
  */
 @Composable
@@ -248,10 +260,7 @@ internal fun PastChatRow(e: HistoryEntry, pinned: Boolean, detail: String?, note
         end = {
             if (e.external) StatusMark(ChatStatus.Idle, external = true)
             else if (e.failed != null) Text(e.whenText(), style = UiTokens.caption1, color = MaterialTheme.colorScheme.error)
-            else {
-                val now = System.currentTimeMillis()
-                Text(note ?: historyTime(e.modified, now), style = UiTokens.caption1, color = if (note == null && isFresh(e.modified, now)) p.accentText else p.secondary, maxLines = 1)
-            }
+            else Text(note ?: historyTime(e.modified, System.currentTimeMillis()), style = UiTokens.caption1, color = p.secondary, maxLines = 1)
         },
     )
 }

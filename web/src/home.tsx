@@ -74,8 +74,8 @@ export function FolderPill() {
   const icon = (cwd: string) => (cwd === "/" ? "Terminal" : cwd === "/sdcard" ? "Phone" : "Folder")
   const inside = (x: Folder) => x.path === newCwd() || !!x.repos?.some(r => r.path === newCwd())
   const list = () => {
-    const words = q().toLowerCase()
-    if (words) return folders().filter(f => f.x.name.toLowerCase().includes(words))
+    const words = q().trim().toLowerCase()
+    if (words) return folders().filter(f => f.x.name.toLowerCase().includes(words) || f.x.path.toLowerCase().includes(words) || !!f.x.repos?.some(r => r.name.toLowerCase().includes(words) || r.path.toLowerCase().includes(words)))
     return all() || folders().length <= SHORT + 1 ? folders() : folders().filter((f, i) => i < SHORT || inside(f.x))
   }
   const take = (cwd: string) => { setOpen(false); keep({ cwd }) }
@@ -84,7 +84,7 @@ export function FolderPill() {
     <>
       <Button ref={at} kind="pill" onClick={() => { setQ(""); setAll(false); setRepos(""); setOpen(true) }} aria-label={`Folder: ${name(newCwd())}`}><Icon name={icon(newCwd())} size={16} /><Swap text={name(newCwd())} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Folder">
-        <Show when={data.projects.length > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search" autofocus={!TOUCH} /></label></Show>
+        <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Find a project" autofocus={!TOUCH} /></label>
         <div class="models">
           <For each={list()}>{f => (<>
             <div class="co-folder">
@@ -93,8 +93,9 @@ export function FolderPill() {
             </div>
             <Show when={repos() === f.x.path || (inside(f.x) && newCwd() !== f.x.path)}><div class="co-repos"><For each={f.x.repos}>{r => <MenuItem icon="Folder" text={r.name} detail={detail(r)} on={newCwd() === r.path} onPick={() => take(r.path)} />}</For></div></Show>
           </>)}</For>
-          <Show when={!q() && folders().length > SHORT + 1}><Button kind="row" aria-expanded={all()} onClick={() => setAll(!all())}><Icon name="Down" size={20} class="turn" />{all() ? "Show Less" : `Show All ${folders().length} Folders`}</Button></Show>
-          <For each={["/root", "/sdcard", "/"]}>{cwd => <MenuItem icon={icon(cwd)} text={name(cwd)} on={newCwd() === cwd} onPick={() => take(cwd)} />}</For>
+          <Show when={q().trim() && !list().length}><p class="note">No matching projects.</p></Show>
+          <Show when={!q().trim() && folders().length > SHORT + 1}><Button kind="row" aria-expanded={all()} onClick={() => setAll(!all())}><Icon name="Down" size={20} class="turn" />{all() ? "Show Less" : `Show All ${folders().length} Folders`}</Button></Show>
+          <Show when={!q().trim()}><For each={["/root", "/sdcard", "/"]}>{cwd => <MenuItem icon={icon(cwd)} text={name(cwd)} on={newCwd() === cwd} onPick={() => take(cwd)} />}</For></Show>
         </div>
       </Popup>
     </>

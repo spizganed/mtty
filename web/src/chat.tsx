@@ -16,7 +16,7 @@ import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, startHere, beside, go, newTerminal, start } from "./state"
 import { hide, show } from "./motion"
 import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, copy, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
-import { LONG_TOOL_MS, OWNER, type Sub, uptime, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
+import { LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
 
 /** The rows of the chat on screen, with the calls that get no result any more marked as stopped. */
 const chatRows = createRoot(() => {
@@ -62,7 +62,7 @@ function Bar(p: { menu: () => void }) {
           onClick={() => setMenu(true)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMenu(true) } }}>
           <h1><Swap text={s() ? s()!.title || "New Chat" : current() ?? ""} /><Icon name="Down" size={16} /></h1>
           <Show when={s()}>
-            <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span><Show when={s()!.startedAt}>{at => <OpenFor at={at()} />}</Show></p>
+            <p><span class={status() === "idle" ? "" : `st-${status()}`}><Swap text={[statusWords(s()!, status()), folderName(s()!.path)].filter(Boolean).join(" · ")} /></span><Show when={s()!.startedAt}>{at => <OpenFor at={at()} status={status()} />}</Show></p>
           </Show>
         </div>
         <Popup at={() => title} open={menu()} onClose={() => setMenu(false)} label="Chat" width={300}><ChatMenu close={() => setMenu(false)} /></Popup>
@@ -264,9 +264,9 @@ const Glyph = (p: { name: keyof typeof GLYPHS; size?: number; class?: string }) 
 )
 
 /** How long a chat is open. */
-function OpenFor(p: { at: number }) {
+function OpenFor(p: { at: number; status: Status }) {
   const now = useNow()
-  return <span class="ch-open"> · {uptime(now() - p.at)}</span>
+  return <span class={`ch-open${p.status === "idle" ? "" : ` st-${p.status}`}`}> · {openClock(now() - p.at)}</span>
 }
 
 /** The mark of a step that runs: it turns into the check or the cross. */
@@ -397,8 +397,8 @@ function Mine(p: { r: Row }) {
   return (
     <>
       <Show when={p.r.images?.length}><div class="pics mine"><For each={p.r.images}>{src => <Picture src={src} />}</For></div></Show>
-      <div class="bubble" classList={{ waits: p.r.sent === "sending" || p.r.sent === "queued", failed: p.r.sent === "failed" }}>
-        <Show when={said().text}><span>{said().text}</span></Show>
+      <div class="bubble" classList={{ plain: !look["chat.ownBubble"], waits: p.r.sent === "sending" || p.r.sent === "queued", failed: p.r.sent === "failed" }}>
+        <Show when={said().text}><Show when={look["chat.ownBubble"]} fallback={<Markdown text={said().text} />}><span>{said().text}</span></Show></Show>
         <For each={names()}>{n => <span class="chip"><Icon name="File" size={16} />{n}</span>}</For>
       </div>
       <div class="meta mine">

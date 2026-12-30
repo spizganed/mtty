@@ -305,6 +305,7 @@ internal fun FolderList(
     projects: List<Project>, lastChat: Map<String, Long>, picked: String?, other: Boolean, all: androidx.compose.runtime.MutableState<Boolean>,
     onPick: (String) -> Unit, onOther: () -> Unit, onRepos: (Project) -> Unit,
     footer: String? = null, branch: String? = null, onBranch: () -> Unit = {}, onHold: ((Project) -> Unit)? = null,
+    showPlaces: Boolean = true,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     val pickedProject = projects.firstOrNull { pr -> !other && (pr.path == picked || pr.repos.any { it.path == picked }) }
@@ -335,9 +336,11 @@ internal fun FolderList(
         if (projects.size > FOLDERS_SHORT + 1) row {
             UiActionRow(if (all.value) "Show Less" else "Show All ${projects.size} Folders", icon = if (all.value) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { all.value = !all.value }
         }
-        row { PickRow("Phone Storage", null, !other && picked == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { onPick("/sdcard") } }
-        row { PickRow("Ubuntu", null, !other && picked == "/", null, icon = UiIcons.Terminal) { onPick("/") } }
-        row { PickRow("Other Folder", null, other, null, icon = UiIcons.Folder, onClick = onOther) }
+        if (showPlaces) {
+            row { PickRow("Phone Storage", null, !other && picked == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { onPick("/sdcard") } }
+            row { PickRow("Ubuntu", null, !other && picked == "/", null, icon = UiIcons.Terminal) { onPick("/") } }
+            row { PickRow("Other Folder", null, other, null, icon = UiIcons.Folder, onClick = onOther) }
+        }
     }
 }
 

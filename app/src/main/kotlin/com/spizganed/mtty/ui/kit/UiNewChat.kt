@@ -11,10 +11,8 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.togetherWith
@@ -146,12 +144,14 @@ internal fun newChat(
     // A new empty project in ~/projects (mttyd project-new).
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    var finding by remember { mutableStateOf(false) }
+    var folderQuery by remember { mutableStateOf("") }
+    var askedFind by remember { mutableStateOf(false) }
     val foundRepos by mttyd.foundRepos.collectAsState()
 
     // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
     // and the model. [sheet]: the picker that is open.
     var sheet by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sheet) { if (sheet != "folder") { folderQuery = ""; askedFind = false } }
     /** Where the folder dialog stands: under the title or on the message box, as it was opened. */
     var folderAt by remember { mutableStateOf(DialogAt.Box) }
     var firstText by draft::draft
@@ -299,23 +299,49 @@ internal fun newChat(
             sheet = null
         }
         UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }, at = folderAt) {
-            // Folder first: where the chat works is the pick that changes most.
-            FolderList(
-                projects, lastChat, project, other, allFolders,
-                onPick = ::take, onOther = { browse = true },
-                onRepos = { reposOf = it },
-                branch = (branchPick ?: branches?.current).takeIf { branches != null && branches.list.size > 1 }, onBranch = { branchOpen = true },
-                onHold = { held = it },
+            fun askFind() {
+                if (!askedFind) {
+                    askedFind = true
+                    mttyd.foundRepos.value = null
+                    mttyd.send("workspace-find")
+                }
+            }
+            UiSearchField(
+                folderQuery, { folderQuery = it; if (it.isNotEmpty()) askFind() },
+                Modifier.padding(bottom = Space.sm).onFocusChanged { if (it.isFocused) askFind() },
+                placeholder = "Find a project",
             )
-            // The ways to get a new folder: one line of buttons, not three rows in the list.
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(vertical = Space.sm),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                UiButton("New Project", icon = Icons.Rounded.CreateNewFolder, small = true) { creating = !creating }
-                UiButton("From GitHub", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload, small = true) { cloning = true }
-                UiButton("Find Projects", icon = androidx.compose.material.icons.Icons.Rounded.Search, small = true) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") }
+            val searching = folderQuery.isNotBlank()
+            val shownProjects = remember(projects, folderQuery) { filterProjects(projects, folderQuery) }
+            val extraRepos = remember(foundRepos, folderQuery) { foundRepos?.let { filterFoundRepos(it, folderQuery) }.orEmpty() }
+            if (!searching || shownProjects.isNotEmpty()) {
+                // Folder first: where the chat works is the pick that changes most.
+                FolderList(
+                    shownProjects, lastChat, project, other, if (searching) remember { mutableStateOf(true) } else allFolders,
+                    onPick = ::take, onOther = { browse = true },
+                    onRepos = { reposOf = it },
+                    branch = (branchPick ?: branches?.current).takeIf { branches != null && branches.list.size > 1 }, onBranch = { branchOpen = true },
+                    onHold = { held = it },
+                    showPlaces = !searching,
+                )
+            }
+            if (extraRepos.isNotEmpty()) {
+                UiGroup {
+                    extraRepos.forEach { path ->
+                        row {
+                            UiRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.accent) }) {
+                                mttyd.send("workspace-add", "path" to path)
+                                mttyd.foundRepos.value = foundRepos.orEmpty() - path
+                            }
+                        }
+                    }
+                }
+            } else if (searching && shownProjects.isEmpty()) {
+                UiNote(if (askedFind && foundRepos == null) "Looking for projects…" else "No matching projects.")
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UiButton("New", Modifier.weight(1f).semantics { contentDescription = "New project" }, icon = UiIcons.Folder, small = true) { creating = !creating }
+                UiButton("Clone", Modifier.weight(1f).semantics { contentDescription = "Clone from GitHub" }, leading = { BrandIcon("github", it, 16.dp, useTint = true) }, small = true) { cloning = true }
             }
             AnimatedVisibility(creating, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
                 Row(Modifier.padding(bottom = UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -379,26 +405,6 @@ internal fun newChat(
             dismiss = if (pr.saved || !busy) ({ UiAlertButton("Cancel") { held = null } }) else null,
         )
     }
-    if (finding) {
-        UiAlert(
-            onDismiss = { finding = false }, title = { Text("Find Projects") },
-            text = {
-                val list = foundRepos
-                when {
-                    list == null -> Text("Looking for projects on this phone…")
-                    list.isEmpty() -> Text("No new project found.")
-                    else -> UiGroup {
-                        list.forEach { path ->
-                            row { UiRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
-                                mttyd.send("workspace-add", "path" to path); mttyd.foundRepos.value = list - path
-                            } }
-                        }
-                    }
-                }
-            },
-            confirm = { UiAlertButton("Done", main = true) { finding = false } }, dismiss = null, wide = true,
-        )
-    }
     if (cloning) RepoPage(mttyd, projects.map { it.name }.toSet()) { cloning = false }
     }
     return NewChat(
@@ -425,6 +431,23 @@ internal fun lastChatOf(pr: Project, lastChat: Map<String, Long>): Long? =
 /** [projects] with the ones of the newest chat first; projects with no chat keep the order of mttyd (newest folder) after them. */
 internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>): List<Project> =
     projects.withIndex().sortedWith(compareByDescending<IndexedValue<Project>> { lastChatOf(it.value, lastChat) ?: Long.MIN_VALUE }.thenBy { it.index }).map { it.value }
+
+/** Projects matching [query] by name, path, or any nested repo's name or path. */
+internal fun filterProjects(projects: List<Project>, query: String): List<Project> {
+    val q = query.trim()
+    if (q.isEmpty()) return projects
+    return projects.filter { pr ->
+        pr.name.contains(q, ignoreCase = true) || pr.path.contains(q, ignoreCase = true) ||
+            pr.repos.any { it.name.contains(q, ignoreCase = true) || it.path.contains(q, ignoreCase = true) }
+    }
+}
+
+/** Discovered repos matching [query] by path. */
+internal fun filterFoundRepos(repos: List<String>, query: String): List<String> {
+    val q = query.trim()
+    if (q.isEmpty()) return repos
+    return repos.filter { it.contains(q, ignoreCase = true) }
+}
 
 /**
  * A greeting for the home screen of New Chat (`local/UI-COPY-SPEC.md`, section 2): 95 percent from the pool of the [hour]
@@ -606,10 +629,18 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
             }
         }
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Text(
-                text, Modifier.widthIn(max = 300.dp).padding(horizontal = Space.sm, vertical = Space.xs),
-                style = UiTokens.subhead.copy(fontWeight = FontWeight.Medium), color = p.accent, maxLines = 8, overflow = TextOverflow.Ellipsis,
-            )
+            if (ChatLook.ownBubble) {
+                Box(Modifier.widthIn(max = 300.dp).pillLine(p.accent, Corners.box)) {
+                    Text(
+                        text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
+                        style = UiTokens.subhead, color = p.label, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Box(Modifier.widthIn(max = 300.dp).padding(horizontal = Space.sm, vertical = Space.xs)) {
+                    Markdown(text, selectable = false, codeColor = p.accent, textColor = p.accent)
+                }
+            }
         }
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkingMark(22.dp)
