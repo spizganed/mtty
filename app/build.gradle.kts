@@ -43,7 +43,11 @@ android {
         if (providers.gradleProperty("mttyNewApi").isPresent) { checkOnly += "NewApi"; checkDependencies = true }
     }
     // Unit tests run on the JVM: an Android call such as Os.chmod (TarExtract) does nothing there instead of throwing.
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // MTTY_BIG=1 runs the tests of over a minute too (BigArchiveTest): each release does.
+        unitTests.all { it.systemProperty("mtty.big", providers.environmentVariable("MTTY_BIG").getOrElse("")) }
+    }
     namespace = "com.spizganed.mtty"
     compileSdk = 37
 

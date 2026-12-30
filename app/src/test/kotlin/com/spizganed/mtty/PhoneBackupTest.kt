@@ -125,7 +125,13 @@ class PhoneBackupTest {
             prove(made.bytes)
             assertThrows(IOException::class.java) { prove(made.bytes, made.entries + 1) }
             for (cut in listOf(1, 5, 200, made.bytes.size / 2)) assertThrows("cut $cut", IOException::class.java) { prove(made.bytes.copyOf(made.bytes.size - cut)) }
-            for (at in listOf(made.bytes.size / 3, made.bytes.size / 2)) assertThrows("bit $at", IOException::class.java) { prove(made.bytes.copyOf().also { it[at] = (it[at] + 1).toByte() }) }
+            for (at in listOf(made.bytes.size / 3, made.bytes.size / 2)) {
+                val hurt = made.bytes.copyOf().also { it[at] = (it[at] + 1).toByte() }
+                // A gzip can say the same bytes in more than one way: now and then a changed one still gives the same files, and that is no damage.
+                fun tar(b: ByteArray) = java.util.zip.GZIPInputStream(b.inputStream()).readBytes()
+                if (p == null && runCatching { tar(hurt).contentEquals(tar(made.bytes)) }.getOrDefault(false)) prove(hurt)
+                else assertThrows("byte $at", IOException::class.java) { prove(hurt) }
+            }
         }
         val locked = make(home(), pass).bytes
         assertEquals("Wrong password.", assertThrows(IOException::class.java) { BackupArchive.open(locked.inputStream(), "not this one".toCharArray()) }.message)

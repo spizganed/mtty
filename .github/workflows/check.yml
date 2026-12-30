@@ -1,5 +1,7 @@
 # Fast checks on each push: the mttyd tests, the protocol tests, the node tests and the docs lint. The job kotlin runs the Kotlin unit tests of :app and :term on x64 (the terminal tests that need the arm64
 # host library skip). A new push cancels the old run.
+# A push that changes only docs, the changelog or VERSION runs just the docs lint, when the commit before it passed: release.yml wants
+# a passed run for its commit.
 name: check
 on:
   push:
@@ -7,38 +9,77 @@ on:
   pull_request:
 permissions:
   contents: read
+  actions: read # the result of the run before
 env:
   CGO_ENABLED: 0 # as setup/pack-mttyd.sh builds it. go.mod picks the version of Go.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  what:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.status, (.files | length), .files[].filename'); then
+            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --commit "$BEFORE" --limit 1 --json conclusion --jq '.[0].conclusion' || true)
+            status=$(echo "$files" | sed -n 1p); count=$(echo "$files" | sed -n 2p)
+            # The answer names 300 files at the most.
+            if [ "$passed" = success ] && [ "$status" = ahead ] && [ "$count" -gt 0 ] && [ "$count" -lt 300 ] &&
+              ! echo "$files" | tail -n +3 | grep -qvE '^(docs/.*|[^/]*\.md|VERSION)$'; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: what
     # arm64, as the phone: the tests run the same code paths.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: needs.what.outputs.code == 'true'
         with:
           node-version: 22
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: needs.what.outputs.code == 'true'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-check-${{ hashFiles('**/go.sum') }}-${{ hashFiles('mttyd-go/**/*.go', 'packages/agentADB/**/*.go') }}
+          restore-keys: |
+            go-check-${{ hashFiles('**/go.sum') }}-
+            go-check-
       # Some bridge tests run the fake agents in mttyd/fixtures with node.
       - name: mttyd tests
+        if: needs.what.outputs.code == 'true'
         run: |
           go vet -C mttyd-go ./...
           go vet -C packages/agentADB ./... && go test -C packages/agentADB -count=1 ./...
-          go test -C mttyd-go -count=1 ./...
+          sh scripts/go-test.sh
       - name: protocol tests
+        if: needs.what.outputs.code == 'true'
         run: |
           go build -C mttyd-go -ldflags="-X main.buildVersion=$(cat VERSION)" -o "$RUNNER_TEMP/mttyd" .
           npm ci --prefix packages/agentADB/mtty
           MTTYD_BIN=$RUNNER_TEMP/mttyd node packages/agentADB/mtty/tests/run.mjs
       - name: node tests
+        if: needs.what.outputs.code == 'true'
         run: node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js mttyd/shell.test.js
       - name: docs lint
         run: DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
 
   kotlin:
+    needs: what
+    if: needs.what.outputs.code == 'true'
     # x64: the Android SDK tools (aapt2) have no arm64 Linux build, and ubuntu-latest has the SDK installed.
     # The terminal tests that need libmtty-vt-host.so skip here: the build script makes it for arm64 only (Zig on arm64).
     runs-on: ubuntu-latest
@@ -52,8 +93,11 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.gradle/caches
-          key: gradle-check-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-check-
+          # With the sources of the modules: their compiled code comes from the cache then, only :app compiles again.
+          key: gradle-check-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}-${{ hashFiles('packages/**/*.kt') }}
+          restore-keys: |
+            gradle-check-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}-
+            gradle-check-
       - name: Fetch speech engines
         run: sh tools/fetch-speech.sh
       - name: Kotlin unit tests

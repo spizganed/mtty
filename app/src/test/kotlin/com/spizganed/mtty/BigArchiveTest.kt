@@ -9,12 +9,13 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-/** The backup over 4 GB. It takes about a minute, so it is not in PhoneBackupTest: run it with --tests '*BigArchive*'. */
+/** The backup over 4 GB. It takes about a minute, so only a release runs it (scripts/check.sh), or MTTY_BIG=1 with --tests '*BigArchive*'. */
 class BigArchiveTest {
     private val pass = "correct horse 7".toCharArray()
 
     /** 4.1 GB of zeros in both layers, with no file and little memory. The sizes need zip64 and more than 32 bits. */
     @Test fun moreThan4GbGoesThroughBothLayers() {
+        org.junit.Assume.assumeTrue(System.getProperty("mtty.big") == "1")
         val size = (4L shl 30) + (100 shl 20)
         class Zeros(var left: Long) : InputStream() {
             override fun read() = if (left-- > 0) 0 else -1

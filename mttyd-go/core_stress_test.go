@@ -686,7 +686,7 @@ func TestCoreStyledScreen(t *testing.T) {
 func TestCoreSlowLinkHoldsUpNobody(t *testing.T) {
 	h := coreHub(t)
 	srv := coreServer(t, h)
-	coreRun(t, h, "flood", "read x; seq -f 'line %09.0f' 1 1600000; echo ALL-DONE; sleep 30", false)
+	coreRun(t, h, "flood", "read x; seq -f 'line %09.0f' 1 500000; echo ALL-DONE; sleep 30", false)
 	slow, fast := coreDial(t, h, srv), coreDial(t, h, srv)
 	// Android gives a socket up to 24 MB on mobile data: then the kernel holds it all, and no link is slow.
 	if err := slow.NetConn().(*net.TCPConn).SetReadBuffer(64 << 10); err != nil {
@@ -698,7 +698,7 @@ func TestCoreSlowLinkHoldsUpNobody(t *testing.T) {
 	}
 	began := time.Now()
 	_ = fast.WriteMessage(websocket.BinaryMessage, []byte("\r"))
-	fast.untilTerm("ALL-DONE") // slow reads nothing: 25 MB wait for it
+	fast.untilTerm("ALL-DONE") // slow reads nothing: 8 MB wait for it, four times what its queue holds
 	t.Logf("the fast link took %v", time.Since(began))
 	h.mu.RLock()
 	for c := range h.clients {
@@ -712,8 +712,11 @@ func TestCoreSlowLinkHoldsUpNobody(t *testing.T) {
 
 	// Later it gets a new terminal that ends as the one of the fast link.
 	out := slow.untilTerm("ALL-DONE")
+	if bytes.Count(out, []byte("line ")) > 400000 {
+		t.Error("the slow link lost nothing: this test shows nothing")
+	}
 	i := bytes.LastIndex(out, []byte("\x1bc"))
-	if i < 0 || !bytes.Contains(out[i:], []byte("line 001600000")) {
+	if i < 0 || !bytes.Contains(out[i:], []byte("line 000500000")) {
 		t.Fatalf("no fresh snapshot in %d bytes", len(out))
 	}
 }

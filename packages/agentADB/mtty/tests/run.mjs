@@ -311,11 +311,11 @@ test('an idle watcher still sends the done alert at once when the Stop hook writ
   const bin = `${a.home}/bin`;
   const cwd = `${a.home}/projects/idle`;
   mkdirSync(cwd, { recursive: true });
-  // The stand-in waits until the watcher is in its slow look (30 s with no action), then writes a Stop event as the hook does.
-  writeFileSync(`${bin}/claude`, `#!/bin/sh\nprintf '{}' > "$MTTY_STATUS"\nprintf '❯ \\n'\nsleep 36\ndate +%s%N > "$MTTY_STATUS.stopped"\necho '{"hook_event_name":"Stop"}' >> "$MTTY_STATUS.events"\nsleep 30\n`);
+  // The stand-in waits past the first look of the watcher by itself (each 5 s, fileTail), then writes a Stop event as the hook does.
+  writeFileSync(`${bin}/claude`, `#!/bin/sh\nprintf '{}' > "$MTTY_STATUS"\nprintf '❯ \\n'\nsleep 7\ndate +%s%N > "$MTTY_STATUS.stopped"\necho '{"hook_event_name":"Stop"}' >> "$MTTY_STATUS.events"\nsleep 30\n`);
   chmodSync(`${bin}/claude`, 0o755);
   a.send({ t: 'new', name: 'idle1', cwd, harness: 'claude' });
-  const done = await a.wait(m => m.t === 'alert' && m.session === 'idle1' && m.kind === 'done', 45000);
+  const done = await a.wait(m => m.t === 'alert' && m.session === 'idle1' && m.kind === 'done', 20000);
   const at = Date.now();
   const stopped = Number(readFileSync(`${a.home}/.cache/mtty/status/idle1.claude.json.stopped`, 'utf8')) / 1e6;
   ok(done && at - stopped < 1000, `the alert came ${Math.round(at - stopped)} ms after the Stop event`);

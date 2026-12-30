@@ -23,7 +23,7 @@ export CGO_ENABLED=0
 quiet go vet -C mttyd-go ./...
 quiet go vet -C packages/agentADB ./...
 quiet go test -C packages/agentADB -count=1 ./...
-quiet go test -C mttyd-go -count=1 ./...
+quiet sh scripts/go-test.sh
 quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js mttyd/shell.test.js
 BIN=$(mktemp -d)
 trap 'rm -rf "$BIN"' EXIT
@@ -34,4 +34,4 @@ sh tools/fetch-speech.sh
 make -C packages/sidepod install-app
 sh setup/pack-mttyd.sh
 quiet npm test --prefix web
-sh gradlew -q :app:testDebugUnitTest :term:testDebugUnitTest
+MTTY_BIG=1 sh gradlew -q :app:testDebugUnitTest :term:testDebugUnitTest

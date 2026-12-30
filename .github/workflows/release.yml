@@ -117,6 +117,10 @@ jobs:
           make -C packages/sidepod install-app
           MTTYD_BIN="$PWD/_native/_native/mttyd" sh setup/pack-mttyd.sh
 
+      # check.yml leaves out the tests of over a minute.
+      - name: The backup over 4 GB
+        run: MTTY_BIG=1 sh gradlew :app:testDebugUnitTest --tests '*BigArchiveTest' --console=plain
+
       - name: Configure release signing keystore
         env:
           MTTY_KEYSTORE_B64: ${{ secrets.MTTY_KEYSTORE_B64 }}
