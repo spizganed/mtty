@@ -131,5 +131,11 @@ class VoiceTurnsTest {
         assertEquals(VoiceNotes.HOW, VoiceNotes.before(chat, spoken = true))
         VoiceNotes.lost(chat, VoiceNotes.HOW + "Hello")
         assertEquals(VoiceNotes.HOW, VoiceNotes.before(chat, spoken = true))
+        // Another voice: the agent hears of it once.
+        VoiceNotes.gender = "female"
+        val note = VoiceNotes.before(chat, spoken = true)
+        VoiceNotes.gender = null
+        assert("Your voice is female" in note)
+        assertEquals("Fix it", withoutVoiceNote(note + "Fix it"))
     }
 }

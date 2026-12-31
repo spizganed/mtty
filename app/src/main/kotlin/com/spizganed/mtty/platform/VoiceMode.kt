@@ -396,6 +396,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         if (mttyd.wanted.value != session) { stop(); return }
         sent = true; silent = true
         words.value = ""
+        VoiceNotes.gender = Phonon.picked(context).run { gender.takeIf { lang != "en" } }
         mttyd.sendMessage(text, emptyList(), text, spoken = true)
         onSent?.invoke()
     }
@@ -483,12 +484,16 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
  */
 internal object VoiceNotes {
     /** [on]: the last message was spoken. [context]: the most of its context that the chat used since the note, in percent. */
-    private class Told(var on: Boolean = true, var context: Float = 0f)
+    private class Told(val gender: String?, var on: Boolean = true, var context: Float = 0f)
     private val chats = HashMap<String, Told>()
 
     internal const val HOW = VOICE_NOTE + "on. The user speaks and hears your replies read aloud: reply in 1 to 3 short, natural sentences, a short one first. " +
         "Before you use tools, say in one short sentence what you do. Code, diffs, paths and links stay in the chat: say in words what they are. " +
         "Later messages start with the tag voice mode-on (spoken) or voice mode-off (typed: reply as usual). Speech to text can get words wrong.]\n"
+
+    /** "female" or "male" for a voice that does not speak English: many languages say "I changed it" in two ways. */
+    var gender: String? = null
+    private fun how() = gender?.let { HOW.replace("]\n", " Your voice is $it: speak of yourself in the $it form where the language has one.]\n") } ?: HOW
 
     /** The key of a chat. A new session has no chat id yet: its name stands in until the id comes. */
     fun key(session: String, chat: String?): String {
@@ -501,7 +506,7 @@ internal object VoiceNotes {
     fun before(key: String, spoken: Boolean): String {
         val told = chats[key]
         return when {
-            spoken && told == null -> { chats[key] = Told(); HOW }
+            spoken && (told == null || gender != null && told.gender != gender) -> { chats[key] = Told(gender, context = told?.context ?: 0f); how() }
             spoken -> { told!!.on = true; VOICE_ON }
             told?.on == true -> { told.on = false; VOICE_OFF }
             else -> ""

@@ -1,7 +1,7 @@
 // Voice mode and dictation on the PC (VoiceMode.kt, VoicePanel.kt, Voice.kt): the microphone, the models and the voice are here, the phone gets text.
 import "./voice.css"
 import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
-import { current, data, say, setTalking, setToast } from "../state"
+import { current, data, notes, say, setTalking, setToast } from "../state"
 import { Button, Dialog, Icon, Popup, reduced } from "../ui"
 import { look } from "../prefs"
 import { glideToEnd } from "../motion"
@@ -9,7 +9,7 @@ import { Hills, type Rgb, type Shows } from "./hills"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
 import { type ModelFile, download, missing } from "./models"
-import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles, voiceLanguage } from "./sound"
+import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles, voiceGender, voiceLanguage } from "./sound"
 import { Dictated, Speech, turnWait } from "./turns"
 
 export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
@@ -97,7 +97,7 @@ function begin(session: string) {
       hearing = false
       const text = held
       held = ""
-      if (text) { sent = silent = true; setWords(""); say(text, [], undefined, session) }
+      if (text) { sent = silent = true; setWords(""); notes.gender = voiceGender(); say(text, [], undefined, session) }
       show()
     }
     look()

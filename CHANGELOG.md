@@ -4,7 +4,10 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.2.3
+
+- The app icon is white and bolder on black, everywhere.
+- Voice mode tells the agent if its voice is female or male, so it says "zmieniłam" or "zmieniłem" to fit.
 
 ## 4.2.2
 

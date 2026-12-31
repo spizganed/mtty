@@ -10,7 +10,7 @@
 {"code": "ja", "name": "Japanese", "model": "phonon-40m-ja", "sample": "三つのファイルを変更して、テストはすべて通りました。今すぐ送りましょうか？", "fillers": ["確認します。", "少々お待ちください。", "見てみますね。"]},
 {"code": "ko", "name": "Korean", "model": "phonon-40m-ko", "sample": "파일 세 개를 수정했고 모든 테스트를 통과했어요. 지금 올릴까요?", "fillers": ["확인해 볼게요.", "잠시만요.", "한번 볼게요."]},
 {"code": "no", "name": "Norwegian", "model": "phonon-40m-no", "sample": "Jeg har endret tre filer, og alle testene går gjennom. Vil du at jeg skal sende det nå?", "fillers": ["Jeg sjekker.", "Et øyeblikk.", "La meg se."]},
-{"code": "pl", "name": "Polish", "model": "phonon-40m-pl", "sample": "Zmieniłem trzy pliki i wszystkie testy przeszły. Chcesz, żebym teraz wysłał zmiany?", "fillers": ["Już sprawdzam.", "Chwileczkę.", "Zaraz zobaczę."]},
+{"code": "pl", "name": "Polish", "model": "phonon-40m-pl", "sample": "Trzy pliki są zmienione, a wszystkie testy przeszły. Wysłać teraz zmiany?", "fillers": ["Już sprawdzam.", "Chwileczkę.", "Zaraz zobaczę."]},
 {"code": "pt", "name": "Portuguese", "model": "phonon-40m-multilingual", "sample": "Alterei três arquivos e todos os testes passam. Quer que eu envie agora?", "fillers": ["Vou verificar.", "Um momento.", "Deixa eu ver."]},
 {"code": "es", "name": "Spanish", "model": "phonon-40m-multilingual", "sample": "He cambiado tres archivos y todas las pruebas pasan. ¿Quieres que lo suba ahora?", "fillers": ["Voy a comprobarlo.", "Un momento.", "Déjame ver."]},
 {"code": "sv", "name": "Swedish", "model": "phonon-40m-sv", "sample": "Jag har ändrat tre filer och alla tester går igenom. Vill du att jag skickar upp det nu?", "fillers": ["Jag kollar.", "Ett ögonblick.", "Låt mig se."]}

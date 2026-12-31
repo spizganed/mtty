@@ -19,6 +19,8 @@ export const lang = () => language().code
 export const setLang = (code: string) => keep({ lang: code })
 export const earFiles = () => [VAD, packFile(language().pack)]
 export const voiceLanguage = () => languageOf(prefs.voice)
+/** Null for English: it has no forms for it. */
+export const voiceGender = () => { const v = VOICES.find(v => v.id === prefs.voice); return v && v.lang !== "en" ? v.gender : null }
 /** Takes the first voice of a language. */
 export const setVoiceLanguage = (code: string) => { if (code !== voiceLanguage().code) keep({ voice: code === "en" ? NONE.voice : VOICES.find(v => v.lang === code)!.id }) }
 export const voiceFiles = () => [...modelFiles(voiceLanguage().code), voiceFile(prefs.voice)]

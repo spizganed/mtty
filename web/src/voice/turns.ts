@@ -122,7 +122,9 @@ export const HOW = "[Voice mode: on. The user speaks and hears your replies read
   "Before you use tools, say in one short sentence what you do. Code, diffs, paths and links stay in the chat: say in words what they are. " +
   "Later messages start with the tag voice mode-on (spoken) or voice mode-off (typed: reply as usual). Speech to text can get words wrong.]\n"
 export class Notes {
-  private chats = new Map<string, { on: boolean; context: number }>()
+  private chats = new Map<string, { gender?: string | null; on: boolean; context: number }>()
+  /** "female" or "male" for a voice that does not speak English: many languages say "I changed it" in two ways. */
+  gender?: string | null
   before(key: string, text: string, spoken: boolean) {
     const told = this.chats.get(key)
     if (!spoken) {
@@ -131,9 +133,9 @@ export class Notes {
       told.on = false
       return "[voice mode-off]\n"
     }
-    if (told) { told.on = true; return "[voice mode-on]\n" }
-    this.chats.set(key, { on: true, context: 0 })
-    return HOW
+    if (told && (!this.gender || told.gender === this.gender)) { told.on = true; return "[voice mode-on]\n" }
+    this.chats.set(key, { gender: this.gender, on: true, context: told?.context ?? 0 })
+    return this.gender ? HOW.replace("]\n", ` Your voice is ${this.gender}: speak of yourself in the ${this.gender} form where the language has one.]\n`) : HOW
   }
   /** The message did not reach the agent: what its note said goes again. */
   lost(key: string) { this.chats.delete(key) }

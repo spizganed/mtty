@@ -311,6 +311,9 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   assert.equal(n.before("c", "typed", false), "")
   assert.match(n.before("c", "one", true), /^\[Voice mode: on\..*]\n$/)
   assert.deepEqual([n.before("c", "two", true), n.before("c", "/model", false), n.before("c", "typed", false), n.before("c", "typed", false), n.before("c", "three", true)], ["[voice mode-on]\n", "", "[voice mode-off]\n", "", "[voice mode-on]\n"])
+  n.gender = "female"
+  assert.match(n.before("c", "another voice", true), /^\[Voice mode: on\.[^\]]*Your voice is female[^\]]*]\n$/)
+  assert.equal(n.before("c", "four", true), "[voice mode-on]\n")
   n.context("c", 80); n.context("c", 20)
   assert.match(n.before("c", "after a compact", true), /^\[Voice mode/)
   let box = ""

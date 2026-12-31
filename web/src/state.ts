@@ -152,7 +152,7 @@ let retry: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 /** The chat that voice mode runs in. */
 export const [talking, setTalking] = createSignal<string | null>(null)
-const notes = new Notes()
+export const notes = new Notes()
 const noteKey = (name: string) => data.sessions.find(s => s.name === name)?.chat ?? name
 /** The https address of this page, when it has http: only https gets the microphone. */
 export const [safeUrl, setSafeUrl] = createSignal<string | null>(null)
