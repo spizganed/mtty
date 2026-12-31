@@ -401,8 +401,15 @@ private fun SubagentPage(tool: ChatItem.Tool, onClose: () -> Unit) {
         }
         val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
         val openChild = remember { { t: ChatItem.Tool -> child = t } }
+        // The pictures of this page, not those of the chat under it.
+        var viewing by remember { mutableStateOf<String?>(null) }
+        val openImage = remember { { src: String -> viewing = src } }
+        viewing?.let { src ->
+            val sources = (imageSources(all) + src).distinct()
+            ImageViewer(sources, sources.indexOf(src)) { viewing = null }
+        }
         child?.let { SubagentScreen(it) { child = null } }
-        androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f, LocalOpenHelper provides openChild, LocalChatText provides textActions) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f, LocalOpenHelper provides openChild, LocalOpenImage provides openImage, LocalChatText provides textActions) {
         // Landscape: the side navigation bar and the camera take the ends of the rows.
         Box(Modifier.fillMaxSize().background(p.content).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             LazyColumn(

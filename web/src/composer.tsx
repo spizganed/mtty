@@ -235,6 +235,12 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
     })
   }
   const stops = () => !!p.stop && !p.draft.trim() && !p.files.length
+  // Stop shows at once that it was heard (STOPPING_MS in UiComposer.kt).
+  const [stopping, setStopping] = createSignal(false)
+  createEffect(on([stopping, () => p.stop, () => p.chat], ([now, busy], old) => {
+    if (!busy || (old && old[2] !== p.chat)) return void setStopping(false)
+    if (now) { const t = setTimeout(() => setStopping(false), 15_000); onCleanup(() => clearTimeout(t)) }
+  }))
   /** Send shows when there is something to send or to stop (sendShown in UiComposer.kt). */
   const shown = createMemo(() => stops() || !!p.draft.trim() || p.files.length > 0 || !!p.canSendEmpty)
   // What stands beside Send makes room for it, or takes its room.
@@ -362,9 +368,9 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
         <span class="grow" />
         {p.right}
         {/* The tap leaves the focus where it is: the keyboard of a phone stays up. */}
-        <Button ref={send_} onPointerDown={e => e.preventDefault()} kind={stops() ? "stop" : "main"} class={`round send co-send${shown() ? "" : " co-off"}`} label={stops() ? "Stop" : "Send"} disabled={!stops() && !ready()}
-          onClick={() => (stops() ? p.onStop?.() : go())}>
-          <Turn on={stops()} other={<span class="stop-mark" />}><Icon name="Send" size={20} /></Turn>
+        <Button ref={send_} onPointerDown={e => e.preventDefault()} kind={stops() ? "stop" : "main"} class={`round send co-send${shown() ? "" : " co-off"}`} label={stops() ? (stopping() ? "Stopping" : "Stop") : "Send"} disabled={!stops() && !ready()}
+          onClick={() => { if (!stops()) return go(); setStopping(true); p.onStop?.() }}>
+          <Turn on={stops()} other={<span class={stopping() ? "spin" : "stop-mark"} />}><Icon name="Send" size={20} /></Turn>
         </Button>
       </div>
     </div>
@@ -453,6 +459,11 @@ export function Composer() {
     setFiles(n, [])
   }
 
+  // A Stop ends the subagents of the agent itself. The delegates are programs of their own: ask.
+  const [stopAsk, setStopAsk] = createSignal<string | null>(null)
+  const left = () => (data.delegates[name() ?? ""] ?? []).filter(d => !d.done)
+  createEffect(() => { if (!left().length) setStopAsk(null) })
+
   return (
     <>
     <Show when={!name()}><div class="pills"><FolderPill /></div></Show>
@@ -462,13 +473,19 @@ export function Composer() {
         <p>{safeUrl() ? "The browser warns once about the certificate of your phone: continue to the page." : "Open mtty Remote with the https address of your home network."}</p>
       </Dialog>
     </Show>
+    <Show when={stopAsk() === name() && left().length}>
+      <Dialog title={left().length === 1 ? "Stop the subagent too?" : `Stop ${left().length} subagents too?`} onClose={() => setStopAsk(null)}
+        buttons={<><Button onClick={() => setStopAsk(null)}>Keep Working</Button><Button kind="stop" onClick={() => { for (const d of left()) send("subagent-stop", { session: name(), id: d.id }); setStopAsk(null) }}>Stop</Button></>}>
+        <For each={left()}>{d => <p>{[agentName(d.harness), d.role].filter(Boolean).join(" · ")}</p>}</For>
+      </Dialog>
+    </Show>
     <Show when={!talking() || talking() !== name()} fallback={<Suspense><VoicePanel /></Suspense>}>
     <Box
       draft={drafts[key()] ?? ""} onDraft={t => setDraft(key(), t, storageKey())} files={files[key()] ?? []} chat={key()} cwd={name() ? s()?.path : newCwd()} agent={name() ? s()?.window : newAgent()} onFiles={(f, chat = key()) => setFiles(chat, f(files[chat] ?? []))}
       placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? OUTSIDE : s()!.login ? "Sign in on the phone first" : data.commands[name()!]?.length ? "Type / for commands" : "Message…"}
       commands={name() ? data.commands[name()!] : undefined}
       canSendEmpty={!name()}
-      stop={!!name() && !!s()?.busy} onStop={() => name() && send("stop", { session: name() })}
+      stop={!!name() && !!s()?.busy} onStop={() => { const chat = name(); if (!chat) return; send("stop", { session: chat }); setTimeout(() => { if (name() === chat && left().length) setStopAsk(chat) }, 600) }}
       onSend={() => {
         voice()?.stopDictation()
         if (!name()) {

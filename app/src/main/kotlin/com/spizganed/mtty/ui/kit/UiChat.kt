@@ -176,8 +176,7 @@ internal fun UiChat(
         val s = session ?: return
         onStarted()
         mttyd.send(
-            "new", "cwd" to s.path, "harness" to harness, "text" to handoffPrompt(agentLabel(s.window), items),
-            *(if (moveLaunch.headlessFor(harness)) arrayOf("headless" to true) else emptyArray()),
+            "new", "cwd" to s.path, "text" to handoffPrompt(agentLabel(s.window), items), *moveLaunch.startAs(mttyd, harness),
         )
     }
     // New Chat from Here: the same agent, model, effort and permission mode, with the chat up to that message. This chat stays.
@@ -268,7 +267,9 @@ internal fun UiChat(
     var shellsOpen by remember(name) { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
     // A tap on an image opens the viewer on every image of the chat.
-    var viewing by remember(name) { mutableStateOf<String?>(null) }
+    // One state for all chats: [openImage] keeps it, so with a state for each chat a tap after a switch opened nothing.
+    var viewing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(name) { viewing = null }
     // A send pins the chat: it follows the end again (UiChatRows).
     var pinned by state.uiScroll::pinned
     SideEffect { voice.onSent = { pinned = true } }
@@ -511,7 +512,11 @@ internal fun UiChat(
                     val s = session ?: return@ColdCacheDialog
                     val text = (listOf(c.text) + c.files.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
                     onStarted()
-                    mttyd.send("new", "cwd" to s.path, "harness" to s.window, "text" to text, *(if (moveLaunch.headlessFor(s.window)) arrayOf("headless" to true) else emptyArray()))
+                    mttyd.send(
+                        "new", "cwd" to s.path, "harness" to s.window, "text" to text, "model" to usage?.modelId, "effort" to usage?.effort,
+                        *(s.mode?.let { arrayOf("mode" to it, "bypass" to (it == "bypassPermissions")) } ?: emptyArray()),
+                        *(if (moveLaunch.headlessFor(s.window)) arrayOf("headless" to true) else emptyArray()),
+                    )
                     state.draft = ""; attachments.clear()
                 },
                 onResume = { coldAsked = usage?.cache?.expiresAt; coldResume = null; c.send() },

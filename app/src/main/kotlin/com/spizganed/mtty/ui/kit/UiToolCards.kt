@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -118,14 +119,13 @@ internal fun StepStrip(p: UiTokens.Palette, modifier: Modifier = Modifier, open:
     )
 }
 
-/** The kind of a step, at its start: quiet, in the [color] of its state while it runs, failed or needs the user. */
+/** The kind of a step, at its start: a quiet word with nothing around it. The mark at the end has the state. */
 @Composable
-internal fun StepTag(text: String, p: UiTokens.Palette, color: Color? = null) {
-    Box(
-        Modifier.pillLine(color?.copy(alpha = UiTokens.BUTTON_LINE) ?: p.edge)
-            .widthIn(max = UiTokens.stepTag).padding(horizontal = Space.sm, vertical = Space.xxs),
-    ) { UiSwapText(text, UiTokens.caption1.copy(fontWeight = FontWeight.Medium), if (color == null) p.secondary else p.label) }
-}
+internal fun StepTag(text: String, p: UiTokens.Palette, held: Boolean = false) =
+    UiSwapText(text, UiTokens.footnote, if (held) p.accentText else p.secondary, Modifier.widthIn(max = UiTokens.stepTag))
+
+/** The words that only say the state, which the mark at the end shows. */
+private val STATE_WORDS = setOf("Running", "Ran", "Failed")
 
 /** The head of a step: the kind, what it worked on over all the room that is left, and the facts or the clock at the end. */
 @Composable
@@ -134,7 +134,8 @@ private fun StepLine(item: ChatItem.Tool, facts: List<StepFact>, p: UiTokens.Pal
     val head = remember(item, plain) { stepHead(item, plain) }
     val running = toolRunning(item)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        StepTag(if (held) "Needs you" else head.tag, p, if (held || running) p.accentText else if (item.error) MaterialTheme.colorScheme.error else null)
+        if (held) StepTag("Needs you", p, held = true)
+        else if (head.tag !in STATE_WORDS || head.subject.isBlank()) StepTag(head.tag, p)
         val quiet = remember(p.secondary) { UiTokens.footnote.toSpanStyle().copy(color = p.secondary) }
         val subject = remember(head, quiet) {
             androidx.compose.ui.text.buildAnnotatedString {
@@ -275,26 +276,26 @@ private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (S
 internal fun Modifier.stepHead() = fillMaxWidth().heightIn(min = UiTokens.capsuleMin).padding(horizontal = Space.md, vertical = Space.sm)
 
 /**
- * The state of a tool call or a run, at the end of its strip: nothing while it runs (the kind at the start has the color, and the clock ticks), a green check when done, a red mark on
+ * The state of a tool call or a run, at the end of its strip: the spinner while it runs, a green check when done, a red mark on
  * an error (the color rule), then a chevron that turns when it is [open] (null: no chevron). The state changes cross-fade.
  */
 @Composable
 private fun ToolState(running: Boolean, error: Boolean, open: Boolean?, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
-    StepMark(running, error, p, held, waiting, spin = false)
+    StepMark(running, error, p, held, waiting)
     if (open == null) return
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
-/** The state of a step or a subagent: the spinner while it runs ([spin]), then the check, the X or, [stopped], a square. */
+/** The state of a step or a subagent: the spinner while it runs, then the check, the X or, [stopped], a square. */
 @Composable
-internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false, spin: Boolean = true) {
+internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
     androidx.compose.animation.Crossfade(when { held -> 3; running -> 4; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
-        if (st != 4 || spin) Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
         when (st) {
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
             4 -> Box(Modifier.semantics { contentDescription = if (waiting) "Waiting" else "Running step" }) { UiSpinner(UiTokens.toolIcon) }
@@ -997,11 +998,15 @@ internal fun planSteps(item: ChatItem.Tool): List<PlanStep>? {
 
 /**
  * The checklist of an agent: a card that stays open, with the count of done steps. Green is done, the accent is the step that
- * runs now, grey is still to do (the color rule). An update of the plan changes the card in place (same call id).
+ * runs now, grey is still to do (the color rule). An update of the plan changes the card in place (same call id), and what changed
+ * moves: the mark, the text, the bar and the count. The spinner turns only while the chat works.
  */
 @Composable
 internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
     val done = steps.count { it.status == "completed" }
+    val chat = LocalChatSession.current
+    val works = LocalMttyd.current?.sessions?.collectAsState()?.value?.firstOrNull { it.name == chat }?.busy == true
+    val part by androidx.compose.animation.core.animateFloatAsState(if (steps.isEmpty()) 0f else done.toFloat() / steps.size, UiMotion.settle(), label = "planPart")
     Column(
         Modifier.fillMaxWidth().glass().animateContentSize(UiMotion.settle())
             .semantics(mergeDescendants = true) {}.padding(horizontal = Space.md, vertical = 10.dp),
@@ -1009,17 +1014,32 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Plan", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            Text("$done of ${steps.size} done", style = UiTokens.footnote, color = p.secondary)
+            Row {
+                UiCountText(done, UiTokens.footnote, p.secondary)
+                Text(" of ${steps.size} done", style = UiTokens.footnote, color = p.secondary)
+            }
         }
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(Corners.pill).background(p.separator).drawBehind { drawRect(p.green, size = size.copy(width = size.width * part)) })
         steps.forEach { step ->
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val (icon, tint, label) = when (step.status) {
-                    "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
-                    "in_progress" -> Triple(Icons.Rounded.RadioButtonChecked, p.accent, "Running")
-                    else -> Triple(Icons.Rounded.RadioButtonUnchecked, p.secondary, "To do")
+                val enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.5f)
+                val exit = fadeOut(UiMotion.fade())
+                androidx.compose.animation.AnimatedContent(
+                    if (step.status == "in_progress" && works) "works" else step.status, Modifier.size(18.dp), transitionSpec = { enter togetherWith exit },
+                    contentAlignment = Alignment.Center, label = "planMark",
+                ) { st ->
+                    if (st == "works") Box(Modifier.semantics { contentDescription = "Running" }, contentAlignment = Alignment.Center) { UiSpinner(16.dp) }
+                    else {
+                        val (icon, tint, label) = when (st) {
+                            "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
+                            "in_progress" -> Triple(Icons.Rounded.RadioButtonChecked, p.accent, "Running")
+                            else -> Triple(Icons.Rounded.RadioButtonUnchecked, p.secondary, "To do")
+                        }
+                        Icon(icon, label, Modifier.size(17.dp), tint = tint)
+                    }
                 }
-                Icon(icon, label, Modifier.size(18.dp).padding(top = 1.dp), tint = tint)
-                Text(step.text, style = UiTokens.footnote, color = if (step.status == "completed") p.secondary else p.label)
+                val ink by androidx.compose.animation.animateColorAsState(if (step.status == "completed") p.secondary else p.label, UiMotion.fade(), label = "planInk")
+                Text(step.text, style = UiTokens.footnote, color = ink)
             }
         }
     }

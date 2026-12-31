@@ -245,7 +245,7 @@ internal fun UiShell(
             onFresh = {
                 bigChat = null
                 onStarted()
-                mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+                mttyd.send("new", "cwd" to e.cwd, *launch.startAs(mttyd, e.harness))
             },
             onResume = { bigChat = null; resumeNow(e) },
             onDismiss = { bigChat = null },

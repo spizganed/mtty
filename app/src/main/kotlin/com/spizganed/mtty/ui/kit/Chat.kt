@@ -185,7 +185,7 @@ internal val LocalOpenImage =staticCompositionLocalOf<(String) -> Unit> { {} }
 internal fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
     when (item) {
         is ChatItem.Image -> listOf(item.src)
-        is ChatItem.Tool -> item.images
+        is ChatItem.Tool -> item.images.ifEmpty { listOfNotNull(pictureOf(item).takeIf { !item.error }) } // not every agent sends the picture that it read
         is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { item.pics[it.src] ?: it.src }
         is ChatItem.User -> item.images // a message on its way: the "+N" of its row leads to them
         is ChatItem.Failure, is ChatItem.Notice, is ChatItem.Thinking -> emptyList()
@@ -1152,15 +1152,14 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
     }
 }
 
+/** Fence names that say "text": such a block has no code colours. */
+private val PLAIN_FENCES = setOf("", "text", "txt", "plain", "plaintext", "md", "markdown")
+
+/** A code block: no box, its lines wrap, and a copy button beside it. Text with no code colours has the ink of inline code. */
 @Composable
 internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: RisingText? = null) {
-    Column(Modifier.fillMaxWidth().glass()) {
-        Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.text.selection.DisableSelection {
-                Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-            }
-            CopyButton(code, "Copy code")
-        }
+    val plain = lang.trim().lowercase() in PLAIN_FENCES
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         // Code colours by the fence name (```kotlin): Highlights for 17 languages, our scan for JSON and YAML.
         // Never highlight synchronously on the main thread: render plain monospace while streaming, then highlight on Dispatchers.Default.
         val colors = syntaxColors()
@@ -1168,23 +1167,23 @@ internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: 
             initialValue = AnnotatedString(code),
             code, lang, colors, live,
         ) {
-            if (live || lang.isBlank()) {
+            if (live || plain) {
                 value = AnnotatedString(code)
             } else {
                 if (value.text != code) value = AnnotatedString(code)
                 value = withContext(Dispatchers.Default) { highlight(code, lang.trim().lowercase(), colors) }
             }
         }
-        val codeInk = MaterialTheme.colorScheme.onSurface
+        val codeInk = if (plain) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         Text(
             styledCode,
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md).risingText(rise, codeInk),
+            Modifier.weight(1f).padding(vertical = Space.xs).risingText(rise, codeInk),
             color = codeInk,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.small,
-            softWrap = false,
             onTextLayout = { rise?.laidOut(it) },
         )
+        CopyButton(code, "Copy code")
     }
 }
 

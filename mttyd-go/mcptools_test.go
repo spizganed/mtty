@@ -71,7 +71,8 @@ func TestToolCalls(t *testing.T) {
 		{"help", `{"topic":"phone"}`, "# phone: x\nBody"}, {"help", `{"topic":"../x"}`, `no topic "../x". Topics: phone`},
 		{"delegate", `{"action":"status"}`, "No delegates."}, {"delegate", `{"action":"start","agent":"--help","prompt":"x"}`, "agent is one of " + strings.Join(dlgHarnesses, ", ")},
 		{"delegate", `{"agent":"codex"}`, "Give the prompt"}, {"delegate", `{"action":"result","id":"../x"}`, "Delegate not found: ../x"},
-		{"delegate", `{"action":"stop"}`, "action is start, status, result or wait"},
+		{"delegate", `{"action":"stop"}`, "action is start, status, result, wait or accounts"},
+		{"plan", `{"steps":[{"content":"a","status":"pending"}]}`, "Shown"}, {"plan", `{}`, "Give steps: a list of {content, status}"},
 		{"service", `{"action":"start","id":"-x"}`, "Give the id of a service (action list names them)"}, {"service", `{"action":"rm"}`, "action is list, status, start, stop, restart or logs"},
 		{"app", `{}`, "Give the steps, one per line"},
 		// the names of the older server
@@ -101,8 +102,8 @@ func TestToolSwitches(t *testing.T) {
 		}
 		return strings.Join(l, " ")
 	}
-	same(t, "all", names(), "help notify ask_user clipboard device open speak delegate app key ask_secret service")
-	all, _ := json.Marshal(Msg{"tools": toolList(nil)})
+	same(t, "all", names(), "help notify ask_user clipboard device open speak delegate plan app key ask_secret service")
+	all, _ := json.Marshal(Msg{"tools": toolList(map[string]bool{planGroup: true})})
 	if len(all) >= 4600 {
 		t.Errorf("tools/list has %d bytes", len(all))
 	}
@@ -128,7 +129,7 @@ func TestToolSwitches(t *testing.T) {
 	}
 	set("location", false)
 	set("agents", false)
-	same(t, "some", names(), "help notify ask_user clipboard device open speak key ask_secret service")
+	same(t, "some", names(), "help notify ask_user clipboard device open speak plan key ask_secret service")
 	same(t, "file", readText(t, agentToolsFile(h.configDir)), `{"off":["location","agents","apps"]}`)
 	for _, c := range [][2]string{{"app", "x"}, {"location", ""}, {"delegate", ""}, {"delegate_status", ""}} {
 		same(t, c[0], h.callTool(t.Context(), c[0], "", Msg{"steps": "x"}), toolFail(toolOffText))
@@ -150,7 +151,7 @@ func TestToolSwitches(t *testing.T) {
 	same(t, "the user", code, 0)
 
 	set("agents", true)
-	same(t, "on again", names(), "help notify ask_user clipboard device open speak delegate key ask_secret service")
+	same(t, "on again", names(), "help notify ask_user clipboard device open speak delegate plan key ask_secret service")
 
 	// Subagents in Delegates: default off, stands right after agents, toggles cleanly, fails closed on corrupt file.
 	same(t, "delegate-subagents default off", delegateSubagentsOn(h.configDir), false)
@@ -178,7 +179,7 @@ func TestToolSwitches(t *testing.T) {
 	t.Setenv(dlgNoSubagentsEnv, "")
 
 	writeFile(t, agentToolsFile(h.configDir), "{", 0o600)
-	same(t, "a broken file opens nothing", names(), "help")
+	same(t, "a broken file opens nothing", names(), "help plan")
 	same(t, "a broken file keeps delegate-subagents off", delegateSubagentsOn(h.configDir), false)
 	app.send(Msg{"t": "agent-tools-set", "id": "nope", "on": true})
 	if m, _ := app.until("error"); !strings.Contains(m.Str("error"), "nope") {

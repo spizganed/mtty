@@ -5,7 +5,7 @@ import { KeyNeeded } from "./keys"
 import { rename } from "./rename"
 import { UsageButton } from "./chatusage"
 import { Portal } from "solid-js/web"
-import { For, type JSX, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
+import { For, Index, type JSX, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { type FileChange, turnChanges } from "./changes"
 import { Composer } from "./composer"
@@ -473,7 +473,7 @@ function Thinking(p: { r: Row }) {
     <Show when={look.collapse_thinking} fallback={<p class="thinking-text ch-thought">{p.r.text?.replaceAll("**", "").trim()}</p>}>
     <div class="strip" classList={{ live: live() }}>
       <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <span class="tag" classList={{ warm: live() }}>Thinking</span>
+        <span class="kind">Thinking</span>
         <span class="peek">{open() ? "" : live() ? lines().slice(-2).join("\n") : lines()[0]}</span>
         <small>{lines().length === 1 ? "1 line" : `${lines().length} lines`}</small><Icon name="Down" size={16} class="turn" />
       </button>
@@ -483,15 +483,15 @@ function Thinking(p: { r: Row }) {
   )
 }
 
-/** The state of a step or a subagent: the spinner while it runs (quiet: nothing, the tag has the color), then the check, the cross or, stopped, a square. */
-function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean; quiet?: boolean }) {
+/** The state of a step or a subagent: the spinner while it runs, then the check, the cross or, stopped, a square. */
+function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean }) {
   // Only what ends while it is on screen draws its mark: a step of the history has it.
   let ran = false
   createEffect(() => { if (p.on) ran = true })
   return (
     <Switch fallback={<span class="ch-done good"><CheckMark size={16} play={ran} /></span>}>
       <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
-      <Match when={p.on}>{!p.quiet && <Spinner />}</Match>
+      <Match when={p.on}><Spinner /></Match>
       <Match when={p.stopped}><span class="stop-mark dim" role="img" aria-label="Stopped" /></Match>
       <Match when={p.bad}><span class="ch-done bad"><CrossMark size={16} play={ran} /></span></Match>
     </Switch>
@@ -525,6 +525,9 @@ function StepTools(p: { t?: Row }) {
 
 const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
 
+/** The words that only say the state, which the mark at the end shows. */
+const STATE_WORDS = ["Running", "Ran", "Failed"]
+
 /** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
 function StepLine(p: { t: Row }) {
   const head = createMemo(() => stepHead(p.t, look["chat.stepWords"] !== "Tools"))
@@ -535,7 +538,7 @@ function StepLine(p: { t: Row }) {
   const clocked = () => !held(p.t) && running(p.t) && !!p.t.ts && alive() && (timed() || now() - p.t.ts! >= LONG_TOOL_MS)
   return (
     <span class="step-line">
-      <span class="tag" classList={{ warm: running(p.t), bad: !running(p.t) && !!p.t.error }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span>
+      <Show when={held(p.t) || !STATE_WORDS.includes(head().tag) || !head().subject}><span class="kind" classList={{ held: held(p.t) }}><Swap text={held(p.t) ? "Needs you" : head().tag} /></span></Show>
       <span class="subject"><span classList={{ mono: head().code }}>{head().subject}</span><Show when={head().more}><small>{head().more}</small></Show></span>
       <Facts list={stepNews(p.t, changedBy(p.t)).facts} />
       <Show when={clocked()}><small class="ch-clock">{taskClock(p.t, now())}</small></Show>
@@ -555,7 +558,7 @@ function Step(p: { t: Row; flat?: boolean }) {
       <div class="ch-head">
         <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /></button>
         <StepTools t={p.t} />
-        <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} quiet /></button>
+        <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
       </div>
       <Show when={!open() && peek().length}><div class="peeks mono" classList={{ live: running(p.t) && peek()[0][0] === " " }}><For each={peek()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : k === "!" ? "why" : ""}>{k === "+" ? "+ " : k === "-" ? "− " : ""}{l}</div>}</For></div></Show>
       <Fold open={open()}><Details t={p.t} /></Fold>
@@ -578,7 +581,7 @@ function Run(p: { tools: Row[] }) {
             <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
           </button>
           <StepTools t={now()} />
-          <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State quiet on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
+          <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
         </div>
         <Fold open={open()}><For each={p.tools}>{t => <Step t={t} flat />}</For></Fold>
       </div>
@@ -632,10 +635,18 @@ function Alone(p: { t: Row }) {
 
 function Todos(p: { t: Row }) {
   const list = () => (Array.isArray(p.t.input?.todos) ? (p.t.input.todos as { content?: string; status?: string }[]) : []).filter(t => t.content?.trim())
+  const done = () => list().filter(t => t.status === "completed").length
+  // Index: the rows stay, so what changed moves.
   return (
     <div class="card todos ch-plan">
-      <p><b>Plan</b><small>{list().filter(t => t.status === "completed").length} of {list().length} done</small></p>
-      <ul><For each={list()}>{t => <li class={t.status}><span role="img" aria-label={t.status === "completed" ? "Done" : t.status === "in_progress" ? "Running" : "To do"}><Glyph name={t.status === "completed" ? "done" : t.status === "in_progress" ? "now" : "todo"} class={t.status === "completed" ? "good" : t.status === "in_progress" ? "held" : "dim"} /></span>{t.content}</li>}</For></ul>
+      <p><b>Plan</b><small>{done()} of {list().length} done</small></p>
+      <i class="ch-bar"><i style={{ width: `${list().length ? 100 * done() / list().length : 0}%` }} /></i>
+      <ul><Index each={list()}>{t => {
+        const works = () => t().status === "in_progress" && !!session()?.busy
+        return <li class={t().status}><span role="img" aria-label={t().status === "completed" ? "Done" : t().status === "in_progress" ? "Running" : "To do"}>
+          <Show when={works() || t().status === "completed"} fallback={<Glyph name={t().status === "in_progress" ? "now" : "todo"} class={t().status === "in_progress" ? "held" : "dim"} />}><State on={works()} bad={false} /></Show>
+        </span>{t().content}</li>
+      }}</Index></ul>
     </div>
   )
 }

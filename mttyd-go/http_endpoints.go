@@ -319,6 +319,8 @@ func (h *Hub) handleMCPRPC(ctx context.Context, req Msg, session string, alone b
 	}
 	off := toolsOff(h.configDir)
 	off["agents"] = off["agents"] || alone
+	s := h.sessionByName(session)
+	off[planGroup] = s == nil || !wantsPlan(s.Window)
 	return mcpReply(id, method, params, off, func() Msg {
 		name, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)

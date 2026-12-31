@@ -374,7 +374,7 @@ func (h *Hub) waitDelegate(ctx context.Context, session, id string, secs int) Ms
 // delegateArgv is the command line of a background helper.
 func delegateArgv(args Msg, cwd string) []string {
 	argv := []string{"delegate", args.Str("harness"), "--bg", "--cwd", cwd}
-	for _, k := range []string{"role", "model", "effort"} {
+	for _, k := range []string{"role", "model", "effort", "account"} {
 		if v := args.Str(k); v != "" {
 			argv = append(argv, "--"+k, v)
 		}

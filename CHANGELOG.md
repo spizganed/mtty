@@ -6,6 +6,19 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Code blocks in a chat have no box: the text wraps, stands out by its color, and has its copy button beside it.
+- Antigravity: a subagent that the agent stopped no longer shows as working for hours, and the output of its commands is in their steps, not in messages.
+- Antigravity: the usage in a chat goes on while a long turn works, and a tap on it brings the new numbers by itself.
+- An agent that delegates sees the accounts of each agent with their limits (`mtty-delegate accounts`) and can pick one for the run (`--account`).
+- Steps have no pills any more: the kind is a quiet word, and the end of the row has the spinner, then the check or the X.
+- "Cannot load image" is gone for older screenshots of a long chat and for `file://` pictures.
+- Claude Code, pi and Oh My Pi can show a live plan too, as Antigravity, Codex and OpenCode do.
+- The plan of an agent moves: a finished step gets its check, a bar fills and the count rolls.
+- Stop shows at once that it was heard, and when delegated subagents still work it asks if they stop too.
+- A tap on a picture opens it full screen again after a switch to another chat. The viewer also has the pictures that an agent read, and the page of a subagent has a viewer of its own.
+- A move to another agent keeps the model, effort and permission mode that you last used with that agent. A picked permission mode shows at once.
+- Agents know that they can install an APK on this phone themselves.
+
 ## 4.2.3
 
 - The app icon is white and bolder on black, everywhere.

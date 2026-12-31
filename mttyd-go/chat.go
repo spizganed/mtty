@@ -36,13 +36,14 @@ const (
 	stopTermWait    = 500 * time.Millisecond // from SIGTERM to SIGKILL
 	stopPoll        = 50 * time.Millisecond
 
-	maxTxImages     = 64
+	maxTxImages     = chatKeepItems // most are only a place in a file: with fewer, a long chat could not load its older pictures
 	maxTxImageBytes = 48 * 1024 * 1024
 )
 
 var (
 	reCmdName     = regexp.MustCompile(`<command-name>([^<]*)</command-name>`)
 	reCmdArgs     = regexp.MustCompile(`<command-args>([^<]*)</command-args>`)
+	rePlanTool    = regexp.MustCompile(`^(?:mcp__mtty__?|mtty[_.])plan$`)
 	reInterrupted = regexp.MustCompile(`^\[Request interrupted by user[^\]]*\]$`)
 	reBgSummary   = regexp.MustCompile(`(?s)^Background command "(.*)" (completed|failed|was stopped)(.*)$`)
 	// What an agent itself writes as a message of the user. The words of the user can start with a tag too: "<div> is not centered".
@@ -170,6 +171,7 @@ type sessionTail struct {
 	marksSeen string
 	marksSig  string
 	sentPics  sentPicsState
+	planID    string    // the card of the checklist of this turn. st.mu guards it
 	liveAt    time.Time // the last send of a live text
 }
 
@@ -895,7 +897,7 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 			reset = reset || f.offset > 0
 			f.offset, f.rest, f.agy = 0, nil, agyReader{}
 		}
-		st.items, st.images = []Msg{}, txImages{}
+		st.items, st.images, st.planID = []Msg{}, txImages{}, ""
 	}
 	for i, f := range st.files {
 		switch {
@@ -904,6 +906,14 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 			fresh = mergeByTime(fresh, f.readEnd(sizes[i], &st.images))
 		default:
 			fresh = mergeByTime(fresh, f.readOn(sizes[i], &st.images))
+		}
+	}
+	for _, it := range fresh { // one card for all updates of a checklist in a turn: Claude Code and pi call their tool again
+		if it["kind"] == "user" {
+			st.planID = ""
+		} else if it["kind"] == "tool" && it["name"] == "TodoWrite" {
+			st.planID = cmp.Or(st.planID, jstr(it["id"]))
+			it["id"] = st.planID
 		}
 	}
 	for _, it := range fresh { // the note of a rewind is for the agent
@@ -1369,6 +1379,11 @@ func piItems(eid string, e map[string]any, images *txImages, one func(string, Ms
 
 func toolItem(b map[string]any) Msg {
 	orig, _ := b["input"].(map[string]any)
+	if rePlanTool.MatchString(jstr(b["name"])) { // our tool plan is a checklist, as TodoWrite
+		if todos := planTodos(orig["steps"]); len(todos) > 0 {
+			return Msg{"kind": "tool", "name": "TodoWrite", "input": map[string]any{"todos": todos}}
+		}
+	}
 	item := Msg{"kind": "tool", "name": b["name"], "input": cutFields(orig)}
 	if b["name"] == "Task" || b["name"] == "Agent" {
 		item["subagent"] = true

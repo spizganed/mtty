@@ -191,6 +191,26 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         return startMode(agent, list, picked ?: prefs.getString("$MODE.$agent", null), claude)
     }
 
+    /**
+     * The fields of a `new` message that starts [to] from another place than New Chat (a move to another agent, a fresh chat for an
+     * old one): the model, the effort and the permission mode that this agent had last, as New Chat has them.
+     */
+    fun startAs(mttyd: Mttyd, to: String): Array<Pair<String, Any?>> {
+        val agent = if (to.startsWith("claude_")) "claude" else to
+        val last = lastPick(agent)
+        val models = mttyd.models.value
+        val account = if (to != "claude") to else lastAccount?.takeIf { a -> mttyd.accountSetup.claudeAccounts.value.any { it.harness == a } } ?: to
+        val real = AgentChoice(agent, account, last.model, last.source, last.effort).real(models)
+        // With no model list yet the last level holds: it was picked for this model.
+        val levels = effortsFor(real, last.model, models)
+        val list = mttyd.agentSetup.agents.value.firstOrNull { it.id == agent }?.modes.orEmpty()
+        val start = startMode(agent, list, modes.value[agent] ?: prefs.getString("$MODE.$agent", null), mode.value)
+        return arrayOf(
+            "harness" to real, "model" to last.model, "effort" to last.effort?.takeIf { levels.isEmpty() || it in levels }, *fields(start),
+            *(if (headlessFor(real)) arrayOf<Pair<String, Any?>>("headless" to true) else emptyArray()),
+        )
+    }
+
     fun setMode(agent: String, m: String) {
         if (agent == "claude") { mode.value = m; prefs.edit().putString(MODE, m).apply(); return }
         modes.value += agent to m

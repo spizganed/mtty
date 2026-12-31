@@ -49,7 +49,7 @@ const (
 // can names what mtty does, for the groups of tools that are on.
 var can = [][2]string{
 	{"alerts", "notify and ask the user"}, {"clipboard", "use the clipboard"}, {"share", "open links, share files, speak"}, {"device", "read battery and network"},
-	{"location", "read the location"}, {"apps", "drive Android apps"}, {"servers", "keep servers running"}, {"browser", "read web pages that need scripts"}, {"keys", "let you use keys that you cannot read"},
+	{"location", "read the location"}, {"apps", "install APKs with `adb install -r` and drive Android apps"}, {"servers", "keep servers running"}, {"browser", "read web pages that need scripts"}, {"keys", "let you use keys that you cannot read"},
 }
 
 // envNotes is the text for an agent of this kind: claude, pi, codex, opencode, hermes or antigravity. It costs tokens in each
@@ -59,7 +59,7 @@ func envNotes(f noteFacts, kind, view string) string {
 	add := func(s string) { lines = append(lines, s) }
 	add("You run inside mtty, an Android app, on the user's ARM64 phone. The user reads you " + view + ".")
 	add("- System: " + cmp.Or(f.distro, "Linux") + " under sidepod (chroot-like). You are root only in here: the phone is not rooted. No systemd, Docker, kernel modules or x86 programs. Ports from 1024 up.")
-	system := "- You have network access, and `apt install` works: you are not sandboxed or offline. Projects are in ~/projects."
+	system := "- Network and `apt install` work: you are not sandboxed or offline. Projects are in ~/projects."
 	if len(f.missing) > 0 {
 		system += " Not installed: " + strings.Join(f.missing, ", ") + "."
 	}

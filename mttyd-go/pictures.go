@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,6 +40,7 @@ const (
 
 var (
 	reReplyPic  = regexp.MustCompile(`!\[[^\]]*\]\(<?([^)>\s]+)>?[^)]*\)`)
+	reFileURL   = regexp.MustCompile(`^file://(?:localhost)?/`)
 	reImageMark = regexp.MustCompile(`\[Image #[0-9]+\]`)
 	reMention   = regexp.MustCompile(`(^|\s)@\S+`)
 )
@@ -237,6 +239,11 @@ func (p *picStore) copy(file string) (string, error) {
 
 // picturePath is the file of a picture that a message of the chat in cwd names.
 func picturePath(home, cwd, src string) string {
+	if reFileURL.MatchString(src) {
+		if u, err := url.Parse(src); err == nil {
+			src = u.Path
+		}
+	}
 	if rest, ok := strings.CutPrefix(src, "~/"); ok {
 		return filepath.Join(home, rest)
 	}

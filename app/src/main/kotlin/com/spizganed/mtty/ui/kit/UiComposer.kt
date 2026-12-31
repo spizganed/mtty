@@ -129,6 +129,19 @@ internal fun UiComposer(
     val commands = if (fresh != null) asked else commands
     var draft by state::draft
     val attachments = state.attachments
+    // Stop shows at once that it was heard: some agents need seconds to end their turn.
+    var stopping by remember(state) { mutableStateOf(false) }
+    val turn = session?.busy == true
+    LaunchedEffect(stopping, turn) { if (!turn) stopping = false else if (stopping) { kotlinx.coroutines.delay(STOPPING_MS); stopping = false } }
+    // A Stop ends the subagents of the agent itself. The delegates are programs of their own: ask.
+    var stopAsk by remember(state) { mutableStateOf(false) }
+    // Counted, not [stopping]: Claude Code ends its turn before the question comes.
+    var stops by remember(state) { mutableStateOf(0) }
+    LaunchedEffect(stops) { if (stops > 0) { kotlinx.coroutines.delay(STOP_ASK_MS); stopAsk = mttyd.delegates.value.any { !it.done } } }
+    val runs by mttyd.delegates.collectAsState()
+    val left = runs.filter { !it.done }
+    LaunchedEffect(left.isEmpty()) { if (left.isEmpty()) stopAsk = false }
+    if (stopAsk && left.isNotEmpty()) StopSubagentsDialog(left, onStop = { left.forEach { mttyd.stopSubagent(it.id) }; stopAsk = false }) { stopAsk = false }
     val context = androidx.compose.ui.platform.LocalContext.current
     // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
@@ -315,7 +328,14 @@ internal fun UiComposer(
             } }
             // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
             val modes = if (fresh != null) fresh.modes else session?.modes.orEmpty()
-            modes.firstOrNull { it.id == (if (fresh != null) fresh.mode else session?.mode) }?.let { m ->
+            // The pick shows at once: an agent that takes a mode only at its start starts again first, which takes seconds.
+            var pickedMode by remember(state) { mutableStateOf<String?>(null) }
+            LaunchedEffect(pickedMode, session?.mode) {
+                if (pickedMode == session?.mode) pickedMode = null else if (pickedMode != null) { kotlinx.coroutines.delay(MODE_WAIT_MS); pickedMode = null }
+            }
+            // An error of mttyd: the agent refused it.
+            LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed) pickedMode = null } }
+            modes.firstOrNull { it.id == (if (fresh != null) fresh.mode else pickedMode ?: session?.mode) }?.let { m ->
                 var modeMenu by remember { mutableStateOf(false) }
                 Box {
                     ComposerButton("Permission mode: ${m.name}", { modeMenu = true }) {
@@ -326,7 +346,7 @@ internal fun UiComposer(
                             val ink = modeHue(o.kind).ink()
                             UiMenuItem(o.name, modeIcon(o.kind), tint = ink, trailing = if (o == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = ink) }) else null) {
                                 modeMenu = false
-                                if (o != m) { if (fresh != null) fresh.setMode(o.id) else mttyd.send("mode", "mode" to o.id) }
+                                if (o != m) { if (fresh != null) fresh.setMode(o.id) else { pickedMode = o.id; mttyd.send("mode", "mode" to o.id) } }
                             }
                         }
                     }
@@ -372,7 +392,7 @@ internal fun UiComposer(
                     // Bare icons: the box has the outline. The square of Stop is big, to be found at once.
                     Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill)
                         .clickable(enabled = stop || sendable, role = Role.Button) {
-                            if (stop) mttyd.send("stop")
+                            if (stop) { stopping = true; stops++; mttyd.send("stop") }
                             else if (fresh != null) { dictation.destroy(); fresh.start() }
                             else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
@@ -385,11 +405,11 @@ internal fun UiComposer(
                                     draft = ""; attachments.clear()
                                 }
                             }
-                        }.semantics { contentDescription = if (stop) "Stop" else "Send" },
+                        }.semantics { contentDescription = if (stop && stopping) "Stopping" else if (stop) "Stop" else "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(UiTokens.stopIcon), tint = buttonInk(ButtonKind.Danger))
+                        if (isStop && stopping) UiSpinner() else if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(UiTokens.stopIcon), tint = buttonInk(ButtonKind.Danger))
                         else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = buttonInk(ButtonKind.Agent, sendable))
                     }
                 }
@@ -398,6 +418,24 @@ internal fun UiComposer(
         }
     }
 }
+
+/** Ours: how long a picked permission mode shows with no answer of the agent. */
+private const val MODE_WAIT_MS = 20_000L
+
+/** Ours: how long Stop shows that it works when the turn goes on (a queued message can start the next one). */
+private const val STOPPING_MS = 15_000L
+
+/** Ours: a delegate that waits in a command of the agent ends with the Stop: a moment for it before the question. */
+private const val STOP_ASK_MS = 600L
+
+@Composable
+private fun StopSubagentsDialog(runs: List<DelegateRun>, onStop: () -> Unit, onDismiss: () -> Unit) = UiAlert(
+    onDismiss = onDismiss,
+    title = { Text(if (runs.size == 1) "Stop the subagent too?" else "Stop ${runs.size} subagents too?") },
+    text = { Text(runs.joinToString("\n") { r -> listOf(agentName(r.harness), r.role).filter { it.isNotBlank() }.joinToString(" · ") }) },
+    confirm = { UiAlertButton("Stop", destructive = true, onClick = onStop) },
+    dismiss = { UiAlertButton("Keep Working", onClick = onDismiss) },
+)
 
 /**
  * The pickers of a message box: the system file list, the photo picker and the camera. Each takes many files (the camera one); each goes to mttyd as `upload` (tagged [to]) and comes back as

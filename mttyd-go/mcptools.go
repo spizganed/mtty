@@ -57,19 +57,23 @@ var agentTools = []agentTool{
 		toolSchema(nil, Msg{"url": prop("string", "http or https"), "path": prop("string", "Absolute path of a file to share"), "text": prop("string", "Text to share")})},
 	{"speak", "Read text aloud on the phone, only when the user asks to hear it. Empty text: stop.",
 		toolSchema([]string{"text"}, Msg{"text": prop("string", "")})},
-	{"delegate", "Give a task to another coding agent; the user sees it live. Use it when a message names one with @ (@Codex check this). start waits for the answer; a long one comes later as a message.",
+	{"delegate", "Give a task to another coding agent; the user sees it live. Use it when a message names one with @ (@Codex check this). start waits for the answer; a long one comes later as a message. accounts: the accounts of each agent and how much of their limits is used.",
 		toolSchema([]string{"action"}, Msg{
-			"action":    oneOf("start", "status", "result", "wait"),
+			"action":    oneOf("start", "status", "result", "wait", "accounts"),
 			"agent":     Msg{"type": "string", "enum": dlgHarnesses, "description": "For start"},
 			"prompt":    prop("string", "For start: the whole task"),
 			"role":      prop("string", "Title, 2-5 words"),
 			"model":     prop("string", ""),
 			"effort":    prop("string", "low, medium, high, xhigh"),
+			"account":   prop("string", "One of accounts, for this run only. Default: the one in use"),
 			"cwd":       prop("string", "Default: the folder of this chat"),
 			"subagents": prop("boolean", "Allow subagents for this run; only when the user asked for it"),
 			"id":        prop("string", "For result and wait; status without it lists all"),
 			"timeout":   prop("integer", "For wait: seconds, default 600"),
 		})},
+	{"plan", "Show the user a live checklist for work of 3 or more steps. Call it again when a step starts or ends, each time with all steps.",
+		toolSchema([]string{"steps"}, Msg{"steps": Msg{"type": "array", "items": toolSchema([]string{"content", "status"},
+			Msg{"content": prop("string", "Short"), "status": oneOf("pending", "in_progress", "completed")})}})},
 	{"app", "Drive an Android app with pp (agentADB). Stops at the first step that fails and shows the screen. Guide: help android.",
 		toolSchema([]string{"steps"}, Msg{"steps": prop("string", "One per line: use <app id>, display hidden --open, texts, ui, tap \"label\", type \"text\", wait \"text\", key back, shot; at the end display off")})},
 	{"key", "List the keys that the user keeps in mtty: names and variables. You use a key without reading it: `mtty-key run NAME -- <command>` in the shell sets its variables and hides them in the output. [key NAME] in a message is such a key. ssh and git find theirs by themselves.",
@@ -89,7 +93,14 @@ var apiGroups = map[string]string{
 
 var toolGroupOf = map[string]string{
 	"notify": "alerts", "ask_user": "alerts", "toast": "alerts", "clipboard": "clipboard", "device": "device", "open": "share", "speak": "share",
-	"delegate": "agents", "app": "apps", "service": "servers", "key": "keys", "ask_secret": "keys",
+	"delegate": "agents", "app": "apps", "service": "servers", "key": "keys", "ask_secret": "keys", "plan": planGroup,
+}
+
+// planGroup is no switch: it is off for each agent that has a checklist of its own.
+const planGroup = "plan"
+
+func wantsPlan(agent string) bool {
+	return strings.HasPrefix(agent, "claude") || agent == "openrouter" || agent == "pi" || agent == "pimono"
 }
 
 // ---- the switches
@@ -385,6 +396,11 @@ func (h *Hub) callTool(ctx context.Context, name, session string, a Msg) Msg {
 		return toolFail("Give url, path or text")
 	case "speak", "toast":
 		return api(name, text)
+	case "plan":
+		if len(planTodos(a["steps"])) == 0 {
+			return toolFail("Give steps: a list of {content, status}")
+		}
+		return Msg{"ok": true, "text": "Shown"}
 	case "delegate":
 		return h.delegateTool(ctx, session, a)
 	case "key":
@@ -432,7 +448,7 @@ func (h *Hub) delegateTool(ctx context.Context, session string, a Msg) Msg {
 		if !slices.Contains(dlgHarnesses, args.Str("harness")) {
 			return toolFail("agent is one of " + strings.Join(dlgHarnesses, ", "))
 		}
-		for _, k := range []string{"prompt", "role", "model", "effort", "cwd"} {
+		for _, k := range []string{"prompt", "role", "model", "effort", "account", "cwd"} {
 			args[k] = argStr(a, k)
 		}
 		if truthyVal(a["subagents"]) {
@@ -444,8 +460,11 @@ func (h *Hub) delegateTool(ctx context.Context, session string, a Msg) Msg {
 		return h.delegateCall(ctx, "delegate", session, args)
 	case "status", "result", "wait":
 		return h.delegateCall(ctx, "delegate_"+action, session, a)
+	case "accounts":
+		h.refreshPlans(false)
+		return Msg{"ok": true, "text": accountLines(h.usageRows(), time.Now())}
 	}
-	return toolFail("action is start, status, result or wait")
+	return toolFail("action is start, status, result, wait or accounts")
 }
 
 // appTool runs steps of pp. use, display and help are commands beside `pp run`: they split the steps into parts.

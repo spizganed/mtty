@@ -22,6 +22,8 @@
 .ch-task-head .ch-clock { padding: 2px 8px; border: 1px solid var(--edge); border-radius: 99px; }
 
 .card.helper.ch-failed { border-color: var(--error); }
+.kind { flex: none; max-width: 120px; overflow: hidden; white-space: nowrap; color: var(--secondary); font: var(--t-footnote) system-ui, sans-serif; } .kind.held { color: var(--accent-text); }
+.ch-bar { display: block; height: 3px; margin-top: 8px; border-radius: 99px; background: var(--separator); overflow: hidden; } .ch-bar i { display: block; height: 100%; background: var(--green); transition: width var(--settle); } .ch-plan li { transition: color var(--fade); }
 .ch-plan p small { color: var(--secondary); } .ch-plan li > span { display: flex; flex: none; margin-top: 1px; }
 .notice.ch-notice { align-items: flex-start; font: var(--t-footnote) system-ui, sans-serif; } .ch-notice > span { display: flex; margin-top: 1px; } .ch-notice > div { min-width: 0; }
 .ch-notice pre { margin-top: 4px; padding: 2px 8px; border-radius: var(--r-small); background: color-mix(in srgb, var(--label) 6%, transparent); color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }

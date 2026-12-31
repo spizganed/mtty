@@ -208,22 +208,117 @@ func (h *Hub) accountShell(agent, cmd string) string {
 	return "export " + strings.Join(words, " ") + "; " + cmd + "; unset " + strings.Join(names, " ")
 }
 
-// delegateAccount gives a delegate of another chat the account in use of its agent (`mtty-delegate` runs with no hub).
-func delegateAccount(agent string, env map[string]string) {
+// delegateAccount gives a delegate the account called name (or its id), "": the one in use of its agent. `mtty-delegate` runs
+// with no hub. The account in use stays the same.
+func delegateAccount(agent, name string, env map[string]string) error {
 	home, conf, err := hubDirs()
 	if err != nil {
-		return
+		if name != "" {
+			return err
+		}
+		return nil
 	}
 	h := &Hub{home: home, configDir: conf}
-	id := h.agentAccountSet(agent).Active
-	k := accountAgents[agent]
+	set := h.agentAccountSet(agent)
+	id := set.Active
+	k, folders := accountAgents[agent]
+	if name != "" {
+		var list []claudeAccount
+		switch {
+		case agent == "claude":
+			list = h.loadClaudeAccounts()
+		case folders:
+			for _, a := range append([]agentAccount{{"main", cmp.Or(set.MainName, "Main")}}, set.List...) {
+				list = append(list, claudeAccount{ID: a.ID, Name: a.Name, SignedIn: h.accountSignedIn(agent, a.ID)})
+			}
+		default:
+			return fmt.Errorf("%s has no accounts to pick for one run", agent)
+		}
+		i := slices.IndexFunc(list, func(a claudeAccount) bool { return a.ID == name || strings.EqualFold(a.Name, name) })
+		if i < 0 {
+			var names []string
+			for _, a := range list {
+				names = append(names, a.Name)
+			}
+			return fmt.Errorf("No account %q of %s. Accounts: %s", name, agent, strings.Join(names, ", "))
+		}
+		if !list[i].SignedIn {
+			return fmt.Errorf("The account %q of %s is not signed in", list[i].Name, agent)
+		}
+		id = list[i].ID
+		if agent == "claude" {
+			if delete(env, "CLAUDE_CONFIG_DIR"); id != "main" {
+				env["CLAUDE_CONFIG_DIR"] = list[i].Dir
+			}
+			return nil
+		}
+		for _, n := range append([]string{k.env}, k.more...) { // the chat that asks can run on another one
+			delete(env, n)
+		}
+		if err := h.shareAccount(agent, id); err != nil {
+			return err
+		}
+	}
 	if words, _ := h.accountEnv(agent, id); words == nil {
-		return
+		return nil
 	}
 	env[k.env] = h.accountFolder(agent, id)
 	for _, n := range k.more {
 		env[n] = h.accountFolder(agent, "main")
 	}
+	return nil
+}
+
+// accountLines tells an agent the accounts that a delegate can run on, and how much of their limits is used.
+func accountLines(rows []Msg, now time.Time) string {
+	lines := []string{}
+	for _, row := range rows {
+		name := row.Str("name")
+		if row["agent"] != "claude" {
+			_, own, _ := strings.Cut(name, " · ")
+			name = cmp.Or(own, "Main")
+		}
+		line := fmt.Sprintf("%s, account %q: ", row.Str("agent"), name)
+		if row["signedIn"] != true {
+			lines = append(lines, line+"not signed in")
+			continue
+		}
+		parts := []string{}
+		add := func(label string, v any) {
+			w, ok := v.(Msg)
+			if !ok {
+				w = mapOf(v)
+			}
+			used, ok := ceAsFloat(w["used_percentage"])
+			if !ok {
+				return
+			}
+			part := fmt.Sprintf("%s %.0f%% used", label, used)
+			if at, _ := ceAsFloat(w["resets_at"]); at > 0 && int64(at) <= now.Unix() {
+				part = label + " has reset since"
+			} else if at > 0 {
+				part += ", resets in " + dlgDuration((int64(at)-now.Unix())*1000)
+			}
+			parts = append(parts, part)
+		}
+		add("5 hours", row["fiveHour"])
+		add("7 days", row["sevenDay"])
+		windows, _ := row["windows"].([]any)
+		for _, w := range windows {
+			m, ok := w.(Msg)
+			if !ok {
+				m = mapOf(w)
+			}
+			add(jstr(m["label"]), m)
+		}
+		if len(parts) == 0 {
+			parts = append(parts, "limits not known")
+		} else if at, _ := ceAsFloat(row["at"]); at > 0 && now.UnixMilli()-int64(at) > 2*time.Minute.Milliseconds() {
+			parts = append(parts, "seen "+dlgDuration(now.UnixMilli()-int64(at))+" ago")
+		}
+		lines = append(lines, line+strings.Join(parts, "; "))
+	}
+	return strings.Join(append(lines, "An agent that is not here tells no limits."), "\n")
 }
 
 // ---- OpenCode ----

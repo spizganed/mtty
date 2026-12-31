@@ -185,7 +185,7 @@ private fun ContinueIn(mttyd: Mttyd, e: HistoryEntry, agents: List<String>, onDo
         val to = picked ?: return@LaunchedEffect
         val list = messages ?: run { kotlinx.coroutines.delay(PEEK_WAIT_MS); picked = null; failed = true; return@LaunchedEffect }
         val items = list.mapIndexed { i, m -> if (m.user) ChatItem.User("p$i", m.text) else ChatItem.Reply("p$i", m.text) }
-        mttyd.send("new", "cwd" to e.cwd, "harness" to to, "text" to handoffPrompt(agentLabel(e.harness), items), *(if (launch.headlessFor(to)) arrayOf("headless" to true) else emptyArray()))
+        mttyd.send("new", "cwd" to e.cwd, "text" to handoffPrompt(agentLabel(e.harness), items), *launch.startAs(mttyd, to))
         onDone(true)
     }
     UiAlert(

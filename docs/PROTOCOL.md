@@ -27,7 +27,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `visible` | `on` | The app left the screen (`false`) or came back (`true`). mttyd keeps the value and does not read it. No reply |
 | `send` | `text`, `files` (optional: paths from `uploaded`), `cid` (optional: the id that the app gives the message) | Sends the message to the session. `files`: see `PROTOCOL-CHAT.md`. Claude Code (`claude -p`) and Antigravity steer or queue busy turns; other bridges use the mttyd queue. With a `cid`, the answer is `sent` or `send-failed`. A `cid` that mttyd has seen before is answered `sent` and not sent again, so a retry never sends a message twice |
 | `unqueue` | `id` | Takes a message out of the queue (or sends `cancel_async_message` for `claude -p`). Replies `unqueued` (`id`, `ok`; false: the agent has it already), then `queue` |
-| `stop` | | Interrupts a chat-only turn (`interrupt`), or sends Escape to a terminal session |
+| `stop` | | Interrupts a chat-only turn (`interrupt`), or sends Escape to a terminal session. Delegates work on: the app and the page ask, then send `subagent-stop` for each |
 | `capture` | `session` (optional) | Replies `capture` with the clean text of the screen and its history (10000 lines at most) |
 | `screen` | `session`, `history` (rows, 10000 max) | Replies `screen`: the active pane as data |
 | `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |

@@ -324,6 +324,7 @@ func stdioMCP(line []byte) Msg {
 		}
 	}
 	off := toolsOff(filepath.Join(userHome(), ".config", "mtty"))
+	off[planGroup] = !wantsPlan(os.Getenv(pp.AgentEnv))
 	noSub := worksAlone()
 	if noSub {
 		off["agents"] = true
@@ -1181,6 +1182,7 @@ func dlgListRow(m Msg) string {
 
 type dlgOpts struct {
 	session, id, harness, prompt, role, model, effort, cwd, root string
+	account                                                      string // its name or id; "": the one in use
 	program                                                      string // instead of the default one (tests)
 	subagents                                                    bool
 	grace                                                        time.Duration
@@ -1370,7 +1372,9 @@ func dlgCommand(o *dlgOpts, work string, environ map[string]string) (*dlgCmd, er
 	}
 	env["PATH"] = filepath.Join(home, ".local", "bin") + ":" + filepath.Join(home, ".opencode", "bin") + ":" + environ["PATH"]
 	env[pp.AgentEnv] = o.harness
-	delegateAccount(o.harness, env)
+	if err := delegateAccount(o.harness, o.account, env); err != nil {
+		return nil, err
+	}
 	level := o.effort
 	if level == "default" {
 		level = ""
@@ -2329,20 +2333,20 @@ func (r *dlgRun) finish(ps *os.ProcessState) {
 // ---- mtty-delegate: the command
 
 func dlgUsage(code int) int {
-	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--subagents] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate send <id> <message>\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
+	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--account NAME] [--cwd DIR] [--subagents] [--bg] <prompt>\n  mtty-delegate accounts\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate send <id> <message>\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
 	return code
 }
 
 type dlgArgs struct {
-	harness, role, model, effort, cwd, prompt string
-	bg, subagents, help                       bool
+	harness, role, model, effort, account, cwd, prompt string
+	bg, subagents, help                                bool
 }
 
 // parseDlgArgs: a flag with no value stays in the prompt. After "--" all is the prompt.
 func parseDlgArgs(argv []string) dlgArgs {
 	var o dlgArgs
 	cwd := "."
-	flags := map[string]*string{"--role": &o.role, "--model": &o.model, "--effort": &o.effort, "--cwd": &cwd}
+	flags := map[string]*string{"--role": &o.role, "--model": &o.model, "--effort": &o.effort, "--account": &o.account, "--cwd": &cwd}
 	var rest []string
 	for i := 0; i < len(argv); i++ {
 		a := argv[i]
@@ -2534,6 +2538,29 @@ func dlgSend(args []string, session string) int {
 	}
 }
 
+// dlgAccounts prints the accounts and their limits, as the tool delegate gives them.
+func dlgAccounts() int {
+	var a struct {
+		Error  struct{ Message string }
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+	}
+	b, _ := json.Marshal(stdioMCP([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate","arguments":{"action":"accounts"}}}`)))
+	_ = json.Unmarshal(b, &a)
+	if len(a.Result.Content) == 0 || a.Result.IsError {
+		why := cmp.Or(a.Error.Message, "no answer from mttyd")
+		if len(a.Result.Content) > 0 {
+			why = a.Result.Content[0].Text
+		}
+		fmt.Fprintf(os.Stderr, "mtty-delegate: %s\n", why)
+		return 1
+	}
+	printText(a.Result.Content[0].Text)
+	return 0
+}
+
 // dlgBackground starts a detached copy of this command and prints the marker as soon as its meta is there: a `wait <id>`
 // right after must find the run.
 func dlgBackground(o dlgArgs, session string) int {
@@ -2546,7 +2573,7 @@ func dlgBackground(o dlgArgs, session string) int {
 		return fail(err)
 	}
 	args := []string{"delegate", o.harness, "--cwd", o.cwd}
-	for _, f := range [][2]string{{"--role", o.role}, {"--model", o.model}, {"--effort", o.effort}} {
+	for _, f := range [][2]string{{"--role", o.role}, {"--model", o.model}, {"--effort", o.effort}, {"--account", o.account}} {
 		if f[1] != "" {
 			args = append(args, f[0], f[1])
 		}
@@ -2597,6 +2624,9 @@ func runDelegate(args []string) int {
 	root, chat := delegatesDir(), os.Getenv("MTTY_SESSION")
 	if len(args) > 0 && args[0] == "send" {
 		return dlgSend(args[1:], chat)
+	}
+	if len(args) == 1 && args[0] == "accounts" {
+		return dlgAccounts()
 	}
 	if len(args) > 0 && slices.Contains([]string{"list", "status", "result", "wait", "stop"}, args[0]) {
 		return dlgSubcommand(args[0], args[1:], chat, root)
@@ -2649,7 +2679,7 @@ func runDelegate(args []string) int {
 		id = newDelegateID()
 	}
 	ro := dlgOpts{session: session, id: id, harness: o.harness, prompt: o.prompt, role: o.role, model: o.model, effort: o.effort,
-		cwd: o.cwd, root: root, subagents: o.subagents, grace: 2 * time.Second}
+		account: o.account, cwd: o.cwd, root: root, subagents: o.subagents, grace: 2 * time.Second}
 	if isBG {
 		ro.onWaiting = func(w string) {
 			dlgNotify(Msg{"t": "delegate-notify", "event": "waiting", "id": id, "session": session, "waiting": w})

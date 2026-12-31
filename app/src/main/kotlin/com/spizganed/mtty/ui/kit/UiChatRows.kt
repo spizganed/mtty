@@ -591,7 +591,7 @@ internal fun UiThinkingStep(item: ChatItem.Thinking, live: Boolean, p: UiTokens.
                 .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" }.stepHead(),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            StepTag("Thinking", p, if (live) p.accentText else null)
+            StepTag("Thinking", p)
             if (!open) Text(peek, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary, minLines = if (live) THINK_LIVE_LINES else 1, maxLines = if (live) THINK_LIVE_LINES else 1, overflow = TextOverflow.Ellipsis)
             else Spacer(Modifier.weight(1f))
             Text(if (lines.size == 1) "1 line" else "${lines.size} lines", style = UiTokens.footnote, color = p.secondary, maxLines = 1)

@@ -1037,6 +1037,7 @@ func (h *Hub) claudeSettings(exe string, headless bool) (string, error) {
 			"Stop":         []Msg{{"hooks": hook(`echo '{"hook_event_name":"Stop"}' >> "$MTTY_STATUS.events"`)}},
 		},
 	}
+	s["permissions"] = Msg{"allow": []string{"mcp__mtty__plan"}} // it only draws a card: no question
 	name := "claude-settings-headless.json"
 	if !headless {
 		name = "claude-settings.json"
