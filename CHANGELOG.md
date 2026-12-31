@@ -4,6 +4,8 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
 ## 4.2.2
 
 - The voice speaks 14 more languages: Arabic, Dutch, Finnish, French, German, Hindi, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Spanish and Swedish, with 123 new voices. Pick the language in Settings, Voice, Voice, on the phone and on the PC. Each download is 75 MB. These models by Gradium are for non-commercial use (CC BY-NC 4.0).

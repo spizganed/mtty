@@ -61,10 +61,6 @@ The repo `spizganed/sidepod` is `spizganed/fastroot` with a new name. Rename it 
 
 A debug build does not run R8, so it cannot show a crash of the release build. `scripts/release.sh` runs `scripts/smoke.sh` first: it builds the release as `com.spizganed.mtty.smoke` (`-PmttySmoke`), installs it beside the real app, loads the native libraries (`SelfTest`), opens it on a hidden screen and removes it. A failure stops the release. `sh scripts/smoke.sh --keep` leaves it installed for a longer test (install the Linux system, a chat, voice with `DebugVoice`); then `adb uninstall com.spizganed.mtty.smoke`.
 
-## Agents before a release
-
-Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully supported" says that each of these agents was tried on the release code: Claude Code, Codex, OpenCode, Antigravity, Oh My Pi and pi. For each one, on mtty dev: start a chat, let it run one command, stop a turn, close the chat and open it again. An agent that is not signed in on the phone or fails goes into the release notes. "Extra" agents get no test.
-
 ## Changelog rules
 
 - `CHANGELOG.md` has one section for each stable version, newest first. `scripts/release.sh` takes the section of `VERSION` as the notes.
