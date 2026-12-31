@@ -82,8 +82,6 @@ func (h *Hub) handleFilesStorageMsg(c *Client, t string, m Msg) bool {
 		h.handleOpenPath(c, t, m)
 	case "project-files":
 		h.handleProjectFiles(c, m)
-	case "skip-step":
-		h.handleSkipStep(c, m)
 	case "project-icon":
 		h.handleProjectIcon(c, m)
 	case "workspaces":

@@ -133,7 +133,6 @@ Agents, history, settings:
 - `leftovers.go`: cleans the folders beside `/tmp` and unused checkpoints, and finds what `empty` and `temp` of Cleanup delete.
 - `accounts.go`: several accounts of the agents beside Claude Code.
 - `mcphub.go`: MCP & Skills: the config files of all agents (JSON, TOML, YAML edits that keep the rest), the skill folders and links.
-- `skipstep.go`: finds and ends the process of a command step.
 - `procs.go`: the process rules (build daemons, low memory) and the fake `/proc` files.
 - `fastnode.go`: the faster node of the Linux system.
 

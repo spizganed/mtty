@@ -415,11 +415,10 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
 
 /**
  * The agent works: the chat shows a spinner. [detail]: why the agent waits, when it does: a request failed and goes again
- * ("Retry 2/10: No connection to the service · next try in 4 s"). [skippable]: running tool ids whose bridge can end the
- * step and let the agent go on.
+ * ("Retry 2/10: No connection to the service · next try in 4 s").
  */
 @Immutable
-data class Working(val detail: String? = null, val skippable: Set<String> = emptySet())
+data class Working(val detail: String? = null)
 
 /** Matching project files returned by `project-files` for `@` autocomplete in the message box. */
 @Immutable
@@ -621,7 +620,6 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val projectFiles = MutableStateFlow<ProjectFiles?>(null)
     fun findProjectFiles(cwd: String, query: String, limit: Int = 15) = send("project-files", "cwd" to cwd, "query" to query, "limit" to limit)
     /** Ends one running step where the agent protocol lets the turn go on. */
-    fun skipStep(session: String, tool: String) = send("skip-step", "session" to session, "tool" to tool)
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
     fun askSubagent(tool: String, session: String? = wanted.value) = send("subagent", "tool" to tool, "session" to session?.takeIf { it.isNotEmpty() })
@@ -1333,8 +1331,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             }
             "working" -> {
                 working.value = m.optJSONObject("working")?.let { s ->
-                    val skip = s.optJSONArray("skippable")?.let { a -> (0 until a.length()).mapTo(HashSet()) { a.getString(it) } }.orEmpty()
-                    Working(s.text("detail"), skip)
+                    Working(s.text("detail"))
                 }
                 if (working.value == null && chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) }) applyChat(emptyList(), false, null)
             }

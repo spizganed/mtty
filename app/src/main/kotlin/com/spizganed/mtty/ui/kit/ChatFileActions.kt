@@ -32,13 +32,6 @@ internal fun filterProjectFiles(files: List<String>, query: String): List<String
     return files.filter { it.lowercase().contains(q) }
 }
 
-/** Message sent to the agent of the chat when the user taps "Run Again" on a command step. */
-internal fun runAgainPrompt(command: String): String {
-    val clean = command.trim()
-    val fence = if ("```" in clean) "````" else "```"
-    return "Run this command again:\n${fence}sh\n$clean\n$fence"
-}
-
 private val AGENT_LOGIN_FILES = setOf(".credentials.json", "credentials.json", "auth.json", "oauth_creds.json")
 
 /** True for agent credential/login files that mtty must never read, copy or export. */

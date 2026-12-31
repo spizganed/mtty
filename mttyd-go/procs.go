@@ -65,21 +65,6 @@ func readProcStat(pid int) (procRow, bool) {
 	return r, true
 }
 
-func readProcSnapshot() []procRow {
-	dirs, _ := os.ReadDir("/proc")
-	rows := make([]procRow, 0, len(dirs))
-	for _, d := range dirs {
-		pid, err := strconv.Atoi(d.Name())
-		if err != nil {
-			continue
-		}
-		if r, ok := readProcStat(pid); ok {
-			rows = append(rows, r)
-		}
-	}
-	return rows
-}
-
 // buildDaemon names a build daemon by its command line, or gives "". Only java: a prompt can hold these words too.
 func buildDaemon(comm, args string) string {
 	switch {

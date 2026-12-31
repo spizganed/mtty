@@ -67,8 +67,6 @@ The `caps` behind the cells are in `apCapsFor`.
 | The files that a command changed, with their diff (`stepchanges.go`; not for subagents) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Files with `@` in the message box (`project-files`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Open and share the files of a turn (`UiTurnChanges`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
-| Run Again on a command step (a message to the agent) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
-| Skip a command that runs 10 s or more (`skipstep.go`: ends its process when it is certain which one) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only (Grok: its terminal in the bridge) | Chat only |
 | Step limit (own calls; helpers do not count) | Chat only (`tool_use`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) |
 | Usage history (Usage Stats) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 

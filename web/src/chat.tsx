@@ -15,8 +15,8 @@ import { look } from "./prefs"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, edit, forget, image, openReview, openSide, closeReview, quiet, review, roomy, side, say, send, session, stepText, type StepFile, setLook, startHere, beside, go, newTerminal, start } from "./state"
 import { CHAT_SPEED, hide, show } from "./motion"
-import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, copy, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
-import { contextWords, LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, runAgainPrompt, shellBroken, stoppedCalls, type Fact } from "./words"
+import { Button, CheckMark, CopyButton, CrossMark, Fold, Icon, Mark, MenuItem, Popup, Shimmer, Swap, Wave, glideToEnd, glides, leaving, reduced, rise, enter, TOUCH } from "./ui"
+import { contextWords, LONG_TOOL_MS, OWNER, type Status, type Sub, openClock, agentName, askLabel, askPhrase, backgroundTasks, chatStatus, clock, command, editTexts, expiryWords, filePath, folderName, isEdit, isHelper, isMonitor, isService, lineFacts, runFacts, runNames, runTitle, running, shellParts, statusWords, stepHead, stepNews, subagentLine, subagentTitle, subagents, taskClock, taskElapsed, taskExpiry, taskTitle, useNow, IDLE_AFTER_MS, handoff, shellBroken, stoppedCalls, type Fact } from "./words"
 
 /** The rows of the chat on screen, with the calls that get no result any more marked as stopped. */
 const chatRows = createRoot(() => {
@@ -500,32 +500,10 @@ function State(p: { on: boolean; bad: boolean; held?: boolean; stopped?: boolean
 
 const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t.id === chatRows().findLast(r => r.kind === "tool")?.id
 
-/** A command that has run for long can be ended: mttyd names these steps in `working`. */
-const canSkip = (t: Row) => running(t) && !held(t) && !!(data as { skippable?: Record<string, string[]> }).skippable?.[current()!]?.includes(t.id)
-
-/** The menu at the head of a step: Skip Step while it can be ended (in a menu, so no click beside the row does it), Run Again after a command. */
-function StepTools(p: { t?: Row }) {
-  const [open, setOpen] = createSignal(false)
-  let at!: HTMLButtonElement
-  const cmd = () => (p.t && p.t.name === "Bash" ? command(p.t).trim() : "")
-  const skips = () => !!p.t && canSkip(p.t)
-  return (
-    <Show when={skips() || (p.t && !running(p.t) && cmd())}>
-      <Button ref={at} kind="bar" class="small" label="Step actions" onClick={() => setOpen(true)}><Icon name="More" size={16} /></Button>
-      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Step" width={220}>
-        <Show when={skips()} fallback={<Item glyph="again" text="Run Again" onPick={() => { setOpen(false); say(runAgainPrompt(cmd())) }} />}>
-          <MenuItem icon="Close" text="Skip Step" onPick={() => { setOpen(false); send("skip-step", { session: current(), tool: p.t!.id }) }} />
-        </Show>
-        <Show when={cmd()}><MenuItem icon="Copy" text="Copy Command" onPick={() => { setOpen(false); void copy(cmd()) }} /></Show>
-      </Popup>
-    </Show>
-  )
-}
-
 const changedBy = (t: Row): StepFile[] => data.steps[current()!]?.[t.id] ?? []
 
-/** The words that only say the state, which the mark at the end shows. */
-const STATE_WORDS = ["Running", "Ran", "Failed"]
+/** The words that add nothing in the row of a step: the mark at the end shows the state, and the command says what it does. */
+const STATE_WORDS = ["Running", "Ran", "Failed", "Testing", "Tested"]
 
 /** The head of a step: its kind, what it worked on over all the room that is left, and the facts at the end. */
 function StepLine(p: { t: Row }) {
@@ -556,7 +534,6 @@ function Step(p: { t: Row; flat?: boolean }) {
     <div class="strip" classList={{ flat: p.flat, bad: !running(p.t) && !!p.t.error, held: held(p.t) }}>
       <div class="ch-head">
         <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}><StepLine t={p.t} /></button>
-        <StepTools t={p.t} />
         <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" onClick={() => setOpen(!open())}><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /></button>
       </div>
       <Show when={!open() && peek().length}><div class="peeks mono" classList={{ live: running(p.t) && peek()[0][0] === " " }}><For each={peek()}>{([k, l]) => <div class={k === "+" ? "add" : k === "-" ? "del" : k === "!" ? "why" : ""}>{k === "+" ? "+ " : k === "-" ? "− " : ""}{l}</div>}</For></div></Show>
@@ -579,7 +556,6 @@ function Run(p: { tools: Row[] }) {
           <button type="button" class="strip-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
             <span class="run-lines"><Show when={now()} fallback={<b>{runTitle(p.tools)}</b>}>{t => <StepLine t={t()} />}</Show><Facts list={facts()} /></span>
           </button>
-          <StepTools t={now()} />
           <button type="button" class="ch-end" tabindex="-1" aria-hidden="true" aria-expanded={open()} onClick={() => setOpen(!open())}><State on={!!now()} bad={p.tools.some(t => t.error)} held={p.tools.some(held)} /><Icon name="Down" size={16} class="turn" /></button>
         </div>
         <Fold open={open()}><For each={p.tools}>{t => <Step t={t} flat />}</For></Fold>

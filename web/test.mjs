@@ -221,7 +221,7 @@ test("a call that gets no result any more: stopped when the chat is idle or a la
 })
 
 test("usage of a chat: the bars of the app, the forecast of a limit and the cache", async () => {
-  const { usageBars, paceWords, runAgainPrompt, shellBroken } = await load("words.ts")
+  const { usageBars, paceWords, shellBroken } = await load("words.ts")
   const now = 1_000_000
   assert.deepEqual(usageBars(null, now).map(b => b.key), [])
   const u = { model: "m", context: null, fiveHour: { used_percentage: 80, resets_at: now + 9000 }, sevenDay: null, windows: [{ label: "Opus", used_percentage: 0, resets_at: 0 }], cache: { ttl: "5m", expiresAt: now + 65, hitRatio: 0.5, coldTokens: 2000 } }
@@ -232,7 +232,6 @@ test("usage of a chat: the bars of the app, the forecast of a limit and the cach
   assert.deepEqual([opus.key, opus.detail], ["w:Opus", "Not used yet"])
   assert.deepEqual([cache.label, cache.value, cache.detail], ["Cache warm", "1:05", "cached rate · 50% cached"])
   assert.equal(usageBars(u, now + 100)[2].label, "Cache cold")
-  assert.equal(runAgainPrompt(" ls "), "Run this command again:\n```sh\nls\n```")
   const bad = { kind: "tool", name: "Bash", error: true, result: "spawn sh ENOENT" }
   assert.deepEqual([shellBroken([bad]), shellBroken([bad, bad])], [false, true])
 })

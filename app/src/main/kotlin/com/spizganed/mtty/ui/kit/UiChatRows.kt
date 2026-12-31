@@ -88,7 +88,6 @@ internal fun UiChatRows(
     /** A sign-in opens its terminal, and there is no [LocalSessionNav] to show it (a bubble): the app opens it. */
     onStarted: () -> Unit = {},
     cwd: String? = null,
-    skippable: Set<String> = emptySet(),
 ) {
     val name = state.name
     // A "not signed in" error gets a Sign In button, for every agent.
@@ -324,7 +323,7 @@ internal fun UiChatRows(
                 traceBegin("UiChat:row")
                 val run = runs[item.key]
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
-                else if (run != null) UiToolRun(run, p, held = pendingApproval && item.key == lastTool, skippable = skippable)
+                else if (run != null) UiToolRun(run, p, held = pendingApproval && item.key == lastTool)
                 else if (item is ChatItem.Failure && window != null && window != SHELL && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                         UiChatItem(item, p, mttyd)
@@ -335,7 +334,6 @@ internal fun UiChatRows(
                     queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && canGoBack,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                     collapseThinking = collapseThinking,
-                    skippable = skippable,
                 )
                 serviceSteps[item.key]?.let { ServiceStepActions(it) }
                 changes[item.key]?.let { UiTurnChanges(it, p, name, cwd) } }
@@ -432,7 +430,6 @@ private const val QUIET_S = 60L
 internal fun UiChatItem(
     item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
     queuedNow: Queued? = null, thinkingLive: Boolean = false, canRewind: Boolean = false, collapseThinking: Boolean? = null,
-    skippable: Set<String> = emptySet(),
 ) {
     CountRedraws("UiChatItem")
     when (item) {
@@ -556,7 +553,7 @@ internal fun UiChatItem(
                 SelectionContainer { Text(text, Modifier.risingText(rising, p.secondary), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
             } }
         }
-        is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolStep(item, p, held, skippable = skippable)
+        is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolStep(item, p, held)
         is ChatItem.Failure -> SelectionContainer { Text(item.text, style = UiTokens.subhead, color = MaterialTheme.colorScheme.error) }
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.

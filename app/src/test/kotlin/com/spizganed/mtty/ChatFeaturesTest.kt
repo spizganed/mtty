@@ -5,7 +5,6 @@ import com.spizganed.mtty.ui.kit.filterProjectFiles
 import com.spizganed.mtty.ui.kit.isAgentLoginPath
 import com.spizganed.mtty.ui.kit.replaceAtToken
 import com.spizganed.mtty.ui.kit.resolveChatFile
-import com.spizganed.mtty.ui.kit.runAgainPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,11 +31,6 @@ class ChatFeaturesTest {
         val list = listOf("src/Login.kt", "src/UiDialog.kt", "README.md")
         assertEquals(listOf("src/Login.kt", "src/UiDialog.kt"), filterProjectFiles(list, "log"))
         assertEquals(list, filterProjectFiles(list, ""))
-    }
-
-    @Test fun runAgainPromptWrapsCommandInFence() {
-        assertEquals("Run this command again:\n```sh\ngo test ./...\n```", runAgainPrompt("  go test ./...  "))
-        assertEquals("Run this command again:\n````sh\necho ```hi```\n````", runAgainPrompt("echo ```hi```"))
     }
 
     @Test fun resolveChatFileBlocksMissingTraversalAndLoginFiles() {

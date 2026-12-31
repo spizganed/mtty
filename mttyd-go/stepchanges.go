@@ -663,3 +663,78 @@ func (p *cpProject) stepDiff(ctx context.Context, sess SessionInfo, tool, name s
 	}
 	return before, after, errOldChanges
 }
+
+type runningCmd struct {
+	cmd        string
+	startedAt  time.Time
+	background bool
+}
+
+func (s *streamState) noteRunningCmd(id, name, cmd string, background bool, at time.Time) {
+	if id == "" || name != "Bash" {
+		return
+	}
+	if s.runningCmds == nil {
+		s.runningCmds = map[string]runningCmd{}
+	}
+	if prev, ok := s.runningCmds[id]; ok {
+		at = prev.startedAt
+		if cmd == "" {
+			cmd = prev.cmd
+		}
+		background = background || prev.background
+	}
+	if background || isDelegateCmd(cmd) {
+		s.runningCmds[id] = runningCmd{cmd: cmd, startedAt: at, background: true}
+		s.notes = append(s.notes, stepNote{kind: cmdDropped, id: id})
+		return
+	}
+	s.runningCmds[id] = runningCmd{cmd: cmd, startedAt: at}
+	s.notes = append(s.notes, stepNote{kind: cmdBegan, id: id, text: cmd, at: at})
+}
+
+// noteEdit notes an edit that begins. s.mu is held, as in noteStepEnd.
+func (s *streamState) noteEdit(id, name, file string) {
+	if id == "" || !slices.Contains([]string{"Edit", "MultiEdit", "Write", "NotebookEdit"}, name) {
+		return
+	}
+	if s.edits == nil {
+		s.edits = map[string]string{}
+	}
+	s.edits[id] = file
+}
+
+// noteStepEnd is before the call leaves runningCmds.
+func (s *streamState) noteStepEnd(id string, at time.Time) {
+	if _, ok := s.runningCmds[id]; ok {
+		s.notes = append(s.notes, stepNote{kind: cmdEnded, id: id, at: at})
+	}
+	if file, ok := s.edits[id]; ok {
+		delete(s.edits, id)
+		s.notes = append(s.notes, stepNote{kind: fileEdited, id: id, at: at, text: file})
+	}
+}
+
+// takeNotes gives the notes since the last call.
+func (s *streamState) takeNotes() []stepNote {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.notes
+	s.notes = nil
+	return l
+}
+
+// isDelegateCmd reports whether a shell command invokes mtty-delegate (which has its own Stop button).
+func isDelegateCmd(cmd string) bool {
+	if !strings.Contains(cmd, "mtty-delegate") {
+		return false
+	}
+	for _, tok := range strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == ';' || r == '&' || r == '|' || r == '(' || r == ')' || r == '\'' || r == '"' || r == '`'
+	}) {
+		if filepath.Base(tok) == "mtty-delegate" {
+			return true
+		}
+	}
+	return false
+}

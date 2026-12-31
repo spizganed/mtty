@@ -652,12 +652,6 @@ export function shellBroken(rows: Row[]): boolean {
   return last.length === 2 && last.every(t => t.error && BROKEN_SHELL.test(t.result!))
 }
 
-/** The message that "Run Again" on a command step sends to the agent (runAgainPrompt in ChatFileActions.kt). */
-export function runAgainPrompt(cmd: string): string {
-  const clean = cmd.trim(), fence = clean.includes("```") ? "````" : "```"
-  return `Run this command again:\n${fence}sh\n${clean}\n${fence}`
-}
-
 /** A run of steps by its tools: "Edit ×2, Bash". */
 export function runNames(tools: Tool[]): string {
   const n = new Map<string, number>()

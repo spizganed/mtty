@@ -105,7 +105,6 @@ const [data, set] = createStore({
   names: {} as Record<string, string>,
   working: {} as Record<string, string | null>,
   /** The steps that Skip can end. */
-  skippable: {} as Record<string, string[]>,
   usage: {} as Record<string, Usage | null>,
   commands: {} as Record<string, { name: string; description: string }[]>,
   marks: {} as Record<string, Record<string, string>>,
@@ -329,7 +328,6 @@ function handle(m: any) {
     case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready, defaultEffort: m.defaultEffort }); break
     case "commands": if (s) set("commands", s, m.list); break
     case "working":
-      set("skippable", s, m.working?.skippable ?? [])
       set("working", s, m.working ? (m.working.detail ?? "") : null)
       if (!m.working) settle(s)
       break

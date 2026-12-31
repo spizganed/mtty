@@ -12,7 +12,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - An agent that delegates sees the accounts of each agent with their limits (`mtty-delegate accounts`) and can pick one for the run (`--account`).
 - Steps have no pills any more: the kind is a quiet word, and the end of the row has the spinner, then the check or the X.
 - Several pictures in a message fill the width of the chat, in line with the cards.
-- Skip is in the menu of a running step, not a button that a tap beside the row can hit.
+- Steps have no Skip, no Run Again and no menu any more. Copy is in the opened step.
 - "Cannot load image" is gone for older screenshots of a long chat and for `file://` pictures.
 - Claude Code, pi and Oh My Pi can show a live plan too, as Antigravity, Codex and OpenCode do.
 - The plan of an agent moves: a finished step gets its check, a bar fills and the count rolls.
