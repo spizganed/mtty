@@ -24,7 +24,7 @@ async function turn(sessionId, text) {
   const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } });
   const say = (t) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } });
   const call = (title, kind, rawInput) => {
-    const toolCallId = `fake-${nextCall++}`;
+    const toolCallId = `fake-${process.pid}-${Date.now()}-${nextCall++}`;
     const toolCall = { toolCallId, title, kind, rawInput, status: 'pending' };
     update({ sessionUpdate: 'tool_call', ...toolCall });
     return { toolCall, end: (status, result) => update({ sessionUpdate: 'tool_call_update', toolCallId, status, content: [{ type: 'content', content: { type: 'text', text: result } }] }) };

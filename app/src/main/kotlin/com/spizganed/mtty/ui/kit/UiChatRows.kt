@@ -715,7 +715,7 @@ private fun UiUserImages(srcs: List<String>, mttyd: Mttyd) {
 
 /**
  * The images of one message. One image fits in a box of [Sizes.image] on each side and keeps its shape. Two or more are square
- * thumbnails ([Sizes.thumbnail]) in one row, as many as fit the width; when more are left, the last thumbnail shows "+N" for the
+ * thumbnails (at least [Sizes.thumbnail]) in one row, as many as fit the width; when more are left, the last thumbnail shows "+N" for the
  * rest. A tap opens the viewer (zoom and drag), which holds every image of the chat, so the rest are a swipe away there.
  * [start]: at the left, for the images of an agent reply; else at the right.
  */
@@ -729,6 +729,8 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
         val fit = ((maxWidth + gap) / (Sizes.thumbnail + gap)).toInt().coerceAtLeast(1)
         val shown = if (srcs.size > fit) srcs.take(fit) else srcs
         val rest = srcs.size - shown.size
+        // A full row reaches both edges of the chat, as the cards do; two pictures stand on the same grid.
+        val cell = (maxWidth - gap * (fit - 1)) / fit
         // One picture is as wide as most of the chat, whatever the screen: the loading box has the shape the picture takes,
         // so the row does not jump when the picture arrives (user, Read of an image, user bubble, reply).
         val single = maxWidth * SINGLE_IMAGE_FRACTION
@@ -738,7 +740,7 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
                 val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
                 val label = when { more > 0 -> "Open images, $more more"; start -> "Agent image"; else -> "Your image" }
                 val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open image") { open(src) }.semantics { contentDescription = label }
-                Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
+                Box(if (thumb) Modifier.size(cell) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
                     val pic = rememberPic(mttyd, src)
                     val box = if (thumb) Modifier.fillMaxSize() else picBox(mttyd, src, single)
                     when (pic) {
