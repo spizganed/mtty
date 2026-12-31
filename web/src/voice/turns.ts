@@ -103,7 +103,7 @@ export class Speech {
   grow(raw: string) {
     const all = this.clean(raw, true)
     for (;;) {
-      const tail = all.slice(this.at), m = /[.!?](?:\s+|$)/.exec(tail)
+      const tail = all.slice(this.at), m = /[.!?؟।](?:\s+|$)|[。！？]\s*/.exec(tail)
       if (m) { this.at += m.index + m[0].length; this.out(tail.slice(0, m.index + 1)); continue }
       // The first sound comes sooner when a long first sentence starts at its comma.
       const comma = !this.any && tail.length >= 65 ? tail.indexOf(", ", 30) : -1

@@ -50,7 +50,8 @@ class VoicePlayer(private val context: Context) {
         private val MD_LINK = Regex("\\[([^\\]]+)]\\([^)]+\\)")
         private val URL = Regex("https?://\\S+|file://\\S+")
         private val MD_NOISE = Regex("[`*_~#>]")
-        private val SENT_END = Regex("[.!?\\n](?:\\s+|$)")
+        /** Japanese puts no space after a sentence. */
+        internal val SENT_END = Regex("[.!?\\n؟।](?:\\s+|$)|[。！？]\\s*")
     }
 
     val ready = MutableStateFlow(false)

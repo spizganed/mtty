@@ -8,6 +8,7 @@ import com.spizganed.mtty.ui.kit.helperEnd
 import com.spizganed.mtty.ui.kit.helperNote
 import com.spizganed.mtty.ui.kit.sessionSubagents
 import com.spizganed.mtty.platform.VoiceNotes
+import com.spizganed.mtty.platform.VoicePlayer
 import com.spizganed.mtty.ui.kit.withoutVoiceNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,6 +65,10 @@ class VoiceTurnsTest {
         assertEquals(8_516 / 32, loud.length(), 2)
     }
     private fun assertEquals(a: Int, b: Int, by: Int) = assert(kotlin.math.abs(a - b) <= by) { "$a $b" }
+
+    @Test fun sentencesEndInEachScript() {
+        for (t in listOf("Fixed main.ts. Now", "確認します。三つの", "ठीक है। अब", "هل أرسلها؟ نعم")) assertEquals(t.indexOfAny(charArrayOf('。', '।', '؟')).let { if (it < 0) 13 else it }, VoicePlayer.SENT_END.find(t)!!.range.first)
+    }
 
     @Test fun aRepeatOfTheModelShowsOnce() {
         assertEquals("Ask not what your country is.", tidySpeech("Ask not what your country is. Ask not what your country is. Ask not what"))

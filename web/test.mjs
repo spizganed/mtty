@@ -304,6 +304,9 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   for (const x of ["I will", "I will look. Then", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. ", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done"]) s.grow(x)
   s.end("I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done")
   assert.deepEqual(said, ["I will look.", "Then I fix a.ts.", "See this.", "Done"])
+  // Japanese has no space after a sentence, Hindi has a sign of its own.
+  s.next(); s.grow("確認します。三つの"); s.next(); s.grow("ठीक है। अब")
+  assert.deepEqual(said.slice(4), ["確認します。", "ठीक है।"])
   const n = new Notes()
   assert.equal(n.before("c", "typed", false), "")
   assert.match(n.before("c", "one", true), /^\[Voice mode: on\..*]\n$/)

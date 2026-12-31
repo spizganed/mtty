@@ -6,7 +6,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
-- The voice speaks five more languages: French, German, Polish, Portuguese and Spanish, with 71 new voices. Pick the language in Settings, Voice, Voice, on the phone and on the PC. Each download is 75 MB. These models by Gradium are for non-commercial use (CC BY-NC 4.0).
+- The voice speaks 13 more languages: Arabic, Dutch, Finnish, French, German, Hindi, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Swedish, with 118 new voices. Pick the language in Settings, Voice, Voice, on the phone and on the PC. Each download is 75 MB. These models by Gradium are for non-commercial use (CC BY-NC 4.0).
 
 ## 4.2.1
 
