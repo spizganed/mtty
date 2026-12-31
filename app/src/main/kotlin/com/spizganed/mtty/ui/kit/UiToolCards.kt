@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -986,6 +985,9 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
         Box(Modifier.fillMaxWidth().height(3.dp).clip(Corners.pill).background(p.separator).drawBehind { drawRect(p.green, size = size.copy(width = size.width * part)) })
         steps.forEach { step ->
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A check draws itself only when its step ends on screen.
+                val first = remember { step.status }
+                val moved = first != step.status
                 val enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.5f)
                 val exit = fadeOut(UiMotion.fade())
                 androidx.compose.animation.AnimatedContent(
@@ -993,9 +995,9 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
                     contentAlignment = Alignment.Center, label = "planMark",
                 ) { st ->
                     if (st == "works") Box(Modifier.semantics { contentDescription = "Running" }, contentAlignment = Alignment.Center) { UiSpinner(16.dp) }
+                    else if (st == "completed") AnimatedCheckMark(17.dp, p.green, animate = moved)
                     else {
                         val (icon, tint, label) = when (st) {
-                            "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
                             "in_progress" -> Triple(Icons.Rounded.RadioButtonChecked, p.accent, "Running")
                             else -> Triple(Icons.Rounded.RadioButtonUnchecked, p.secondary, "To do")
                         }

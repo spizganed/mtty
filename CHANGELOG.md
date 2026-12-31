@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 4.2.4
 
 - Code blocks in a chat have no box: a strip in the accent color marks them, the text wraps, and the copy button is beside it.
 - Antigravity: a subagent that the agent stopped no longer shows as working for hours, and the output of its commands is in their steps, not in messages.
