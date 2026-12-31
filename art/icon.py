@@ -1,7 +1,9 @@
-"""Writes the mtty vector icon drawables: the gunmetal cat-ear terminal window with an orange prompt (>_).
+"""Writes the mtty vector icon drawables: the white cat-ear terminal window with an orange prompt (>_).
 
 Run from the repo root: python3 art/icon.py. The launcher icon, its monochrome layer, the splash screen, notification icon, in-app LogoHead, and SVGs all share the same mark.
 """
+import re
+import subprocess
 
 # 108x108 adaptive-icon coordinates.
 OUTLINE = (
@@ -16,7 +18,7 @@ BAR = "M25.8,43.6 L82.2,43.6"
 CHEVRON = "M44.0,55.2 L51.0,62.2 L44.0,69.2"
 CURSOR = "M55.0,69.5 L64.0,69.5"
 
-GUNMETAL = "#FF79808D"
+WHITE = "#FFFFFFFF"
 RES = "app/src/main/res/drawable/"
 
 
@@ -38,7 +40,7 @@ def vector(body, size=108, view=108):
     )
 
 
-def mark_mono(color, stroke=2.4, prompt_stroke=2.6):
+def mark_mono(color, stroke=3.2, prompt_stroke=3.4):
     return (
         stroked(OUTLINE, color, stroke)
         + stroked(BAR, color, stroke)
@@ -57,10 +59,10 @@ open(RES + "ic_launcher_monochrome.xml", "w").write(vector(fitted(mark_mono("#FF
 
 # 2. The launcher foreground, the splash screen (Android 12+) and the About page.
 splash_inner = (
-    stroked(OUTLINE, GUNMETAL, 2.2, fill="#FF000000")
-    + stroked(BAR, GUNMETAL, 2.2)
-    + stroked(CHEVRON, "@color/icon_orange", 2.4)
-    + stroked(CURSOR, "@color/icon_orange", 2.4)
+    stroked(OUTLINE, WHITE, 3.2, fill="#FF000000")
+    + stroked(BAR, WHITE, 3.2)
+    + stroked(CHEVRON, "@color/icon_orange", 3.4)
+    + stroked(CURSOR, "@color/icon_orange", 3.4)
 )
 open(RES + "splash_head.xml", "w").write(vector(fitted(splash_inner)))
 
@@ -82,13 +84,21 @@ open(RES + "logo_head_cut.xml", "w").write(vector(logo_body, size=24, view=64))
 svg = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024">'
     '<rect width="108" height="108" rx="24" fill="#000000"/>'
-    f'<path d="{OUTLINE}" fill="#000000" stroke="#79808D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
-    f'<path d="{BAR}" fill="none" stroke="#79808D" stroke-width="2.2" stroke-linecap="round"/>'
-    f'<path d="{CHEVRON}" fill="none" stroke="#FF9F0A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
-    f'<path d="{CURSOR}" fill="none" stroke="#FF9F0A" stroke-width="2.4" stroke-linecap="round"/>'
+    f'<path d="{OUTLINE}" fill="#000000" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    f'<path d="{BAR}" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>'
+    f'<path d="{CHEVRON}" fill="none" stroke="#FF9F0A" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    f'<path d="{CURSOR}" fill="none" stroke="#FF9F0A" stroke-width="3.4" stroke-linecap="round"/>'
     "</svg>\n"
 )
 for path in ("art/icon.svg", "docs/img/icon.svg"):
     open(path, "w").write(svg)
+
+subprocess.run(["rsvg-convert", "-w", "512", "docs/img/icon.svg", "-o", "docs/img/icon.png"], check=True)
+# The icon of the tab of mtty Remote is in the page itself.
+page = open("web/index.html").read()
+data = "data:image/svg+xml," + svg.strip().replace("<", "%3C").replace(">", "%3E").replace("#", "%23").replace('"', "%22")
+page, n = re.subn(r'(<link rel="icon" href=")[^"]*', lambda m: m[1] + data, page)
+assert n == 1
+open("web/index.html", "w").write(page)
 
 print("written")
