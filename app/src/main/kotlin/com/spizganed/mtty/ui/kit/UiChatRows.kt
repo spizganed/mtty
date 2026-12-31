@@ -39,7 +39,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -607,24 +606,17 @@ private fun thought(text: String) = text.replace("**", "").trim().ifBlank { "Thi
 private const val THINK_LIVE_LINES = 2
 
 /**
- * A task notification: a background task ended, or a monitor saw an event. Its own row, not a bubble: an icon that says how
- * (green done, red failed, grey stopped, a bell for an event), the summary, and the event text in a code box.
+ * A task notification: a background task ended, or a monitor saw an event. Its own row, not a bubble: the summary, the event text in a
+ * code box, and at the end the mark of a step ([StepMark]), or a bell for an event.
  */
 @Composable
 private fun UiTaskNotice(item: ChatItem.Notice, p: UiTokens.Palette) {
-    val (icon, tint, said) = when (item.status) {
-        null, "" -> Triple(Icons.Rounded.Notifications, p.accent, "Event")
-        "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
-        "failed" -> Triple(Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error, "Failed")
-        else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
-    }
     Row(
-        Modifier.fillMaxWidth(LocalCardWidth.current).glass(Corners.row)
-            .semantics(mergeDescendants = true) {}.padding(horizontal = UiTokens.gap, vertical = Space.sm),
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        Modifier.fillMaxWidth().glass(Corners.row)
+            .semantics(mergeDescendants = true) {}.stepHead(),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
-        Icon(icon, said, Modifier.padding(top = 2.dp).size(16.dp), tint = tint)
-        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(item.text, style = UiTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             item.event?.let {
                 Text(
@@ -633,6 +625,8 @@ private fun UiTaskNotice(item: ChatItem.Notice, p: UiTokens.Palette) {
                 )
             }
         }
+        if (item.status.isNullOrEmpty()) Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Notifications, "Event", Modifier.size(UiTokens.toolIcon), tint = p.accent) }
+        else StepMark(running = false, error = item.status == "failed", p, stopped = item.status != "completed" && item.status != "failed")
     }
 }
 

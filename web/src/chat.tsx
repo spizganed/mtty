@@ -717,10 +717,10 @@ function Notice(p: { r: Row }) {
       <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
         <HelperEnd r={p.r}>
           <div class="notice ch-notice">
-            <span role="img" aria-label={!p.r.status ? "Event" : p.r.status === "completed" ? "Done" : p.r.status === "failed" ? "Failed" : "Stopped"}>
-              <Switch fallback={<span class="stop-mark dim" />}><Match when={!p.r.status}><Glyph name="bell" size={16} class="held" /></Match><Match when={p.r.status === "completed"}><Glyph name="done" size={16} class="good" /></Match><Match when={p.r.status === "failed"}><Glyph name="failed" size={16} class="bad" /></Match></Switch>
-            </span>
             <div><p>{p.r.text}</p><Show when={p.r.event}><pre>{p.r.event}</pre></Show></div>
+            <span role="img" aria-label={!p.r.status ? "Event" : p.r.status === "completed" ? "Done" : p.r.status === "failed" ? "Failed" : "Stopped"}>
+              <Show when={p.r.status} fallback={<Glyph name="bell" size={16} class="held" />}><State on={false} bad={p.r.status === "failed"} stopped={p.r.status !== "completed" && p.r.status !== "failed"} /></Show>
+            </span>
           </div>
         </HelperEnd>
       </Show>
