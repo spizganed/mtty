@@ -475,7 +475,7 @@ export function Composer() {
     </Show>
     <Show when={stopAsk() === name() && left().length}>
       <Dialog title={left().length === 1 ? "Stop the subagent too?" : `Stop ${left().length} subagents too?`} onClose={() => setStopAsk(null)}
-        buttons={<><Button onClick={() => setStopAsk(null)}>Keep Working</Button><Button kind="stop" onClick={() => { for (const d of left()) send("subagent-stop", { session: name(), id: d.id }); setStopAsk(null) }}>Stop</Button></>}>
+        buttons={<><Button onClick={() => setStopAsk(null)}>Keep</Button><Button kind="stop" onClick={() => { for (const d of left()) send("subagent-stop", { session: name(), id: d.id }); setStopAsk(null) }}>Stop</Button></>}>
         <For each={left()}>{d => <p>{[agentName(d.harness), d.role].filter(Boolean).join(" · ")}</p>}</For>
       </Dialog>
     </Show>

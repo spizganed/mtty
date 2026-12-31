@@ -183,8 +183,8 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(--secondary); } .md hr { border: 0; border-top: 1px solid var(--separator); margin: 16px 0; }
 .code { border-radius: var(--r-box); background: var(--group); border: 1px solid var(--edge); overflow: hidden; max-width: 100%; } .code figcaption { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 2px 14px; color: var(--secondary); font: var(--t-caption1) system-ui, sans-serif; }
 .code pre { overflow-x: auto; padding: 4px 14px 12px; font-size: 13px; line-height: 20px; max-height: 480px; } .details .code { border: 0; background: color-mix(in srgb, var(--content) 60%, transparent); border-radius: var(--r-small); }
-.md .fence { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 6px; border: 0; border-radius: 0; background: none; } .md .fence figcaption { padding: 0; } .md .fence figcaption span { display: none; }
-.md .fence pre { flex: 1; min-width: 0; padding: 4px 0; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; } .md .fence.plain pre { color: var(--accent-text); }
+.md .fence { display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 6px; padding-left: 14px; border: 0; border-left: 3px solid var(--accent); border-radius: 0; background: none; } .md .fence figcaption { padding: 0; } .md .fence figcaption span { display: none; }
+.md .fence pre { flex: 1; min-width: 0; padding: 4px 0; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .scroll-x { overflow-x: auto; } .scroll-x { overscroll-behavior-x: contain; } table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 14px; } th { background: color-mix(in srgb, var(--label) 8%, transparent); font-weight: 600; } th, td { max-width: 360px; padding: 9px 14px; text-align: start; vertical-align: top; overflow-wrap: break-word; } tr + tr td { border-top: 1px solid var(--separator); }
 
 /* the message box */

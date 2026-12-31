@@ -434,7 +434,7 @@ private fun StopSubagentsDialog(runs: List<DelegateRun>, onStop: () -> Unit, onD
     title = { Text(if (runs.size == 1) "Stop the subagent too?" else "Stop ${runs.size} subagents too?") },
     text = { Text(runs.joinToString("\n") { r -> listOf(agentName(r.harness), r.role).filter { it.isNotBlank() }.joinToString(" · ") }) },
     confirm = { UiAlertButton("Stop", destructive = true, onClick = onStop) },
-    dismiss = { UiAlertButton("Keep Working", onClick = onDismiss) },
+    dismiss = { UiAlertButton("Keep", onClick = onDismiss) },
 )
 
 /**

@@ -59,7 +59,7 @@ export function Code(p: { text: string; lang?: string }) {
   const all = createMemo<{ text: string; parts: [string, string][] }>(old => (plain() ? { text: "", parts: [] } : { text: p.text, parts: paint(p.text, old) }), { text: "", parts: [] })
   const parts = () => all().parts
   return (
-    <figure class="code fence" classList={{ plain: plain() }}>
+    <figure class="code fence">
       <figcaption><span>{p.lang || "text"}</span><CopyButton text={() => p.text} label="Copy code" /></figcaption>
       <pre tabindex="0"><code><Show when={!plain()} fallback={p.text}><Index each={parts()}>{t => <span class={t()[0]}>{t()[1]}</span>}</Index></Show></code></pre>
     </figure>

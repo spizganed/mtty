@@ -41,7 +41,6 @@
 .ch-head { display: flex; align-items: center; }
 .ch-head > .strip-head { flex: 1; min-width: 0; padding-right: 8px; }
 .ch-head > .b { flex: none; margin-right: 4px; }
-.ch-skip { min-height: 30px; padding: 0 12px; font: var(--t-footnote) system-ui, sans-serif; }
 .ch-end { flex: none; align-self: stretch; display: flex; align-items: center; gap: 8px; padding-right: 12px; }
 @media (hover: hover) { .ch-head:hover { background: color-mix(in srgb, var(--label) 5%, transparent); } .ch-head > .strip-head:hover { background: none; } }
 .ch-title h1 { display: flex; align-items: center; gap: 4px; } .ch-title h1 .swap { overflow: hidden; text-overflow: ellipsis; min-width: 0; } .ch-title h1 .icon { flex: none; color: var(--secondary); }

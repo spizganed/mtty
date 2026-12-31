@@ -240,8 +240,8 @@ private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, fl
         Column(Modifier.fillMaxWidth().foldTap(if (open) "Hide step" else "Show step") { open = !open }) {
             Row(Modifier.stepHead(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 StepLine(item, news.facts, p, held, Modifier.weight(1f))
-                if (canSkip) UiButton("Skip", small = true) { mttyd?.skipStep(session, item.id) }
-                else if (!running && command != null && chat?.runAgain != null) CommandStepMenu(command, p, chat.runAgain)
+                if (canSkip) StepMenu(command, p, onSkip = { mttyd?.skipStep(session, item.id) })
+                else if (!running && command != null && chat?.runAgain != null) StepMenu(command, p, onRunAgain = chat.runAgain)
                 ToolState(running, item.error, null, p, held, waits(item))
             }
             if (!open) StepPeek(news.peek, running, p)
@@ -250,9 +250,12 @@ private fun ToolStep(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, fl
     }
 }
 
-/** Menu on a finished command step: "Run Again" sends it to the agent of the chat as a message. */
+/**
+ * The menu of a command step. While it runs: "Skip Step" ends it and the agent goes on; in a menu, so no tap beside the row does it.
+ * After it: "Run Again" sends it to the agent of the chat as a message.
+ */
 @Composable
-private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (String) -> Unit) {
+private fun StepMenu(command: String?, p: UiTokens.Palette, onSkip: (() -> Unit)? = null, onRunAgain: ((String) -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Box {
@@ -263,8 +266,9 @@ private fun CommandStepMenu(command: String, p: UiTokens.Palette, onRunAgain: (S
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(16.dp), tint = p.secondary) }
         UiDropdownMenu(menu, { menu = false }) {
-            UiMenuItem("Run Again", Icons.Rounded.Refresh) { menu = false; onRunAgain(command) }
-            UiMenuItem("Copy Command", Icons.Rounded.ContentCopy) {
+            if (onSkip != null) UiMenuItem("Skip Step", UiIcons.Close, tint = MaterialTheme.colorScheme.error) { menu = false; onSkip() }
+            if (onRunAgain != null && command != null) UiMenuItem("Run Again", Icons.Rounded.Refresh) { menu = false; onRunAgain(command) }
+            if (command != null) UiMenuItem("Copy Command", Icons.Rounded.ContentCopy) {
                 menu = false
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Command", command))
             }
@@ -694,8 +698,8 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
             }
             val singleCmd = if (now == null) tools.singleOrNull()?.takeIf { it.name == "Bash" }?.input?.get("command")?.trim()?.takeIf { it.isNotEmpty() } else null
             val chat = LocalChatText.current
-            if (canSkipNow && now != null) UiButton("Skip", small = true) { mttyd?.skipStep(session, now.id) }
-            else if (singleCmd != null && chat?.runAgain != null) CommandStepMenu(singleCmd, p, chat.runAgain)
+            if (canSkipNow && now != null) StepMenu(now.input["command"]?.trim()?.takeIf { it.isNotEmpty() }, p, onSkip = { mttyd?.skipStep(session, now.id) })
+            else if (singleCmd != null && chat?.runAgain != null) StepMenu(singleCmd, p, onRunAgain = chat.runAgain)
             ToolState(now != null, tools.any { it.error }, open, p, held, now?.let(::waits) == true)
         }
         if (open) run.forEach { item ->

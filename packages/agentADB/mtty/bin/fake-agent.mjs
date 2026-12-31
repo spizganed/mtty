@@ -6,6 +6,7 @@
 //   slow N     a command that runs N seconds                            quiet N   N seconds with no sign of life
 //   edit       an edit with a diff                                      fail      the turn ends with an error
 //   write N    N seconds of a streamed answer: text, lists, code
+//   plan N     a checklist of four steps, N seconds for each
 //   help N     N real helpers at once: `mtty-delegate opencode`, on the free default model
 // Every turn ends with a reply that names the answers.
 import readline from 'node:readline';
@@ -58,6 +59,13 @@ async function turn(sessionId, text) {
       await wait(400);
       c.end('completed', 'ok');
       did.push('edited notes.txt');
+    } else if (words[i] === 'plan') {
+      const steps = ['Read the code', 'Change the card', 'Build the app and run every test that belongs to it', 'Put it on the phone'];
+      for (let at = 0; at <= steps.length && !stopped; at++) {
+        update({ sessionUpdate: 'plan', entries: steps.map((content, k) => ({ content, priority: 'medium', status: k < at ? 'completed' : k === at ? 'in_progress' : 'pending' })) });
+        if (at < steps.length) await wait(n * 1000);
+      }
+      did.push('did the plan');
     } else if (words[i] === 'help') {
       await Promise.all(Array.from({ length: Number(words[i + 1]) || 1 }, (_, k) => new Promise((done) => {
         const command = `mtty-delegate opencode --role "Check the design ${k + 1}" "Run sleep 5 in a shell, then reply with one short sentence about the colour of the sky."`;

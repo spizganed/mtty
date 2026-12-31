@@ -648,8 +648,7 @@ private fun MarkdownBlockList(parts: BlockList, color: Color, codeColor: Color, 
             }
             is Block.Quote -> LinkText(
                 inline(b.text, codeColor),
-                uiPaletteOf().accent.let { bar -> Modifier.fillMaxWidth().drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) } }
-                    .padding(start = Space.md, top = Space.xxs, bottom = Space.xxs),
+                Modifier.fillMaxWidth().accentStrip().padding(top = Space.xxs, bottom = Space.xxs),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading, rise = rise,
             )
             is Block.Table -> TableBlock(b, color, codeColor)
@@ -1155,11 +1154,18 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 /** Fence names that say "text": such a block has no code colours. */
 private val PLAIN_FENCES = setOf("", "text", "txt", "plain", "plaintext", "md", "markdown")
 
-/** A code block: no box, its lines wrap, and a copy button beside it. Text with no code colours has the ink of inline code. */
+/** The strip in the accent at the start of a quote and of a code block, with its room. */
+@Composable
+private fun Modifier.accentStrip(): Modifier {
+    val bar = uiPaletteOf().accent
+    return drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) }.padding(start = Space.md)
+}
+
+/** A code block: no box but a strip at its start, its lines wrap, and a copy button beside it. */
 @Composable
 internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: RisingText? = null) {
     val plain = lang.trim().lowercase() in PLAIN_FENCES
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+    Row(Modifier.fillMaxWidth().accentStrip(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         // Code colours by the fence name (```kotlin): Highlights for 17 languages, our scan for JSON and YAML.
         // Never highlight synchronously on the main thread: render plain monospace while streaming, then highlight on Dispatchers.Default.
         val colors = syntaxColors()
@@ -1174,7 +1180,7 @@ internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: 
                 value = withContext(Dispatchers.Default) { highlight(code, lang.trim().lowercase(), colors) }
             }
         }
-        val codeInk = if (plain) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        val codeInk = MaterialTheme.colorScheme.onSurface
         Text(
             styledCode,
             Modifier.weight(1f).padding(vertical = Space.xs).risingText(rise, codeInk),

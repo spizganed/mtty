@@ -503,22 +503,21 @@ const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" 
 /** A command that has run for long can be ended: mttyd names these steps in `working`. */
 const canSkip = (t: Row) => running(t) && !held(t) && !!(data as { skippable?: Record<string, string[]> }).skippable?.[current()!]?.includes(t.id)
 
-/** At the head of a step: Skip while it can be ended, else the menu of a finished command. */
+/** The menu at the head of a step: Skip Step while it can be ended (in a menu, so no click beside the row does it), Run Again after a command. */
 function StepTools(p: { t?: Row }) {
   const [open, setOpen] = createSignal(false)
   let at!: HTMLButtonElement
-  const cmd = () => (p.t && !running(p.t) && p.t.name === "Bash" ? command(p.t).trim() : "")
+  const cmd = () => (p.t && p.t.name === "Bash" ? command(p.t).trim() : "")
+  const skips = () => !!p.t && canSkip(p.t)
   return (
-    <Show when={p.t && canSkip(p.t)} fallback={
-      <Show when={cmd()}>
-        <Button ref={at} kind="bar" class="small" label="Step actions" onClick={() => setOpen(true)}><Icon name="More" size={16} /></Button>
-        <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Step" width={220}>
-          <Item glyph="again" text="Run Again" onPick={() => { setOpen(false); say(runAgainPrompt(cmd())) }} />
-          <MenuItem icon="Copy" text="Copy Command" onPick={() => { setOpen(false); void copy(cmd()) }} />
-        </Popup>
-      </Show>
-    }>
-      <Button class="ch-skip" onClick={() => send("skip-step", { session: current(), tool: p.t!.id })}>Skip</Button>
+    <Show when={skips() || (p.t && !running(p.t) && cmd())}>
+      <Button ref={at} kind="bar" class="small" label="Step actions" onClick={() => setOpen(true)}><Icon name="More" size={16} /></Button>
+      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Step" width={220}>
+        <Show when={skips()} fallback={<Item glyph="again" text="Run Again" onPick={() => { setOpen(false); say(runAgainPrompt(cmd())) }} />}>
+          <MenuItem icon="Close" text="Skip Step" onPick={() => { setOpen(false); send("skip-step", { session: current(), tool: p.t!.id }) }} />
+        </Show>
+        <Show when={cmd()}><MenuItem icon="Copy" text="Copy Command" onPick={() => { setOpen(false); void copy(cmd()) }} /></Show>
+      </Popup>
     </Show>
   )
 }
