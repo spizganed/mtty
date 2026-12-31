@@ -3,14 +3,16 @@ const START = sampleRate * 0.16 // what is there before it starts
 class Play extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.queue = []; this.size = 0; this.off = 0; this.gen = 0; this.on = false; this.last = false; this.heard = new Float32Array(Math.round(sampleRate / 45)); this.n = 0; this.sent = false
+    this.queue = []; this.size = 0; this.off = 0; this.gen = 0; this.on = false; this.last = false; this.hold = false; this.heard = new Float32Array(Math.round(sampleRate / 45)); this.n = 0; this.sent = false
     this.port.onmessage = ({ data: m }) => {
-      if (m.t === "stop") { this.gen = m.gen; this.queue = []; this.size = 0; this.off = 0; this.on = false; this.last = false }
+      if (m.t === "stop") { this.gen = m.gen; this.queue = []; this.size = 0; this.off = 0; this.on = false; this.last = false; this.hold = false }
+      else if (m.t === "hold") this.hold = m.on
       else if (m.t === "pcm" && m.gen === this.gen) { this.queue.push(m.pcm); this.size += m.pcm.length; this.last = false }
       else if (m.t === "idle" && m.gen === this.gen) this.last = true
     }
   }
   process(_, [out]) {
+    if (this.hold) return true
     const a = out[0]
     if (!this.on && this.size && (this.size >= START || this.last)) this.on = true
     let i = 0

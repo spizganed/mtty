@@ -3,6 +3,7 @@ import { VoiceBands } from "./bands"
 import { VOICE_PACKS } from "../gen"
 import micUrl from "./mic.worklet.js?url"
 import playUrl from "./play.worklet.js?url"
+import { DEFAULT_VOICE_HINTS } from "./hints"
 import { VAD, VOICES, languageOf, modelFiles, packFile, read, voiceFile } from "./models"
 import { Phonon } from "./phonon"
 import { NONE, keep, prefs } from "./prefs"
@@ -10,7 +11,7 @@ import { SpeechLevel, TalkOver, Transcript, VoiceGate } from "./turns"
 
 /** The app keeps its models as long (KEEP_MS). */
 const KEEP_MS = 10 * 60_000
-const HINTS = "Claude, Claude Code, OpenCode, Codex, Gemini, Antigravity, GitHub, Kotlin, Gradle, APK, CLI, Tailscale, mtty, Doosha"
+let hints = DEFAULT_VOICE_HINTS
 
 export const LANGUAGES = VOICE_PACKS.flatMap(p => p.languages.map(([code, name]) => ({ code, name, pack: p }))).sort((a, b) => (a.code === "en" ? -1 : b.code === "en" ? 1 : a.name.localeCompare(b.name)))
 const known = (code?: string | null) => LANGUAGES.find(l => l.code === code)
@@ -56,14 +57,18 @@ class Engine {
     this.ready.catch(() => {})
     return this.ready
   }
+  send(m: unknown) { this.worker?.postMessage(m) }
   leave() { this.users = Math.max(0, this.users - 1); clearTimeout(this.timer); if (!this.users) this.timer = setTimeout(() => this.drop(), KEEP_MS) }
   drop() { this.worker?.terminate(); this.worker = this.ready = undefined }
 }
 const asr = new Engine(() => new Worker(new URL("./asr.worker.ts", import.meta.url), { type: "module" }), async () => {
   const code = lang(), [vad, pack] = await Promise.all(earFiles().map(read))
-  return { message: { t: "load", asr: pack, vad, lang: code, hints: HINTS }, move: [pack, vad] }
+  return { message: { t: "load", asr: pack, vad, lang: code, hints }, move: [pack, vad] }
 })
 const tts = new Engine(() => new Phonon(() => prefs.voice), async () => ({ message: { t: "load" }, move: [] }))
+
+/** Sets hint words for the recognizer. Counts from the next session. */
+export function setHints(names: string) { hints = names; asr.send({ t: "hints", hints: names }) }
 
 /** Both engines go: their models were deleted. */
 export const dropEngines = () => { asr.drop(); tts.drop() }
@@ -181,6 +186,8 @@ export class Player {
   }
   private set(on: boolean) { if (!on) this.bands = null; if (on !== this.speaking) { this.speaking = on; this.onSpeaking(on) } }
   say(text: string) { if (this.worker) { this.set(true); this.worker.postMessage({ t: "say", gen: this.gen, text }) } }
+  /** The voice waits where it is: the user may be talking over it, or it was only a noise. stop() ends it. */
+  hold(on: boolean) { this.node?.port.postMessage({ t: "hold", on }) }
   /** Quieter while it is not clear yet if the user talks over it. */
   duck(on: boolean) { if (on !== this.low) { this.low = on; this.loud() } }
   loud() { this.gain.gain.setTargetAtTime((prefs.volume / 100) ** 1.6 * (this.low ? 0.2 : 1), this.ctx.currentTime, 0.02) }

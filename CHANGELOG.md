@@ -7,6 +7,10 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## 4.2.3
 
 - The app icon is white and bolder on black, everywhere.
+- Voice mode says when the agent needs you: it reads a question with its choices, which you can answer by voice, and says what the agent wants to do when it asks for your OK. That one stays a tap.
+- A noise or a cough no longer ends the reply: the voice waits a moment and goes on.
+- The voice no longer stops inside names and numbers like "main.ts" or "3.5".
+- Speech to text knows the names of your project, its branch and the files the agent just touched.
 - Voice mode tells the agent if its voice is female or male, so it says "zmieniłam" or "zmieniłem" to fit.
 
 ## 4.2.2

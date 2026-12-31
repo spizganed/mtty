@@ -9,6 +9,10 @@ import com.spizganed.mtty.ui.kit.helperNote
 import com.spizganed.mtty.ui.kit.sessionSubagents
 import com.spizganed.mtty.platform.VoiceNotes
 import com.spizganed.mtty.platform.VoicePlayer
+import com.spizganed.mtty.daemon.FormOption
+import com.spizganed.mtty.daemon.FormQuestion
+import com.spizganed.mtty.daemon.Prompt
+import com.spizganed.mtty.ui.kit.spokenPrompt
 import com.spizganed.mtty.ui.kit.withoutVoiceNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -68,6 +72,19 @@ class VoiceTurnsTest {
 
     @Test fun sentencesEndInEachScript() {
         for (t in listOf("Fixed main.ts. Now", "確認します。三つの", "ठीक है। अब", "هل أرسلها؟ نعم")) assertEquals(t.indexOfAny(charArrayOf('。', '।', '؟')).let { if (it < 0) 13 else it }, VoicePlayer.SENT_END.find(t)!!.range.first)
+    }
+
+    @Test fun aGrowingTextIsNotCutInAName() {
+        for (t in listOf("I fixed main.", "It took 3.")) assertNull(VoicePlayer.SENT_END.find(t))
+    }
+
+    @Test fun theVoiceSaysWhatTheAgentAsks() {
+        fun ask(question: String, kind: String, tool: String? = null, detail: String = "") = Prompt(question, detail, listOf("Yes", "No"), 0, kind, tool = tool)
+        assertEquals("Claude Code wants to write a.kt.", spokenPrompt(ask("Allow Write?", "permission", "Write", "/x/a.kt"), "Claude Code", null))
+        assertEquals("Potrzebuję twojej zgody.", spokenPrompt(ask("Allow Write?", "permission", "Write", "/x/a.kt"), "Claude Code", "Potrzebuję twojej zgody."))
+        assertEquals("Trust it? Yes, No.", spokenPrompt(ask("Trust it?", ""), "Codex", "x"))
+        val form = Prompt("", "", emptyList(), 0, "form", listOf(FormQuestion("Which color?", "", false, listOf(FormOption("Blue", "b"), FormOption("Red", "r")))))
+        assertEquals("Which color? Blue, Red.", spokenPrompt(form, "Claude Code", "x"))
     }
 
     @Test fun aRepeatOfTheModelShowsOnce() {

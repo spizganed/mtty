@@ -146,6 +146,7 @@ internal fun UiComposer(
     val voiceLevel by dictation.level.collectAsState()
     fun listen() {
         val box = DictatedText(draft)
+        session?.let { Stt.hints = voiceHints(mttyd, it.name) }
         dictation.start({ words, done -> draft = box.put(draft, words, done) }) {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
         }

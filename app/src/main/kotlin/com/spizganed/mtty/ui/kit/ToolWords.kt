@@ -324,6 +324,19 @@ internal fun askPhrase(who: String, tool: String, detail: String): String {
     return "$who wants to $what"
 }
 
+/** What voice mode says of a [prompt]. [ask]: the words for an approval in the language of the voice; null: English, with what the agent wants. */
+internal fun spokenPrompt(prompt: Prompt, who: String, ask: String?): String {
+    fun choices(names: List<String>) = names.joinToString(", ", " ", ".")
+    val tool = prompt.tool.orEmpty()
+    return when {
+        prompt.kind == "form" -> prompt.form.joinToString(" ") { q -> q.question + choices(q.options.map { it.label }) }
+        prompt.kind != "permission" -> prompt.question + choices(prompt.options)
+        ask != null -> ask
+        tool.isNotEmpty() && prompt.question.endsWith("Allow $tool?") -> askPhrase(prompt.agent ?: who, tool, prompt.detail) + "."
+        else -> prompt.question
+    }
+}
+
 /** The button words of an approval: mttyd says "Yes" and "No", and "Yes, always allow ..." for a rule. */
 internal fun askLabel(option: String) = when {
     option == "Yes" -> "Allow once"

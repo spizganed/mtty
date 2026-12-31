@@ -100,10 +100,11 @@ export class Speech {
     return s.replace(/\[([^\]]+)]\([^)]+\)/g, "$1").replace(/(?:https?|file):\/\/\S+/g, " ").replace(/[`*_~#>]/g, "").replace(/\s+/g, " ").trim()
   }
   private out(text: string) { if (/[\p{L}\p{N}]/u.test(text)) { this.any = true; this.say(text.trim()) } }
+  /** With a space after the sentence: a text that still grows can stop at "main." of "main.ts". */
   grow(raw: string) {
     const all = this.clean(raw, true)
     for (;;) {
-      const tail = all.slice(this.at), m = /[.!?؟।](?:\s+|$)|[。！？]\s*/.exec(tail)
+      const tail = all.slice(this.at), m = /[.!?؟।]\s+|[。！？]\s*/.exec(tail)
       if (m) { this.at += m.index + m[0].length; this.out(tail.slice(0, m.index + 1)); continue }
       // The first sound comes sooner when a long first sentence starts at its comma.
       const comma = !this.any && tail.length >= 65 ? tail.indexOf(", ", 30) : -1
@@ -111,6 +112,8 @@ export class Speech {
       return
     }
   }
+  /** Says a text of its own. The reply that comes now goes on from where it was. */
+  aside(raw: string) { this.out(this.clean(raw, false)) }
   end(raw: string) {
     const all = this.clean(raw, false)
     if (all.length > this.at) { const t = all.slice(this.at); this.at = all.length; this.out(t) }

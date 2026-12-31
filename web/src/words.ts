@@ -1,6 +1,6 @@
 // The words of the app for steps, approvals, agents and states: ToolWords.kt, ChatStatus.kt, ModelName.kt, Handoff.kt.
 import { createEffect, createSignal, onCleanup } from "solid-js"
-import type { DelegateRun, Limit, Models, Row, Session, StepFile, Usage } from "./state"
+import type { DelegateRun, Limit, Models, Prompt, Row, Session, StepFile, Usage } from "./state"
 import { diff } from "./diff"
 import { AGENTS, EFFORT_TAGS, EFFORT_TEXT } from "./gen"
 
@@ -470,6 +470,13 @@ export function askPhrase(who: string, tool: string, detail: string) {
     : tool === "WebFetch" ? `open ${host(last) ?? "a web page"}` : tool === "WebSearch" ? "search the web"
     : `use ${tool.startsWith("mcp__") ? mcp(tool) : tool}`
   return `${who} wants to ${what}`
+}
+/** What voice mode says of a prompt (spokenPrompt in ToolWords.kt). */
+export function spokenPrompt(p: Prompt, who: string, ask: string | null) {
+  const choices = (names: string[]) => ` ${names.join(", ")}.`
+  return p.kind === "form" ? (p.form ?? []).map(q => q.question + choices(q.options.map(o => o.label))).join(" ")
+    : p.kind !== "permission" ? p.question + choices(p.options)
+    : ask ?? (p.tool && p.question.endsWith(`Allow ${p.tool}?`) ? `${askPhrase(p.agent ?? who, p.tool, p.detail)}.` : p.question)
 }
 export const askLabel = (o: string) => (o === "Yes" ? "Allow once" : o.startsWith("Yes, ") ? upper(o.slice(5)) : o)
 

@@ -4,11 +4,17 @@ import relaxed from "./tinyasr-relaxed.wasm?url"
 
 type Fn = (...a: number[]) => number
 let e: Record<string, Fn> & { memory: WebAssembly.Memory }
-let model = 0, session = 0, chunk = 0, buf = 0, lang = 0, hints = 0, err = 0
+let model = 0, session = 0, chunk = 0, buf = 0, lang = 0, hints = 0, hintsLen = 0, err = 0
 let line: Float32Array[] = [], held = 0, used = false
 const post = (m: unknown) => (self as unknown as Worker).postMessage(m)
 const put = (b: Uint8Array) => { const p = e.tinyasr_alloc(b.length); if (!p) throw new Error("Out of memory."); new Uint8Array(e.memory.buffer, p, b.length).set(b); return p }
 const text = (s: string) => put(new TextEncoder().encode(`${s}\0`))
+const setHints = (s: string) => {
+  if (hints) { e.tinyasr_dealloc(hints, hintsLen); hints = hintsLen = 0 }
+  const b = new TextEncoder().encode(`${s}\0`)
+  hints = put(b)
+  hintsLen = b.length
+}
 const read = (p: number) => { if (!p) return ""; const m = new Uint8Array(e.memory.buffer, p); return new TextDecoder().decode(m.slice(0, m.indexOf(0))) }
 
 async function load(asr: ArrayBuffer, vad: ArrayBuffer, code: string, names: string) {
@@ -26,7 +32,7 @@ async function load(asr: ArrayBuffer, vad: ArrayBuffer, code: string, names: str
   chunk = e.tinyasr_chunk_ms(model) * 16
   buf = e.tinyasr_alloc(chunk * 4)
   lang = text(code)
-  hints = text(names)
+  setHints(names)
   fresh()
 }
 function fresh() {
@@ -61,6 +67,7 @@ onmessage = async ({ data: m }) => {
       const out = used ? read(e.tinyasr_session_finish(session)) : ""
       post({ t: "events", list: out ? JSON.parse(out) : [], end: true })
       fresh()
-    } else if (m.t === "fresh") { line = []; held = 0; if (used) fresh() }
+    } else if (m.t === "hints") { if (model) setHints(m.hints) }
+    else if (m.t === "fresh") { line = []; held = 0; if (used) fresh() }
   } catch (x) { post({ t: "error", error: x instanceof Error ? x.message : String(x) }) }
 }

@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
  * Dev builds only: a sound file (16 kHz, mono, 16 bit) from the external files folder of the app takes the place of the microphone.
  * `am broadcast -n com.spizganed.mtty.dev/com.spizganed.mtty.DebugVoice --es pcm <name>`: reads it with the recognizer at the pace of
  * real sound (`--ef speed 4`: faster) and writes `<name>.json`. `--es tape <name>`: the next voice chat hears it, then silence. `--ez off
- * true`: the microphone is back. `--es say <text>`: writes what the voice says to `say.wav`, and its times to `say.json`.
+ * true`: the microphone is back. `--es say <text>`: writes what the voice says to `say.wav`, and its times to `say.json`. `--es hold <text>`: plays it
+ * whole, with a hold of 1.5 s in it, and with a barge-in after a hold; `hold.json` has how long each took.
  */
 class DebugVoice : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -28,6 +29,7 @@ class DebugVoice : BroadcastReceiver() {
         if (intent.getBooleanExtra("off", false)) { Ears.tape = null; return }
         intent.getStringExtra("tape")?.let { Ears.tape = play(sound(it)); return }
         intent.getStringExtra("say")?.let { text -> Thread { runCatching { say(context.applicationContext, text, dir) }.fold({ Log.i(TAG, "Said") }, { Log.e(TAG, "FAILED", it) }) }.start(); return }
+        intent.getStringExtra("hold")?.let { text -> Thread { runCatching { hold(context.applicationContext, text, dir) }.fold({ Log.i(TAG, "Held") }, { Log.e(TAG, "FAILED", it) }) }.start(); return }
         val name = intent.getStringExtra("pcm") ?: return
         val speed = intent.getFloatExtra("speed", 1f)
         Thread { runCatching { bench(context.applicationContext, sound(name), speed) }.fold({ File(dir, "$name.json").writeText(it.toString()); Log.i(TAG, "Done") }, { Log.e(TAG, "FAILED", it) }) }.start()
@@ -49,6 +51,27 @@ class DebugVoice : BroadcastReceiver() {
         val head = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN).put("RIFF".toByteArray()).putInt(36 + sound.size()).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(sound.size())
         File(dir, "say.wav").writeBytes(head.array() + sound.toByteArray())
         File(dir, "say.json").writeText(JSONObject().put("loadMs", loaded - t0).put("firstMs", first).put("tookMs", took).put("soundMs", sound.size() / 2 * 1000L / rate).put("appMb", memory).toString())
+    }
+
+    private fun hold(context: Context, text: String, dir: File) {
+        val p = com.spizganed.mtty.platform.VoicePlayer(context)
+        while (!p.ready.value) SystemClock.sleep(20)
+        fun time(during: () -> Unit): Long {
+            val t = SystemClock.elapsedRealtime()
+            p.aside(text)
+            during()
+            while (p.speaking.value) SystemClock.sleep(5)
+            SystemClock.sleep(300)
+            return SystemClock.elapsedRealtime() - t - 300
+        }
+        time {}
+        val out = JSONObject().put("whole", time {})
+            .put("held", time { SystemClock.sleep(1_000); p.hold(); SystemClock.sleep(1_500); p.resume() })
+            .put("heldAtStart", time { p.hold(); SystemClock.sleep(1_500); p.resume() })
+            .put("bargeIn", time { SystemClock.sleep(1_000); p.hold(); SystemClock.sleep(500); p.bargeIn() })
+            .put("after", time {})
+        p.close()
+        File(dir, "hold.json").writeText(out.toString())
     }
 
     private fun play(pcm: ShortArray): (ShortArray) -> Int {

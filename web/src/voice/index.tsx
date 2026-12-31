@@ -1,15 +1,17 @@
 // Voice mode and dictation on the PC (VoiceMode.kt, VoicePanel.kt, Voice.kt): the microphone, the models and the voice are here, the phone gets text.
 import "./voice.css"
 import { For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
-import { current, data, notes, say, setTalking, setToast } from "../state"
+import { current, data, notes, say, send, setTalking, setToast } from "../state"
 import { Button, Dialog, Icon, Popup, reduced } from "../ui"
 import { look } from "../prefs"
+import { agentName, spokenPrompt } from "../words"
 import { glideToEnd } from "../motion"
 import { Hills, type Rgb, type Shows } from "./hills"
+import { voiceHints } from "./hints"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
 import { type ModelFile, download, missing } from "./models"
-import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles, voiceGender, voiceLanguage } from "./sound"
+import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setHints, setLang, voiceFiles, voiceGender, voiceLanguage } from "./sound"
 import { Dictated, Speech, turnWait } from "./turns"
 
 export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
@@ -72,6 +74,12 @@ let end: (() => void) | undefined, again: (() => void) | undefined, other: (() =
 export function startVoice(session: string) { void withModels(true, () => { if (current() === session) begin(session) }) }
 export const stopVoice = () => end?.()
 
+/** The recognizer hears the names of the project and of the files that the agent touched last. */
+const hint = (session: string | null) => {
+  const paths = (session ? data.rows[session] ?? [] : []).flatMap(r => { const p = r.input?.file_path ?? r.input?.notebook_path; return typeof p === "string" ? [p] : [] })
+  setHints(voiceHints(data.sessions.find(s => s.name === session)?.project, null, paths.reverse()))
+}
+
 function begin(session: string) {
   stopVoice()
   stopDictation()
@@ -79,7 +87,7 @@ function begin(session: string) {
   let open = false, hearing = false, sent = false, cut = false, silent = false, held = "", timer: ReturnType<typeof setTimeout> | undefined
   const row = () => data.sessions.find(s => s.name === session)
   const show = () => {
-    setState(!open ? "loading" : hearing ? "hearing" : player.speaking ? "speaking" : sent || row()?.busy ? "thinking" : "listening")
+    setState(!open ? "loading" : hearing ? "hearing" : player.speaking ? "speaking" : row()?.prompt?.kind === "form" ? "listening" : sent || row()?.busy ? "thinking" : "listening")
     if (state() === "thinking" || state() === "speaking") setWords("")
   }
   const newPlayer = () => (voice = new Player(on => { mic.guarded = on; if (!on) player.duck(false); show() }, () => setError("The voice did not load. Replies stay silent.")))
@@ -97,17 +105,24 @@ function begin(session: string) {
       hearing = false
       const text = held
       held = ""
-      if (text) { sent = silent = true; setWords(""); notes.gender = voiceGender(); say(text, [], undefined, session) }
+      if (text) { sent = silent = true; setWords(""); 
+        hint(session)
+        notes.gender = voiceGender()
+        const ask = row()?.prompt, q = ask?.kind === "form" && ask.form?.length === 1 && ask.form[0]
+        if (q) send("answer", { session, index: -1, id: ask!.id ?? undefined, answers: { [q.question]: text } })
+        else say(text, [], undefined, session)
+      }
       show()
     }
     look()
   }
   const heard: Heard = {
     onOpen: () => { open = true; mic.guarded = player.speaking; show() },
-    onStart: () => { clearTimeout(timer); hearing = cut = true; setWords(held); setError(null); player.stop(); show() },
+    onStart: () => { clearTimeout(timer); hearing = true; setWords(held); setError(null); player.hold(true); show() },
     onWords: w => setWords(`${held} ${w}`.trim()),
     onTurn: w => {
-      if (/[\p{L}\p{N}]/u.test(w)) held = `${held} ${w}`.trim()
+      // Only words end the reply: after a noise the voice goes on.
+      if (/[\p{L}\p{N}]/u.test(w)) { held = `${held} ${w}`.trim(); cut = true; player.stop() } else player.hold(false)
       setWords(held)
       endTurn(held ? turnWait(held) * PATIENCE[prefs.patience] : 0)
     },
@@ -119,6 +134,7 @@ function begin(session: string) {
   again = () => withModels(true, () => {
     if (!end) return
     mic.close()
+    player.hold(false)
     open = false
     if (hearing) endTurn(0)
     mic = ears = new Ears(heard)
@@ -138,13 +154,13 @@ function begin(session: string) {
         for (const r of all) {
           if (r.id === "live" || old.has(r.id)) continue
           old.add(r.id)
-          if (!streaming) { cut = hearing; speech.next() }
+          if (!streaming) { cut = !!held; speech.next() }
           if (!cut) speech.end(r.text)
           streaming = silent = false
         }
         const live = all.findLast(r => r.id === "live")
         if (live) {
-          if (!streaming) { streaming = true; cut = hearing; speech.next() }
+          if (!streaming) { streaming = true; cut = !!held; speech.next() }
           if (!cut) speech.grow(live.text)
           silent = false
         }
@@ -153,6 +169,18 @@ function begin(session: string) {
         show()
       })
     })
+    // What the agent asks now: the user may not look at the screen. An approval is a click, a question can be answered by voice.
+    let reads = false
+    createEffect(on(() => { const p = row()?.prompt; return p ? `${p.id} ${p.question}` : "" }, key => {
+      if (reads) player.stop() // it was answered
+      const s = row()
+      show()
+      reads = !!key && !held
+      if (!reads || !s?.prompt) return
+      silent = false
+      const l = voiceLanguage()
+      speech.aside(spokenPrompt(s.prompt, agentName(s.window ?? ""), l.code === "en" ? null : l.ask))
+    }))
     createEffect(on(() => row()?.busy, busy => { if (busy) sent = false; show() }))
     // It belongs to one chat: another place on screen ends it.
     createEffect(on(current, name => { if (name !== session) stopVoice() }))
@@ -160,6 +188,7 @@ function begin(session: string) {
   })
   end = () => { end = again = other = undefined; clearTimeout(timer); off(); mic.close(); player.close(); ears = voice = undefined; setTalking(null) }
   setTalking(session)
+  hint(session)
   void mic.start()
   void player.start()
 }
@@ -234,6 +263,7 @@ export function dictate(get: () => string, put: (text: string) => void) {
     })
     dictation = { ears: mic, done, stopping: false }
     setDictating("loading")
+    hint(current())
     void mic.start()
   })
 }

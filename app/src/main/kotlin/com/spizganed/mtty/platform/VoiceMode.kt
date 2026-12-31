@@ -1,6 +1,7 @@
 package com.spizganed.mtty.platform
 
 import com.spizganed.mtty.App
+import com.spizganed.mtty.agentName
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -11,11 +12,14 @@ import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.ui.kit.VOICE_NOTE
 import com.spizganed.mtty.ui.kit.VOICE_OFF
 import com.spizganed.mtty.ui.kit.VOICE_ON
+import com.spizganed.mtty.ui.kit.spokenPrompt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -51,7 +55,7 @@ class VoicePlayer(private val context: Context) {
         private val URL = Regex("https?://\\S+|file://\\S+")
         private val MD_NOISE = Regex("[`*_~#>]")
         /** Japanese puts no space after a sentence. */
-        internal val SENT_END = Regex("[.!?\\n؟।](?:\\s+|$)|[。！？]\\s*")
+        internal val SENT_END = Regex("[.!?\\n؟।]\\s+|[。！？]\\s*")
     }
 
     val ready = MutableStateFlow(false)
@@ -65,6 +69,7 @@ class VoicePlayer(private val context: Context) {
     @Volatile private var engine: Phonon? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var closed = false
+    @Volatile private var held = false
     private var talk: Talk? = null
     private var spokenRawLen = 0
     private var sentAny = false
@@ -130,22 +135,49 @@ class VoicePlayer(private val context: Context) {
         }
     }
 
+    /** Says [text] after what waits. The reply that comes now goes on from where it was. */
+    fun aside(text: String) { if (ready.value) enqueue(cleanForSpeech(text, allowIncompleteCode = false)) }
+
     private fun enqueue(text: String) {
         sentAny = true
         speaking.value = true
         queue.offer(gen.get() to text)
     }
 
+    /** The voice waits where it is: the user may be talking over it, or it was only a noise. Then [resume] or [bargeIn]. */
+    fun hold() {
+        held = true
+        meter.clear()
+        activeTrack?.let { runCatching { it.pause() } }
+    }
+    fun resume() {
+        if (!held) return
+        held = false
+        activeTrack?.let { runCatching { it.play() } }
+    }
+    /** Waits while the voice is on hold. False: this text is over. */
+    private fun goesOn(myGen: Int): Boolean {
+        while (held && myGen == gen.get() && !closed) SystemClock.sleep(10)
+        return myGen == gen.get() && !closed
+    }
+    private fun start(track: AudioTrack) {
+        if (held || track.playState == AudioTrack.PLAYSTATE_PLAYING) return
+        track.play()
+        if (held) track.pause()
+    }
+
     /** Stop playback in ~15 ms and drop queued sentences (barge-in). */
     fun bargeIn() {
+        val silent = held
         gen.incrementAndGet()
+        held = false
         queue.clear()
         speaking.value = false
         meter.clear()
         activeTrack?.let { tr ->
             runCatching {
                 tr.setVolume(0f)
-                SystemClock.sleep(15)
+                if (!silent) SystemClock.sleep(15)
                 tr.pause()
                 tr.flush()
             }
@@ -186,9 +218,11 @@ class VoicePlayer(private val context: Context) {
 
     /** The next sentence, if it comes before [t] was heard to its end. Null: the voice is silent now. */
     private fun nextWhile(t: Talk): Pair<Int, String>? {
-        val end = SystemClock.elapsedRealtime() + t.ahead * 1000 / SR + 600
+        fun last() = SystemClock.elapsedRealtime() + t.ahead * 1000 / SR + 600
+        var end = last()
         while (t.gen == gen.get() && !closed && t.ahead > 0 && SystemClock.elapsedRealtime() < end) {
             queue.poll(15, TimeUnit.MILLISECONDS)?.let { return it }
+            if (held) end = last()
         }
         endTalk()
         if (t.gen == gen.get() && queue.isEmpty()) speaking.value = false
@@ -214,7 +248,7 @@ class VoicePlayer(private val context: Context) {
         speaking.value = true
         t.pauses.next()
         eng.speak(text) { raw, size ->
-            if (myGen != gen.get() || closed) return@speak false
+            if (!goesOn(myGen)) return@speak false
             val n = t.pauses.feed(raw, size)
             val pcm = t.pauses.out
             // When each slice is heard: what is written before it still has to play.
@@ -224,14 +258,20 @@ class VoicePlayer(private val context: Context) {
             val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
             if (want != t.gain) { t.gain = want; track.setVolume(min(1f, want)) }
             if (want > 1f) boost(pcm, n, want)
-            if (track.write(pcm, 0, n) < 0) return@speak false
+            // A track on hold takes only what fits.
+            var at = 0
+            while (at < n) {
+                val took = track.write(pcm, at, n - at)
+                if (took < 0 || !goesOn(myGen)) return@speak false
+                at += took
+            }
             t.samples += n
-            if (t.samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+            if (t.samples >= 2 * FRAME - 256) start(track)
             myGen == gen.get() && !closed
         }
         // A barge-in between the check above and here set it to false.
-        if (myGen != gen.get()) { if (queue.isEmpty()) speaking.value = false }
-        else if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+        if (!goesOn(myGen)) { if (queue.isEmpty()) speaking.value = false }
+        else start(track)
     }
 
     fun close() {
@@ -309,17 +349,19 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         log = if (VoicePrefs.log(context)) VoiceLog { app.userland.voiceLog() } else null
         ears.log = log
         val l = object : Ears.Listener {
-            override fun onStart() { note("start"); sendJob?.cancel(); hearing = true; cut = true; words.value = held; error.value = null; voice.bargeIn(); show() }
+            override fun onStart() { note("start"); sendJob?.cancel(); hearing = true; words.value = held; error.value = null; voice.hold(); show() }
             override fun onWords(words: String) { this@VoiceMode.words.value = "$held $words".trim() }
             override fun onTurn(words: String) {
                 note("line", words)
-                if (words.any { it.isLetterOrDigit() }) held = "$held $words".trim()
+                // Only words end the reply: after a noise the voice goes on.
+                if (words.any { it.isLetterOrDigit() }) { held = "$held $words".trim(); cut = true; voice.bargeIn() } else voice.resume()
                 this@VoiceMode.words.value = held
                 endTurn(if (held.isEmpty()) 0 else VoicePrefs.quietMs(context, held))
             }
-            override fun onError(why: String) { error.value = why; endTurn(0) }
+            override fun onError(why: String) { error.value = why; voice.resume(); endTurn(0) }
         }
         listener = l
+        Stt.hints = voiceHints(mttyd, session)
         ears.start(l)
         work?.cancel()
         work = scope.launch {
@@ -327,9 +369,26 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             launch { ears.open.collect { show() } }
             launch { voice.loadError.collect { if (it != null) error.value = "Voice failed to load. Replies stay silent." } }
             launch { mttyd.working.collect { if (it != null) sent = false; show() } }
+            launch { asks(voice) }
             follow(voice)
         }
         show()
+    }
+
+    /** What the agent asks now: the user may not look at the screen. An approval is a tap, a question can be answered by voice. */
+    private fun prompt() = mttyd.sessions.value.firstOrNull { it.name == session }?.prompt
+    private suspend fun asks(voice: VoicePlayer) {
+        var reads = false
+        mttyd.sessions.map { prompt() }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.question == b?.question }.collect { p ->
+            if (reads) voice.bargeIn() // it was answered
+            show()
+            reads = p != null && !quiet.value && held.isEmpty()
+            if (p == null || !reads) return@collect
+            silent = false
+            val s = mttyd.sessions.value.first { it.name == session }
+            val lang = Phonon.language(context, Phonon.picked(context).lang)
+            voice.aside(spokenPrompt(p, agentName(s.window), lang.ask.takeIf { lang.code != "en" }))
+        }
     }
 
     /** Speaks each reply of the agent that comes from now on, also those between its steps. */
@@ -343,12 +402,12 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             for (r in all) {
                 if (r.id == LIVE || !old.add(r.id)) continue
                 // The whole reply. What was spoken of it while it came stays spoken.
-                if (!streaming) { cut = hearing; voice.nextReply() }
+                if (!streaming) { cut = held.isNotEmpty(); voice.nextReply() }
                 if (!quiet.value && !cut) voice.flush(r.text)
                 streaming = false; silent = false
             }
             all.lastOrNull { it.id == LIVE }?.let { live ->
-                if (!streaming) { streaming = true; cut = hearing; voice.nextReply() }
+                if (!streaming) { streaming = true; cut = held.isNotEmpty(); voice.nextReply() }
                 if (!quiet.value && !cut) voice.feedDelta(live.text)
                 silent = false
             }
@@ -396,8 +455,11 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         if (mttyd.wanted.value != session) { stop(); return }
         sent = true; silent = true
         words.value = ""
+        session?.let { Stt.hints = voiceHints(mttyd, it) } // the files of the last turn
         VoiceNotes.gender = Phonon.picked(context).run { gender.takeIf { lang != "en" } }
-        mttyd.sendMessage(text, emptyList(), text, spoken = true)
+        val ask = prompt()
+        if (ask?.kind == "form" && ask.form.size == 1) mttyd.send("answer", *listOfNotNull("index" to -1, ask.id?.let { "id" to it }, "answers" to org.json.JSONObject().put(ask.form[0].question, text)).toTypedArray())
+        else mttyd.sendMessage(text, emptyList(), text, spoken = true)
         onSent?.invoke()
     }
 
@@ -407,6 +469,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             !ears.open.value -> VoiceState.LOADING
             hearing -> VoiceState.HEARING
             player?.speaking?.value == true -> VoiceState.SPEAKING
+            prompt()?.kind == "form" -> VoiceState.LISTENING
             sent || mttyd.working.value != null -> VoiceState.THINKING
             else -> VoiceState.LISTENING
         }
@@ -422,6 +485,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         if (state.value == VoiceState.OFF || state.value == VoiceState.MODEL) return
         switchJob?.cancel()
         ears.stop()
+        player?.resume()
         show()
         switchJob = scope.launch {
             delay(MIC_SWITCH_MS)

@@ -304,6 +304,8 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   for (const x of ["I will", "I will look. Then", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. ", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done"]) s.grow(x)
   s.end("I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done")
   assert.deepEqual(said, ["I will look.", "Then I fix a.ts.", "See this.", "Done"])
+  s.next(); s.grow("I fixed main."); s.grow("I fixed main.ts in 3."); s.grow("I fixed main.ts in 3.5 s. Next")
+  assert.deepEqual(said.splice(4), ["I fixed main.ts in 3.5 s."])
   // Japanese has no space after a sentence, Hindi has a sign of its own.
   s.next(); s.grow("確認します。三つの"); s.next(); s.grow("ठीक है। अब")
   assert.deepEqual(said.slice(4), ["確認します。", "ठीक है।"])
@@ -324,4 +326,36 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   assert.equal(Array.from({ length: 60 }, () => over.feed(0.02)).some(Boolean), false) // the echo of the voice
   assert.equal(Array.from({ length: 8 }, () => over.feed(0.12)).at(-1), true)
   assert.deepEqual([Array.from({ length: 20 }, () => gate.feed(0.003)).at(-1), Array.from({ length: 4 }, () => gate.feed(0.05)).at(-1)], [false, true])
+})
+
+test("voice hints: fixed names, order, dedupe, filters, commas and cap", async () => {
+  const { DEFAULT_VOICE_HINTS, voiceHints } = await load("voice/hints.ts")
+  const fixed = DEFAULT_VOICE_HINTS.split(", ")
+  assert.equal(voiceHints(null, null, []), DEFAULT_VOICE_HINTS)
+  assert.deepEqual(
+    voiceHints("sidepod", "feat/voice-hints", ["app/src/VoiceHints.kt", "web\\src\\asr.worker.ts", "dir/my-cool_file.kt", "repo/.gitignore", "Makefile"]).split(", "),
+    [...fixed, "sidepod", "feat/voice-hints", "VoiceHints", "asr.worker", "my-cool_file", ".gitignore", "Makefile"],
+  )
+  assert.deepEqual(
+    voiceHints("MTTY", "main", ["src/sidepod.kt", "src/Foo.kt", "test/foo.ts", "a/b/bar.kt", "src/Bar.ts"]).split(", "),
+    [...fixed, "sidepod", "Foo", "bar"],
+  )
+  assert.deepEqual(
+    voiceHints("sidepod", "MAIN", ["src/Foo.kt", "test/foo.ts", "src/MTTY.kt", "a/bar.kt", "b/Bar.ts"]).split(", "),
+    [...fixed, "sidepod", "Foo", "bar"],
+  )
+  assert.deepEqual(
+    voiceHints("ab", "master", ["a/io.kt", "a/123.kt", "a/2026.txt", "a/a1b2c3d.log", "a/deadbeef.bin", "a/0123456789abcdef.dat", "a/facade.kt", "a/decade.ts", "a/main.kt", "a/---.txt"]).split(", "),
+    [...fixed, "facade", "decade", "main"],
+  )
+  assert.deepEqual(voiceHints("12", "Main", ["x/y.kt", "a/42.txt", "a/1234567"]).split(", "), fixed)
+  assert.deepEqual(voiceHints("a", "Master", []).split(", "), fixed)
+  const clean = voiceHints("my,proj\nname", "feat,\r\nbranch", ["dir/one,two\nthree.kt"])
+  assert.ok(!clean.includes("\n") && !clean.includes("\r"))
+  assert.deepEqual(clean.split(", "), [...fixed, "my proj name", "feat branch", "one two three"])
+  const files = Array.from({ length: 25 }, (_, i) => `dir/module_${i + 1}.kt`)
+  const capped = voiceHints("sidepod", "voice-hints", files).split(", ")
+  assert.equal(capped.length, 30)
+  const room = 30 - fixed.length - 2
+  assert.deepEqual(capped, [...fixed, "sidepod", "voice-hints", ...Array.from({ length: room }, (_, i) => `module_${i + 1}`)])
 })

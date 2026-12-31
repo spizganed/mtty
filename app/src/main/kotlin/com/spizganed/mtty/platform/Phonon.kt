@@ -58,8 +58,8 @@ internal class Phonon(private val context: Context) : AutoCloseable {
 
     /** A voice of the catalog of Gradium. [gender]: "female", "male" or null. */
     data class Voice(val id: String, val lang: String, val name: String, val gender: String?, val sha: String, val bytes: Long)
-    /** [sample] is what a voice says when it is picked, [fillers] are said when the agent starts to work without a word. */
-    class Language(val code: String, val name: String, val model: String, val sample: String, val fillers: List<String>)
+    /** [sample] is what a voice says when it is picked, [fillers] are said when the agent starts to work without a word, [ask] when it waits for an approval. */
+    class Language(val code: String, val name: String, val model: String, val sample: String, val fillers: List<String>, val ask: String)
     /** `assets/speech/voices.json`. `local/tools/dev/phonon-voices.py` writes it. */
     private class Catalog(val rev: String, val languages: List<Language>, val models: Map<String, List<SpeechModel.Part>>, val voices: List<Voice>)
 
@@ -74,7 +74,7 @@ internal class Phonon(private val context: Context) : AutoCloseable {
         private fun catalog(context: Context) = read ?: JSONObject(context.assets.open("speech/voices.json").bufferedReader().use { it.readText() }).run {
             Catalog(
                 getString("rev"),
-                getJSONArray("languages").each { l -> Language(l.getString("code"), l.getString("name"), l.getString("model"), l.getString("sample"), l.getJSONArray("fillers").let { f -> List(f.length(), f::getString) }) },
+                getJSONArray("languages").each { l -> Language(l.getString("code"), l.getString("name"), l.getString("model"), l.getString("sample"), l.getJSONArray("fillers").let { f -> List(f.length(), f::getString) }, l.getString("ask")) },
                 getJSONArray("models").each { m -> m.getString("id") to m.getJSONArray("files").each { SpeechModel.Part(it.getString("name"), it.getLong("bytes"), it.getString("sha"), m.getString("url") + it.getString("name")) } }.toMap(),
                 getJSONArray("list").each { v -> Voice(v.getString("id"), v.getString("lang"), v.getString("name"), if (v.isNull("gender")) null else v.getString("gender"), v.getString("sha"), v.getLong("bytes")) },
             )

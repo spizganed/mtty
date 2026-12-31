@@ -25,6 +25,9 @@ internal object Stt {
         SpeechModel.Part("silero_vad_v5.onnx", 2_313_101L, "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396", "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx"),
     )
 
+    /** Words that the speech recognizer should prefer. Read at each new session. */
+    @Volatile var hints: String = DEFAULT_VOICE_HINTS
+
     private val langNow = MutableStateFlow<String?>(null)
 
     private fun prefs(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)

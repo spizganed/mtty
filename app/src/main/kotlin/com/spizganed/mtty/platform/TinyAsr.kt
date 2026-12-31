@@ -226,7 +226,7 @@ internal class TinyAsr(
         var sessionPushed = false
         var scratch = FloatArray(FRAME * 8)
         try {
-            session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
+            session = TinyAsrNative.sessionNew(handle.ptr, lang, Stt.hints)
             val batch = ArrayList<FloatArray>(16)
             while (true) {
                 var marker: FloatArray? = null
@@ -274,14 +274,14 @@ internal class TinyAsr(
                         heard.onLine(u.line.orEmpty())
                         TinyAsrNative.sessionFree(session)
                         session = 0L
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, Stt.hints)
                         sessionPushed = false
                     } else if (!transcript.inLine && sessionPushed) {
                         // Already committed natively or noise-only audio: reset session so old audio does not accumulate.
                         holdOpen = false
                         TinyAsrNative.sessionFree(session)
                         session = 0L
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, Stt.hints)
                         sessionPushed = false
                         quietAfterCommit = 0
                     }
@@ -294,7 +294,7 @@ internal class TinyAsr(
                         heard.onLine(u.line.orEmpty())
                         TinyAsrNative.sessionFree(session)
                         session = 0L // sessionNew can throw: never free the old one twice
-                        session = TinyAsrNative.sessionNew(handle.ptr, lang, HINTS)
+                        session = TinyAsrNative.sessionNew(handle.ptr, lang, Stt.hints)
                         sessionPushed = false
                     } else {
                         heard.onLine("")
@@ -337,8 +337,6 @@ internal class TinyAsr(
         private const val BEFORE = 16
         /** 576 ms of silence ends a line: longer than a normal pause, shorter than native 1.6 s fallback. */
         internal const val END_FRAMES = 18
-        /** Names that a coding agent hears all the time. `web/src/voice/sound.ts` has the same. */
-        private const val HINTS = "Claude, Claude Code, OpenCode, Codex, Gemini, Antigravity, GitHub, Kotlin, Gradle, APK, CLI, Tailscale, mtty, Doosha"
         private val END_MARKER = FloatArray(0)
         private val CUT_MARKER = FloatArray(0)
         private const val QUIET_FLUSH_SAMPLES = Ears.RATE / 2 // fallback if commit arrives without empty partial or eou
