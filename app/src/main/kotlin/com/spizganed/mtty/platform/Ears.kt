@@ -28,12 +28,6 @@ internal fun tidySpeech(text: String): String {
     return words.joinToString(" ")
 }
 
-/** Nobody ends a turn with one of these. */
-private val OPEN_WORDS = ("a an the and or but because cause so if then than to of in on at for with from by into about as like um uh uhm hmm mm ah er erm my your our " +
-    "their his her its i we they he she is are was were be been am will would could should can may might must have has i'm it's that's there's he's she's we're they're " +
-    "i'll i'd i've want wanna gonna gotta maybe also just really very which where when while who whose what how every each some any another other please hi hello hey").split(' ').toSet()
-private val NUMBER_WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty " +
-    "thirty forty fifty sixty seventy eighty ninety hundred thousand oh").split(' ').toSet()
 private val SPELLED = Regex("(\\w-)+\\w")
 private val SENTENCE_END = Regex("[.!?]\\s+")
 private val OPEN_PUNCT = setOf('…', ',', '-', ':')
@@ -42,13 +36,14 @@ private val END_PUNCT = setOf('.', '!', '?', '。', '！', '？')
 /**
  * The quiet time in ms after [words] that ends the turn. The values come from 190 labelled recordings of `livekit/eot-bench-data` that went
  * through this recognizer: 5 % of the turns were cut off, on the recordings kept apart too. "..." and a comma mean that the user goes on.
+ * No lists of words: they changed no turn that was cut (`local/tools/eot/eou.mjs`), and the recognizer keeps an open sentence open.
  */
 internal fun turnWaitMs(words: String): Long {
     val t = words.trim()
     val last = t.substringAfterLast(' ').lowercase().trim { !it.isLetterOrDigit() }
     return when {
-        t.endsWith("...") || t.lastOrNull() in OPEN_PUNCT || last in OPEN_WORDS -> 2_600L
-        last in NUMBER_WORDS || last.any { it.isDigit() } || last.length == 1 || SPELLED.matches(last) -> 1_800L // a phone number, a name letter by letter
+        t.endsWith("...") || t.lastOrNull() in OPEN_PUNCT -> 2_600L
+        last.any { it.isDigit() } || last.length == 1 || SPELLED.matches(last) -> 1_800L // a phone number, a name letter by letter
         t.lastOrNull() !in END_PUNCT -> 1_400L
         t.split(SENTENCE_END).last().split(' ').size <= 2 -> 1_500L // "Yes.", "Sure.": often only the start
         else -> 1_300L

@@ -22,10 +22,10 @@ class VoiceTurnsTest {
     /** Real lines of the recognizer: of a voice chat of the user, and of livekit/eot-bench-data. */
     @Test fun anUnfinishedSentenceWaitsLonger() {
         fun all(ms: Long, vararg lines: String) = lines.forEach { assertEquals(it, ms, turnWaitMs(it)) }
-        all(2_600, "And probably instead of having a", "the model to the model that like", "No, but I would...", "Notebook and.", "The date will be, um,", "Hello.")
-        all(1_800, "Sure, and my phone number is eight.", "It is 777", "M-E-N-D-O-Z")
+        all(2_600, "No, but I would...", "The date will be, um,")
+        all(1_800, "It is 777", "M-E-N-D-O-Z")
         all(1_300, "It sends the message way too fast.", "I'm just checking the voice mode.", "Do you have that in silver or maybe gold?")
-        all(1_500, "Yes.", "That is it. Thank you.")
+        all(1_500, "Yes.", "Hello.", "That is it. Thank you.")
         all(1_400, "Because i didn't try it yet", "there is like the voice mode button right")
     }
 

@@ -1,16 +1,11 @@
 // The rules of a spoken turn, as in Ears.kt, TinyAsr.kt and VoiceMode.kt of the app: a change there changes here too. No sound and no page in here (web/test.mjs).
 
-const OPEN_WORDS = new Set(("a an the and or but because cause so if then than to of in on at for with from by into about as like um uh uhm hmm mm ah er erm my your our " +
-  "their his her its i we they he she is are was were be been am will would could should can may might must have has i'm it's that's there's he's she's we're they're " +
-  "i'll i'd i've want wanna gonna gotta maybe also just really very which where when while who whose what how every each some any another other please hi hello hey").split(" "))
-const NUMBER_WORDS = new Set(("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty " +
-  "thirty forty fifty sixty seventy eighty ninety hundred thousand oh").split(" "))
 /** The quiet time in ms after these words that ends the turn (turnWaitMs). */
 export function turnWait(words: string): number {
   const t = words.trim(), end = t.at(-1) ?? ""
   const last = t.slice(t.lastIndexOf(" ") + 1).toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
-  if (t.endsWith("...") || "…,-:".includes(end) || OPEN_WORDS.has(last)) return 2600
-  if (NUMBER_WORDS.has(last) || /\d/.test(last) || last.length === 1 || /^(\w-)+\w$/.test(last)) return 1800
+  if (t.endsWith("...") || "…,-:".includes(end)) return 2600
+  if (/\d/.test(last) || last.length === 1 || /^(\w-)+\w$/.test(last)) return 1800
   if (!".!?。！？".includes(end)) return 1400
   return t.split(/[.!?]\s+/).at(-1)!.split(" ").length <= 2 ? 1500 : 1300
 }

@@ -299,7 +299,7 @@ test("voice: lines, the wait for the end of a turn, what is spoken and what the 
   assert.deepEqual(t.take([{ type: "eou", p: 0.9 }]), { started: false, words: undefined })
   assert.deepEqual(t.take([{ type: "commit", words: w("my friend.") }, { type: "partial", open: [], tail: [] }]), { started: false, line: "Hello there my friend." })
   assert.deepEqual(t.take([], true), { started: false, line: "" })
-  assert.deepEqual(["Do it and", "Call five", "Fix the build now.", "Yes.", "fix it now please do"].map(turnWait), [2600, 1800, 1300, 1500, 1400])
+  assert.deepEqual(["Do it, um,", "Call 555", "Fix the build now.", "Yes.", "fix it now please do"].map(turnWait), [2600, 1800, 1300, 1500, 1400])
   const said = [], s = new Speech(x => said.push(x))
   for (const x of ["I will", "I will look. Then", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. ", "I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done"]) s.grow(x)
   s.end("I will look. Then I fix `a.ts`.\n```js\nlet a = 1. \n```\nSee [this](https://x.y/z). Done")
