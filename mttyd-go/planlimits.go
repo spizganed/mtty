@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
@@ -21,6 +22,7 @@ const (
 	planSlow = time.Minute      // after a 401, and from the first 429 on
 	planMax  = 5 * time.Minute  // the longest wait after 429s in a row
 	planWait = 8 * time.Second  // the Usage page waits this long for an answer
+	agyFresh = 10 * time.Second // a tap or the end of a turn asks agy again only after this
 
 	resetGrace = 2 * time.Second // after the reset time of a limit, before the next request
 	resetRetry = time.Minute     // the first wait when the old limit is still there; it doubles
@@ -269,6 +271,9 @@ func (h *Hub) pollPlans(ctx context.Context) {
 		case <-tick.C:
 			if len(h.clientList(func(*Client) bool { return true })) > 0 {
 				h.askPlans(false)
+				if agyDue() && h.agyWorks() && h.apAgySignedIn() {
+					h.askAgy(false)
+				}
 				h.tellReset(time.Now())
 			}
 		}
@@ -335,13 +340,62 @@ func (h *Hub) askPlans(force bool) (running []<-chan struct{}) {
 	return running
 }
 
+// askAgy asks agy for its limits, which takes some seconds, and tells the links when they changed. The channel closes at the end.
+// force: also when the last answer is not old yet, but not for one of the last seconds.
+func (h *Hub) askAgy(force bool) <-chan struct{} {
+	last := func() (int64, string) {
+		apAgyMu.Lock()
+		defer apAgyMu.Unlock()
+		return apAgyPoll.at, sigOf(apAgyPoll.data)
+	}
+	done := make(chan struct{})
+	h.spawn("Antigravity usage", func() {
+		defer close(done)
+		at, was := last()
+		h.apAgyUsage(force && time.Since(time.UnixMilli(at)) > agyFresh)
+		if _, now := last(); now != was {
+			h.tellAccounts(true)
+		}
+	})
+	return done
+}
+
+func agyDue() bool {
+	apAgyMu.Lock()
+	defer apAgyMu.Unlock()
+	return !apAgyPoll.busy && time.Now().UnixMilli() >= apAgyPoll.next
+}
+
+// agyWorks: a chat of Antigravity has a turn or subagents that run. A turn can take hours, and its limits go down meanwhile.
+func (h *Hub) agyWorks() bool {
+	var names []string
+	h.mu.RLock()
+	for _, s := range h.sessions {
+		if s.Window == "antigravity" {
+			names = append(names, s.Name)
+		}
+	}
+	h.mu.RUnlock()
+	return slices.ContainsFunc(names, func(name string) bool {
+		ps := h.pty.get(name)
+		if ps == nil {
+			return false
+		}
+		if ps.busy.Load() {
+			return true
+		}
+		ps.stream.mu.Lock()
+		defer ps.stream.mu.Unlock()
+		return ps.stream.jobs.helperCount() > 0
+	})
+}
+
 // refreshPlans asks for the limits of all accounts and waits for the answers, 8 s at most. force: also those not due yet.
 func (h *Hub) refreshPlans(force bool) {
 	end := time.After(planWait)
 	running := h.askPlans(force)
 	if h.apAgySignedIn() { // a kept answer shows at once
-		done := make(chan struct{})
-		h.spawn("Antigravity usage", func() { defer close(done); h.apAgyUsage(false) })
+		done := h.askAgy(force)
 		if row := h.apAgyPlan(); row == nil || row["at"] == int64(0) || resetPassed(row, time.Now()) {
 			running = append(running, done)
 		}
@@ -429,7 +483,7 @@ func (h *Hub) tellAccounts(others bool) {
 func (h *Hub) planAfterTurn(harness string) {
 	switch harness {
 	case "antigravity":
-		h.apAgyUsage(false)
+		<-h.askAgy(true)
 	case "codex":
 	default:
 		return

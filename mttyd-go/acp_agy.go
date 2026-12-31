@@ -304,10 +304,13 @@ func (b *acpBridge) agyEndsLocked(notes []agyNote, subs []agySub) {
 		}
 		delete(b.subs, s.tool)
 		text := s.role + " ended"
+		status := ""
 		if s.reply != "" {
 			text += ": " + s.reply
+		} else if s.killed {
+			status, text = "stopped", s.role+" was stopped"
 		}
-		b.agyNoticeLocked(s.tool, "", text)
+		b.agyNoticeLocked(s.tool, status, text)
 	}
 	for _, n := range notes {
 		if n.task != "" {
@@ -375,6 +378,7 @@ type agyNote struct {
 type agySub struct {
 	id, role, tool, reply string
 	done                  bool
+	killed                bool // its parent stopped it (manage_subagents): no message tells that
 }
 
 // agyFiles reads the files of agy. A message never changes once it is written: each is read once.
@@ -458,13 +462,15 @@ func (f *agyFiles) subs(chat string, notes []agyNote) (out []agySub) {
 		}
 		var m struct {
 			ConversationID     string `json:"conversationId"`
+			State              string `json:"state"`
 			SubagentDescriptor struct {
 				Role string `json:"role"`
 			} `json:"subagentDescriptor"`
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
 		_ = json.Unmarshal(b, &m)
-		s := agySub{id: cmp.Or(m.ConversationID, id), role: cmp.Or(m.SubagentDescriptor.Role, "Subagent")}
+		s := agySub{id: cmp.Or(m.ConversationID, id), role: cmp.Or(m.SubagentDescriptor.Role, "Subagent"), killed: m.State == "SUBAGENT_STATE_KILLED"}
+		s.done = s.killed
 		started := int64(0)
 		own := f.notes(s.id)
 		if i := slices.IndexFunc(own, func(n agyNote) bool { return n.from == chat && n.tool != "" }); i >= 0 {

@@ -46,7 +46,7 @@ func TestACPAgyFiles(t *testing.T) {
 		ends = append(ends, n.sub+n.task+" "+n.status)
 	}
 	same(t, "in their order", ends, []string{"a ", "p/task-1 completed", "p/task-2 failed", "p/task-3 stopped", "b "})
-	same(t, "subagents", files.subs("p", notes), []agySub{{"a", "Counter", "call_a", "1520 files", true}, {"b", "Timer", "call_b", "Summary ready", true}, {"c", "Stopped", "call_c", "", false}})
+	same(t, "subagents", files.subs("p", notes), []agySub{{"a", "Counter", "call_a", "1520 files", true, false}, {"b", "Timer", "call_b", "Summary ready", true, false}, {"c", "Stopped", "call_c", "", false, false}})
 	agyPut(t, brain, "p", "messages/5.json", agyMessage("system", "2026-12-01T16:20:00Z", agyForced))
 	same(t, "a Stop", files.subs("p", files.notes("p"))[2].done, true)
 	same(t, "a bad id", len(files.notes("../p"))+len(files.subs("../p", nil)), 0)
@@ -114,13 +114,18 @@ func TestACPAgySubagentInAChat(t *testing.T) {
 	agyPut(t, brain, "s1", "subagents/b.json", Msg{"conversationId": "b", "subagentDescriptor": Msg{"role": "Late"}})
 	agyPut(t, brain, "b", "messages/m.json", agyFrom("s1", "call_10"))
 	agyPut(t, brain, "s1", "messages/n.json", agyMessage("b", "2026-12-01T16:20:00Z", "done"))
+	// Its agent killed this one: only its state tells that.
+	agyPut(t, brain, "s1", "subagents/k.json", Msg{"conversationId": "k", "subagentDescriptor": Msg{"role": "Killed"}, "state": "SUBAGENT_STATE_KILLED"})
+	agyPut(t, brain, "k", "messages/m.json", agyFrom("s1", "call_11"))
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(`{"type":"user","uuid":"v","message":{"content":[{"type":"tool_result","tool_use_id":"call_11","content":"Async agent launched: Killed"}]}}` + "\n")
 	_, _ = f.WriteString(`{"type":"user","uuid":"u","message":{"content":[{"type":"tool_result","tool_use_id":"call_10","content":"Async agent launched: Late"}]}}` + "\n")
 	f.Close()
 	agyBridgeAgain := map[string]string{"HOME": filepath.Dir(filepath.Dir(filepath.Dir(brain))), "MTTY_TRANSCRIPT_DIR": dir, "MTTY_AGY_RESUME": "s1"}
 	r, _, _ = agyBridge(t, agyBridgeAgain)
 	r.one("init", ofSubtype("init"))
 	coreWait(t, "the late notice", func() bool { return strings.Contains(chatTexts(transcriptItems(t, file)), "Late ended: done") })
+	coreWait(t, "the kill", func() bool { return strings.Contains(chatTexts(transcriptItems(t, file)), "Killed was stopped") })
 	same(t, "one notice for each", strings.Count(chatTexts(transcriptItems(t, file)), "ended"), 2)
 }
 

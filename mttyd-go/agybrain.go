@@ -23,8 +23,9 @@ var (
 	reAgyRequest = regexp.MustCompile(`<USER_REQUEST>\n?([\s\S]*?)\n?</USER_REQUEST>`)
 	reAgyDates   = regexp.MustCompile(`^(?:(?:Created|Completed) At: [^\n]*\n)+`)
 	reAgyExit    = regexp.MustCompile(`^Command exited with code ([0-9]+)\.\s*(?:Command output:\s*)?`)
+	reAgyTook    = regexp.MustCompile(`^Duration: [^\n]*\n`)
 	reAgyChild   = regexp.MustCompile(`"conversationId":\s*"([0-9A-Za-z_-]{1,100})"`)
-	reAgySender  = regexp.MustCompile(`\[Message\][^\n]*?\bsender=([0-9A-Za-z_-]{1,100})`)
+	reAgySender  = regexp.MustCompile(`\[Message\][^\n]*?\bsender=([0-9A-Za-z_/-]{1,200})`)
 	reAgyTask    = regexp.MustCompile(`content=([\s\S]*?)\n?</SYSTEM_MESSAGE>`)
 	agyToolNames = map[string]string{"run_command": "Bash", "read_file": "Read", "write_file": "Write", "search_web": "WebSearch", "invoke_subagent": "Task", "ask_question": "AskUserQuestion"}
 )
@@ -48,6 +49,7 @@ type agyReader struct {
 	open  []string             // the calls with no result yet
 	roles map[string]string    // the open calls that start a subagent
 	kids  map[string][2]string // a subagent that works: its call and its role
+	tasks map[string]string    // a command in the background: its call
 }
 
 func (r *agyReader) feed(line []byte) []Msg {
@@ -103,11 +105,14 @@ func (r *agyReader) feed(line []byte) []Msg {
 		call := r.open[0]
 		r.open = r.open[1:]
 		text := reAgyDates.ReplaceAllString(content, "")
-		failed := e["status"] == "ERROR"
-		if m := reAgyExit.FindStringSubmatch(text); m != nil {
-			failed = failed || m[1] != "0"
-			text = text[len(m[0]):]
+		if m := reBgTask.FindStringSubmatch(text); m != nil {
+			if r.tasks == nil {
+				r.tasks = map[string]string{}
+			}
+			r.tasks[m[1]] = call
 		}
+		text, failed := agyExit(text)
+		failed = failed || e["status"] == "ERROR"
 		images := []string{}
 		for _, x := range listOf(e["media"]) {
 			if u, err := url.Parse(jstr(mapOf(x)["uri"])); err == nil && u.Scheme == "file" {
@@ -134,18 +139,47 @@ func (r *agyReader) feed(line []byte) []Msg {
 		}
 		return one(id, Msg{"kind": "error", "text": cutText(cmp.Or(text, "Antigravity reported an error"))})
 	case "SYSTEM_MESSAGE":
+		from, text := "", ""
 		if m := reAgySender.FindStringSubmatch(content); m != nil {
-			if kid, ok := r.kids[m[1]]; ok {
-				delete(r.kids, m[1])
-				return one(id, Msg{"kind": "notice", "text": kid[1] + " reported back", "tool": kid[0]})
-			}
+			from = m[1]
 		}
-		// The task of a subagent comes from its parent. Another one is what agy tells its model.
-		if m := reAgyTask.FindStringSubmatch(content); m != nil && strings.TrimSpace(m[1]) != "" {
-			return one(id, Msg{"kind": "user", "text": strings.TrimSpace(m[1])})
+		if m := reAgyTask.FindStringSubmatch(content); m != nil {
+			text = strings.TrimSpace(m[1])
+		}
+		kidID := from
+		if m := reAgyIdle.FindStringSubmatch(text); m != nil && from == "system" {
+			kidID = m[1]
+		}
+		if kid, ok := r.kids[kidID]; ok {
+			delete(r.kids, kidID)
+			return one(id, Msg{"kind": "notice", "text": kid[1] + " reported back", "tool": kid[0]})
+		}
+		// A background command that ended: its output belongs to the card of its call.
+		if m := reAgyEnd.FindStringSubmatchIndex(text); m != nil {
+			task := text[m[2]:m[3]]
+			call, ok := r.tasks[task]
+			if !ok {
+				return nil
+			}
+			delete(r.tasks, task)
+			_, out, _ := strings.Cut(text, "\n")
+			out, failed := agyExit(reAgyTook.ReplaceAllString(out, ""))
+			return one(id, Msg{"kind": "result", "tool": call, "error": failed, "text": cutResult(strings.TrimSpace(out)), "images": []string{}})
+		}
+		// The task of a subagent comes from its parent. What system or a task (<chat>/task-1) says is for the model only.
+		if text != "" && from != "system" && !strings.Contains(from, "/") {
+			return one(id, Msg{"kind": "user", "text": text})
 		}
 	}
 	return nil
+}
+
+// agyExit takes the exit code off the output of a command.
+func agyExit(text string) (out string, failed bool) {
+	if m := reAgyExit.FindStringSubmatch(text); m != nil {
+		return text[len(m[0]):], m[1] != "0"
+	}
+	return text, false
 }
 
 // agyCard is a call of a transcript as a card of the app. at: the time of the call (ms).

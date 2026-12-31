@@ -59,6 +59,30 @@ func TestAgyReaderSubagentsAndErrors(t *testing.T) {
 	same(t, "no JSON", len(r.feed([]byte("{no"))), 0)
 }
 
+func TestAgyReaderBackgroundCommand(t *testing.T) {
+	var r agyReader
+	var items []Msg
+	system := func(step int, from, text string) Msg {
+		return Msg{"step_index": step, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=x sender=" + from + " priority=HIGH content=" + text + "\n</SYSTEM_MESSAGE>"}
+	}
+	for _, l := range []Msg{
+		{"step_index": 1, "type": "PLANNER_RESPONSE", "tool_calls": []any{Msg{"name": "run_command", "args": Msg{"CommandLine": `"make"`}}}},
+		{"step_index": 2, "type": "GENERIC", "content": "Created At: x\nTool is running as a background task with task id: c/task-1\nTask logs are available at: file:///x"},
+		system(3, "c/task-1", "Background command is still running after 60s: make"),
+		system(4, "c/task-1", "Task id \"c/task-1\" finished with result:\nDuration: 12s\nCommand exited with code 2.\n\nCommand output:\nboom\nbang"),
+		system(5, "c/task-9", "Task id \"c/task-9\" finished with result:\nout"),
+		system(6, "c/task-2", "Check the log."),
+		system(7, "system", "[Notice] All your subagents and background tasks have been stopped due to user force cancellation."),
+		system(8, "p", "One more thing."),
+	} {
+		b, _ := encodeJSON(l)
+		items = append(items, r.feed(b)...)
+	}
+	same(t, "kinds", agyKinds(items), "tool result result user")
+	same(t, "its output", []any{items[2]["tool"], items[2]["text"], items[2]["error"]}, []any{items[0]["id"], "boom\nbang", true})
+	same(t, "the parent", items[3]["text"], "One more thing.")
+}
+
 func TestAgySubagentStepsAndPeek(t *testing.T) {
 	h := chatHub(t)
 	brain := filepath.Join(h.home, ".gemini/antigravity-cli/brain")
