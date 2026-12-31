@@ -24,11 +24,11 @@ object SpeechModel {
 
     internal class Part(val name: String, val bytes: Long, val sha: String, val url: String)
 
-
-    val megabytes = (all().sumOf { it.bytes } / 1_000_000).toInt()
+    /** What the models take on the phone, in MB. */
+    fun megabytes(context: Context) = (File(context.filesDir, "speech").walk().filter { it.isFile }.sumOf { it.length() } / 1_000_000).toInt()
 
     /** What a download still has to bring, in MB. */
-    fun missing(context: Context) = (all().filter { !has(context, it) }.sumOf { it.bytes } / 1_000_000).toInt()
+    fun missing(context: Context) = (((Stt.parts + TinyAsr.english).filter { !has(context, it) } + Phonon.missing(context, model(context))).sumOf { it.bytes } / 1_000_000).toInt()
 
     val state = MutableStateFlow<State>(State.Missing)
 
@@ -36,8 +36,9 @@ object SpeechModel {
 
     fun dir(context: Context) = File(context.filesDir, "speech/${Stt.FOLDER}")
     fun file(context: Context, name: String) = File(dir(context), name).path
-    private fun all() = Stt.parts + Phonon.parts + TinyAsr.english
-    private fun home(context: Context, p: Part) = if (p in Phonon.parts) Phonon.dir(context) else if (p === TinyAsr.english) TinyAsr.dir(context) else dir(context)
+    /** The model of the voice that the user picked. */
+    private fun model(context: Context) = Phonon.language(context, Phonon.picked(context).lang).model
+    private fun home(context: Context, p: Part) = if (p === TinyAsr.english) TinyAsr.dir(context) else dir(context)
     private fun has(context: Context, p: Part) = if (p === TinyAsr.english) TinyAsr.isLanguageInstalled(context, Stt.ENGLISH) else File(home(context, p), p.name).length() == p.bytes
 
     /** The recognizer is here: dictation needs no voice. */
@@ -46,7 +47,7 @@ object SpeechModel {
     /** Looks at the files. Cheap: names and sizes only, the hash was checked at the download. */
     fun look(context: Context): Boolean {
         if (state.value is State.Loading) return false
-        val ok = all().all { has(context, it) } && Phonon.voiceFile(context, Phonon.DEFAULT).isFile
+        val ok = hears(context) && Phonon.missing(context, model(context)).isEmpty() && Phonon.voiceFile(context, Phonon.picked(context).id).isFile
         if (ok) state.value = State.Ready else if (state.value !is State.Failed) state.value = State.Missing
         return ok
     }
@@ -58,21 +59,21 @@ object SpeechModel {
         state.value = State.Loading(0f)
         job = app.scope.launch(Dispatchers.IO) {
             state.value = try {
-                val parts = all()
-                val sum = parts.sumOf { it.bytes }
+                val parts = (Stt.parts + TinyAsr.english).filter { !has(app, it) }
+                val voice = Phonon.picked(app)
+                val sum = (parts + Phonon.missing(app, model(app))).sumOf { it.bytes }.coerceAtLeast(1)
                 var before = 0L
                 // Up to 4.2.0 a pack was here only when the user picked one of its languages.
                 val old = File(app.filesDir, "speech/parakeet-110m")
                 if (old.exists() && has(app, TinyAsr.english)) Stt.markUsed(app, TinyAsr.packFor(Stt.ENGLISH)!!.languages.map { it.code })
                 for (p in parts) {
                     val to = home(app, p).apply { mkdirs() }
-                    if (!has(app, p)) {
-                        fetch(p, to, forceReplace = false) { state.value = State.Loading((before + it).toFloat() / sum) }
-                        if (p === TinyAsr.english) TinyAsr.unpackEnglish(app)
-                    }
+                    fetch(p, to, forceReplace = false) { state.value = State.Loading((before + it).toFloat() / sum) }
+                    if (p === TinyAsr.english) TinyAsr.unpackEnglish(app)
                     before += p.bytes
                 }
-                for (id in setOf(Phonon.DEFAULT, VoicePrefs.voice(app).value)) Phonon.fetchVoice(app, id)
+                Phonon.fetchModel(app, model(app)) { state.value = State.Loading((before + it).toFloat() / sum) }
+                Phonon.fetchVoice(app, voice)
                 // Older recognizers.
                 listOf("parakeet-110m", "moonshine-streaming-small-en", "moonshine-base-en").forEach { File(app.filesDir, "speech/$it").deleteRecursively() }
                 State.Ready
@@ -84,7 +85,7 @@ object SpeechModel {
     }
 
     fun remove(context: Context) {
-        job?.cancel()
+        job?.cancel(); Phonon.cancel()
         TinyAsr.onAllRemoved(context)
         File(context.filesDir, "speech").deleteRecursively()
         state.value = State.Missing

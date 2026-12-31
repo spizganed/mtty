@@ -1,9 +1,9 @@
 // The voices of Phonon (Gradium, npm `phonon-tts`) as something like a Worker: `load`, `say` and `stop` go in, `pcm` and `idle` come out. The package runs in a worker of its own.
-import { PhononTTS } from "phonon-tts"
+import { type Lang, PhononTTS } from "phonon-tts"
 import wasm from "phonon-tts/wasm/phonon_tts_simd_bg.wasm?url"
 import pieces from "../../../app/src/main/assets/doosha/tokens.txt?url"
 import units from "../../../app/src/main/assets/doosha/units.txt?url"
-import { type ModelFile, PHONON, blob, voiceFile } from "./models"
+import { type ModelFile, blob, languageOf, modelFiles, voiceFile } from "./models"
 import * as text from "./text.js"
 import { pauses } from "./turns"
 
@@ -17,6 +17,7 @@ export class Phonon {
   private busy = false
   private ended = false
   private known = new Set<string>()
+  private lang = "en"
   constructor(private voice: () => string) {}
   private tell(data: unknown) { if (!this.ended) this.onmessage?.({ data }) }
 
@@ -29,14 +30,16 @@ export class Phonon {
   private fail(e: unknown) { this.tell({ t: "error", error: e instanceof Error ? e.message : String(e) }) }
 
   private async load() {
+    this.lang = languageOf(this.voice()).code
+    const [config, tokenizer, weights] = modelFiles(this.lang)
     // The rules of Doosha read file names, versions and commands as a developer says them.
     const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error("The voice did not load."); return r.text() }
-    text.init(await get(pieces), await get(units))
+    if (this.lang === "en") text.init(await get(pieces), await get(units))
     const urls: string[] = [], url = async (f: ModelFile, type = "") => { const u = URL.createObjectURL(new Blob([await blob(f)], { type })); urls.push(u); return u }
     try {
       const tts = await PhononTTS.load({
-        lang: "en", quant: "q8", cache: false, threads: 1, wasmUrl: wasm, simdWasmUrl: wasm,
-        model: { weights: { q8: await url(PHONON.weights) }, tokenizer: await url(PHONON.tokenizer, "application/json"), config: await url(PHONON.config, "application/json"), voices: {} },
+        lang: this.lang as Lang, quant: "q8", cache: false, threads: 1, wasmUrl: wasm, simdWasmUrl: wasm,
+        model: { weights: { q8: await url(weights) }, tokenizer: await url(tokenizer, "application/json"), config: await url(config, "application/json"), voices: {} },
       })
       if (this.ended) return tts.dispose()
       this.tts = tts
@@ -53,7 +56,7 @@ export class Phonon {
     this.busy = true
     for (let x; (x = this.queue.shift());) {
       if (x.gen !== this.gen) continue
-      const voice = await this.use(), words = text.sentences(x.text).join(" "), { signal } = this.stop, cut = pauses()
+      const voice = await this.use(), words = this.lang === "en" ? text.sentences(x.text).join(" ") : x.text.trim(), { signal } = this.stop, cut = pauses()
       if (!words || x.gen !== this.gen) continue
       try { for await (const pcm of this.tts!.stream(words, { voice, signal })) { if (x.gen !== this.gen) break; const heard = cut(pcm); if (heard.length) this.tell({ t: "pcm", gen: x.gen, pcm: heard }) } }
       catch (e) { if (!signal.aborted) throw e }

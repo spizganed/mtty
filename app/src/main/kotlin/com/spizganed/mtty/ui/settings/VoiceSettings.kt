@@ -97,12 +97,12 @@ internal fun VoiceSettings() {
     UiEnabled(ready) { VoiceRows(app, prefs) }
     if (ready) ModelRows(app)
     UiGroup(header = "About") {
-        row { UiRow("Phonon", "The voices, by Gradium", icon = UiIcons.Voice, chevron = true, copy = false) { openLink(context, "https://github.com/gradium-ai/xn-ptts") } }
+        row { UiRow("Phonon", "By Gradium. English: Apache-2.0, others: CC BY-NC 4.0", icon = UiIcons.Voice, chevron = true, copy = false) { openLink(context, "https://github.com/gradium-ai/xn-ptts") } }
         row { UiRow("TinyASR", "Speech to text in 70 languages, from Telegram", icon = UiIcons.Mic, chevron = true, copy = false) { openLink(context, "https://github.com/dkaraush/tinyasr") } }
     }
 }
 
-/** The voices of Phonon. A tap brings the voice (0.3 MB), takes it and lets it say a sentence. */
+/** The voices of Phonon, one language at a time, with the download of its model. A tap brings the voice (0.3 MB), takes it and lets it say a sentence. */
 @Composable
 private fun VoicePage(onDismiss: () -> Unit) {
     val p = uiPaletteOf()
@@ -112,18 +112,23 @@ private fun VoicePage(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val voices = remember { Phonon.voices(context) }
+    var lang by remember { mutableStateOf(Phonon.language(context, Phonon.picked(context).lang)) }
+    var open by remember { mutableStateOf(false) }
+    val voices = remember(lang) { Phonon.voices(context).filter { it.lang == lang.code } }
+    val model by Phonon.loading.collectAsState()
+    val failed by Phonon.failed.collectAsState()
+    val missing = remember(lang, model == null) { Phonon.missing(context, lang.model).sumOf { it.bytes } }
     DisposableEffect(Unit) { onDispose { if (ReadAloud.speakingId.value == TRY_SAMPLE_ID) ReadAloud.stop() } }
     fun pick(v: Phonon.Voice) {
         if (loading != null) return
         loading = v.id; error = null
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { Phonon.fetchVoice(app, v.id) }.onFailure { Logs.w("Speech", "voice", it) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { Phonon.fetchVoice(app, v) }.onFailure { Logs.w("Speech", "voice", it) }.isSuccess }
             loading = null
             if (!ok) { error = "The voice did not download. Check the internet and try again."; return@launch }
             VoicePrefs.setVoice(context, v.id)
             ReadAloud.stop()
-            if (!VoiceMode.active.value) ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE)
+            if (!VoiceMode.active.value) ReadAloud.toggle(context, TRY_SAMPLE_ID, lang.sample)
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -131,14 +136,29 @@ private fun VoicePage(onDismiss: () -> Unit) {
             CompositionLocalProvider(LocalPageMenu provides null) {
                 UiFrame("Voice", onBack = onDismiss) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).navigationBarsPadding().padding(bottom = UiTokens.margin)) {
+                        UiGroup {
+                            row {
+                                UiExpandRow("Language", lang.name, open, { open = !open }, Icons.Rounded.Public) {
+                                    Phonon.languages(context).forEach { l ->
+                                        UiRow(l.name, copy = false, trailing = { if (l === lang) Icon(Icons.Rounded.Check, "Shown", Modifier.size(UiTokens.rowChevron), tint = p.accent) }) { lang = l; open = false; error = null; Phonon.failed.value = null }
+                                    }
+                                }
+                            }
+                        }
+                        if (missing > 0) UiDownloadHead(
+                            null, null, if (model != null) null else "Download · ${missing / 1_000_000} MB", model?.takeIf { it.first == lang.model }?.second, failed, { Phonon.download(app, lang.model) },
+                        )
                         UiReveal(error != null) { UiNote(error.orEmpty(), error = true) }
-                        listOf("Female" to "female", "Male" to "male", "Characters" to null).forEach { (title, gender) ->
-                            UiGroup(header = title) {
-                                voices.filter { it.gender == gender }.forEach { v ->
-                                    row {
-                                        UiRow(v.name, copy = false, trailing = {
-                                            if (loading == v.id) UiSpinner() else if (now == v.id) Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent)
-                                        }) { pick(v) }
+                        UiEnabled(missing == 0L) {
+                            listOf("Female" to "female", "Male" to "male", "Characters" to null).forEach { (title, gender) ->
+                                val some = voices.filter { it.gender == gender }
+                                if (some.isNotEmpty()) UiGroup(header = title) {
+                                    some.forEach { v ->
+                                        row {
+                                            UiRow(v.name, copy = false, trailing = {
+                                                if (loading == v.id) UiSpinner() else if (now == v.id) Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent)
+                                            }) { pick(v) }
+                                        }
                                     }
                                 }
                             }
@@ -157,7 +177,7 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
     var openVoices by remember { mutableStateOf(false) }
     val voice by VoicePrefs.voice(context).collectAsState()
     UiGroup(header = "Speaking") {
-        row { UiRow("Voice", icon = UiIcons.Voice, value = remember(voice) { Phonon.voices(context).firstOrNull { it.id == voice }?.name }, chevron = true, copy = false) { openVoices = true } }
+        row { UiRow("Voice", icon = UiIcons.Voice, value = remember(voice) { Phonon.picked(context).run { if (lang == "en") name else "$name, ${Phonon.language(context, lang).name}" } }, chevron = true, copy = false) { openVoices = true } }
         row {
             val volume by VoicePrefs.volume(context).collectAsState()
             UiVolume(volume ?: VoicePrefs.VOLUME_NORMAL, { VoicePrefs.setVolume(context, it) }, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad))
@@ -205,13 +225,16 @@ private fun VoiceRows(app: App, prefs: android.content.SharedPreferences) {
 @Composable
 private fun ModelRows(app: App) {
     var confirmDelete by remember { mutableStateOf(false) }
+    val loading by Phonon.loading.collectAsState()
+    val packs by TinyAsr.installedTick.collectAsState()
+    val size = remember(loading == null, packs) { SpeechModel.megabytes(app) }
     UiGroup(header = "Models") {
-        row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { confirmDelete = true } }
+        row { UiActionRow("Delete Models ($size MB)", icon = Icons.Rounded.Delete, destructive = true) { confirmDelete = true } }
     }
     if (confirmDelete) UiAlert(
         { confirmDelete = false },
         { Text("Delete Models?") },
-        { Text("Frees ${SpeechModel.megabytes} MB. Voice mode needs a download again.") },
+        { Text("Frees $size MB. Voice mode needs a download again.") },
         { UiAlertButton("Delete", destructive = true, main = true) { confirmDelete = false; SpeechModel.remove(app) } },
         { UiAlertButton("Cancel") { confirmDelete = false } },
     )
@@ -319,7 +342,7 @@ private fun TryItGroup() {
     UiGroup(header = "Try it") {
         row {
             UiActionRow(if (playing) "Stop Voice" else "Play Voice", if (playing) null else UiIcons.Volume, enabled = canRun) {
-                if (playing) ReadAloud.stop() else { stopTest(); ReadAloud.toggle(context, TRY_SAMPLE_ID, TRY_SAMPLE_LINE) }
+                if (playing) ReadAloud.stop() else { stopTest(); ReadAloud.toggle(context, TRY_SAMPLE_ID, Phonon.language(context, Phonon.picked(context).lang).sample) }
             }
         }
         row {
@@ -350,4 +373,3 @@ private fun TryItGroup() {
 }
 
 private const val TRY_SAMPLE_ID = "voice_settings_sample"
-private const val TRY_SAMPLE_LINE = "I changed three files and all the tests pass. Do you want me to push it now?"

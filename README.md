@@ -121,7 +121,7 @@ Put the phone down and talk to your agent. Your words show while you speak, and 
   <img src="docs/img/appearance.png" width="30%" alt="Look settings with a live chat preview">
 </p>
 
-*   **On the phone.** [TinyASR](https://github.com/dkaraush/tinyasr) from Telegram turns speech into text, [Phonon](https://github.com/gradium-ai/xn-ptts) by Gradium speaks, with 42 English voices to pick from. With both models downloaded (100 MB, Settings → Voice), no audio leaves the phone.
+*   **On the phone.** [TinyASR](https://github.com/dkaraush/tinyasr) from Telegram turns speech into text, [Phonon](https://github.com/gradium-ai/xn-ptts) by Gradium speaks, with 113 voices in English, French, German, Polish, Portuguese and Spanish. With both models downloaded (100 MB, Settings → Voice), no audio leaves the phone.
 *   **More than 70 languages.** It understands them offline, about 35 MB for each. The voice speaks English.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
 *   **Talk over it.** Start to speak and the voice stops.

@@ -21,7 +21,8 @@ def add(name, text):
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=120) as r:
+    # creativecommons.org refuses the name of Python.
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "curl/8"}), timeout=120) as r:
         return r.read()
 
 
@@ -50,6 +51,7 @@ add("SolidJS (Ryan Carniato)", open(f"{ROOT}/web/node_modules/solid-js/LICENSE")
 add("xterm.js", open(f"{ROOT}/web/node_modules/@xterm/xterm/LICENSE").read())
 add("Marked (Christopher Jeffrey, MarkedJS)", open(f"{ROOT}/web/node_modules/marked/LICENSE").read())
 add("phonon-tts, the engine of Phonon, and its voices (Gradium), MIT or Apache-2.0", APACHE)
+add("Phonon 40M (Gradium), the voice models of all languages but English, downloaded on demand, CC BY-NC 4.0", get("https://creativecommons.org/licenses/by-nc/4.0/legalcode.txt").decode())
 add("Rust crates in the engine of phonon-tts", open(f"{ROOT}/web/node_modules/phonon-tts/THIRD_PARTY_LICENSES.md").read())
 add("Unicode Character Database (BoxTable.kt)", get("https://www.unicode.org/license.txt").decode("utf-8-sig"))
 

@@ -3,15 +3,16 @@ import catalog from "../../../app/src/main/assets/speech/voices.json"
 
 const HF = "https://huggingface.co/"
 export interface ModelFile { url: string; bytes: number; sha: string; gz?: boolean }
-const P31 = `${HF}gradium/phonon-31m-en/resolve/a924866d9e6e2ad91fc3c797d3ef28587f021026/`
-/** Phonon 31m by Gradium: English, Apache-2.0. Their other models are not for commercial use and need a login, so the page cannot fetch them. */
-export const PHONON = {
-  weights: { url: `${P31}model.q8.gguf`, bytes: 64_512_352, sha: "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae" },
-  tokenizer: { url: `${P31}tokenizer.json`, bytes: 277_967, sha: "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936" },
-  config: { url: `${P31}config.json`, bytes: 4_634, sha: "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85" },
-} satisfies Record<string, ModelFile>
-/** Its voices (gradium/phonon-voices, Apache-2.0). `local/tools/dev/phonon-voices.py` wrote the list. */
+/** The voices of Phonon by Gradium (Phonon.kt). English is Apache-2.0, the models of the other languages are CC BY-NC 4.0. `local/tools/dev/phonon-voices.py` wrote the list. */
 export const VOICES = catalog.list
+export const VOICE_LANGUAGES = catalog.languages
+/** The language of the voice `id`. */
+export const languageOf = (id: string) => VOICE_LANGUAGES.find(l => l.code === VOICES.find(v => v.id === id)?.lang) ?? VOICE_LANGUAGES[0]
+/** The files of the model of a language: config, tokenizer, weights. */
+export const modelFiles = (code: string): ModelFile[] => {
+  const id = VOICE_LANGUAGES.find(l => l.code === code)!.model, m = catalog.models.find(m => m.id === id)!
+  return m.files.map(f => ({ url: m.url + f.name, bytes: f.bytes, sha: f.sha }))
+}
 export const voiceFile = (id: string): ModelFile => { const v = VOICES.find(x => x.id === id) ?? VOICES[0]; return { url: `${HF}gradium/phonon-voices/resolve/${catalog.rev}/voices/${v.id}.safetensors`, bytes: v.bytes, sha: v.sha } }
 const PACKS = `${HF}TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/models/`
 export const VAD: ModelFile = { url: `${PACKS}silero_vad.onnx.gz`, bytes: 1_936_861, sha: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", gz: true }

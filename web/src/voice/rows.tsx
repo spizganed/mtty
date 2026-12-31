@@ -7,11 +7,13 @@ import { Button, Dialog, Icon } from "../ui"
 import { Setup, setup, stopDictation, withModels } from "./index"
 import { removeAll, stored } from "./models"
 import { type Patience, keep, prefs } from "./prefs"
-import { Ears, LANGUAGES, Player, dropEngines, lang, setLang, setVolume, voiceNames } from "./sound"
+import { Ears, LANGUAGES, Player, dropEngines, lang, setLang, setVoiceLanguage, setVolume, voiceLanguage, voiceNames } from "./sound"
+import { VOICE_LANGUAGES } from "./models"
 
 /** onChange: another voice. */
 export const Speaking = (p: { onChange?: () => void }) => (
   <div class="group st-card">
+    <PickListRow title="Voice language" options={VOICE_LANGUAGES.map(l => [l.code, l.name])} picked={voiceLanguage().code} onPick={v => { setVoiceLanguage(v!); p.onChange?.() }} />
     <PickListRow title="Voice" options={voiceNames()} picked={prefs.voice} onPick={v => { keep({ voice: v! }); p.onChange?.() }} />
     <div class="set-row"><b class="grow">Volume</b><input class="vo-volume" type="range" min="0" max="100" value={prefs.volume} aria-label="Volume of the voice" onInput={e => setVolume(+e.currentTarget.value)} /></div>
     <SegmentRow title="You hear it on" options={[["speakers", "Speakers"], ["headphones", "Headphones"]]} value={prefs.headphones ? "headphones" : "speakers"} onPick={v => keep({ headphones: v === "headphones" })} />
@@ -39,7 +41,6 @@ export function Listening(p: { onChange?: () => void }) {
   )
 }
 
-const SAMPLE = "I changed three files and all the tests pass. Do you want me to push it now?"
 function TryIt(p: { onMic: () => void }) {
   const [playing, setPlaying] = createSignal(false), [testing, setTesting] = createSignal<"loading" | "on" | null>(null)
   const [heard, setHeard] = createSignal(""), [level, setLevel] = createSignal(0)
@@ -52,7 +53,7 @@ function TryIt(p: { onMic: () => void }) {
     const v = (voice = new Player(on => { if (!on && voice === v) stopVoice() }, why => { stopVoice(); setToast({ text: why, error: true }) }))
     setPlaying(true)
     await v.start()
-    v.say(SAMPLE)
+    v.say(voiceLanguage().sample)
   }) }
   const test = () => { if (testing()) return stopMic(); void withModels(false, () => {
     stopMic(); stopDictation()

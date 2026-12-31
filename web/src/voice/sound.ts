@@ -3,9 +3,9 @@ import { VoiceBands } from "./bands"
 import { VOICE_PACKS } from "../gen"
 import micUrl from "./mic.worklet.js?url"
 import playUrl from "./play.worklet.js?url"
-import { PHONON, VAD, VOICES, packFile, read, voiceFile } from "./models"
+import { VAD, VOICES, languageOf, modelFiles, packFile, read, voiceFile } from "./models"
 import { Phonon } from "./phonon"
-import { keep, prefs } from "./prefs"
+import { NONE, keep, prefs } from "./prefs"
 import { SpeechLevel, TalkOver, Transcript, VoiceGate } from "./turns"
 
 /** The app keeps its models as long (KEEP_MS). */
@@ -18,9 +18,12 @@ export const language = () => known(prefs.lang) ?? known(navigator.language.spli
 export const lang = () => language().code
 export const setLang = (code: string) => keep({ lang: code })
 export const earFiles = () => [VAD, packFile(language().pack)]
-export const voiceFiles = () => [PHONON.config, PHONON.tokenizer, PHONON.weights, voiceFile(prefs.voice)]
-/** The voices to pick from: [id, name]. */
-export const voiceNames = (): [string, string][] => VOICES.map(v => [v.id, v.gender ? `${v.name}, ${v.gender}` : v.name])
+export const voiceLanguage = () => languageOf(prefs.voice)
+/** Takes the first voice of a language. */
+export const setVoiceLanguage = (code: string) => { if (code !== voiceLanguage().code) keep({ voice: code === "en" ? NONE.voice : VOICES.find(v => v.lang === code)!.id }) }
+export const voiceFiles = () => [...modelFiles(voiceLanguage().code), voiceFile(prefs.voice)]
+/** The voices of the language of the picked one: [id, name]. */
+export const voiceNames = (): [string, string][] => VOICES.filter(v => v.lang === voiceLanguage().code).map(v => [v.id, v.gender ? `${v.name}, ${v.gender}` : v.name])
 /** 100 plays the voice as it is. */
 export function setVolume(v: number) { keep({ volume: v }); player?.loud() }
 
@@ -164,7 +167,7 @@ export class Player {
   async start() {
     try {
       tts.onMessage = m => { if (!this.live) return; if (m.t === "error") this.onError(m.error); else if (m.t === "pcm") this.node?.port.postMessage(m, [m.pcm.buffer]); else this.node?.port.postMessage(m) }
-      const [worker] = await Promise.all([tts.use(), this.ctx.audioWorklet.addModule(playUrl), this.ctx.resume()])
+      const [worker] = await Promise.all([tts.use(voiceLanguage().code), this.ctx.audioWorklet.addModule(playUrl), this.ctx.resume()])
       if (!this.live) return
       this.node = new AudioWorkletNode(this.ctx, "mtty-play", { numberOfInputs: 0, outputChannelCount: [1] })
       this.node.port.onmessage = ({ data: m }) => { if (m.t === "heard") this.bands = this.look.feed(m.pcm); else if (m.t === "end" && m.gen === this.gen) this.set(false) }

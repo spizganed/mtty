@@ -354,7 +354,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             // The agent went to its tools without a word.
             if (silent && !hearing && !quiet.value && VoicePrefs.filler(context) && items.takeLastWhile { it !is ChatItem.User }.any { it is ChatItem.Tool }) {
                 silent = false
-                voice.nextReply(); voice.flush(FILLERS.random())
+                voice.nextReply(); voice.flush(Phonon.language(context, Phonon.picked(context).lang).fillers.random())
             }
             show()
         }
@@ -463,7 +463,6 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         private const val NOISE_MAX_MS = 2_500L
         private const val KEEP_MS = 600_000L
         private const val MIC_SWITCH_MS = 120L
-        private val FILLERS = listOf("Let me check.", "One moment.", "Let me look.")
         private val _active = MutableStateFlow(false)
         /** True while any voice mode session is active. */
         val active: StateFlow<Boolean> = _active

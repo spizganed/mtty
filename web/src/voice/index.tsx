@@ -9,14 +9,12 @@ import { Hills, type Rgb, type Shows } from "./hills"
 import { PATIENCE, prefs } from "./prefs"
 import { Listening, Speaking } from "./rows"
 import { type ModelFile, download, missing } from "./models"
-import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles } from "./sound"
+import { type Heard, Ears, LANGUAGES, Player, earFiles, lang, setLang, voiceFiles, voiceLanguage } from "./sound"
 import { Dictated, Speech, turnWait } from "./turns"
 
 export type VoiceState = "loading" | "listening" | "hearing" | "thinking" | "speaking"
 /** A loud room holds a turn this much longer at the most (NOISE_MAX_MS). */
 const NOISE_MAX_MS = 2500
-/** FILLERS in VoiceMode.kt. */
-const FILLERS = ["Let me check.", "One moment.", "Let me look."]
 /** A microphone that the user forgot does not stay open. */
 const DICTATION_MS = 60_000
 
@@ -150,8 +148,8 @@ function begin(session: string) {
           if (!cut) speech.grow(live.text)
           silent = false
         }
-        // The agent went to its tools without a word. The voice speaks English.
-        if (silent && !hearing && tool && !sent && prefs.filler) { silent = false; speech.next(); speech.end(FILLERS[Math.floor(Math.random() * FILLERS.length)]) }
+        // The agent went to its tools without a word.
+        if (silent && !hearing && tool && !sent && prefs.filler) { silent = false; speech.next(); const { fillers } = voiceLanguage(); speech.end(fillers[Math.floor(Math.random() * fillers.length)]) }
         show()
       })
     })
